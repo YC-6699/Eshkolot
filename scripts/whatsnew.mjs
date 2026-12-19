@@ -95,7 +95,7 @@ export function renderGithub(v) {
 export function renderPlain(v) {
   const lines = [];
   if (v.title) lines.push(v.title);
-  for (const s of v.sections) { lines.push(s.title + ':'); for (const i of s.items) lines.push(strip(text(i))); }
+  for (const s of v.sections) { lines.push(s.title + ':'); for (const i of s.items) lines.push('• ' + strip(text(i))); }
   return lines.join('\n');
 }
 
