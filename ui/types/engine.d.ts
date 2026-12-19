@@ -4,6 +4,31 @@
 // An answer that is `Untyped` (any) is still built as a tree of values, and is to get its type.
 
 declare namespace Engine {
+  type AboutAuthor = { name: string, about: string | null,
+  /**
+   * years of life, as the source writes them
+   */
+  years: string | null, places: string | null, era: string | null, from: AboutLink | null,
+  /**
+   * other names the packs give them
+   */
+  aliases: Array<string>,
+  /**
+   * other books of theirs in the installed packs (filled by `book_about`)
+   */
+  books: Array<AboutBookRef>, };
+  type AboutBookRef = { title: string, work: string,
+  /**
+   * the pack it is in
+   */
+  pack: string, };
+  type AboutEdition = { title: string, source: string | null, license: string | null, notes: string | null, };
+  type AboutLink = { name: string, url: string | null, };
+  type AboutPack = { id: string, name: string, version: string, kind: string,
+  /**
+   * its books may not leave the program (printing only)
+   */
+  no_export: boolean, about: string | null, url: string | null, };
   type AddedFile = { name: string, size: number, };
   type AddedInfo = {
   /**
@@ -49,6 +74,48 @@ declare namespace Engine {
    */
   auto: boolean, note: string, };
   type BackupSaved = { name: string, time: number, };
+  type BookAbout = { title: string, work: string,
+  /**
+   * its place in the library, the top first
+   */
+  category: Array<string>, authors: Array<AboutAuthor>,
+  /**
+   * the book in a line, and at length (Otzaria's descriptions)
+   */
+  short: string | null, long: string | null, generations: Array<string>, print_dates: Array<string>, print_places: Array<string>, acronyms: Array<string>,
+  /**
+   * the printed edition the text follows
+   */
+  edition: string | null,
+  /**
+   * where the digital text comes from, with a link to it
+   */
+  source: AboutLink | null, source_about: string | null,
+  /**
+   * the license to use and copy it, and where it is written
+   */
+  license: string | null, license_url: string | null, notes: string | null,
+  /**
+   * the editions the text was made from, and the other editions the book carries inside it
+   */
+  text_from: Array<AboutEdition>, other_editions: Array<AboutEdition>,
+  /**
+   * our own corrections of the book (shown for the library אשכולות only)
+   */
+  fixes: Array<string>, pack: AboutPack, lines: number, words: number,
+  /**
+   * the book's own file kept in the pack (a PDF)
+   */
+  file_mime: string | null, file_size: number | null, };
+  type BookAboutArgs = {
+  /**
+   * the pack and the book's number in it
+   */
+  path: string, id: number,
+  /**
+   * the installed packs, where the authors' other books are looked for
+   */
+  packs: Array<string>, };
   type BookLinesArgs = { c: BookRef,
   /**
    * the entries wanted, by their numbers in the book
@@ -869,6 +936,7 @@ declare namespace Engine {
     align_pars: { args: AlignParsArgs; answer: Array<Array<[[number, number], [number, number]]>> };
     align_rows: { args: AlignRowsArgs; answer: Untyped };
     bad_files: { args: Nothing; answer: Array<string> };
+    book_about: { args: BookAboutArgs; answer: BookAbout };
     book_lines: { args: BookLinesArgs; answer: Untyped };
     book_lines_many: { args: BookLinesManyArgs; answer: Untyped };
     book_map: { args: BookMapArgs; answer: Untyped };

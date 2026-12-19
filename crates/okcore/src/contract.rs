@@ -66,6 +66,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("align_pars", crate::synopsis::align_pars_many),
     cmd!("align_rows", crate::synopsis::align_rows_many),
     cmd!("bad_files", crate::api::bad_files),
+    cmd!("book_about", crate::api::book_about),
     cmd!("book_lines", crate::bookmap::book_lines),
     cmd!("book_lines_many", crate::bookmap::book_lines_many),
     cmd!("book_map", crate::bookmap::book_map),

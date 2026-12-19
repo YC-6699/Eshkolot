@@ -20,6 +20,7 @@
 //!   packtool catalog <pack.okpack>...   the packs joined as the program shows them (JSON)
 //!   packtool order <pack.okpack> <order.json>   the library's own order (okcore::okorder), applied in place
 //!   packtool text <pack.okpack> <book id>
+//!   packtool about <pack.okpack> <about folder>   the library's descriptions of sources, authors and books (okcore::about), in place
 //!   packtool mam <pack.okpack> <MAM-simple folder>   the Bible's books get MAM's newest text (okcore::mam), in place
 //!   packtool subset <pack.okpack> <out.okpack> (--bible | --like PATTERN) [--set key=value]...
 //!                          a pack of some of the pack's books (okpack::subset), same work ids, the meta set anew:
@@ -162,6 +163,11 @@ fn main() -> Result<()> {
             let (Some(p), Some(r)) = (args.get(1), args.get(2)) else { bail!("usage: order <pack> <order.json>") };
             let rules: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r)?)?;
             let rep = okcore::okorder::apply(&PathBuf::from(p), &rules)?;
+            println!("{}", serde_json::to_string_pretty(&rep)?);
+        }
+        Some("about") => {
+            let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: about <pack> <about folder>") };
+            let rep = okcore::about::apply(&PathBuf::from(p), &PathBuf::from(d))?;
             println!("{}", serde_json::to_string_pretty(&rep)?);
         }
         Some("fixes") => {

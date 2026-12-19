@@ -450,9 +450,9 @@ struct Pack {
     idle: Mutex<Vec<Connection>>,
 }
 /// What a reading gets: one connection, and the pack's dictionary.
-struct PackConn<'a> {
-    conn: &'a Connection,
-    dict: Option<&'a zstd::dict::DecoderDictionary<'static>>,
+pub(crate) struct PackConn<'a> {
+    pub(crate) conn: &'a Connection,
+    pub(crate) dict: Option<&'a zstd::dict::DecoderDictionary<'static>>,
 }
 /// connections kept open per pack, beyond those in use
 const IDLE_CONNS: usize = 6;
@@ -557,7 +557,7 @@ pub fn finish_pending(dir: &Path) {
     }
 }
 
-fn with_pack<T>(path: &str, f: impl FnOnce(&PackConn) -> Result<T>) -> Result<T> {
+pub(crate) fn with_pack<T>(path: &str, f: impl FnOnce(&PackConn) -> Result<T>) -> Result<T> {
     let sig = sig_of(path);
     let (pk, conn) = {
         let mut g = packs().lock();
@@ -792,7 +792,7 @@ pub fn virtual_size(path: &str) -> Option<u64> {
     .flatten()
 }
 
-fn unzip_json(data: &[u8]) -> Result<Value> {
+pub(crate) fn unzip_json(data: &[u8]) -> Result<Value> {
     let size = zstd::zstd_safe::get_frame_content_size(data).ok().flatten().unwrap_or((data.len() * 16) as u64).min(1 << 30) as usize;
     let raw = zstd::bulk::decompress(data, size.max(16))?;
     Ok(serde_json::from_slice(&raw)?)
@@ -1477,7 +1477,7 @@ pub(crate) fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
     Ok(fingerprint(&parts))
 }
 
-fn has_table(conn: &Connection, db: &str, name: &str) -> Result<bool> {
+pub(crate) fn has_table(conn: &Connection, db: &str, name: &str) -> Result<bool> {
     Ok(conn.query_row(&format!("SELECT count(*) FROM {db}.sqlite_master WHERE type = 'table' AND name = ?1"), params![name], |r| r.get::<_, i64>(0))? > 0)
 }
 
@@ -3006,6 +3006,22 @@ fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Res
     for (b, v) in list {
         if let Some(pb) = ids.get(&b) {
             w.add_extra(*pb, "versions", &Value::Array(v))?;
+        }
+    }
+    // the editions the book's own text was made from (Otzaria keeps them without their text), for its "אודות"
+    let mut from: HashMap<i64, Vec<Value>> = HashMap::new();
+    for (b, title, he, src, lic, notes, he_notes) in
+        otz_rows(conn, "SELECT bookId, versionTitle, heVersionTitle, versionSource, license, versionNotes, heVersionNotes FROM book_version WHERE hasContent = 0 ORDER BY bookId, priority DESC, id", |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?))
+        })
+    {
+        if ids.contains_key(&b) {
+            from.entry(b).or_default().push(json!({ "title": he.filter(|t| !t.trim().is_empty()).unwrap_or(title), "source": src, "license": lic, "notes": he_notes.or(notes) }));
+        }
+    }
+    for (b, v) in from {
+        if let Some(pb) = ids.get(&b) {
+            w.add_extra(*pb, "about", &json!({ "text_from": v }))?;
         }
     }
     // where the divine names are in each line: [line, character, length]

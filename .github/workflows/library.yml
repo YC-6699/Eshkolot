@@ -86,6 +86,8 @@ jobs:
           if [ -f books/order/order.json ]; then v="$v+order-$(sha256sum books/order/order.json | cut -c1-8)"; fi
           # and so are our own corrections of its books (fixes/<id>/*.json)
           if [ -d books/fixes/$ID ] && [ -n "$(ls -A books/fixes/$ID)" ]; then v="$v+fixes-$(find books/fixes/$ID -type f -name '*.json' -print0 | sort -z | xargs -0 cat | sha256sum | cut -c1-8)"; fi
+          # and so is what is known of the books, their authors and sources (about/, the book's "אודות")
+          if [ -d books/about ] && [ -n "$(ls -A books/about)" ]; then v="$v+about-$(find books/about -type f -name '*.json' -print0 | sort -z | xargs -0 cat | sha256sum | cut -c1-8)"; fi
           echo "source version: $v"
           old=$(jq -r '.source_version // ""' books/$ID/manifest.json 2>/dev/null || true)
           if [ "$v" = "$old" ] && [ "${{ inputs.force || 'no' }}" != "yes" ]; then echo "unchanged"; echo "go=0" >> $GITHUB_OUTPUT; else echo "go=1" >> $GITHUB_OUTPUT; fi
@@ -169,6 +171,9 @@ jobs:
             # the library's own order (order/order.json, made from the order editor): applied again at every build,
             # so an update from the source never undoes it; one file serves every pack
             if [ -f books/order/order.json ]; then $RUNNER_TEMP/packtool order $P.okpack books/order/order.json > /dev/null; fi
+            # what is known of each book, its authors and its source (about/: sources.json, authors.json, packs/<id>.json;
+            # okcore about.rs), shown in the book's ⋯ ← אודות הספר; after the order, before the index (it changes books_hash)
+            if [ -d books/about ]; then $RUNNER_TEMP/packtool about $P.okpack books/about | tee about-$P.json; fi
             # the ready search index, made by the program's own indexing code (the program takes it only when
             # its corpus_version and the pack's books_hash match; otherwise it indexes the pack itself)
             if [ "${{ inputs.index || 'yes' }}" = yes ]; then

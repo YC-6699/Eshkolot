@@ -58,6 +58,13 @@ function bmBarMenu(f){
     more.appendChild(x);
     bmSubOn(x, () => bookExportItems(f, 'text'), () => more.classList.remove('open'));
   }
+  // אודות הספר (85-book-about.ts): of the book shown now, the edition chosen included
+  if (!$('#bAbout5', more)) {
+    const x = document.createElement('button'); x.className = 'bt'; x.id = 'bAbout5'; x.title = 'המחבר, הספר, המהדורה, המקור והרישיון';
+    x.innerHTML = '<span>אודות הספר</span>';
+    x.onclick = () => { more.classList.remove('open'); bookAboutOpen(ST.bookId != null ? LIB.files[ST.bookId] : f); };
+    more.appendChild(x);
+  }
 }
 
 /** the three ways out of a book, for the text view ('text') or the PDF viewer ('pdf')
