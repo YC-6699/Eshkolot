@@ -362,7 +362,8 @@ async function pksAutoUpdate(){
     if (moved.length) { await pksReload(); toast(`הספרייה הועתקה לתוכנה: ${moved.join(', ')}. הקובץ המקורי אינו נחוץ עוד לתוכנה.`, 9000); }
     if (S.packAuto === false) return;
     for (const h of PACKS.list.slice()) {
-      const name = (PKS.info.get(h.path) || {}).name || h.name;
+      // the pack's own name (אוצריא), never the program's file of it (otzaria.okpack): read its details first
+      const v = PKS.info.get(h.path) || await pksInfo(h), name = (v && v.name) || DESK.baseName(h.path).replace(/\.[^.]*$/, '');
       try {
         // the update runs in the background; the user is told it has begun (it may take some minutes)
         const r = await pksUpdate(h, { onStart: man => toast(`מוריד עדכון לספרייה ${name} (גרסה ${man.version}). אפשר להמשיך לעבוד כרגיל.`, 6000) });

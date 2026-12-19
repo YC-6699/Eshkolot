@@ -190,9 +190,11 @@ test('an automatic update that fails says why: a quiet notice, and the reason be
   // a new version whose file is broken (its signature does not match)
   const m = JSON.parse(readFileSync(lib.manifest, 'utf8'));
   writeFileSync(lib.manifest, JSON.stringify({ ...m, version: '3', file: { ...m.file, sha256: '0'.repeat(64) } }));
-  await page.evaluate(() => PKS.autoUpdate());
+  // as at a start, before the pack's details were read: the notice names the library, never the program's file of it
+  await page.evaluate(() => { PKS.info.clear(); return PKS.autoUpdate(); });
   await expect(page.locator('#toast')).toContainText('עדכון הספרייה לא הצליח');
   await expect(page.locator('#toast')).toContainText('פגום');
+  await expect(page.locator('#toast')).not.toContainText('.okpack');
   await page.evaluate(() => fxSetup());
   await expect(page.locator('#pkHave .pknote:not(.pkix)')).toContainText('העדכון האחרון לא הצליח');
   await expect(page.locator('#pkHave')).toContainText('גרסה 1');
