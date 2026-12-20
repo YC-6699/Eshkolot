@@ -146,7 +146,6 @@ fn updater(app: &tauri::AppHandle) -> Result<tauri_plugin_updater::Updater, Stri
 /// (Only checks: nothing is downloaded until the user asks for it.)
 #[tauri::command]
 async fn update_check(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    use tauri_plugin_updater::UpdaterExt;
     let current = app.package_info().version.to_string();
     let found = updater(&app)?.check().await.map_err(|e| e.to_string())?;
     Ok(match found {
@@ -159,7 +158,6 @@ async fn update_check(app: tauri::AppHandle) -> Result<serde_json::Value, String
 /// (the setting הגדרות ← עזרה ואודות ← עדכוני התוכנה). Answers the version that is ready, or null.
 #[tauri::command]
 async fn update_fetch(app: tauri::AppHandle, pending: tauri::State<'_, PendingUpdate>) -> Result<serde_json::Value, String> {
-    use tauri_plugin_updater::UpdaterExt;
     let Some(update) = updater(&app)?.check().await.map_err(|e| e.to_string())? else {
         return Ok(serde_json::Value::Null);
     };
@@ -185,7 +183,6 @@ fn update_drop(pending: tauri::State<'_, PendingUpdate>) {
 /// The reader window is told about the progress (window.__okUpdateProgress(done, total)).
 #[tauri::command]
 async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri_plugin_updater::UpdaterExt;
     // already downloaded in the background: install it at once
     let ready = app.try_state::<PendingUpdate>().and_then(|p| p.0.lock().unwrap().take());
     if let Some((update, bytes)) = ready {
