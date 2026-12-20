@@ -71,7 +71,7 @@ function bookExportItems(f, where){
     else { const p = $('#bPrint'); if (p) p.click(); else window.print(); }
   } });
   out.push({ id: 'text', icon: 'download', label: 'ייצוא לטקסט', run: () => openExportBook(f) });
-  // a book of a library that may not leave the program (אשכולות): printing only
+  // a book its pack marked as one that may not be exported (`export_block`): printing only
   return bookNoExport(f) ? out.filter(x => x.id === 'print') : out;
 }
 /** an item with an arrow: its sub-menu opens beside it on hover or click, toward the side that has room */
@@ -155,7 +155,7 @@ async function pdfExport(f){
 /** @param {Reader.Book} f */
 function openExportBook(f){
   if (!f) return;
-  if (bookNoExport(f)) { toast('את ספרי המאגר הזה אי אפשר לייצא, רק להדפיס', 4000); return; }
+  if (bookNoExport(f)) { toast('את הספר הזה אי אפשר לייצא, רק להדפיס', 4000); return; }
   const src = f.pack ? `מתוך ${esc(f.pack.name)}` : f.db ? 'מתוך מאגר אוצריא' : f.ext === 'pdf' ? 'הטקסט שבשכבת החיפוש של המסמך (OCR)' : '';
   const card = (id, icon, title, about, ext) => `<button class="excard" id="${id}">${ICON(icon)}<div><b>${title}</b><small>${about}</small></div><em>${ext}</em></button>`;
   const body = openPanel('ייצוא לטקסט', `<div class="exbk">
