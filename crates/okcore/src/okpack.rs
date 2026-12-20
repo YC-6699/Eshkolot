@@ -2121,9 +2121,27 @@ fn decompress_all(conn: &Connection, db: &str, id: i64, dict: &[u8]) -> Result<V
     Ok(out)
 }
 
+/// Whether the first part of every book reads with the pack's dictionary: an update must never leave a
+/// pack whose books cannot be opened (its fingerprint counts the books' hashes, not what is written).
+fn first_chunks_read(conn: &Connection, dict: &[u8]) -> Result<bool> {
+    let mut d = if dict.is_empty() { zstd::bulk::Decompressor::new()? } else { zstd::bulk::Decompressor::with_dictionary(dict)? };
+    let mut st = conn.prepare("SELECT data FROM main.chunk WHERE n = 0")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let blob = r.get_ref(0)?.as_blob()?;
+        let size = zstd::zstd_safe::get_frame_content_size(blob).ok().flatten().unwrap_or((blob.len() * 16) as u64).min(256 * 1024 * 1024) as usize;
+        if d.decompress(blob, size.max(16)).is_err() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Writes the update from `old` to `new`: the new catalog, the books whose text changed or that are new,
-/// and for every unchanged book only its work id (`keep`). The update is compressed with the old pack's
-/// dictionary. Returns (books in the update, books kept).
+/// and for every unchanged book only its work id (`keep`). The update is compressed with the NEW pack's
+/// dictionary and carries it, so the installed pack it makes has the very dictionary of the version
+/// published (each build trains its own: an update compressed with the old one left the next update,
+/// made against the published pack, unreadable — "Dictionary mismatch"). Returns (books in the update, books kept).
 pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
     let conn = plain_conn(new)?;
     conn.execute("ATTACH DATABASE ?1 AS o", params![uri(old)])?;
@@ -2132,9 +2150,8 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
     if om.get("id") != nm.get("id") {
         bail!("the two packs are not versions of the same pack ({:?} / {:?})", om.get("id"), nm.get("id"));
     }
-    let odict: Vec<u8> = conn.query_row("SELECT data FROM o.dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
     let ndict: Vec<u8> = conn.query_row("SELECT data FROM main.dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
-    let mut w = Writer::with_dict(out, meta_from(&nm), odict.clone())?;
+    let mut w = Writer::with_dict(out, meta_from(&nm), ndict.clone())?;
     // the whole tree, with the new pack's ids
     {
         let mut st = conn.prepare("SELECT id, parent, title, ord, description FROM main.category ORDER BY id")?;
@@ -2155,7 +2172,7 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
         v
     };
     let (mut changed, mut kept) = (0, 0);
-    let mut comp = if odict.is_empty() { zstd::bulk::Compressor::new(LEVEL)? } else { zstd::bulk::Compressor::with_dictionary(LEVEL, &odict)? };
+    let mut comp = if ndict.is_empty() { zstd::bulk::Compressor::new(LEVEL)? } else { zstd::bulk::Compressor::with_dictionary(LEVEL, &ndict)? };
     for b in books {
         // the text is the same; the catalog row (title, place, order) still comes from the update
         let same_text = old_hash.get(&b.1) == Some(&b.9);
@@ -2303,16 +2320,38 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
     if om.get("books_hash") != dm.get("delta_from_hash") {
         bail!("העדכון מתאים לגרסה אחרת של החבילה ({} ולא {})", dm.get("delta_from").cloned().unwrap_or_default(), om.get("version").cloned().unwrap_or_default());
     }
+    // The update's books are compressed with the dictionary it carries (none = without one): the new
+    // version's since `diff` writes so, the old version's in updates made before. The result keeps that
+    // one, and the books it keeps from the installed pack are compressed with it again when the
+    // installed pack has another (the published version it was made from had another).
+    let odict: Vec<u8> = conn.query_row("SELECT data FROM o.dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
+    let ddict: Vec<u8> = conn.query_row("SELECT data FROM d.dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
     conn.execute_batch(
         "BEGIN;
-         INSERT INTO dict SELECT * FROM o.dict;
+         INSERT INTO dict SELECT * FROM d.dict;
          INSERT INTO category SELECT * FROM d.category;
          INSERT INTO book SELECT * FROM d.book;
          INSERT INTO section SELECT * FROM d.section;
          INSERT INTO chunk SELECT * FROM d.chunk;
-         INSERT INTO section SELECT k.id, s.idx, s.level, s.ref FROM d.keep k JOIN o.book b ON b.work = k.work JOIN o.section s ON s.book = b.id;
-         INSERT INTO chunk SELECT k.id, c.n, c.first, c.data FROM d.keep k JOIN o.book b ON b.work = k.work JOIN o.chunk c ON c.book = b.id;
-         INSERT INTO link SELECT * FROM d.link;
+         INSERT INTO section SELECT k.id, s.idx, s.level, s.ref FROM d.keep k JOIN o.book b ON b.work = k.work JOIN o.section s ON s.book = b.id;",
+    )?;
+    if odict == ddict {
+        conn.execute_batch("INSERT INTO chunk SELECT k.id, c.n, c.first, c.data FROM d.keep k JOIN o.book b ON b.work = k.work JOIN o.chunk c ON c.book = b.id;")?;
+    } else {
+        let mut dec = if odict.is_empty() { zstd::bulk::Decompressor::new()? } else { zstd::bulk::Decompressor::with_dictionary(&odict)? };
+        let mut comp = if ddict.is_empty() { zstd::bulk::Compressor::new(LEVEL)? } else { zstd::bulk::Compressor::with_dictionary(LEVEL, &ddict)? };
+        let mut st = conn.prepare("SELECT k.id, c.n, c.first, c.data FROM d.keep k JOIN o.book b ON b.work = k.work JOIN o.chunk c ON c.book = b.id")?;
+        let mut ins = conn.prepare("INSERT INTO chunk (book, n, first, data) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let blob = r.get_ref(3)?.as_blob()?;
+            let size = zstd::zstd_safe::get_frame_content_size(blob).ok().flatten().unwrap_or((blob.len() * 16) as u64).min(256 * 1024 * 1024) as usize;
+            let text = dec.decompress(blob, size.max(16)).map_err(|e| anyhow!("ספר בחבילה המותקנת אינו נקרא ({e}); החבילה הקיימת לא שונתה."))?;
+            ins.execute(params![r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, comp.compress(&text)?])?;
+        }
+    }
+    conn.execute_batch(
+        "INSERT INTO link SELECT * FROM d.link;
          INSERT INTO placement SELECT * FROM d.placement;
          INSERT INTO pack SELECT key, value FROM d.pack WHERE key NOT IN ('delta_from', 'delta_from_hash', 'target_hash');
          COMMIT;",
@@ -2351,7 +2390,7 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
     let holes: i64 = file_holes + conn.query_row::<i64, _, _>("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
     let missing: i64 = conn.query_row("SELECT count(*) FROM d.keep k WHERE NOT EXISTS (SELECT 1 FROM o.book b WHERE b.work = k.work)", [], |r| r.get(0))?;
     let got = books_hash_of(&conn, "main")?;
-    if missing > 0 || holes > 0 || Some(&got) != dm.get("target_hash") {
+    if missing > 0 || holes > 0 || Some(&got) != dm.get("target_hash") || !first_chunks_read(&conn, &ddict)? {
         drop(conn);
         let _ = std::fs::remove_file(out);
         bail!("העדכון לא הושלם כראוי (טביעת האצבע אינה תואמת). החבילה הקיימת לא שונתה.");
@@ -3245,6 +3284,81 @@ mod tests {
         let out1 = dir.path().join("built1.okpack");
         apply_delta(&v2, &d1, &out1).unwrap();
         assert_eq!(version_info(&out1).unwrap().books_hash, version_info(&plain).unwrap().books_hash);
+    }
+
+    #[test]
+    fn updates_one_after_another_read_though_each_build_trains_its_own_dictionary() {
+        // each build trains a dictionary of its own: an update applied to an installed pack must leave it
+        // readable, and so must the next update, made against the published version (the eshkolot pack,
+        // Dec 2026: the second update in a row gave "Dictionary mismatch" on every changed book)
+        let dir = tempfile::tempdir().unwrap();
+        const SYL: [&str; 16] = ["בר", "את", "של", "ום", "מר", "כה", "לי", "דו", "חנ", "קט", "פס", "תו", "זי", "גל", "עמ", "יש"];
+        let words = |seed: u64| -> String {
+            let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let mut out = String::new();
+            for i in 0..900 {
+                x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                let a = (x >> 33) as usize;
+                out.push_str(SYL[(a + seed as usize) % 16]);
+                out.push_str(SYL[(a >> 4) % 16]);
+                out.push(if i % 12 == 11 { '\n' } else { ' ' });
+            }
+            out
+        };
+        // version v: books below `upto` are written anew with seed v
+        let mk = |name: &str, v: u64, upto: usize| -> std::path::PathBuf {
+            let path = dir.path().join(name);
+            let mut w = Writer::create(&path, PackMeta { id: "d".into(), name: "d".into(), version: v.to_string(), ..Default::default() }).unwrap();
+            for i in 0..80usize {
+                let seed = if i < upto { v } else { 0 } * 1000 + i as u64;
+                w.add(book(&format!("b{i}"), &format!("ספר {i}"), &["ספרים"], &format!("<h1>ספר {i}</h1>\n{}", words(seed)))).unwrap();
+            }
+            w.finish().unwrap();
+            path
+        };
+        let dict_of = |p: &std::path::Path| -> Vec<u8> { plain_conn(p).unwrap().query_row("SELECT data FROM dict WHERE id = 1", [], |r| r.get(0)).unwrap() };
+        let (v1, v2, v3) = (mk("v1.okpack", 1, 0), mk("v2.okpack", 2, 30), mk("v3.okpack", 3, 50));
+        assert!(dict_of(&v1) != dict_of(&v2) && dict_of(&v2) != dict_of(&v3), "the builds must have dictionaries of their own");
+        let (d12, d23) = (dir.path().join("d12.okdelta"), dir.path().join("d23.okdelta"));
+        assert_eq!(diff(&v1, &v2, &d12).unwrap(), (30, 50));
+        assert_eq!(diff(&v2, &v3, &d23).unwrap(), (50, 30));
+        let (a2, a3) = (dir.path().join("a2.okpack"), dir.path().join("a3.okpack"));
+        apply_delta(&v1, &d12, &a2).unwrap();
+        assert_eq!(dict_of(&a2), dict_of(&v2), "the installed pack gets the published version's dictionary");
+        apply_delta(&a2, &d23, &a3).unwrap();
+        let (s3, p3) = (a3.to_string_lossy().to_string(), v3.to_string_lossy().to_string());
+        for i in 0..80 {
+            let w = format!("b{i}");
+            assert_eq!(book_text(&s3, w_id_of(&s3, &w)).unwrap(), book_text(&p3, w_id_of(&p3, &w)).unwrap(), "{w}");
+        }
+        assert!(verify(&s3).unwrap().1.is_empty());
+        // an update made before (compressed with the old version's dictionary, and carrying it) still applies:
+        // the books kept from the installed pack are compressed again with the update's dictionary
+        let old_style = dir.path().join("old.okdelta");
+        std::fs::copy(&d23, &old_style).unwrap();
+        {
+            let c = Connection::open(&old_style).unwrap();
+            let (d2, d3) = (dict_of(&v2), dict_of(&v3));
+            let mut dec = zstd::bulk::Decompressor::with_dictionary(&d3).unwrap();
+            let mut comp = zstd::bulk::Compressor::with_dictionary(LEVEL, &d2).unwrap();
+            let rows: Vec<(i64, i64, Vec<u8>)> = c.prepare("SELECT book, n, data FROM chunk").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(|r| r.unwrap()).collect();
+            for (b, n, data) in rows {
+                let t = dec.decompress(&data, 1 << 24).unwrap();
+                c.execute("UPDATE chunk SET data = ?1 WHERE book = ?2 AND n = ?3", params![comp.compress(&t).unwrap(), b, n]).unwrap();
+            }
+            c.execute("UPDATE dict SET data = ?1 WHERE id = 1", params![d2]).unwrap();
+        }
+        let a3b = dir.path().join("a3b.okpack");
+        apply_delta(&v2, &old_style, &a3b).unwrap();
+        let s3b = a3b.to_string_lossy().to_string();
+        assert_eq!(book_text(&s3b, w_id_of(&s3b, "b70")).unwrap(), book_text(&p3, w_id_of(&p3, "b70")).unwrap());
+        // an installed pack whose books do not read with its dictionary is never "updated": the update fails,
+        // and the program downloads the whole version instead
+        let broken = dir.path().join("broken.okpack");
+        std::fs::copy(&a2, &broken).unwrap();
+        Connection::open(&broken).unwrap().execute("UPDATE dict SET data = ?1 WHERE id = 1", params![dict_of(&v1)]).unwrap();
+        forget(&broken);
+        assert!(apply_delta(&broken, &d23, &dir.path().join("never.okpack")).is_err());
     }
 
     #[test]
