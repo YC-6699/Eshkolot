@@ -17,12 +17,8 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
   icon('bFwd', 'next', 'קדימה (Alt+←)');
   icon('bSearch', 'search', 'חיפוש בכל הספרייה (Ctrl+Shift+F)');
   icon('bHelp', 'help', 'קיצורי מקלדת ועזרה');
-  icon('bQuick', 'command', 'פתיחה מהירה (Ctrl+K)');
-  icon('bFileSearch', 'folderSearch', 'חיפוש מלא בכל קובצי Word ו־PDF שבתיקיות');
   $('#bFwd').after(tabs);
   $('#refbox').placeholder = 'מעבר למקום או לספר…';
-  // the quick-open button sits beside the search button
-  const q = $('#bQuick'); if (q) { q.style.removeProperty('display'); q.classList.add('keep'); $('#bSearch').after(q); }
   const lc = $('#libCats'); if (lc) { lc.innerHTML = ICON('settings'); lc.title = 'ניהול מאגרים'; }
 
   if (!T) return;
@@ -42,8 +38,6 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
   window.addEventListener('resize', () => { clearTimeout(sync.t); sync.t = setTimeout(sync, 120); });
   sync();
 })();
-// #bQuick is hidden by the earlier clean look; it is shown again here
-{ const st = document.createElement('style'); st.textContent = '#top #bQuick.keep{display:inline-flex!important}'; document.head.appendChild(st); }
 
 
 // the design styles come last, after every style the other parts added

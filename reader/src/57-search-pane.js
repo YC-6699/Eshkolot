@@ -133,5 +133,3 @@ $('#srchPane') && $('#srchPane').addEventListener('click', ev => {
 }, true);
 // a panel left open on the search shows it after a restart
 if (S.side === 'search') setTimeout(() => { try { srchPaneShow(); } catch(e) {} }, 0);
-// the files window is gone: its old buttons open the panel on files
-function deskSearchWindow(){ S.srchMode = 'files'; S.side = 'search'; save(); frameApply(); srchPaneShow(); }

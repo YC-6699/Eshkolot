@@ -60,6 +60,7 @@ function makePacks(base) {
     'מוסר/כל בו.txt': '<h1>כל בו</h1>\n<h2>סימן א</h2>\nנוסח המהדורה הראשונה, ובו המילה אגסית\n',
     'מוסר/כלבו.txt': '<h1>כלבו</h1>\n<h2>סימן א</h2>\nנוסח המהדורה השנייה, ובו המילה שזיפית\n',
     'מוסר/ספר אחר.txt': '<h1>ספר אחר</h1>\nספר אחר\n',
+    'מוסר/מפרשים/פירוש על ספר אחר.txt': '<h1>פירוש על ספר אחר</h1>\nפירוש\n',
     'מוסר/תרגום/תרגום אונקלוס על בראשית.txt': '<h1>תרגום אונקלוס על בראשית</h1>\nבקדמין\n',
     'מוסר/תרגום/תרגום אונקלוס על שמות.txt': '<h1>תרגום אונקלוס על שמות</h1>\nואלין\n',
     'מוסר/תרגום/הקדמה.txt': '<h1>הקדמה</h1>\nהקדמה\n',
@@ -69,7 +70,7 @@ function makePacks(base) {
   execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'order', editionsPack, edRules], { cwd: repo, stdio: 'inherit' });
   // a private pool that marks its own copy of the editions pack's (unmarked) "ספר אחר" as an edition of it
   const edPrivPack = join(base, 'מהדורות-פרטי.okpack');
-  const edPriv = src('editions-private', { 'מוסר/ספר אחר.txt': '<h1>ספר אחר</h1>\nנוסח המאגר הפרטי, ובו המילה תאנית\n' }, []);
+  const edPriv = src('editions-private', { 'מוסר/ספר אחר.txt': '<h1>ספר אחר</h1>\nנוסח המאגר הפרטי, ובו המילה תאנית\n', 'מוסר/מפרשים/ביאור על ספר אחר.txt': '<h1>ביאור על ספר אחר</h1>\nביאור\n' }, []);
   execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'build-otzaria', join(edPriv, 'books'), edPrivPack, '--metadata', join(edPriv, 'metadata.json'), '--prefix', 'mine2', '--id', 'eds-private', '--name', 'מאגר פרטי', '--priority', '50', '--kind', 'private'], { cwd: repo, stdio: 'inherit' });
   const edPrivRules = join(base, 'order-editions-private.json');
   writeFileSync(edPrivRules, JSON.stringify({ cats: [], books: [{ work: 'mine2:מוסר/ספר אחר', edition: 'נוסח פרטי' }] }));

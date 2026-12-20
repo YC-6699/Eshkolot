@@ -79,7 +79,7 @@ const luSetFiles = s => { const seen = new Set(), out = []; for (const it of s.i
 const luItemLabel = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? c : (sb || 'שונות'); } const f = luFileByPath(it); return f ? f.title : it.split('/').pop(); };
 const luItemWhere = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? '' : c; } const segs = it.split('/'); if (segs[0] === PACKS.root) segs.shift(); segs.pop(); return segs.join(' › '); };
 /** The user's own מאגרים, for the place where the books to search are chosen. */
-const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.name, searchOnly: false, items: (s.items || []).slice(), files: () => luSetFiles(s) })) };
+const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.name, items: (s.items || []).slice(), files: () => luSetFiles(s) })) };
 /* the pools shown in the library (the user's choice, also from the button in the library panel): each installed pack,
    the books of the user's own computer ('own'), and each personal מאגר ('set:<id>'). S.libShow.off = [ids not shown].
    A book of a pool not shown is not in the list, the tree, the filter or the expanded library, and is not searched

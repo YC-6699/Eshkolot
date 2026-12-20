@@ -99,7 +99,7 @@ function openCatPicker(){
     <div class="pktree" id="pkTree" role="tree"></div>
     <div class="pksets">
       <div class="pkh">המאגרים שלך<span class="grow"></span><a href="#" id="pkMng">ניהול מאגרים</a></div>
-      ${sets.length ? sets.map(s => `<label class="pkrow pkset"><input type="checkbox" data-set="${esc(s.id)}" ${setsOn.has(s.id) ? 'checked' : ''}> ${esc(s.name)}${s.searchOnly ? ' <span class="pktag">לחיפוש בלבד</span>' : ''} <small>(${pickSetPaths(s).length.toLocaleString()})</small></label>`).join('')
+      ${sets.length ? sets.map(s => `<label class="pkrow pkset"><input type="checkbox" data-set="${esc(s.id)}" ${setsOn.has(s.id) ? 'checked' : ''}> ${esc(s.name)} <small>(${pickSetPaths(s).length.toLocaleString()})</small></label>`).join('')
         : '<div class="pkempty">עוד לא יצרתם מאגרים משלכם. אפשר ליצור אותם בהגדרות ← ספרייה ← מאגרים, וגם מאגרים לחיפוש בלבד.</div>'}
     </div>
     <div class="row pkbtns"><button class="pbtn pri" id="pkOk">אישור</button><button class="pbtn" id="pkCancel">ביטול</button></div>

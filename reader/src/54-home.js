@@ -33,30 +33,40 @@ function homeSearch(text){
 /* the home page's two searches in one box (S.homeQ): 'b' = a book by its name or author — the engine finds and
    ranks them (qk_index / qk_find, library.rs; the books read last first) —, 't' = the words inside the books
    (homeSearch: the side panel's search) */
-const HMQ = { scan: null, list: [], at: 0, n: 0, seq: 0 };
-async function hmqIndex(){
-  if (HMQ.scan === LIB.files) return;
+const HMQ = { scan: null, made: null, wait: null, list: [], at: 0, n: 0, seq: 0 };
+/* the engine's list of names is made once for a list of books — asked for when the box gets the focus, so it is there
+   by the first letter (a library of 40,000 books is a second of work), and never twice at once: letters typed fast
+   all wait for the one request —, and anew after a scan */
+function hmqIndex(){
+  const files = LIB.files;
+  if (HMQ.scan === files && HMQ.made) return HMQ.made;
   /** @type {Engine.QkIndexArgs['books']} */
   const rows = [];
-  LIB.files.forEach((f, i) => { if (f.supported) rows.push([i, f.title || '', f.name || '', (f.dirs || []).join(' '), authorOf(f) || '', !f.pack]); });
-  await DESK.call('qk_index', { books: rows });
-  HMQ.scan = LIB.files;
+  files.forEach((f, i) => { if (f.supported) rows.push([i, f.title || '', f.name || '', (f.dirs || []).join(' '), authorOf(f) || '', !f.pack]); });
+  HMQ.scan = files;
+  return HMQ.made = DESK.call('qk_index', { books: rows }).catch(e => { if (HMQ.scan === files) HMQ.scan = null; throw e; });
 }
 async function hmqFind(q){
   const seq = ++HMQ.seq;
   q = q.trim();
   let list = [];
-  if (q && DESK) {
+  if (q) {
     try {
-      await hmqIndex();
-      const recent = {}, at = new Map(LIB.files.map((f, i) => [f, i])); let n = 0;
-      for (const h of S.history || []) {
-        const i = at.get(h.params && LIB.byPath.get(h.params.p));
-        if (i != null && !(i in recent)) recent[i] = n++;
-        if (n >= 12) break;
+      // the engine answers with the books' numbers in the list it was given: after a scan in the meantime, once more
+      for (let turn = 0; turn < 2; turn++) {
+        await hmqIndex();
+        /** @type {{[id: string]: number}} */
+        const recent = {}; let n = 0;
+        for (const h of S.history || []) {
+          const f = h.params && LIB.byPath.get(h.params.p);
+          if (f && !(f.id in recent)) recent[f.id] = n++;
+          if (n >= 12) break;
+        }
+        const files = LIB.files, ids = await DESK.call('qk_find', { q, max: 40, recent });
+        if (HMQ.scan !== files || files !== LIB.files) continue;
+        list = ids.map(i => files[i]).filter(f => f && libShown(f) && !edHidden(f));
+        break;
       }
-      const ids = await DESK.call('qk_find', { q, max: 40, recent });
-      list = ids.map(i => LIB.files[i]).filter(f => f && libShown(f) && !edHidden(f));
     } catch(e) { console.warn('qk_find', e); }
   }
   if (seq !== HMQ.seq) return;
@@ -87,12 +97,12 @@ function hmqMode(m){
   $$('.hm2kind [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   const i = $('#hmQi'); i.placeholder = hmqPh(); i.setAttribute('aria-label', hmqPh());
   $('.hm2go').textContent = m === 't' ? 'חיפוש' : 'פתיחה';
-  i.focus(); m === 't' ? hmqDraw('') : hmqFind(i.value);
+  i.focus(); if (m === 't') hmqDraw(''); else HMQ.wait = hmqFind(i.value);
 }
 function hmqWire(){
   const i = $('#hmQi'), ul = $('#hmQl');
   $$('.hm2kind [data-m]').forEach(b => b.onclick = () => hmqMode(b.dataset.m));
-  i.oninput = () => { if (S.homeQ !== 't') hmqFind(i.value); };
+  i.oninput = () => { if (S.homeQ !== 't') HMQ.wait = hmqFind(i.value); };
   i.onkeydown = ev => {
     if (S.homeQ === 't' || ul.hidden) return;
     const n = HMQ.n + 1;
@@ -100,13 +110,19 @@ function hmqWire(){
     else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); hmqDraw(''); }
   };
   i.onblur = () => hmqDraw('');
-  i.onfocus = () => { if (S.homeQ !== 't' && i.value.trim()) hmqFind(i.value); };
+  i.onfocus = () => {
+    if (S.homeQ === 't' || !LIB.ready) return;
+    if (i.value.trim()) HMQ.wait = hmqFind(i.value); else hmqIndex().catch(() => {});
+  };
   ul.onmousedown = ev => ev.preventDefault();   // the box keeps the focus while a row is clicked
   ul.onclick = ev => { const li = ev.target.closest('li[data-i]'); if (li) hmqPick(+li.dataset.i, ev); };
-  $('#hmQ').onsubmit = ev => {
+  $('#hmQ').onsubmit = async ev => {
     ev.preventDefault();
-    if (S.homeQ === 't') homeSearch(i.value);
-    else if (i.value.trim()) hmqPick(HMQ.list.length ? HMQ.at : HMQ.n, ev);
+    if (S.homeQ === 't') { homeSearch(i.value); return; }
+    const q = i.value.trim(); if (!q) return;
+    // Enter right after the last letter: the book of what is written now, not of the list of the letters before
+    await HMQ.wait;
+    if (i.isConnected && i.value.trim() === q) hmqPick(HMQ.list.length ? HMQ.at : HMQ.n, ev);
   };
   $('#hmBrowse').onclick = () => go({ libx: 1 });
 }

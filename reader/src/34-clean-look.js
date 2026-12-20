@@ -15,7 +15,7 @@ if (S.chzVerse == null) S.chzVerse = false;
   st.textContent = `
 #top{flex-wrap:nowrap;gap:6px}
 #top #refbox{flex:1;min-width:180px}
-#bAdd,#bQuick,#bFileSearch,#bBm,#bView,#bLinks,#bLibSet,#bZoomOut,#bZoomIn,#bSite,#bNb,#bTools,#bGuide{display:none!important}
+#bAdd,#bBm,#bView,#bLinks,#bLibSet,#bZoomOut,#bZoomIn,#bSite,#bNb,#bTools,#bGuide{display:none!important}
 #bLib{font-size:0}#bLib::before{content:'';font-size:15px}
 /* central windows instead of the side panel */
 #panel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(900px,94vw);max-height:86vh;z-index:900;border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.35);overflow:hidden}

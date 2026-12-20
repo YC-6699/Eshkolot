@@ -46,6 +46,7 @@ impl Packed {
 }
 
 /// one book (or file) of a scan, as the next steps need it
+#[derive(Clone)]
 pub struct Entry {
     /// the place in the library: "root/folder/name.ext"
     pub path: String,
@@ -57,6 +58,11 @@ pub struct Entry {
     /// says so (okorder's book rule `base`; else empty): `lib_links` then ties it to that very book
     pub work: String,
     pub base: String,
+    /// the id of the pack it comes from (empty for a book of the user's folders): a commentary of a pack goes to
+    /// the book of its own pack, where two packs have a book of one name (`lib_links`)
+    pub pack: String,
+    /// one of several editions of a title, marked so by the library's order (okorder's `edition`): Some(first)
+    pub edition: Option<bool>,
 }
 
 struct Scans {
@@ -85,6 +91,9 @@ fn keep(entries: Vec<Entry>) -> u64 {
     for e in &entries {
         e.path.hash(&mut h);
         e.title.hash(&mut h);
+        // lib_links reads them too: a pool that marks its copies anew gives another answer
+        e.pack.hash(&mut h);
+        e.edition.hash(&mut h);
     }
     let hash = h.finish();
     let mut s = scans().lock();
@@ -255,7 +264,7 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
                     need.push((rows.len(), disk, key));
                 }
             }
-            entries.push(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string(), aliases: vec![], work: String::new(), base: String::new() });
+            entries.push(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None });
             rows.push(json!([rel, size, mtime, cloud as u8, title]));
         }
     }
@@ -278,7 +287,7 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
 /// a pack root's books, kept while the packs are unchanged: compact rows for the window, and the entries
 struct PackRoot {
     rows: Packed,
-    entries: Vec<(String, String, Vec<String>, String, String)>,
+    entries: Vec<Entry>,
     packs: Value,
     cats: Value,
     errors: Value,
@@ -354,13 +363,22 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>
     }
     // the entries are kept and the rows are not: made in a pass of their own they lie together in the memory,
     // not between the rows (where each would be left alone in the middle of freed memory)
-    let entries: Vec<(String, String, Vec<String>, String, String)> = rows
+    let entries: Vec<Entry> = rows
         .iter()
         .zip(&of)
         .map(|(row, b)| {
             let aliases: Vec<String> = b["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
             let s = |k: &str| b[k].as_str().unwrap_or("").to_string();
-            (row[0].as_str().unwrap_or("").to_string(), row[1].as_str().unwrap_or("").to_string(), aliases, s("work"), s("base"))
+            let edition = b.get("edition").map(|e| e["first"].as_bool().unwrap_or(false));
+            Entry {
+                path: row[0].as_str().unwrap_or("").to_string(),
+                title: row[1].as_str().unwrap_or("").to_string(),
+                aliases,
+                work: s("work"),
+                base: s("base"),
+                pack: b["pack"].as_u64().and_then(|n| cat["packs"][n as usize]["meta"]["id"].as_str()).unwrap_or("").to_string(),
+                edition,
+            }
         })
         .collect();
     let rows = Value::Array(rows);
@@ -372,7 +390,7 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>
 fn scan_packs(root: &str, paths: Vec<String>, exact: bool, entries: &mut Vec<Entry>) -> Result<Value> {
     let (pr, rows) = pack_root(root, &paths, exact)?;
     let g0 = entries.len();
-    entries.extend(pr.entries.iter().map(|(path, title, aliases, work, base)| Entry { path: path.clone(), title: title.clone(), aliases: aliases.clone(), work: work.clone(), base: base.clone() }));
+    entries.extend(pr.entries.iter().cloned());
     Ok(json!({ "g0": g0, "rows": rows, "packs": pr.packs, "cats": pr.cats, "errors": pr.errors }))
 }
 
@@ -439,7 +457,18 @@ fn links_files(sc: &[Entry], gs: &[u64], ids: &[i64]) -> Vec<FileIn> {
     let sel: Vec<(&Entry, i64)> = gs.iter().zip(ids).filter_map(|(g, id)| Some((sc.get(*g as usize)?, *id))).collect();
     // a book whose base the library's order names (okorder `base`) gets that book's id, when it is in the list
     let by_work: HashMap<&str, i64> = if sel.iter().any(|(e, _)| !e.base.is_empty()) { sel.iter().filter(|(e, _)| !e.work.is_empty()).map(|(e, id)| (e.work.as_str(), *id)).collect() } else { HashMap::new() };
-    sel.iter().map(|(e, id)| FileIn { id: *id, path: e.path.clone(), name: None, title: e.title.clone(), aliases: e.aliases.clone(), base: by_work.get(e.base.as_str()).filter(|_| !e.base.is_empty()).copied() }).collect()
+    sel.iter()
+        .map(|(e, id)| FileIn {
+            id: *id,
+            path: e.path.clone(),
+            name: None,
+            title: e.title.clone(),
+            aliases: e.aliases.clone(),
+            base: by_work.get(e.base.as_str()).filter(|_| !e.base.is_empty()).copied(),
+            pool: Some(e.pack.clone()).filter(|p| !p.is_empty()),
+            edition: e.edition,
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -539,8 +568,8 @@ mod tests {
     fn a_scan_of_an_unchanged_library_shares_the_books_of_the_one_before() {
         let list = |last: &str| {
             vec![
-                Entry { path: "שורש/א.txt".into(), title: "א".into(), aliases: vec![], work: String::new(), base: String::new() },
-                Entry { path: format!("שורש/{last}.txt"), title: last.into(), aliases: vec!["שם ישן".into()], work: String::new(), base: String::new() },
+                Entry { path: "שורש/א.txt".into(), title: "א".into(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None },
+                Entry { path: format!("שורש/{last}.txt"), title: last.into(), aliases: vec!["שם ישן".into()], work: String::new(), base: String::new(), pack: String::new(), edition: None },
             ]
         };
         let (a, b, c) = (keep(list("ב")), keep(list("ב")), keep(list("ג")));

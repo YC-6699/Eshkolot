@@ -594,7 +594,6 @@ body #panel #panelbody.pkbody{display:flex;flex-direction:column;overflow:hidden
 .pkh{display:flex;align-items:center;font-weight:700;font-size:14px;margin-bottom:4px}
 .pkh .grow{flex:1}
 .pkh a{font-weight:400;font-size:13px;color:var(--accent,#b3854b)}
-.pktag{font-size:11px;padding:1px 7px;border-radius:9px;background:var(--box);color:var(--muted);border:1px solid var(--line)}
 .pkempty{color:var(--muted);font-size:13px;padding:6px}
 .pkbtns{margin-top:2px}
 .pk .grow{flex:1}

@@ -210,14 +210,14 @@ test('מאגרים: the user orders and hides categories at every level, and mak
   await page.locator('#luQ').fill('תורה');
   await page.locator('.luhit', { hasText: 'תורה' }).first().click();
   await expect(page.locator('.lufind ~ .ctxed .ctxe')).toHaveCount(2);
-  const sets = () => page.evaluate(() => LIBSETS.list().map(s => [s.name, s.searchOnly, s.files().map(f => f.title).sort()]));
-  expect(await sets()).toEqual([['לימוד הבוקר', false, ['בראשית', 'שמות', 'תהלים']]]);
+  const sets = () => page.evaluate(() => LIBSETS.list().map(s => [s.name, s.files().map(f => f.title).sort()]));
+  expect(await sets()).toEqual([['לימוד הבוקר', ['בראשית', 'שמות', 'תהלים']]]);
   // a normal one is a section of the library list and of the tree
   expect(await page.evaluate(() => libKids(null).dirs.map(d => d.label))).toContain('לימוד הבוקר');
   await expect(page.locator('#tree > .tn.dir.cat', { hasText: 'לימוד הבוקר' })).toHaveCount(1);
   // not shown: not in the library at all, still offered for the search
   await page.locator('.setrow', { hasText: 'מוצג בספרייה' }).locator('.setsw').click();
-  expect(await sets()).toEqual([['לימוד הבוקר', false, ['בראשית', 'שמות', 'תהלים']]]);
+  expect(await sets()).toEqual([['לימוד הבוקר', ['בראשית', 'שמות', 'תהלים']]]);
   expect(await page.evaluate(() => libKids(null).dirs.map(d => d.label))).not.toContain('לימוד הבוקר');
   await expect(page.locator('#tree > .tn.dir.cat', { hasText: 'לימוד הבוקר' })).toHaveCount(0);
   expect(await page.evaluate(() => LIBPOOLS.list().map(p => [p.name, p.on]))).toEqual([['חבילה מקוננת', true], ['לימוד הבוקר', false]]);
@@ -333,6 +333,10 @@ test('a private pool that marks its copy of an open book as an edition joins tha
   await openPacks(page, [lib.editionsPack, lib.edPrivPack]);
   const shown = () => page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר' && !edHidden(f)).map(f => f.pack.name));
   expect(await shown()).toEqual(['חבילת מהדורות']);
+  // each pack's commentary goes to its own pack's edition (the owner's rule): the open pack's to the open book,
+  // which is the main one whichever the scan lists first, and the private pool's to the pool's edition
+  expect(await page.evaluate(() => ['פירוש על ספר אחר', 'ביאור על ספר אחר'].map(t => { const c = LIB.files.find(f => f.title === t); return c && c.target != null ? LIB.files[c.target].pack.name : null; }))).toEqual(['חבילת מהדורות', 'מאגר פרטי']);
+  expect(await page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר').map(f => [f.pack.name, f.role || null]).sort())).toEqual([['חבילת מהדורות', null], ['מאגר פרטי', 'version']].sort());
   const path = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר אחר' && !edHidden(f)).path);
   await page.goto(READER + '#p=' + encodeURIComponent(path));
   await expect(page.locator('#crEd')).toHaveText('חבילת מהדורות');

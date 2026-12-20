@@ -209,8 +209,6 @@ async function deskSearchRoot(path, on){
   } catch(e) { console.warn('search root', e); }
 }
 (function(){
-  const b = document.createElement('button'); b.className = 'tb'; b.id = 'bFileSearch'; b.title = 'חיפוש מלא בכל קובצי Word ו־PDF שבתיקיות'; b.textContent = 'חיפוש בקבצים';
-  b.onclick = () => deskSearchWindow(); const s = $('#bSearch'); if (s) s.parentNode.insertBefore(b, s.nextSibling);
   // every file in the folder tree opens: books in the reader, the rest with their own program
   $('#tree').addEventListener('click', e => {
     const fl = e.target.closest('[data-file]'); if (!fl) return;
@@ -307,7 +305,6 @@ async function otzRefresh(){
   await otzBuildFromFiles({ deskDir: p }); openOtzPanel();
 }
 async function otzBuildFromFiles(list){
-  if ($('#otzStat')) $('#otzStat').textContent = 'קורא את קישורי אוצריא…';
   let r; try { r = await otzSummary(list.deskDir); } catch(e) { toast('קריאת קישורי אוצריא נכשלה: ' + (e.message || e), 6000); return false; }
   if (!r.files) { toast('לא נמצאו קובצי ‎_links.json בתיקייה שנבחרה'); return false; }
   otzApply();
