@@ -3,31 +3,31 @@
   "id": "extra",
   "name": "ספרים שאינם באוצריא",
   "kind": "extra",
-  "version": "2026.12.16.1311",
-  "books_hash": "2280ca33f6d5bdbf",
+  "version": "2026.12.20.0654",
+  "books_hash": "522d990f9b6ef3b4",
   "file": {
     "name": "extra.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.16.1311/extra.okpack",
-    "size": 1086029824,
-    "sha256": "5a4df40f40911a792c72669f9b20c4f81a8a12e0f3761a93dbf64b101f64a712"
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.20.0654/extra.okpack",
+    "size": 1085997056,
+    "sha256": "41b180403d28d63663ae8d3ef2ec796d14b7b22169654d0a339c834d23a47af3"
   },
   "deltas": [
     {
-      "name": "extra-from-9b30441a1c28.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.16.1311/extra-from-9b30441a1c28.okdelta",
-      "size": 7684096,
-      "sha256": "234d84788447a2b4fc33e63a77eec85db74531213f8a4f83118e2c6531514aa0",
-      "from": "2026.12.16.1219",
-      "from_hash": "9b30441a1c2837af"
+      "name": "extra-from-2280ca33f6d5.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.20.0654/extra-from-2280ca33f6d5.okdelta",
+      "size": 2514944,
+      "sha256": "45686753c9dfc144c8e366365f9c2fc510f9b4005c561de4b86484e0d3b2eabb",
+      "from": "2026.12.16.1311",
+      "from_hash": "2280ca33f6d5bdbf"
     }
   ],
   "index": {
     "name": "extra.okindex",
-    "size": 506799370,
-    "sha256": "553702573f71ae7d99323908918078a081aa1ba0114165aec52c6860017d0b79",
+    "size": 507180630,
+    "sha256": "926f00a940a0c6746ec30259ad7c27109779c2b3dc38ab64bc235efea8b404b6",
     "corpus_version": 4,
-    "books_hash": "2280ca33f6d5bdbf",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.16.1311/extra.okindex"
+    "books_hash": "522d990f9b6ef3b4",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.20.0654/extra.okindex"
   },
-  "source_version": "e60df1d0d876+order-649092d6+fixes-e4dd2f54"
+  "source_version": "2f3ee242a15a+order-649092d6+fixes-e4dd2f54"
 }
