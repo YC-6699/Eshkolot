@@ -27,7 +27,8 @@ const INSTALL = [
   'מי שהתוכנה כבר מותקנת אצלו מקבל הודעה בתוך התוכנה ומתעדכן בלחיצה.',
 ];
 
-const verKey = v => v.split('.').map(Number);
+// 0.X.Y stands where X.Y.0 would (the beta numbering after 5.12.0): 0.5.13 is later than 5.12.0
+const verKey = v => { const n = v.split('.').map(Number); return n[0] === 0 ? n.slice(1).concat(0) : n; };
 const cmpVer = (a, b) => { const x = verKey(a), y = verKey(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i]; return 0; };
 const load = () => (existsSync(JSON_PATH) ? JSON.parse(readFileSync(JSON_PATH, 'utf8')) : []);
 const save = list => writeFileSync(JSON_PATH, JSON.stringify(list, null, 2) + '\n');

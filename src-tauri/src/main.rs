@@ -119,13 +119,36 @@ async fn print_now(window: tauri::WebviewWindow, opts: serde_json::Value) -> Res
     }
 }
 
+/// The versions' order (the owner's decision, Dec 2026): after 5.12.0 the program is numbered 0.5.13, 0.5.14 …
+/// (a beta), so 0.X.Y stands where X.Y.0 would: 0.5.13 is later than 5.12.0, and 0.6.0 than 0.5.20.
+/// The updater's own rule (a higher number) would never take 0.5.13 over 5.12.0.
+fn version_key(major: u64, minor: u64, patch: u64) -> (u64, u64, u64) {
+    if major == 0 {
+        (minor, patch, 0)
+    } else {
+        (major, minor, patch)
+    }
+}
+
+/// The updater, with the versions' order above.
+fn updater(app: &tauri::AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    app.updater_builder()
+        .version_comparator(|cur, rel| {
+            let v = &rel.version;
+            version_key(v.major, v.minor, v.patch) > version_key(cur.major, cur.minor, cur.patch)
+        })
+        .build()
+        .map_err(|e| e.to_string())
+}
+
 /// The version that is running, and whether a newer one was published.
 /// (Only checks: nothing is downloaded until the user asks for it.)
 #[tauri::command]
 async fn update_check(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     use tauri_plugin_updater::UpdaterExt;
     let current = app.package_info().version.to_string();
-    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+    let found = updater(&app)?.check().await.map_err(|e| e.to_string())?;
     Ok(match found {
         Some(u) => serde_json::json!({ "current": current, "version": u.version, "notes": u.body, "date": u.date.map(|d| d.to_string()) }),
         None => serde_json::json!({ "current": current, "version": null }),
@@ -137,7 +160,7 @@ async fn update_check(app: tauri::AppHandle) -> Result<serde_json::Value, String
 #[tauri::command]
 async fn update_fetch(app: tauri::AppHandle, pending: tauri::State<'_, PendingUpdate>) -> Result<serde_json::Value, String> {
     use tauri_plugin_updater::UpdaterExt;
-    let Some(update) = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())? else {
+    let Some(update) = updater(&app)?.check().await.map_err(|e| e.to_string())? else {
         return Ok(serde_json::Value::Null);
     };
     if let Some((u, _)) = pending.0.lock().unwrap().as_ref() {
@@ -172,7 +195,7 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
         update.install(bytes).map_err(|e| e.to_string())?;
         app.restart();
     }
-    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?.ok_or("אין גרסה חדשה")?;
+    let update = updater(&app)?.check().await.map_err(|e| e.to_string())?.ok_or("אין גרסה חדשה")?;
     let mut done: u64 = 0;
     let a = app.clone();
     let b = app.clone();
