@@ -30,6 +30,10 @@
 @font-face{font-family:"Keter YG";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/KeterYG-Medium.ttf) format("truetype")}
 @font-face{font-family:"Keter YG";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/KeterYG-Bold.ttf) format("truetype")}
 @font-face{font-family:"Keter YG Bold";font-style:normal;font-weight:400 700;font-display:swap;src:url(fonts/KeterYG-Bold.ttf) format("truetype")}
+/* the Tanakh of the eshkolot pack: Keter YG with square marks of sheva na (ss01, span.sn) and dagesh chazak (ss02, span.dh), turned on by body.sds; see fonts/LICENSE-EshkolotTanakh.txt */
+@font-face{font-family:"Eshkolot Tanakh";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/EshkolotTanakh-Medium.ttf) format("truetype")}
+@font-face{font-family:"Eshkolot Tanakh";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/EshkolotTanakh-Bold.ttf) format("truetype")}
+body.sds span.sn{font-feature-settings:"ss01"}body.sds span.dh{font-feature-settings:"ss02"}body.sds span.sn.dh{font-feature-settings:"ss01","ss02"}
 
 :root{
   --bg:#f6f1e6; --paper:#fffdf8; --ink:#2a2119; --muted:#7a6c5c; --line:#e3d8c4;
