@@ -513,9 +513,10 @@ test('תצוגת הספרים: a size for each book apart, punctuation hidden, h
   // punctuation leaves the text shown, not the book: a reference keeps its comma, and so does a heading
   const shown = h => page.evaluate(h => render(h, { links: false }), h);
   const line = '(א) אמר רבי, מאי טעמא דכתיב: (שם) ויאמר למה? כך!';
-  expect(await shown(line)).toBe(line);
+  // (the verse number at the start is marked, span.vnt, so the Bible of אשכולות may draw it smaller)
+  expect(await shown(line)).toBe(line.replace('(א)', '<span class="vnt">(א)</span>'));
   await page.evaluate(() => { S.punct = false; });
-  expect(await shown(line)).toBe('(א) אמר רבי מאי טעמא דכתיב (שם) ויאמר למה כך');
+  expect(await shown(line)).toBe('<span class="vnt">(א)</span> אמר רבי מאי טעמא דכתיב (שם) ויאמר למה כך');
   expect(await shown('<a>בראשית א, ג</a> וגו\'.')).toBe('<a>בראשית א, ג</a> וגו\'');
   expect(await shown('<h2>פרק א. ראשון</h2>')).toBe('<h2>פרק א. ראשון</h2>');
   await page.evaluate(() => { S.punct = true; });
