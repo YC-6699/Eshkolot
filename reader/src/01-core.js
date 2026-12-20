@@ -373,7 +373,11 @@ function linkifyText(node){
   }
   if (frag) { frag.appendChild(document.createTextNode(s.slice(last))); node.parentNode.replaceChild(frag, node); }
 }
+// a line's own number written at its start, "(א)", is marked (`span.vnt`), so it may be drawn smaller than the text
+// (the Bible of אשכולות: shell.html, body.eshtnk)
+const VNT_LEAD = /^(\s*(?:<[^>]+>\s*)*)(\([א-ת׳'"״]{1,4}\))/;
 function render(html, opt = {}){
+  if (html.charCodeAt(0) === 40 || html.charCodeAt(0) === 60) html = html.replace(VNT_LEAD, '$1<span class="vnt">$2</span>');
   if (html.indexOf('{מ:') >= 0) html = html.replace(/\{מ:פסק\}/g, ' ׀ ').replace(/\{מ:([^}]*)\}/g, '<small class="mnote" title="הערת מסורה">($1)</small>');
   tpl.innerHTML = html;
   const walk = (el) => {

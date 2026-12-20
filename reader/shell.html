@@ -143,7 +143,10 @@ body.noaliyah aliyah{display:none}
 .setumah::after{content:"{ס}";font-family:var(--ui);font-size:.55em;color:var(--gold);margin:0 4px}
 body.nopar .petuchah::after,body.nopar .setumah::after{content:""}
 /* the Bible of אשכולות (85-eshkolot-tanakh.ts): its readings, its poetic lines, and with the marks of sheva na / dagesh chazak its own font */
-.mam-aliyah::before{content:attr(data-a);font-family:var(--ui);font-size:.55em;color:#fff;background:var(--accent2);border-radius:8px;padding:1px 6px;margin-left:4px;vertical-align:.3em;white-space:nowrap}
+.mam-aliyah::before{content:attr(data-a);display:inline-block;font-family:var(--ui);font-size:.55em;line-height:1.5;color:#fff;background:var(--accent2);border-radius:8px;padding:0 6px;margin-left:4px;vertical-align:.15em;white-space:nowrap}
+/* the verse number written at the start of a verse, "(א)", a little smaller than the text, in the Bible of אשכולות (the owner's wish, Dec 2026) */
+body.eshtnk .vnt{font-size:.8em}
+body.eshtnk .mgc .vnt{font-size:inherit}
 .mam-aliyah[data-w]::before{color:var(--accent2);background:none;border:1px solid var(--accent2)}
 body.noaliyah .mam-aliyah{display:none}
 body.poetry .mam-r1::before,body.poetry .mam-r2::before,body.poetry .mam-r3::before{content:"\A";white-space:pre}
