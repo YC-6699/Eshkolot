@@ -21,7 +21,7 @@
 //!   packtool order <pack.okpack> <order.json>   the library's own order (okcore::okorder), applied in place
 //!   packtool text <pack.okpack> <book id>
 //!   packtool about <pack.okpack> <about folder>   the library's descriptions of sources, authors and books (okcore::about), in place
-//!   packtool mam <pack.okpack> <MAM-simple folder>   the Bible's books get MAM's newest text (okcore::mam), in place
+//!   packtool mam <pack.okpack> <MAM-simple folder> [--intro <in/mam-ws-intro>]   the Bible's books get MAM's newest text (okcore::mam), in place
 //!   packtool subset <pack.okpack> <out.okpack> (--bible | --like PATTERN) [--set key=value]...
 //!                          a pack of some of the pack's books (okpack::subset), same work ids, the meta set anew:
 //!                          --bible = the 39 books of the Bible (okcore::mam::BOOKS); --like = an SQL LIKE on work ids
@@ -207,8 +207,16 @@ fn main() -> Result<()> {
             }
         }
         Some("mam") => {
-            let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: mam <pack> <MAM-simple folder>") };
-            let rep = okcore::mam::apply(&PathBuf::from(p), &PathBuf::from(d))?;
+            let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: mam <pack> <MAM-simple folder> [--intro <MAM-basics in/mam-ws-intro>]") };
+            let mut rep = okcore::mam::apply(&PathBuf::from(p), &PathBuf::from(d))?;
+            // MAM's introduction, a book of the library אשכולות (okcore mamintro.rs)
+            if let Some(i) = args.iter().position(|a| a == "--intro") {
+                let dir = args.get(i + 1).ok_or_else(|| anyhow!("--intro needs a folder"))?;
+                let intro = okcore::mamintro::read(&PathBuf::from(dir))?.ok_or_else(|| anyhow!("no MAM introduction in {dir}"))?;
+                okpack::insert_book(&PathBuf::from(p), &okcore::mamintro::book(&intro))?;
+                okpack::refresh_books_hash(&PathBuf::from(p))?;
+                rep["intro"] = intro.report;
+            }
             println!("{}", serde_json::to_string_pretty(&rep)?);
             if rep["failed"].as_array().is_some_and(|a| !a.is_empty()) {
                 bail!("some books of the Bible did not get MAM's text");

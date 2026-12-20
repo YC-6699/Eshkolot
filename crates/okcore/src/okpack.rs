@@ -1699,6 +1699,46 @@ pub fn remove_book(path: &Path, work: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// Puts a book into a pack that is already written (a book of our own beside the source's, made at every
+/// build: MAM's introduction in the library אשכולות, `mamintro.rs`): its categories are found by their titles
+/// from the top, or made, and its text is compressed with the pack's own dictionary. A book of that work id
+/// that is there already is replaced. Answers the book's id; the caller refreshes `books_hash`.
+pub fn insert_book(path: &Path, b: &BookIn) -> Result<i64> {
+    if b.work.is_empty() {
+        bail!("a book without a work id: {}", b.title);
+    }
+    remove_book(path, &b.work)?;
+    forget(path);
+    let conn = Connection::open(path)?;
+    let tx = conn.unchecked_transaction()?;
+    let mut parent: Option<i64> = None;
+    for t in &b.category {
+        let found: Option<i64> = tx.query_row("SELECT id FROM category WHERE parent IS ?1 AND title = ?2 ORDER BY id LIMIT 1", params![parent, t], |r| r.get(0)).optional()?;
+        parent = Some(match found {
+            Some(id) => id,
+            None => {
+                tx.execute("INSERT INTO category (parent, title, ord) VALUES (?1, ?2, ?3)", params![parent, t, i64::from(i32::MAX)])?;
+                tx.last_insert_rowid()
+            }
+        });
+    }
+    let id: i64 = tx.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM book", [], |r| r.get(0))?;
+    tx.execute(
+        "INSERT INTO book (id, work, title, authors, category, ord, lines, source, license, hash, meta) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![id, b.work, b.title, serde_json::to_string(&b.authors)?, parent, b.ord, b.lines.len() as i64, b.source, b.license, fingerprint(&b.lines), b.meta.to_string()],
+    )?;
+    for (i, (lv, r)) in refs(&b.lines).into_iter().enumerate() {
+        tx.execute("INSERT INTO section (book, idx, level, ref) VALUES (?1, ?2, ?3, ?4)", params![id, i as i64, lv, r])?;
+    }
+    let dict: Vec<u8> = tx.query_row("SELECT data FROM dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
+    let mut comp = if dict.is_empty() { zstd::bulk::Compressor::new(LEVEL)? } else { zstd::bulk::Compressor::with_dictionary(LEVEL, &dict)? };
+    for (n, c) in b.lines.chunks(CHUNK).enumerate() {
+        tx.execute("INSERT INTO chunk (book, n, first, data) VALUES (?1, ?2, ?3, ?4)", params![id, n as i64, (n * CHUNK) as i64, comp.compress(c.join("\n").as_bytes())?])?;
+    }
+    tx.commit()?;
+    Ok(id)
+}
+
 /// A pack of some of another pack's books: `src` copied to `out`, every book whose work id `keep` refuses taken
 /// out (with its links, relations, extras and files), categories left empty dropped, and the meta `set` written
 /// over (a new id, name, priority …; `""` removes a key). The books keep their work ids, so a pack of higher
