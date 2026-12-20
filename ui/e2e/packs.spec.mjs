@@ -333,6 +333,10 @@ test('a private pool that marks its copy of an open book as an edition joins tha
   await openPacks(page, [lib.editionsPack, lib.edPrivPack]);
   const shown = () => page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר' && !edHidden(f)).map(f => f.pack.name));
   expect(await shown()).toEqual(['חבילת מהדורות']);
+  // each pack's commentary goes to its own pack's edition (the owner's rule): the open pack's to the open book,
+  // which is the main one whichever the scan lists first, and the private pool's to the pool's edition
+  expect(await page.evaluate(() => ['פירוש על ספר אחר', 'ביאור על ספר אחר'].map(t => { const c = LIB.files.find(f => f.title === t); return c && c.target != null ? LIB.files[c.target].pack.name : null; }))).toEqual(['חבילת מהדורות', 'מאגר פרטי']);
+  expect(await page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר').map(f => [f.pack.name, f.role || null]).sort())).toEqual([['חבילת מהדורות', null], ['מאגר פרטי', 'version']].sort());
   const path = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר אחר' && !edHidden(f)).path);
   await page.goto(READER + '#p=' + encodeURIComponent(path));
   await expect(page.locator('#crEd')).toHaveText('חבילת מהדורות');

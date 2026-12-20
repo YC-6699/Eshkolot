@@ -470,7 +470,19 @@ declare namespace Engine {
    * the id of the book it comments on, when the library's order names it by work id (okorder's `base`,
    * through `libscan::links_files`): stronger than every guess by names
    */
-  base?: number | null, };
+  base?: number | null,
+  /**
+   * the id of the pack it comes from (none: a book of the user's own folders). Where two packs have a book of
+   * one name in one place (an edition of a private pool beside Otzaria's), a commentary of a pack goes to its
+   * own pack's book (the owner's rule, Dec 2026): each edition's commentaries count its own lines
+   */
+  pool?: string | null,
+  /**
+   * one of several editions of a title, as the library's order marked it (okorder's `edition`): `true` the one
+   * shown first, `false` another. The book that is not another edition is the group's main book, which the
+   * commentaries of every other pack go to
+   */
+  edition?: boolean | null, };
   type Loose = number | string | null;
   type MarkRangesArgs = {
   /**

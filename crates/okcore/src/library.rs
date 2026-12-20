@@ -103,6 +103,18 @@ pub struct FileIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional = nullable))]
     pub base: Option<i64>,
+    /// the id of the pack it comes from (none: a book of the user's own folders). Where two packs have a book of
+    /// one name in one place (an edition of a private pool beside Otzaria's), a commentary of a pack goes to its
+    /// own pack's book (the owner's rule, Dec 2026): each edition's commentaries count its own lines
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub pool: Option<String>,
+    /// one of several editions of a title, as the library's order marked it (okorder's `edition`): `true` the one
+    /// shown first, `false` another. The book that is not another edition is the group's main book, which the
+    /// commentaries of every other pack go to
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub edition: Option<bool>,
 }
 
 struct F {
@@ -145,6 +157,9 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
 pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value> {
     let alias_of: Vec<Vec<String>> = list.iter().map(|x| x.aliases.clone()).collect();
     let base_of: Vec<Option<i64>> = list.iter().map(|x| x.base).collect();
+    let pool_of: Vec<Option<String>> = list.iter().map(|x| x.pool.clone()).collect();
+    // another edition (not the one shown first): never the main book of its name while another is there
+    let other_ed: Vec<bool> = list.iter().map(|x| x.edition == Some(false)).collect();
     let mut fs: Vec<F> = list
         .into_iter()
         .map(|x| {
@@ -155,6 +170,12 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
                 Some(i) if i + 1 < file.len() => file[..i].to_string(),
                 _ => file.clone(),
             });
+            // the scan names the second of two pack books of one title in one folder "<title> (<its id>)"
+            // (libscan), so that their paths differ: the number is not the book's name
+            let name = match name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")) {
+                Some((n, d)) if !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()) && !x.title.ends_with(&format!("({d})")) => n.to_string(),
+                _ => name,
+            };
             let title = if x.title.is_empty() { name.clone() } else { x.title };
             F { id: x.id, path: x.path, name, title, dirs: parts, coll: "", comm_root: -1, commish: false, k2: None, target: None, role: None, label: String::new(), group: String::new() }
         })
@@ -220,14 +241,16 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
             let f = &fs[i];
             (if title_n[i] == k2 { 4.0 } else { 0.0 }) + (if f.dirs.iter().any(|d| canon_dir().is_match(d)) { 3.0 } else { 0.0 }) + (if f.path.contains("נוסח הדפוסים") { 2.0 } else { 0.0 }) - f.dirs.len() as f64 * 0.1
         };
-        g.sort_by(|&a, &b| score(b).partial_cmp(&score(a)).unwrap_or(std::cmp::Ordering::Equal));
+        g.sort_by(|&a, &b| score(b).partial_cmp(&score(a)).unwrap_or(std::cmp::Ordering::Equal).then(other_ed[a].cmp(&other_ed[b])));
         let p = g[0];
         set_key(&mut key_map, k2.clone(), p);
         set_key(&mut key_map, title_n[p].clone(), p);
         let pcoll = fs[p].coll;
         let in_tanakh = is_tanakh(&k2);
         for &i in &g[1..] {
-            let ok = if !fs[i].coll.is_empty() { fs[i].coll == pcoll } else { in_tanakh && fs[i].dirs.iter().any(|d| tanakh_dirs().is_match(d)) };
+            // two books of one name in one folder are editions of one book, whatever else (the library's order puts
+            // a private pool's edition beside Otzaria's book)
+            let ok = fs[i].dirs == fs[p].dirs || if !fs[i].coll.is_empty() { fs[i].coll == pcoll } else { in_tanakh && fs[i].dirs.iter().any(|d| tanakh_dirs().is_match(d)) };
             if !ok {
                 let last = fs[i].dirs.last().cloned().unwrap_or_else(|| "undefined".into());
                 set_key(&mut key_map, norm(&format!("{last} {}", fs[i].name)), i);
@@ -247,6 +270,15 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
             short_order.push(sn.clone());
         }
         short_map.entry(sn).or_default().push(Short { id: p, coll: pcoll });
+    }
+    // the editions of a main book by their packs: a commentary of such a pack goes to its own pack's edition
+    let mut own_ed: HashMap<(usize, &str), usize> = HashMap::new();
+    for (i, f) in fs.iter().enumerate() {
+        if let (Some("version"), Some(t), Some(p)) = (f.role, f.target, pool_of[i].as_deref()) {
+            if pool_of[t].as_deref() != Some(p) {
+                own_ed.entry((t, p)).or_insert(i);
+            }
+        }
     }
     // a base book's other names find it too (after its own names, which win)
     for i in 0..fs.len() {
@@ -453,6 +485,9 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
                 tgt = t;
             }
         }
+        if let Some(&e) = pool_of[i].as_deref().filter(|p| pool_of[tgt].as_deref() != Some(*p)).and_then(|p| own_ed.get(&(tgt, p))) {
+            tgt = e;
+        }
         fs[i].target = Some(tgt);
         let cr = fs[i].comm_root;
         fs[i].role = Some(if cr >= 0 && trans_dir().is_match(&fs[i].dirs[cr as usize]) { "trans" } else { "comm" });
@@ -529,7 +564,7 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
     }
     remember(&fs, &key_map, &short_map);
     let otz_rows = match otz {
-        Some(pairs) => otz_candidates(&fs, pairs),
+        Some(pairs) => otz_candidates(&fs, &other_ed, pairs),
         None => vec![],
     };
     let id_of = |i: usize| fs[i].id;
@@ -641,7 +676,7 @@ fn strip_al(title: &str, name: &str) -> String {
 /// user's own links, which the window checks): for every pair of books Otzaria links mostly as commentary
 /// or translation, the library's book of the commentary, the book it is on, its role and its label.
 /// `pairs`: the rows of otzlinks::summary, [src, tgt, links, commentary-like, targum, daf].
-fn otz_candidates(fs: &[F], pairs: &Value) -> Vec<Value> {
+fn otz_candidates(fs: &[F], other_ed: &[bool], pairs: &Value) -> Vec<Value> {
     let mut named: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, f) in fs.iter().enumerate() {
         let (a, b) = (norm(&f.name), norm(&f.title));
@@ -651,9 +686,10 @@ fn otz_candidates(fs: &[F], pairs: &Value) -> Vec<Value> {
         }
     }
     let otz_re = Regex::new("(?i)אוצריא|otzaria").unwrap();
+    // Otzaria's line links count the lines of the books they were made for: never another edition's
     for v in named.values_mut() {
         // books that came from Otzaria itself first, then the shorter names (a stable sort, as the reader's)
-        v.sort_by_key(|&i| (!otz_re.is_match(&fs[i].path), fs[i].name.encode_utf16().count()));
+        v.sort_by_key(|&i| (other_ed[i], !otz_re.is_match(&fs[i].path), fs[i].name.encode_utf16().count()));
     }
     let talmud = Regex::new("בבלי|תלמוד").unwrap();
     let mut out = vec![];
@@ -886,6 +922,44 @@ mod tests {
         let r = links(&files, None).unwrap();
         assert_eq!((r["files"][2][5].clone(), r["files"][2][7].clone()), (json!(0), json!("רש\"י")));
         assert_eq!((r["files"][3][5].clone(), r["files"][3][7].clone()), (json!(0), json!("רש״י (כתאב אלתאג')")));
+    }
+    #[test]
+    fn each_packs_commentaries_go_to_its_own_edition() {
+        // the owner's rule (Dec 2026): a private pool's edition ("על התורה", marked as another edition) stands
+        // beside the main book of its name; the other packs' commentaries go to the main book, its own pool's to it
+        for flip in [false, true] {
+            let mut list = vec![
+                json!({ "id": 0, "path": "ספרייה/מקרא/תורה/בראשית.txt", "title": "בראשית", "pool": "eshkolot" }),
+                json!({ "id": 1, "path": "ספרייה/מקרא/תורה/בראשית (77).txt", "title": "בראשית", "pool": "private-c", "edition": false }),
+            ];
+            if flip {
+                // which of them the scan lists first must not matter
+                list.reverse();
+            }
+            list.extend([
+                json!({ "id": 2, "path": "ספרייה/מקרא/ראשונים/רשי/רש\"י על בראשית.txt", "title": "רש\"י על בראשית", "pool": "otzaria" }),
+                json!({ "id": 3, "path": "ספרייה/מקרא/תרגומים/תרגום אונקלוס על בראשית.txt", "title": "תרגום אונקלוס על בראשית", "pool": "otzaria" }),
+                json!({ "id": 4, "path": "ספרייה/מקרא/ראשונים/רדק/רד\"ק על בראשית.txt", "title": "רד\"ק על בראשית", "pool": "private-c" }),
+                json!({ "id": 5, "path": "ספרייה/מקרא/ראשונים/רשבם/רשב\"ם על בראשית.txt", "title": "רשב\"ם על בראשית" }),
+                // a Talmud tractate twin: the number the scan adds to the path is no part of its name
+                json!({ "id": 6, "path": "ספרייה/תלמוד בבלי/סדר מועד/שבת (81).txt", "title": "שבת", "pool": "private-c", "edition": false }),
+                json!({ "id": 7, "path": "ספרייה/תלמוד בבלי/סדר מועד/שבת.txt", "title": "שבת", "pool": "otzaria" }),
+                json!({ "id": 8, "path": "ספרייה/תלמוד בבלי/מפרשים/תוספות/תוספות על שבת.txt", "title": "תוספות על שבת", "pool": "otzaria" }),
+                json!({ "id": 9, "path": "ספרייה/תלמוד בבלי/מפרשים/ריטבא/ריטב\"א על שבת.txt", "title": "ריטב\"א על שבת", "pool": "private-c" }),
+            ]);
+            let r = links(&json!({ "files": list }), None).unwrap();
+            let row = |id: i64| r["files"].as_array().unwrap().iter().zip(list.iter()).find(|(_, f)| f["id"] == id).map(|(x, _)| x.clone()).unwrap();
+            assert_eq!(row(1)[6], "version", "{flip}");
+            assert_eq!(row(1)[5], 0);
+            assert!(row(0)[6].is_null());
+            assert_eq!(row(2)[5], 0, "Otzaria's Rashi goes to the main book");
+            assert_eq!(row(3)[5], 0, "and Onkelos");
+            assert_eq!(row(4)[5], 1, "the pool's own Radak to the pool's edition");
+            assert_eq!(row(5)[5], 0, "a book of the user's folders to the main book");
+            assert_eq!((row(6)[6].clone(), row(6)[5].clone()), (json!("version"), json!(7)));
+            assert_eq!(row(8)[5], 7);
+            assert_eq!(row(9)[5], 6);
+        }
     }
     #[test]
     fn a_renamed_base_is_found_by_its_old_name() {
