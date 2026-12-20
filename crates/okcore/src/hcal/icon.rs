@@ -147,6 +147,14 @@ fn raster(segs: &[((f32, f32), (f32, f32))], w: usize, h: usize) -> Vec<f32> {
     cov
 }
 
+/// The scale (per pixel of the tile's side) at which every day's letters fit 86% of its width and 70% of its height.
+fn fit_scale() -> f32 {
+    static K: OnceLock<f32> = OnceLock::new();
+    *K.get_or_init(|| {
+        (1..=30).filter_map(|d| outline(&super::day_label(d).chars().filter(|c| ('א'..='ת').contains(c)).collect::<String>())).map(|(_, (x0, y0, x1, y1))| (0.86 / (x1 - x0)).min(0.70 / (y1 - y0))).fold(f32::INFINITY, f32::min)
+    })
+}
+
 /// RGBA pixels of the icon, size×size, for the day text (כ״ד → "כד"); None when the computer has no Hebrew font
 pub fn day_icon(text: &str, size: usize) -> Option<Vec<u8>> {
     day_icon_on(text, size, TILE)
@@ -174,9 +182,9 @@ pub fn day_icon_on(text: &str, size: usize, tile: [u8; 3]) -> Option<Vec<u8>> {
     }
     // the letters, as large as the tile allows
     let (tw, th) = (x1 - x0, y1 - y0);
-    let box_w = s * 0.86;
-    let box_h = s * 0.70;
-    let k = (box_w / tw).min(box_h / th);
+    // one size of letter for every day of the month: the scale that fits the widest and the tallest of the 30 days,
+    // never the day's own letters, so a small letter (י) or a single one stays its true size on the same tile
+    let k = s * fit_scale().min(0.86 / tw).min(0.70 / th);
     let ox = (s - tw * k) / 2.0;
     let oy = (s - th * k) / 2.0;
     let placed: Vec<_> = segs.iter().map(|&((ax, ay), (bx, by))| ((ox + (ax - x0) * k, oy + (y1 - ay) * k), (ox + (bx - x0) * k, oy + (y1 - by) * k))).collect();

@@ -208,8 +208,16 @@ fn the_icon() {
         let px = icon::day_icon(&day_label(d), 32).unwrap_or_else(|| panic!("day {d}"));
         assert_eq!(px.len(), 32 * 32 * 4);
         let white = px.chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[3] > 200).count();
-        assert!(white > 40, "day {d}: {white}");
+        assert!(white > 15, "day {d}: {white}");
     }
+    // one size of letter for every day: י (10) keeps its true small height on the same tile, not blown up to fill it
+    let rows = |d: i64| {
+        let px = icon::day_icon(&day_label(d), 32).unwrap();
+        (0..32).filter(|y| (0..32).any(|x| px[(y * 32 + x) * 4] > 200)).count()
+    };
+    assert!(rows(10) * 3 < rows(2) * 2, "י {} rows, ב {} rows", rows(10), rows(2));
+    assert!(rows(24).abs_diff(rows(2)) <= 1, "כד {} rows, ב {} rows", rows(24), rows(2));
+    assert!(rows(2) >= 14, "ב {} rows", rows(2));
 }
 
 #[test]
