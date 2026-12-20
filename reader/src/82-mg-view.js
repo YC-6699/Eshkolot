@@ -431,7 +431,7 @@ function mgComms(){
   const around = $('#mg2').classList.contains('around') && !$('#mg2').classList.toggle('nolow', MG.kids.filter(k => !(mgTrSide() && mgIsTr(k))).length + (MG.notes ? 1 : 0) < 2);
   const parts = [], none = [], wait = [];
   const fn = MG.notes && e ? notesOf(e.html) : [];
-  if (fn.length) parts.push({ key: '@notes', where: around ? (S.mgWhere || {})['@notes'] || '' : '', html: `<article class="mgc tile mgnotes" data-key="@notes"><h4 title="גרירה מזיזה את החלונית"><span class="mgcn">הערות</span></h4><div class="mgtb"><div class="mgcb">${mgNotesHtml(fn)}</div></div></article>` });
+  if (fn.length) parts.push({ key: '@notes', where: around ? (S.mgWhere || {})['@notes'] || '' : '', html: `<article class="mgc tile mgnotes" data-key="@notes"><h4 title="גרירה מזיזה את החלונית"><span class="mgcn">${eshBook(f) ? 'הערות הנוסח (אשכולות)' : 'הערות'}</span></h4><div class="mgtb"><div class="mgcb">${mgNotesHtml(fn)}</div></div></article>` });
   const kids = MG.kids.filter(k => !(mgTrSide() && mgIsTr(k)));
   if (key) {
     const cov = covers5(key);
