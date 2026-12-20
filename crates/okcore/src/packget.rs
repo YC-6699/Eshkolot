@@ -511,7 +511,7 @@ pub fn export_start(data_dir: &Path, path: &str, dest: &str) -> Result<Exporting
     let next = okpack::pending_of(&src);
     let src = if next.is_file() && okpack::version_info(&next).is_ok() { next } else { src };
     let info = okpack::version_info(&src).map_err(|_| anyhow!("המאגר פגום"))?;
-    // a library whose books may not leave the program (meta `export` = "no": אשכולות, the owner's rule)
+    // a library that is never exported whole (meta `export` = "no": אשכולות, the owner's rule; its books are, one by one)
     if info.export.as_deref() == Some("no") {
         bail!("את המאגר הזה אי אפשר לייצא");
     }
