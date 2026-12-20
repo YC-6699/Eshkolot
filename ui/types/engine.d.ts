@@ -634,7 +634,7 @@ declare namespace Engine {
    */
   delta_from: string | null, delta_from_hash: string | null, target_hash: string | null, has_credits: boolean,
   /**
-   * "no" = the pack's books may not leave the program
+   * "no" = the pack is never exported whole (its books may be, each by itself, unless the meta `export_block` names them)
    */
   export: string | null, };
   type PackSwapArgs = {
