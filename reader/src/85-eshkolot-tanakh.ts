@@ -2,8 +2,8 @@
    put into the verses when the pack is built (okcore mamplus.rs) and shown here, each with its switch in the
    settings ← תצוגת הספרים:
    - the vocal shewa and the strong dagesh (`span.sn` / `span.dh` around the letter): ONE setting, `S.sds`
-     (default on). With it on, that Bible is shown in the font "Eshkolot Tanakh" — Keter YG with the two
-     marks drawn inside the letter (`body.sds span.sn` → ss01, `span.dh` → ss02, shell.html) — whatever font
+     (default on). With it on, that Bible is shown in the font "Tanakh Eshkolot" — the program's font of
+     teamim, with the two marks drawn inside the letter (`body.sds span.sn` → ss01, `span.dh` → ss02) — whatever font
      the user chose for the books, as only that font has the marks; the settings say so beside the switch.
      Only that Bible (`body.eshtnk`, while a book of the pack "eshkolot" is the one shown), never a colour.
    - the poetic lines (`span.mam-r1`…`mam-r3`, Wikisource's templates: a new line, indented once, twice, or
@@ -33,7 +33,7 @@ function eshTanakhApply(): void {
 /** The settings' rows: the one switch of the marks, with the note on its font, and the poetic lines.
     @returns the row of the marks */
 function eshSdsRow(): Reader.Row {
-  return Object.assign(sw('sds', 'שווא נע ודגש חזק', 'סימן קטן בתוך האות, בתנ״ך של אשכולות בלבד. כשהאפשרות פועלת, התנ״ך הזה מוצג תמיד בגופן כתר YG (הגופן היחיד שיש בו הסימנים), גם אם נבחר גופן אחר לספרים'), { on: () => S.sds !== false, kw: 'שווא נע דגש חזק סימון כתר' });
+  return Object.assign(sw('sds', 'שווא נע ודגש חזק', 'סימן קטן בתוך האות, בתנ״ך של אשכולות בלבד. כשהאפשרות פועלת, התנ״ך הזה מוצג תמיד בגופן Tanakh Eshkolot (הגופן שיש בו הסימנים), גם אם נבחר גופן אחר לספרים'), { on: () => S.sds !== false, kw: 'שווא נע דגש חזק סימון גופן Tanakh Eshkolot' });
 }
 function eshPoetryRow(): Reader.Row {
   return Object.assign(sw('poetry', 'שורות השירה', 'בתנ״ך של אשכולות: תהלים, משלי, איוב והשירות – כל צלע בשורה משלה, כמו במהדורת מקרא על פי המסורה'), { on: () => S.poetry !== false, kw: 'שירה צלעות שורות תהלים' });
