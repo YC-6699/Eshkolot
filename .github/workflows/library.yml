@@ -80,7 +80,7 @@ jobs:
             git clone -q --depth 1 --filter=blob:none --no-checkout https://github.com/bdenckla/MAM-basics mam
             # (and its notes, readings, poetry lines (MAM-parsed/plus) and the sheva/dagesh marks (Sheva-dagesh-sidecar), which the
             # library אשכולות carries)
-            v="$v+mam-$(git -C mam rev-parse HEAD:MAM-simple/json-vtrad-mam HEAD:MAM-simple/json-vtrad-sef HEAD:MAM-parsed/plus HEAD:Sheva-dagesh-sidecar | sha256sum | cut -c1-8)"
+            v="$v+mam-$(git -C mam rev-parse HEAD:MAM-simple/json-vtrad-mam HEAD:MAM-simple/json-vtrad-sef HEAD:MAM-parsed/plus HEAD:Sheva-dagesh-sidecar HEAD:in/mam-ws-intro | sha256sum | cut -c1-8)"
           else
             v=$(git ls-remote https://github.com/YairDaniel11/Otzarya-Unofficial-Books HEAD | cut -c1-12)
           fi
@@ -124,7 +124,7 @@ jobs:
             fi
             zstd -d --rm joined.db.zst -o seforim.db
             # MAM's text of the Bible (only its JSON), its notes etc. and the sheva/dagesh marks (okcore mamplus.rs)
-            git -C ../mam sparse-checkout set --no-cone /MAM-simple/json-vtrad-mam/ /MAM-simple/json-vtrad-sef/ /MAM-parsed/plus/ /Sheva-dagesh-sidecar/
+            git -C ../mam sparse-checkout set --no-cone /MAM-simple/json-vtrad-mam/ /MAM-simple/json-vtrad-sef/ /MAM-parsed/plus/ /Sheva-dagesh-sidecar/ /in/mam-ws-intro/
             git -C ../mam checkout -q && git -C ../mam log -1 --format='MAM-basics %h %cd'
           else
             git clone --depth 1 https://github.com/YairDaniel11/Otzarya-Unofficial-Books repo
@@ -161,8 +161,9 @@ jobs:
             # the Bible: MAM's newest text in place of the source's (okcore mam.rs), line for line, so every link stays
             # with MAM's notes as footnotes, the portions and readings (also as the book's other division), the poetry
             # lines and the sheva/dagesh marks (mamplus.rs); a build without them fails
-            $RUNNER_TEMP/packtool mam eshkolot.okpack mam/MAM-simple | tee mam-eshkolot.json
-            jq -e '.extras.report.notes > 3000 and .extras.report.sds_entries > 8000' mam-eshkolot.json > /dev/null
+            # and MAM's introduction (its mirror of the Wikisource pages, in/mam-ws-intro) as a book of the pack (mamintro.rs)
+            $RUNNER_TEMP/packtool mam eshkolot.okpack mam/MAM-simple --intro mam/in/mam-ws-intro | tee mam-eshkolot.json
+            jq -e '.extras.report.notes > 3000 and .extras.report.sds_entries > 8000 and .intro.lines > 1000' mam-eshkolot.json > /dev/null
             if [ "$OTZARIA_MAM" = yes ]; then $RUNNER_TEMP/packtool mam $ID.okpack mam/MAM-simple | tee mam.json; fi
             rm -rf mam
           fi
