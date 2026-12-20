@@ -101,10 +101,14 @@ test('downloaded at the first opening; the readings of a daf in three views, aga
   await expect(page.locator('.grfull tbody tr:not(.grfp):not(.gramudr) td').nth(1)).toContainText('עומדים');
   await expect(page.locator('.grfull td .c2')).toHaveText('בית');
   await expect(page.locator('.grfull .c3')).toHaveCount(0);
-  // a witness's whole text copied
+  // a word of the base that a witness lacks is shown in its place, struck through (Munich has no שומרים)
+  await expect(page.locator('.grfull tbody tr:not(.grfp):not(.gramudr) td').nth(1).locator('.grlk')).toHaveText('שומרים');
+  await expect(page.locator('.grfull td.grb .grlk')).toHaveCount(0);
+  // a witness's whole text copied (without the base's words it lacks)
   await page.evaluate(() => { navigator.clipboard.writeText = async t => { window.__cp = t; }; });
   await page.locator('.grfull [data-copy]').nth(1).click();
   await expect.poll(() => page.evaluate(() => window.__cp || '')).toContain('עומדים');
+  expect(await page.evaluate(() => window.__cp)).not.toContain('שומרים');
   // the details of a manuscript
   await page.locator('.grfull th', { hasText: 'מינכן 95' }).click({ position: { x: 20, y: 30 } });
   await expect(page.locator('.grpop')).toContainText('Munich (State)');
