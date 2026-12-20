@@ -1,8 +1,10 @@
-"""Build the Tanakh font of Eshkolot: Keter YG (Yoram Gnat, GPL v2 with the font
+"""Build Tanakh Eshkolot, the program's font for text with teamim: Keter YG (Yoram Gnat, GPL v2 with the font
 exception) with two added marks, drawn here from Keter YG's own dots:
   ss01: sheva -> shevana (two square dots), for sheva na
   ss02: dagesh (also inside the letters made with a dagesh) -> square dot, for dagesh chazak
-The window turns them on only on span.sn / span.dh (the Tanakh of the eshkolot pack).
+Without them it draws exactly as Keter YG, so it serves every text with teamim;
+the window turns them on only on span.sn / span.dh (the Tanakh of the eshkolot pack).
+The original Keter YG files are kept, not shipped, in fonts-src/keter-yg.
 "Keter YG" is a Reserved Font Name, so the result has a name of its own.
 Run: python3 scripts/make-tanakh-font.py   (needs: pip install fonttools)
 """
@@ -15,8 +17,10 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 import copy
 
-FONTS = Path(__file__).resolve().parent.parent / "ui" / "public" / "fonts"
-FAMILY = "Eshkolot Tanakh"
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "fonts-src" / "keter-yg"
+FONTS = ROOT / "ui" / "public" / "fonts"
+FAMILY = "Tanakh Eshkolot"
 SQUARE = {"sheva": 1.35, "dagesh": 1.3}  # a square's side = the dot's size × this
 GAP = 0.45  # the space between the two squares of sheva na, × a square's side
 
@@ -236,4 +240,4 @@ def gpos_clone(st, t, news, new):
 
 if __name__ == "__main__":
     for style in ("Medium", "Bold"):
-        build(FONTS / f"KeterYG-{style}.ttf", FONTS / f"EshkolotTanakh-{style}.ttf", style)
+        build(SRC / f"KeterYG-{style}.ttf", FONTS / f"TanakhEshkolot-{style}.ttf", style)

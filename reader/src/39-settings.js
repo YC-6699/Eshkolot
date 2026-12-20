@@ -27,10 +27,10 @@ const SET_THEMES = [ // id, name, frame, page, text, accent
   ['navy', 'לילה כחול', '#0b1220', '#162033', '#dfe6f0', '#d8ac6e'],
 ];
 // the fonts that come with the program (reader/shell.html, ui/public/fonts), and the default of each choice
-const SET_FONTS_OWN = ['SBL BibLit', 'Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Keter YG', 'Keter YG Bold'];
-const SET_FONT_DEF = { font: 'SBL BibLit', cfont: 'Frank Ruehl CLM', tfont: 'Keter YG' };
+const SET_FONTS_OWN = ['SBL BibLit', 'Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Tanakh Eshkolot', 'Tanakh Eshkolot Bold'];
+const SET_FONT_DEF = { font: 'SBL BibLit', cfont: 'Frank Ruehl CLM', tfont: 'Tanakh Eshkolot' };
 // shown names of the program's own fonts
-const SET_FONT_NAME = { 'Keter YG': 'Keter YG בינוני', 'Keter YG Bold': 'Keter YG מודגש' };
+const SET_FONT_NAME = { 'Tanakh Eshkolot': 'Tanakh Eshkolot', 'Tanakh Eshkolot Bold': 'Tanakh Eshkolot מודגש' };
 // the Hebrew fonts installed on the computer, from the engine: [{family, niqqud, teamim}] (null = not read yet)
 const SETF = { sys: null, loading: false };
 function setFontOpts(k){
@@ -241,6 +241,14 @@ function setSubChanged(r, body){
 const SET_MOVED = { look: ['text'], read: ['text'], mg: ['text', 'mg'], app: ['sys'], backup: ['sys'], about: ['sys'] };
 // "כתב רש״י למפרשים" was one switch too many: Noto Rashi Hebrew is a font of the commentaries' list
 if (S.rashi) { if (!S.cfont) S.cfont = 'Noto Rashi Hebrew'; S.rashi = false; save(); }
+// Keter YG became Tanakh Eshkolot (the same letters, with marks of our own; Dec 2026): a choice kept by an older version follows it
+{
+  /** @param {string | undefined} f */
+  const ren = f => f === 'Keter YG' ? 'Tanakh Eshkolot' : f === 'Keter YG Bold' ? 'Tanakh Eshkolot Bold' : f;
+  const was = [S.font, S.cfont, S.tfont, S.ykFont, S.ykHFont, S.ykNFont].join('\n');
+  S.font = ren(S.font); S.cfont = ren(S.cfont); S.tfont = ren(S.tfont); S.ykFont = ren(S.ykFont); S.ykHFont = ren(S.ykHFont); S.ykNFont = ren(S.ykNFont);
+  if ([S.font, S.cfont, S.tfont, S.ykFont, S.ykHFont, S.ykNFont].join('\n') !== was) save();
+}
 function setRowHtml(r, i){
   const head = `<div class="sett"><b>${r.t}</b>${r.d ? `<small>${r.d}</small>` : ''}</div>`;
   const on = r.on ? r.on() : !!setVal(r);
