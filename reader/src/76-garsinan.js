@@ -72,6 +72,7 @@ const GR_BOOKW = { bavli: 'מסכת', rambam: 'ספר', mishnah: 'מסכת', tos
 .c5{color:var(--muted);font-style:italic}
 .c3{color:var(--muted);text-decoration:line-through;opacity:.55;font-size:.85em}
 .cg{color:var(--muted);opacity:.6}
+.grlk{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--grD);text-decoration-thickness:2px;font-size:.9em}
 .grtab{border-collapse:separate;border-spacing:0;font-family:var(--font);font-size:calc(var(--fs,20px) * .85)}
 .grtab th{position:sticky;top:0;z-index:2;background:var(--paper);font:600 11.5px var(--ui);color:var(--muted);padding:4px 6px;border-bottom:1px solid var(--line);max-width:130px;white-space:normal;vertical-align:bottom;cursor:grab;user-select:none}
 .grtab th b{display:block;font:700 14px var(--ui);color:var(--ink)}
@@ -305,14 +306,18 @@ function grAmudAt(u, si){
 // a witness's words in one passage, as text to read and copy: its own words only (no mark for what it
 // lacks), "…" where it is not extant
 function grFullCell(u, s, j, si){
-  const out = []; let gap = false;
+  const out = []; let gap = false, lack = [];
+  // the base's words that this witness lacks are shown in their place, struck through (else nothing would show them)
+  const flush = () => { if (lack.length) out.push(`<span class="grlk" title="חסר בעד זה">${esc(lack.join(' '))}</span>`); lack = []; };
   for (let i = 0; i < s.r.length; i++) {
     const w = s.r[i][j];
-    if (w == null) { if (!gap && out.length) out.push('<span class="cg">…</span>'); gap = true; continue; }
+    if (w == null) { flush(); if (!gap && out.length) out.push('<span class="cg">…</span>'); gap = true; continue; }
     gap = false;
-    if (w === '') continue;
+    if (w === '') { const b = s.r[i][u.base]; if (j !== u.base && s.c[i][j] === 3 && b) lack.push(b); continue; }
+    flush();
     out.push(grWord(w, grCls(s.c[i][j]), grHit(si, i, j)));
   }
+  flush();
   return out.join(' ');
 }
 // the text of a witness through the whole unit (the column's copy button): a passage a line
@@ -386,7 +391,7 @@ function grLegend(){
   const it = (cls, t, d) => `<span><span class="${cls}">${t}</span>${d}</span>`;
   const minor = grHide() ? '' : it('c1', 'סגול', ' כתיב או קיצור');
   if (grView() === 'app') return `<div class="grleg"><span>המספרים שבנוסח הבסיס מפנים לחילופים שתחתיו</span><span>${grSigOn() ? 'אחרי כל חילוף: סימני העדים שגורסים כך (ריחוף על סימן מראה את העד, והמפתח בכפתור "סימני העדים")' : 'אחרי כל חילוף: העדים שגורסים כך'}</span>${minor}</div>`;
-  return `<div class="grleg">${it('c2', 'אדום', ' מילה אחרת')}${it('c4', 'ירוק', ' נוסף')}${grView() === 'table' ? it('c3', 'קו', ' חסר') : '<span><span class="cg">…</span> אין בעד</span>'}${minor}${it('c5', 'נטוי', ' פגום')}<span>גרירת שם של עד: העברת הטור</span></div>`;
+  return `<div class="grleg">${it('c2', 'אדום', ' מילה אחרת')}${it('c4', 'ירוק', ' נוסף')}${grView() === 'table' ? it('c3', 'קו', ' חסר') : it('grlk', 'מילה מחוקה', ' חסרה בעד (כפי שהיא בבסיס)') + '<span><span class="cg">…</span> אין בעד</span>'}${minor}${it('c5', 'נטוי', ' פגום')}<span>גרירת שם של עד: העברת הטור</span></div>`;
 }
 function grBodyHtml(u){
   if (!u.segs.length) return '<div class="grempty">אין טקסט ליחידה זו</div>';
@@ -492,7 +497,7 @@ function grSigns(el){
 }
 
 /* ---------- the view as a table or a page: copied, printed ---------- */
-const GR_PRINT_CSS = `body{font-family:'SBL BibLit','Noto Serif Hebrew',serif;direction:rtl;color:#111;margin:18px}h1{font:600 18px sans-serif;color:#005873;margin:0 0 10px}.grp{font:600 12px sans-serif;color:#005873;margin:12px 0 4px}.gramud{font:700 14px sans-serif;color:#005873;border-bottom:2px solid #b2834b;margin:10px 0 6px}.grtext{font-size:17px;line-height:1.9}.c2{color:#b3261e;font-weight:600}.c4{color:#1d7a3a;font-weight:600}.c1{color:#7b2fb0;font-weight:600}.c5{color:#777;font-style:italic}.c3{color:#999;text-decoration:line-through}.cg{color:#999}.grtab{border-collapse:collapse;font-size:14px}.grtab th{font:600 11px sans-serif;color:#555;border-bottom:1px solid #ccc;padding:3px 5px;vertical-align:bottom}.grtab th b{display:block;font-size:13px;color:#111}.grtab th button{display:none}.grtab td{padding:2px 6px;border-bottom:1px solid #eee}.grfull td{white-space:normal;vertical-align:top;width:16em;border-right:1px solid #eee}.grfp td{font:600 11px sans-serif;color:#005873}.grapp{font-size:14px;line-height:1.7;border-top:1px solid #ccc;padding-top:6px}.grae .n{font:600 11px sans-serif;color:#005873;margin-left:4px}.gral{font-weight:600}.gras{font:12px sans-serif;color:#666}.gras .sg{color:#005873;font-weight:600;margin-left:4px}.grav.m .grvt{color:#7b2fb0;font-weight:600}.grasep{color:#bbb;margin:0 6px}.grbase sup{font:600 9px sans-serif;color:#005873}.mdel{text-decoration:line-through}.mins{color:#8a6a35}.grhit{background:#f3e2c0}`;
+const GR_PRINT_CSS = `body{font-family:'SBL BibLit','Noto Serif Hebrew',serif;direction:rtl;color:#111;margin:18px}h1{font:600 18px sans-serif;color:#005873;margin:0 0 10px}.grp{font:600 12px sans-serif;color:#005873;margin:12px 0 4px}.gramud{font:700 14px sans-serif;color:#005873;border-bottom:2px solid #b2834b;margin:10px 0 6px}.grtext{font-size:17px;line-height:1.9}.c2{color:#b3261e;font-weight:600}.c4{color:#1d7a3a;font-weight:600}.c1{color:#7b2fb0;font-weight:600}.c5{color:#777;font-style:italic}.c3{color:#999;text-decoration:line-through}.grlk{color:#777;text-decoration:line-through;text-decoration-color:#b3261e;text-decoration-thickness:2px}.cg{color:#999}.grtab{border-collapse:collapse;font-size:14px}.grtab th{font:600 11px sans-serif;color:#555;border-bottom:1px solid #ccc;padding:3px 5px;vertical-align:bottom}.grtab th b{display:block;font-size:13px;color:#111}.grtab th button{display:none}.grtab td{padding:2px 6px;border-bottom:1px solid #eee}.grfull td{white-space:normal;vertical-align:top;width:16em;border-right:1px solid #eee}.grfp td{font:600 11px sans-serif;color:#005873}.grapp{font-size:14px;line-height:1.7;border-top:1px solid #ccc;padding-top:6px}.grae .n{font:600 11px sans-serif;color:#005873;margin-left:4px}.gral{font-weight:600}.gras{font:12px sans-serif;color:#666}.gras .sg{color:#005873;font-weight:600;margin-left:4px}.grav.m .grvt{color:#7b2fb0;font-weight:600}.grasep{color:#bbb;margin:0 6px}.grbase sup{font:600 9px sans-serif;color:#005873}.mdel{text-decoration:line-through}.mins{color:#8a6a35}.grhit{background:#f3e2c0}`;
 function grViewHtml(u, host){
   const b = host.querySelector('.grbody');
   return `<h1>${esc(GR_NAME)} – ${esc(grUnitName(u))}</h1>${b ? b.innerHTML : ''}`;
