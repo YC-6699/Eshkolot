@@ -108,7 +108,7 @@ function setSections(){
         Object.assign(sw('teamim', 'טעמי המקרא', ''), { sub: () => [
           { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן מיוחד לטקסט עם טעמים', d: 'רק לטקסט שיש בו טעמי המקרא. כשכבוי, הוא מוצג בגופן הספרים', on: () => S.tfontOn !== false, kw: 'גופן טעמים כתר Keter' },
         ] }),
-        sw('shva', 'סימון שווא נע', ''), sw('dagesh', 'סימון דגש חזק', ''),
+        eshSdsRow(),   // one switch, and the Bible of אשכולות in its font (85-eshkolot-tanakh.ts)
         // shown unless turned off (81-book-view.js takes them out of the text shown)
         Object.assign(sw('punct', 'סימני פיסוק', 'פסיק, נקודה, נקודתיים, סימן שאלה וסימן קריאה שבתוך הטקסט'), { on: () => S.punct !== false, kw: 'פיסוק נקודות פסיקים' }),
       ] },
@@ -125,7 +125,7 @@ function setSections(){
         sw('censor', 'נוסח הצנזורה', 'במקום הנוסח המקורי'),
       ] },
       { name: 'מספרים וסימונים', rows: [
-        sw('vn', 'מספרי פסוקים', ''), sw('aliyah', 'פרשות ועליות', ''),
+        sw('vn', 'מספרי פסוקים', ''), sw('aliyah', 'פרשות ועליות', ''), eshPoetryRow(),
         sw('par', 'פרשיות פתוחות וסתומות', 'הסימנים {פ} ו־{ס}'),
         sw('pg', 'עמודי הדפוס', 'בספרים מפרויקט פרידברג'),
         sw('emnm', 'עין משפט', 'סימני עין משפט נר מצוה'),

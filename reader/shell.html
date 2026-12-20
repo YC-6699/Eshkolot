@@ -142,8 +142,17 @@ body.noaliyah aliyah{display:none}
 .petuchah::after{content:"{פ}";font-family:var(--ui);font-size:.55em;color:var(--gold);margin:0 4px}
 .setumah::after{content:"{ס}";font-family:var(--ui);font-size:.55em;color:var(--gold);margin:0 4px}
 body.nopar .petuchah::after,body.nopar .setumah::after{content:""}
-body.markshva .sheva-na{color:#1f6fb2}
-body.markdagesh .dagesh-chazak{color:#a3361f}
+/* the Bible of אשכולות (85-eshkolot-tanakh.ts): its readings, its poetic lines, and with the marks of sheva na / dagesh chazak its own font */
+.mam-aliyah::before{content:attr(data-a);font-family:var(--ui);font-size:.55em;color:#fff;background:var(--accent2);border-radius:8px;padding:1px 6px;margin-left:4px;vertical-align:.3em;white-space:nowrap}
+.mam-aliyah[data-w]::before{color:var(--accent2);background:none;border:1px solid var(--accent2)}
+body.noaliyah .mam-aliyah{display:none}
+body.poetry .mam-r1::before,body.poetry .mam-r2::before,body.poetry .mam-r3::before{content:"\A";white-space:pre}
+body.poetry .mam-r1::after,body.poetry .mam-r2::after{content:"";display:inline-block;width:2em}
+body.poetry .mam-r2::after{width:4em}
+body.sds.eshtnk :is(.plain,.base){--font:"Tanakh Eshkolot","Noto Serif Hebrew",serif;--tfont:var(--font)}
+.crmam .crmamr{direction:rtl;display:flex;flex-wrap:wrap;gap:2px 4px;padding:0 28px 6px 8px}
+.crmama{font:12px var(--ui);color:var(--muted);background:none;border:1px solid var(--line);border-radius:8px;padding:1px 7px;cursor:pointer}
+.crmama:hover{color:var(--brand);border-color:var(--brand)}
 .char-large{font-size:1.3em}.char-small{font-size:.75em}
 .mnote{font-family:var(--ui);font-size:.5em;color:var(--muted)}
 .aht-src-h2{font-family:var(--ui);font-size:.6em;color:var(--muted);margin:6px 0}

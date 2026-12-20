@@ -192,9 +192,13 @@ pub fn render_verse(v: &Value) -> Result<String> {
 /// The verses of one book: chapters, each its verses in order (`[chapter][verse]`, from 0).
 pub type Book = Vec<Vec<String>>;
 
-fn walk(n: &Value, out: &mut HashMap<String, Book>, err: &mut Vec<String>) {
+/// Where a verse of ours stands in MAM's own versification: MAM's chapter and verse, and whether ours is
+/// all of it (a verse MAM does not have, Joshua 21:36–37, has none).
+pub type Src = Option<((usize, usize), bool)>;
+
+fn walk(n: &Value, out: &mut HashMap<String, Book>, srcs: &mut HashMap<String, Vec<Vec<Src>>>, err: &mut Vec<String>) {
     match n {
-        Value::Array(a) => a.iter().for_each(|x| walk(x, out, err)),
+        Value::Array(a) => a.iter().for_each(|x| walk(x, out, srcs, err)),
         Value::Object(_) if n["type"] == "verse" => {
             let id = n["osisID"].as_str().unwrap_or("");
             let p: Vec<&str> = id.split('.').collect();
@@ -203,9 +207,19 @@ fn walk(n: &Value, out: &mut HashMap<String, Book>, err: &mut Vec<String>) {
                 return;
             };
             let book = out.entry(b.to_string()).or_default();
+            let src = srcs.entry(b.to_string()).or_default();
             while book.len() < c {
                 book.push(vec![]);
             }
+            while src.len() < c {
+                src.push(vec![]);
+            }
+            let mam_id = n["osisID-of-MAM-src"].as_str().unwrap_or(id);
+            let q: Vec<&str> = mam_id.split('.').collect();
+            src[c - 1].push(match (n["contents-corresponds-to"].as_str(), q.get(1).and_then(|c| c.parse().ok()), q.get(2).and_then(|v| v.parse().ok())) {
+                (Some("no verse in MAM"), _, _) | (_, None, _) | (_, _, None) => None,
+                (k, Some(mc), Some(mv)) => Some(((mc, mv), k != Some("less than a full verse in MAM"))),
+            });
             let ch = &mut book[c - 1];
             if ch.len() + 1 != v {
                 err.push(format!("{id}: out of order"));
@@ -220,7 +234,7 @@ fn walk(n: &Value, out: &mut HashMap<String, Book>, err: &mut Vec<String>) {
         }
         Value::Object(_) => {
             if let Some(c) = n.get("contents") {
-                walk(c, out, err);
+                walk(c, out, srcs, err);
             }
         }
         _ => {}
@@ -231,9 +245,16 @@ fn walk(n: &Value, out: &mut HashMap<String, Book>, err: &mut Vec<String>) {
 /// Sefaria versification: a book group's `json-vtrad-sef` file where there is one, else MAM's own.
 /// Books with an element this code cannot write are in the second answer (book → errors).
 pub fn read(dir: &Path) -> Result<(HashMap<String, Book>, HashMap<String, Vec<String>>)> {
+    read_with_src(dir).map(|(b, e, _)| (b, e))
+}
+
+/// As `read`, with where each verse stands in MAM's own versification.
+#[allow(clippy::type_complexity)]
+pub fn read_with_src(dir: &Path) -> Result<(HashMap<String, Book>, HashMap<String, Vec<String>>, HashMap<String, Vec<Vec<Src>>>)> {
     let mut groups: Vec<&str> = BOOKS.iter().map(|b| b.2).collect();
     groups.dedup();
     let mut books = HashMap::new();
+    let mut srcs = HashMap::new();
     let mut errs: HashMap<String, Vec<String>> = HashMap::new();
     for g in groups {
         let sef = dir.join("json-vtrad-sef").join(format!("{g}.json"));
@@ -242,14 +263,14 @@ pub fn read(dir: &Path) -> Result<(HashMap<String, Book>, HashMap<String, Vec<St
         let v: Value = serde_json::from_str(&text).map_err(|e| anyhow!("{}: {e}", f.display()))?;
         let mut err = vec![];
         let mut out = HashMap::new();
-        walk(&v["contents"], &mut out, &mut err);
+        walk(&v["contents"], &mut out, &mut srcs, &mut err);
         for e in err {
             let b = e.split('.').next().unwrap_or("").to_string();
             errs.entry(b).or_default().push(e);
         }
         books.extend(out);
     }
-    Ok((books, errs))
+    Ok((books, errs, srcs))
 }
 
 /// The book's lines with MAM's verses in place of its own, when its chapters and verses are MAM's
@@ -308,7 +329,46 @@ pub fn replace_lines(lines: &[String], book: &Book) -> Result<Vec<String>> {
 /// Puts MAM's verses into the pack's books of the Bible (work `<prefix>:תנ״ך/<תורה|נביאים|כתובים>/<title>`),
 /// in place: `{replaced, unchanged, lines_changed, failed: [{book, reason}], missing: [titles]}`.
 pub fn apply(pack: &Path, dir: &Path) -> Result<Value> {
-    let (books, errs) = read(dir)?;
+    let (mut books, errs, srcs) = read_with_src(dir)?;
+    // what MAM keeps beside the text (mamplus.rs), when MAM-parsed plus is beside MAM-simple
+    let mut extras = match dir.parent() {
+        Some(root) => crate::mamplus::Extras::load(root)?,
+        None => None,
+    };
+    let mut aliyot: HashMap<String, Vec<(usize, usize, Value)>> = HashMap::new();
+    if let Some(x) = extras.as_mut() {
+        for (title, osis, _) in BOOKS {
+            let (Some(book), Some(src)) = (books.get_mut(osis), srcs.get(osis)) else { continue };
+            for (c, ch) in book.iter_mut().enumerate() {
+                let mut no = 0;
+                for (v, html) in ch.iter_mut().enumerate() {
+                    if osis == "Josh" && c + 1 == 21 && (v + 1 == 36 || v + 1 == 37) && html.trim() == "—" {
+                        *html = JOSH_21_36_37[v - 35].to_string();
+                        continue;
+                    }
+                    let Some(Some((mam, whole))) = src.get(c).and_then(|s| s.get(v)) else { continue };
+                    let d = x.verse(osis, title, c + 1, v + 1, *mam, *whole, html, &mut no);
+                    *html = d.html;
+                    if let Some(a) = d.aliyah {
+                        aliyot.entry(osis.to_string()).or_default().push((c + 1, v + 1, a));
+                    }
+                }
+            }
+            // MAM's note on the two verses of Joshua 21:36–37 stands at the start of its verse 36 (our 38):
+            // it goes after the two verses themselves
+            if osis == "Josh" {
+                if let Some(ch) = book.get_mut(20) {
+                    if ch.len() > 37 && ch[35].starts_with('[') && ch[37].starts_with("<sup class=\"footnote-marker\">") {
+                        if let Some(e) = ch[37].find("</i>") {
+                            let note = ch[37][..e + 4].to_string();
+                            ch[37] = ch[37][e + 4..].to_string();
+                            ch[36].push_str(&note);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let p = pack.to_string_lossy().to_string();
     let all = crate::okpack::books_like(&p, "%:תנ״ך/%")?;
     let (mut replaced, mut unchanged, mut lines_changed) = (0, 0, 0usize);
@@ -351,6 +411,14 @@ pub fn apply(pack: &Path, dir: &Path) -> Result<Value> {
                     Ok(None)
                 }
             })?;
+            if why.is_none() {
+                if let Some(a) = aliyot.get(osis) {
+                    let lines = crate::okpack::book_by_work(&p, w)?.map(|(id, _)| crate::okpack::book_text(&p, id)).transpose()?.unwrap_or_default();
+                    let at = verse_lines(&lines.split('\n').map(String::from).collect::<Vec<_>>());
+                    let marks: Vec<(usize, Value)> = a.iter().filter_map(|(c, v, x)| at.get(&(*c, *v)).map(|l| (*l, x.clone()))).collect();
+                    crate::okpack::set_extra(pack, w, "alt_toc", &crate::mamplus::portions(&marks))?;
+                }
+            }
             match why {
                 Some(r) => failed.push(json!({ "book": title, "reason": r })),
                 None if n == 0 => unchanged += 1,
@@ -364,7 +432,29 @@ pub fn apply(pack: &Path, dir: &Path) -> Result<Value> {
     if replaced > 0 {
         crate::okpack::refresh_books_hash(pack)?;
     }
-    Ok(json!({ "replaced": replaced, "unchanged": unchanged, "lines_changed": lines_changed, "failed": failed, "missing": missing }))
+    let extras = extras.map(|x| json!({ "report": x.report, "choices_left": x.choices_left() })).unwrap_or(Value::Null);
+    Ok(json!({ "replaced": replaced, "unchanged": unchanged, "lines_changed": lines_changed, "failed": failed, "missing": missing, "extras": extras }))
+}
+
+/// Joshua 21:36–37, which MAM (as the Aleppo Codex) does not have and the printed editions do: shown in
+/// brackets as "in some texts" (the owner's decision, Dec 2026), pointed without accents, in the words of
+/// the parallel verses (1 Chronicles 6:63–64) and of Joshua's own list around them, as MAM points them.
+const JOSH_21_36_37: [&str; 2] = ["[<small>(במקצת נוסחאות:)</small> וּמִמַּטֵּה רְאוּבֵן אֶת־בֶּצֶר וְאֶת־מִגְרָשֶׁהָ וְאֶת־יַהְצָה וְאֶת־מִגְרָשֶׁהָ׃", "אֶת־קְדֵמוֹת וְאֶת־מִגְרָשֶׁהָ וְאֶת־מֵיפַעַת וְאֶת־מִגְרָשֶׁהָ עָרִים אַרְבַּע׃]"];
+
+/// The line of every verse of a book: (chapter, verse) → line index.
+fn verse_lines(lines: &[String]) -> HashMap<(usize, usize), usize> {
+    let (mut ch, mut vs) = (0, 0);
+    let mut out = HashMap::new();
+    for (i, l) in lines.iter().enumerate() {
+        if l.starts_with("<h2") {
+            ch += 1;
+            vs = 0;
+        } else if l.starts_with('(') && ch > 0 {
+            vs += 1;
+            out.insert((ch, vs), i);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
