@@ -15,13 +15,26 @@ function packRank(id){ const i = PACK_RANK.indexOf(String(id || '').replace(/\.o
 /** indexes of a list in the packs' order, `idOf(x, i)` giving each one's pack id (a stable sort: equals keep their place) */
 function packOrder(list, idOf){ return list.map((x, i) => [packRank(idOf(x, i)), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[1]); }
 
-/** A pack whose books may not leave the program (meta `export` = "no": the library אשכולות, the owner's rule,
-    Dec 2026): neither the whole pack nor a book of it is exported; a book of it may only be printed. */
-function packNoExport(path){
+/** the meta of an installed pack, by its file (`PACKS.cat`, from the last scan) */
+function packMetaOf(path){
   const p = PACKS.cat && (PACKS.cat.packs || []).find(x => x.path === path);
-  return !!(p && p.meta && p.meta.export === 'no');
+  return p && p.meta ? p.meta : null;
 }
-const bookNoExport = f => !!(f && f.pack && packNoExport(f.pack.path));
+/** A pack that is never exported whole (meta `export` = "no": the library אשכולות, the owner's rule, Dec 2026). */
+function packNoExport(path){
+  const m = packMetaOf(path);
+  return !!(m && m.export === 'no');
+}
+/** A book that may not be exported, only printed. The owner's rule (Dec 20 2026): every book may be exported
+    through the book's menu, a book of אשכולות too, unless its pack's meta `export_block` (a JSON list of work
+    ids) names it; only the pack as a whole stays closed (`packNoExport`).
+    @param {Reader.Book} [f] */
+function bookNoExport(f){
+  if (!f || !f.pack) return false;
+  const m = packMetaOf(f.pack.path);
+  if (!m || !m.export_block) return false;
+  try { const list = JSON.parse(String(m.export_block)); return Array.isArray(list) && list.includes(f.pack.work); } catch(e) { return false; }
+}
 
 /** A book whose own file (a PDF) is kept in the pack (`own` = {mime, size}, from the catalog): its name ends
     with the file's kind, so the reader shows it as that file, page by page; its path stays the book's (.txt),

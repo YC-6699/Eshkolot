@@ -152,7 +152,7 @@ jobs:
           if [ "$ID" = otzaria ]; then
             # the library "אשכולות" (the program's own, the owner's decision of Dec 2026): Otzaria's books of the Bible
             # with MAM's newest text, the same work ids, so it shows its Bible in place of Otzaria's and Otzaria's
-            # links (kept by the books' titles, line for line) still serve it. Never exported (meta export=no).
+            # links (kept by the books' titles, line for line) still serve it. Never exported whole (meta export=no); its books are, one by one, unless meta export_block names them.
             $RUNNER_TEMP/packtool subset $ID.okpack eshkolot.okpack --bible --set id=eshkolot --set "name=אשכולות" --set priority=30 \
               --set kind=open --set export=no --set "update_url=https://raw.githubusercontent.com/$REPO/library/eshkolot/manifest.json" \
               --set alias_rules= \
