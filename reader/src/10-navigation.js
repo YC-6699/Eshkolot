@@ -41,6 +41,7 @@ function syncTab(){
   if (ST.bookId == null) navPlain();
   else if (!NAV.f || NAV.f.id !== ST.bookId) { const f = LIB.files[ST.bookId]; if (f) { navCrumbs(f, null); $('#nvTools').innerHTML = ''; } }
   navArrows();
+  eshTanakhApply();                // the Bible of אשכולות has its own font while it is shown (85-eshkolot-tanakh.ts)
   if (S.bookZoom) bookFsApply();   // every book shown (and every other page) gets its own size of letters (81-book-view.js)
   // the tab shown, and its spot (86-tab-place.js), are that tab still; a place opened inside the tab is a new spot,
   // and the old one is not kept for it

@@ -51,6 +51,7 @@ function navCrumbs(f, b){
   $$('[data-ss]', el).forEach(x => x.onclick = () => navSubStep(+x.dataset.ss));
   const cs = $('[data-csub]', el); if (cs) cs.onclick = () => crSubs(cs, b);
   edCrumb(f);   // a book with editions: the one shown, after its name (84-editions.js)
+  mamCrumb(f, b);   // the Bible of אשכולות: its portions and readings (85-eshkolot-tanakh.ts)
 }
 function navSubShow(){
   const x = $('#crSub'); if (!x || !NAV.b || NAV.sub < 0) return;
