@@ -68,7 +68,7 @@ const GR_BOOKW = { bavli: 'מסכת', rambam: 'ספר', mishnah: 'מסכת', tos
 .grtext{font-family:var(--font);font-size:calc(var(--fs,20px) * 1.05);line-height:2}
 .c2{color:var(--grD);font-weight:600}
 .c4{color:var(--grA);font-weight:600}
-.c1{color:var(--grS);background:color-mix(in srgb,var(--grS) 13%,transparent);border-radius:3px;font-weight:600;padding:0 2px}
+.c1{color:var(--grS);font-weight:600}
 .c5{color:var(--muted);font-style:italic}
 .c3{color:var(--muted);text-decoration:line-through;opacity:.55;font-size:.85em}
 .cg{color:var(--muted);opacity:.6}
@@ -124,7 +124,7 @@ const GR_BOOKW = { bavli: 'מסכת', rambam: 'ספר', mishnah: 'מסכת', tos
 .grae .n{font:600 11px var(--ui);color:var(--brand);margin-inline-end:4px}
 .gral{font-family:var(--font);font-weight:600}
 .grav{font-family:var(--font);color:var(--ink)}
-.grav.m>.grvt{color:var(--grS);background:color-mix(in srgb,var(--grS) 13%,transparent);border-radius:3px;font-weight:600;padding:0 2px}
+.grav.m>.grvt{color:var(--grS);font-weight:600}
 .grav i{font-style:normal;color:var(--muted);font-family:var(--ui);font-size:.88em}
 .gras{font:12px var(--ui);color:var(--muted)}
 .gras .sg{font:600 12.5px var(--ui);color:var(--brand);cursor:help;margin-inline-end:5px;unicode-bidi:isolate}
