@@ -147,6 +147,9 @@ body.nopar .petuchah::after,body.nopar .setumah::after{content:""}
 /* the verse number written at the start of a verse, "(א)", a little smaller than the text, in the Bible of אשכולות (the owner's wish, Dec 2026) */
 body.eshtnk .vnt{font-size:.8em}
 body.eshtnk .mgc .vnt{font-size:inherit}
+/* MAM's marks of the open and closed portions, {פ} {ס}, as small as the verse number (the owner's wish), and hidden with the setting of those marks */
+.mam-spi-pe,.mam-spi-samekh{font-size:.8em}
+body.nopar .mam-spi-pe,body.nopar .mam-spi-samekh{display:none}
 .mam-aliyah[data-w]::before{color:var(--accent2);background:none;border:1px solid var(--accent2)}
 body.noaliyah .mam-aliyah{display:none}
 body.poetry .mam-r1::before,body.poetry .mam-r2::before,body.poetry .mam-r3::before{content:"\A";white-space:pre}
