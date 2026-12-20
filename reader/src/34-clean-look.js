@@ -102,7 +102,7 @@ function okOpenUrl(url){ DESK.call('open_url', { url }).catch(e => toast('לא �
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href]'); if (!a) return;
   const h = a.getAttribute('href') || '';
-  if (/^https?:\/\//i.test(h)) { e.preventDefault(); e.stopPropagation(); okOpenUrl(h); }
+  if (/^https?:\/\//i.test(h)) { e.preventDefault(); e.stopPropagation(); if (!mamIntroLink(h, e.ctrlKey || e.metaKey)) okOpenUrl(h); }
 }, true);
 function closePops(){ K5.pops.forEach(p => p.remove()); K5.pops = []; }
 function popAt(anchor, html, cls = ''){

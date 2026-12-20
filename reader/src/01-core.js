@@ -381,7 +381,7 @@ function render(html, opt = {}){
       if (n.nodeType === 1) {
         const tag = n.tagName;
         if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED' || tag === 'LINK' || tag === 'META' || tag === 'IMG' || tag === 'H1' && opt.noH1) { n.remove(); continue; }
-        for (const at of Array.from(n.attributes)) { const an = at.name.toLowerCase(); if (an.startsWith('on') || an === 'style' && /url\(/i.test(at.value) || an === 'href' || an === 'src') n.removeAttribute(at.name); }
+        for (const at of Array.from(n.attributes)) { const an = at.name.toLowerCase(); if (an.startsWith('on') || an === 'style' && /url\(/i.test(at.value) || an === 'href' && !(tag === 'A' && /^https?:\/\//i.test(at.value)) || an === 'src') n.removeAttribute(at.name); }
         if (!ALLOWED.has(tag) && !/^H[1-6]$/.test(tag)) { /* unknown tags are kept as inline containers */ }
         walk(n);
       } else if (n.nodeType === 3) {
@@ -616,9 +616,9 @@ function renderBaseUnit(b, u){
   const out = [];
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
-    if (e.h) { if (i !== u.start) out.push(`<div class="unit-h" style="font-size:.9em">${render(e.html)}</div>`); continue; }
-    const key = lineKey(b, e);
     const hit = ST.line != null && e.raw === ST.line ? ' hit' : '';
+    if (e.h) { if (i !== u.start) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(e.html)}</div>`); continue; }
+    const key = lineKey(b, e);
     out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })} </span>`);
   }
   return out.join('');

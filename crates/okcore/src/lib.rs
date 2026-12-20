@@ -25,6 +25,7 @@ pub mod hebrew;
 pub mod library;
 pub mod libscan;
 pub mod mam;
+pub mod mamintro;
 pub mod mamplus;
 pub mod measures;
 pub mod mikdash;
