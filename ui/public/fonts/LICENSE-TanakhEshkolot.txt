@@ -1,0 +1,18 @@
+Tanakh Eshkolot (TanakhEshkolot-Medium.ttf, TanakhEshkolot-Bold.ttf)
+
+A modified version of Keter YG by Yoram Gnat (see LICENSE-KeterYG.txt and GNU-GPL.txt),
+made by Eshkolot (Machon Ohalei Kedem), 2026. It is NOT the original Keter YG, and,
+as "Keter YG" is a Reserved Font Name, it bears a name of its own.
+
+The change: two marks added, drawn from Keter YG's own dots, and nothing else changed:
+  ss01  sheva -> square sheva (sheva na)
+  ss02  dagesh, also inside the letters composed with it -> square dagesh (dagesh chazak)
+Without these features the font draws exactly as Keter YG.
+
+Licensed under the GNU General Public License version 2, with the font exception of the
+original, which is extended to this version: a document that uses this font, and embeds
+this font or unaltered portions of it, is not by that alone covered by the GPL.
+
+Its source, in the program's public repository (github.com/YC-6699/Eshkolot), is the original
+Keter YG in fonts-src/keter-yg and scripts/make-tanakh-font.py, which makes it from those files
+(python3 scripts/make-tanakh-font.py; needs fonttools).
