@@ -61,8 +61,8 @@ function applySettings(){
   const fam = f => `"${String(f).replace(/["\\]/g, '')}"`;
   if (S.font) r.setProperty('--font', `${fam(S.font)},"Noto Serif Hebrew",serif`); else r.removeProperty('--font');
   if (S.cfont) r.setProperty('--cfont', `${fam(S.cfont)},"Frank Ruehl CLM",serif`); else r.removeProperty('--cfont');
-  // text with teamim: its own font (Keter YG unless another was chosen), unless turned off (S.tfontOn === false)
-  r.setProperty('--tfont', `${fam(S.tfont || 'Keter YG')},var(--font)`); b.toggle('tmfont', S.tfontOn !== false);
+  // text with teamim: its own font (Tanakh Eshkolot unless another was chosen), unless turned off (S.tfontOn === false)
+  r.setProperty('--tfont', `${fam(S.tfont || 'Tanakh Eshkolot')},var(--font)`); b.toggle('tmfont', S.tfontOn !== false);
   b.toggle('fbold', !!S.fbold); b.toggle('cbold', !!S.cbold);
   // the theme: its own class, and the shared dark rules for the dark themes (38-design.js)
   [...b].filter(c => c.startsWith('theme-')).forEach(c => b.remove(c));

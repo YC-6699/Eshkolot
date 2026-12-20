@@ -419,7 +419,7 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   await page.waitForFunction(() => LIB.ready);
   // the defaults come with the program: they load from its own files, on any computer
   const loaded = await page.evaluate(async () => {
-    const own = ['SBL BibLit', 'Frank Ruehl CLM', 'Noto Sans Hebrew', 'Keter YG', 'Keter YG Bold'];
+    const own = ['SBL BibLit', 'Frank Ruehl CLM', 'Noto Sans Hebrew', 'Tanakh Eshkolot', 'Tanakh Eshkolot Bold'];
     await Promise.all(own.map(f => document.fonts.load(`20px "${f}"`, 'אבג')));
     const cs = getComputedStyle(document.documentElement);
     return { ok: own.map(f => document.fonts.check(`20px "${f}"`, 'אבג')), font: cs.getPropertyValue('--font'), cfont: cs.getPropertyValue('--cfont'), ui: getComputedStyle(document.body).fontFamily };
@@ -434,9 +434,9 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   await page.locator('#okSet .setnav button[data-sec="text"]').click();
   const books = page.locator('#okSet select[data-font="font"]'), comm = page.locator('#okSet select[data-font="cfont"]');
   await expect(books).toBeVisible();
-  await expect(books.locator('optgroup[label="מובנים בתוכנה"] option')).toHaveText(['Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Keter YG בינוני', 'Keter YG מודגש']);
+  await expect(books.locator('optgroup[label="מובנים בתוכנה"] option')).toHaveText(['Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Tanakh Eshkolot', 'Tanakh Eshkolot מודגש']);
   if (sys.length) {
-    await expect(books.locator('optgroup[label="מותקנים במחשב"] option').first()).toHaveAttribute('value', sys.find(f => !['SBL BibLit', 'Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Keter YG', 'Keter YG Bold'].includes(f.family)).family);
+    await expect(books.locator('optgroup[label="מותקנים במחשב"] option').first()).toHaveAttribute('value', sys.find(f => !['SBL BibLit', 'Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Tanakh Eshkolot', 'Tanakh Eshkolot Bold'].includes(f.family)).family);
     const pick = sys[0].family;
     await books.selectOption(pick);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font'))).toMatch(new RegExp('^"' + pick));
@@ -455,14 +455,14 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   await row.locator('input[type=range]').fill('30');
   expect(await page.evaluate(() => [S.fs, getComputedStyle(document.documentElement).getPropertyValue('--fs')])).toEqual([30, '30px']);
   await row.locator('input[type=range]').fill('22');
-  // text with teamim has its own font (Keter YG), which can be changed or turned off
+  // text with teamim has its own font (Tanakh Eshkolot), which can be changed or turned off
   const tf = page.locator('#okSet select[data-font="tfont"]');
   await expect(tf).toBeVisible();
   const mark = await page.evaluate(() => { const d = document.createElement('div'); d.className = 'base'; d.innerHTML = render('בְּרֵאשִׁ֖ית בָּרָ֣א <b>אֱלֹהִ֑ים</b> ואמר'); document.body.appendChild(d); const r = [d.querySelectorAll('.tm').length, getComputedStyle(d.querySelector('.tm')).fontFamily]; d.remove(); return r; });
   expect(mark[0]).toBe(2);
-  expect(mark[1]).toMatch(/^"Keter YG"/);
-  await tf.selectOption('Keter YG Bold');
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tfont'))).toMatch(/^"Keter YG Bold"/);
+  expect(mark[1]).toMatch(/^"Tanakh Eshkolot"/);
+  await tf.selectOption('Tanakh Eshkolot Bold');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tfont'))).toMatch(/^"Tanakh Eshkolot Bold"/);
   await tf.selectOption('');
   // the switch and the font are one row, inside the row of the teamim (a sub-setting)
   await expect(page.locator('#okSet .setgrp[data-g="teamim"] .setsub .setsw[aria-label="גופן מיוחד לטקסט עם טעמים"]')).toBeVisible();
