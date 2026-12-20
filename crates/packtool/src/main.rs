@@ -213,6 +213,9 @@ fn main() -> Result<()> {
             if rep["failed"].as_array().is_some_and(|a| !a.is_empty()) {
                 bail!("some books of the Bible did not get MAM's text");
             }
+            if rep["extras"]["choices_left"].as_array().is_some_and(|a| !a.is_empty()) {
+                bail!("some of the editors' sheva/dagesh choices found no place (mam_sds_choices.json)");
+            }
         }
         Some("fix-make") => {
             let (Some(p), Some(w), Some(f)) = (args.get(1), args.get(2), args.get(3)) else { bail!("usage: fix-make <pack> <work id> <corrected text file> [note]") };

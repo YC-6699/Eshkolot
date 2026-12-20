@@ -211,8 +211,10 @@ declare namespace Reader {
     cmpIgnore: boolean;
     cmpPlene: boolean;
     cmpOnly: boolean;
-    shva: boolean;
-    dagesh: boolean;
+    /** the Bible of אשכולות: the vocal shewa and the strong dagesh marked inside the letter, in its own font (default on) */
+    sds?: boolean;
+    /** the Bible of אשכולות: its poetry a line for each stich (default on) */
+    poetry?: boolean;
     censor: boolean;
     flow: boolean;
     /** the commentaries follow the reading */

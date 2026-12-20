@@ -21,7 +21,7 @@ function toast(msg, ms = 2200){ const t = $('#toast'); t.textContent = msg; t.st
 const DEF = {
   fs: 22, cfs: 17, lh: 1.75, font: '', theme: 'light', mgcols: 3,
   nikud: true, teamim: true, vn: true, fn: true, fninline: false, abb: false, emnm: true, aliyah: true,
-  par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, infinite: false, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, shva: false, dagesh: false, censor: false, flow: false, sync: true,
+  par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, infinite: false, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, censor: false, flow: false, sync: true,
   mode: {}, sel: {}, bookmarks: [], history: [], overrides: {}, libOpen: true, lastPlace: null
 };
 /** @type {Reader.Settings} */
@@ -70,7 +70,8 @@ function applySettings(){
   if (DARK_THEMES.has(S.theme) && S.theme !== 'dark') b.add('theme-dark');
   b.toggle('novn', !S.vn); b.toggle('nofn', !S.fn); b.toggle('fninline', S.fninline); b.toggle('expandabb', S.abb);
   b.toggle('noemnm', !S.emnm); b.toggle('noaliyah', !S.aliyah); b.toggle('nopar', !S.par);
-  b.toggle('markshva', S.shva); b.toggle('justify', S.justify !== false); b.toggle('rashifont', S.rashi); b.toggle('nopg', !S.pg); b.toggle('markdagesh', S.dagesh); b.toggle('censor', S.censor);
+  b.toggle('justify', S.justify !== false); b.toggle('rashifont', S.rashi); b.toggle('nopg', !S.pg); b.toggle('censor', S.censor);
+  eshTanakhApply();   // the Bible of אשכולות: the marks of sheva na / dagesh chazak, its font, the poetic lines (85-eshkolot-tanakh.ts)
   $('#lib').classList.toggle('hidden', !S.libOpen); $('#bLib').classList.toggle('on', S.libOpen);
   b.toggle('fnhide', !!S.fnHide);
   // the frame: the side panel, and the width of the book's page (50-frame.js, 52-frame-settings.js)
