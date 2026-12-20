@@ -788,6 +788,8 @@ button.mgcn:hover{text-decoration:underline}
 .mgbi .src{color:color-mix(in srgb,var(--ink) 82%,var(--muted))}
 .mgct button.on{color:var(--brand)}
 .mgc .mgcb i.footnote{display:none}
+/* the verse a commentary's line names at its start, "{א, ג}": the window already stands beside that verse */
+.mgcb .vref{display:none}
 .mgcnotes{margin-top:6px;padding-top:5px;border-top:1px dashed var(--line);font-family:var(--cfont);font-size:calc(var(--cfs) * .85);line-height:1.5;color:color-mix(in srgb,var(--ink) 85%,var(--muted))}
 .mgc sup.footnote-marker{cursor:pointer;color:var(--brand)}
 .mgn{padding:2px 4px;border-radius:5px;margin-bottom:3px}
