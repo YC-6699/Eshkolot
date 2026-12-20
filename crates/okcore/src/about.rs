@@ -107,7 +107,7 @@ pub struct AboutPack {
     pub name: String,
     pub version: String,
     pub kind: String,
-    /// its books may not leave the program (printing only)
+    /// the pack is never exported whole (meta `export` = "no"); its books are, unless its meta `export_block` names them
     pub no_export: bool,
     pub about: Option<String>,
     pub url: Option<String>,

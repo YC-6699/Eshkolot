@@ -43,7 +43,9 @@ function wnParse(v: unknown): WnVersion[] {
 }
 /** Which version is the later one: > 0 when a is. */
 function wnCmp(a: string, b: string): number {
-  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  // 0.X.Y stands where X.Y.0 would (the beta numbering after 5.12.0): 0.5.13 is later than 5.12.0
+  const key = (v: string): number[] => { const n = v.split('.').map(Number); return n[0] === 0 ? n.slice(1).concat(0) : n; };
+  const x = key(a), y = key(b);
   for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
   return 0;
 }

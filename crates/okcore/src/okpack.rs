@@ -2336,7 +2336,7 @@ pub struct PackInfo {
     pub delta_from_hash: Option<String>,
     pub target_hash: Option<String>,
     pub has_credits: bool,
-    /// "no" = the pack's books may not leave the program
+    /// "no" = the pack is never exported whole (its books may be, each by itself, unless the meta `export_block` names them)
     pub export: Option<String>,
 }
 

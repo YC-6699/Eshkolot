@@ -113,7 +113,8 @@ async function bkaPackHtml(f: Reader.Book, a: Engine.BookAbout): Promise<string>
   ]);
 
   const lic = a.license ? (a.license_url && /^https?:\/\//i.test(a.license_url) ? `<a href="${esc(a.license_url)}" target="_blank" rel="noopener">${esc(a.license)}</a>` : esc(a.license)) : '';
-  const allowed = p.no_export || bookNoExport(f) ? 'קריאה, העתקת קטעים והדפסה. ספרי המאגר הזה אינם יוצאים מהתוכנה (אין ייצוא).' : 'קריאה, העתקה, הדפסה וייצוא.';
+  // a book's own export (the owner's rule, Dec 20 2026): every book, a book of אשכולות too, unless its pack lists it in export_block
+  const allowed = bookNoExport(f) ? 'קריאה, העתקה והדפסה. התוכנה אינה מייצאת את הספר הזה.' : 'קריאה, העתקה, הדפסה וייצוא.';
   const credit = [a.title || f.title, a.authors.map(x => x.name).join(', '), a.edition, a.source && a.source.name ? 'מקור: ' + a.source.name : '', a.license ? 'רישיון: ' + a.license : '']
     .filter(x => x && String(x).trim()).join('. ') + '.';
   const use = bkaSec('רישיון ושימוש', [

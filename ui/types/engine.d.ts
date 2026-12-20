@@ -26,7 +26,7 @@ declare namespace Engine {
   type AboutLink = { name: string, url: string | null, };
   type AboutPack = { id: string, name: string, version: string, kind: string,
   /**
-   * its books may not leave the program (printing only)
+   * the pack is never exported whole (meta `export` = "no"); its books are, unless its meta `export_block` names them
    */
   no_export: boolean, about: string | null, url: string | null, };
   type AddedFile = { name: string, size: number, };
@@ -701,7 +701,7 @@ declare namespace Engine {
    */
   delta_from: string | null, delta_from_hash: string | null, target_hash: string | null, has_credits: boolean,
   /**
-   * "no" = the pack's books may not leave the program
+   * "no" = the pack is never exported whole (its books may be, each by itself, unless the meta `export_block` names them)
    */
   export: string | null, };
   type PackSwapArgs = {
