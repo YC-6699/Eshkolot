@@ -110,6 +110,10 @@ pub fn has_word() -> bool {
     }
 }
 
+/// The test server's page is a browser's, which reads its own clipboard (a headless browser keeps one of its own,
+/// not the system's): set by the devserver, and then `clip_read` leaves the reading to the window.
+pub static CLIPBOARD_IN_WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The text on the clipboard, for the program's own menu of a box one types in (its "הדבקה"): the
 /// window's own reading of the clipboard asks the user's permission in a window of WebView2's, and the
 /// owner's rule is that nothing of another's is shown in the program. `None` = no text there.

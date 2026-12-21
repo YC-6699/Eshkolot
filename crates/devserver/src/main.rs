@@ -17,6 +17,8 @@ fn main() {
     if std::env::var_os("OK_FEEDBACK_TO").is_none() {
         std::env::set_var("OK_FEEDBACK_TO", "http://127.0.0.1:9/feedback");
     }
+    // a page in a browser reads its own clipboard: the engine's is the program's, beside WebView2 (clip_read)
+    okcore::platform::CLIPBOARD_IN_WINDOW.store(true, std::sync::atomic::Ordering::Relaxed);
     let data = args.get(1).cloned().unwrap_or_else(|| "devdata".into());
     let ui = Arc::new(args.get(2).cloned().unwrap_or_else(|| "ui/dist".into()));
     let port = args.get(3).cloned().unwrap_or_else(|| "8790".into());
