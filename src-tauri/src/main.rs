@@ -119,6 +119,18 @@ async fn print_now(window: tauri::WebviewWindow, opts: serde_json::Value) -> Res
     }
 }
 
+/// Turns WebView2's own right-click menu off in this webview (a setting of the webview: once is enough, again is harmless).
+fn no_browser_menu<R: tauri::Runtime>(wv: &tauri::Webview<R>) {
+    #[cfg(windows)]
+    let _ = wv.with_webview(|w| unsafe {
+        if let Ok(s) = w.controller().CoreWebView2().and_then(|c| c.Settings()) {
+            let _ = s.SetAreDefaultContextMenusEnabled(false);
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = wv;
+}
+
 /// The versions' order (the owner's decision, Dec 2026): after 5.12.0 the program is numbered 0.5.13, 0.5.14 …
 /// (a beta), so 0.X.Y stands where X.Y.0 would: 0.5.13 is later than 5.12.0, and 0.6.0 than 0.5.20.
 /// The updater's own rule (a higher number) would never take 0.5.13 over 5.12.0.
@@ -235,6 +247,10 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| tray::second_start(app, &argv)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // the owner's rule (Dec 2026): everything in the program is its own, so WebView2's menu (Back, Refresh, Save as,
+        // Print, Inspect) never shows, in no window and no frame — even a page of another origin, a Temple model;
+        // the page's own menus answer the right click (91-ctx-plain.ts)
+        .on_page_load(|wv, _| no_browser_menu(wv))
         .setup(move |app| {
             // the main window is made here, not by the configuration ("create": false), as the date helper has none
             if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main") {

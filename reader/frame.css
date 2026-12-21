@@ -788,6 +788,8 @@ button.mgcn:hover{text-decoration:underline}
 .mgbi .src{color:color-mix(in srgb,var(--ink) 82%,var(--muted))}
 .mgct button.on{color:var(--brand)}
 .mgc .mgcb i.footnote{display:none}
+/* the verse a commentary's line names at its start, "{א, ג}": the window already stands beside that verse */
+.mgcb .vref{display:none}
 .mgcnotes{margin-top:6px;padding-top:5px;border-top:1px dashed var(--line);font-family:var(--cfont);font-size:calc(var(--cfs) * .85);line-height:1.5;color:color-mix(in srgb,var(--ink) 85%,var(--muted))}
 .mgc sup.footnote-marker{cursor:pointer;color:var(--brand)}
 .mgn{padding:2px 4px;border-radius:5px;margin-bottom:3px}
@@ -951,3 +953,9 @@ body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .wnimg{display:block;max-width:100%;height:auto;margin:10px 0 6px;border:1px solid var(--line);border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
 .updnotes.wn .wnt{margin:10px 0 0}
 .wnnone{color:var(--muted);text-align:center;padding:40px 0}
+#ctx.ctx2 button[disabled]{opacity:.38;cursor:default}
+#ctx.ctx2 button[disabled]:hover{background:none}
+/* the right-click menu stands above every window of the program (a dialog, the settings, the update window): it is
+   opened on them too, in their boxes; only the tooltip is higher */
+#ctx.ctx2{z-index:2147482000}
+#ctx.ctx2 .ctxsub{z-index:2147482001}

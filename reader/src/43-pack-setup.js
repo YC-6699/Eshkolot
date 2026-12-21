@@ -302,7 +302,14 @@ async function pksUpdateFromFile(src){
   try {
     const r = await DESK.call('pack_update_file', { src, packs: PACKS.list.map(h => h.path) });
     if (r.already) { toast(`הספרייה ${r.name} כבר מעודכנת לגרסה הזו`, 5000); return; }
-    const J = await pksWatch('update:' + r.out, r.job, 0, null, 'העדכון');
+    // how far it came, in percent, under the tiles and on the button, and beside the library the note that it is
+    // being updated (a big private library takes minutes: the user must see that it moves)
+    const h0 = PACKS.list.find(x => x.path === r.out);
+    if (h0) { PKS.busy.set(h0.path, { version: r.version, stage: 'apply' }); fxRedraw(); }
+    const tick = J => { tickOf('import')(J); const b = $('#pkAddFile'); if (b) { b.disabled = true; b.textContent = 'מעדכן…' + (J.total ? ' ' + Math.round(100 * J.done / J.total) + '%' : ''); } };
+    let J;
+    try { J = await pksWatch('import', r.job, 0, tick, 'העדכון'); }
+    finally { if (h0) PKS.busy.delete(h0.path); fxRedraw(); }
     const h = PACKS.list.find(x => x.path === r.out);
     if (J.deferred) { if (h) pksNote(h, { pending: r.version }); toast(`העדכון של ${r.name} מוכן, ויושלם בהפעלה הבאה של התוכנה`, 7000); return; }
     if (h) { PKS.info.delete(h.path); await pksInfo(h); pksNote(h, null); }
