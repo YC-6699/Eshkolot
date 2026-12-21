@@ -18,7 +18,7 @@ function srchPaneShow(){
     return;
   }
   if (!SP.drawn) renderSearchPage();
-  else { const i = $('#sBasic') || $('.stin') || $('#sPar'); if (i) i.focus(); }
+  else { sbScopeRefresh(); const i = $('#sBasic') || $('.stin') || $('#sPar'); if (i) i.focus(); }
 }
 // the panel's parts are made once; which of the two is shown follows S.srchMode
 function spSync(){
@@ -32,7 +32,7 @@ function spSync(){
     $$('[data-sm]', pane).forEach(b => b.onclick = () => { S.srchMode = b.dataset.sm; save(); srchPaneShow(); });
     // a result opens like a book from the list (a new tab, by the setting), with the words marked
     $('#spBooks').addEventListener('click', ev => {
-      const d = ev.target.closest('.sr'); if (!d) return;
+      const d = ev.target.closest('.sr'); if (!d || ev.target.closest('.srctx, .srpv') || d.closest('.srwide')) return;
       ev.stopPropagation(); ev.preventDefault();
       const words = [...d.querySelectorAll('mark')].map(m => m.textContent);
       openBook({ p: d.dataset.p, l: d.dataset.l }, ev);
@@ -58,8 +58,7 @@ function searchViewHtml(){
   const chk = (id, on, t, tip) => `<label class="spchk" title="${tip}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${t}</label>`;
   const termBox = (t, i) => `<div class="spterm"><input class="stin" data-i="${i}" value="${esc(t.text)}" placeholder="מילה ${i + 1} (חלופות: א | ב)">${i ? `<button class="spx" data-rmt="${i}" title="הסרת המילה">✕</button>` : ''}<div class="spflags"><label title="קידומות"><input type="checkbox" data-f="pre" data-i="${i}" ${t.pre ? 'checked' : ''}>קידומות</label><label title="מלא וחסר"><input type="checkbox" data-f="plene" data-i="${i}" ${t.plene ? 'checked' : ''}>מלא וחסר</label><label title="סיומות"><input type="checkbox" data-f="suf" data-i="${i}" ${t.suf ? 'checked' : ''}>סיומות</label></div></div>`;
   const words = q.mode === 'basic'
-    ? `<div class="spq"><input id="sBasic" value="${esc(q.terms.map(t => t.text).join(' '))}" placeholder="הקלידו מילים לחיפוש" autocomplete="off"><button class="spgo" id="sGo" title="חיפוש (Enter)">${SRCH.running ? ICON('close') : ICON('search')}</button></div>
-       <div class="spline">${chk('sPre', t0.pre, 'קידומות', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', t0.plene, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', t0.suf, 'סיומות', 'גם עם סיומות')}</div>`
+    ? sbFormHtml(q)   // the box, its tags, the example line and the scope (92-search-basic.ts)
     : q.mode === 'adv'
     ? `${q.terms.map(termBox).join('')}<div class="spline"><button class="spsmall" id="sAddT">${ICON('plus')}מילה נוספת</button><span class="grow"></span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div><div class="spline"><label>בלי המילים</label><input id="sNot" value="${esc(q.not || '')}" class="spnot"></div>`
     : `<textarea id="sPar" placeholder="הדביקו קטע של 4 מילים לפחות: נמצא ציטוטים ומקבילות שלו בכל הספרייה, גם בשינויי נוסח">${esc(q.par || '')}</textarea><div class="spline"><span class="grow"></span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div>`;
@@ -68,13 +67,13 @@ function searchViewHtml(){
     ${words}
     <details class="spmore" ${S.srchMore ? 'open' : ''}><summary>אפשרויות</summary>
       ${q.mode !== 'par' ? `<div class="spline"><label>מרחק בין המילים, עד</label><input type="number" id="sDist" min="0" max="50" value="${q.dist}"><label>מילים</label></div><div class="spline">${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר')}</div>` : ''}
+      ${q.mode === 'basic' ? `<div class="spline"><label>התוספות של מילה:</label>${chk('sPre', (q.add || t0).pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', (q.add || t0).plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', (q.add || t0).suf !== false, 'סיומות', 'גם עם סיומות')}</div>` : ''}
       <div class="spline">${chk('sNotes', q.notes, 'גם בהערות השוליים', '')}</div>
       <div class="spline"><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
     </details>
-    <div class="spline sppick"><button class="spsmall" id="sCats" title="בחירת הספרים והמאגרים לחיפוש">${ICON('library')}${esc(searchPickLabel(q))}</button></div>
+    ${q.mode === 'basic' ? '' : sbScopeHtml(q)}
   </div>
-  <div class="sphead2"><div id="sStat" class="sstat"></div><button class="spsmall" id="sKwicT" title="תצוגת שורות (קונקורדנציה)">${ICON('list')}</button></div>
-  <div class="sres"><div class="sside" id="sSide" hidden></div><div class="smain" id="sMain"></div></div>`;
+  ${srPaneHtml()}`;
 }
 function renderSearchPage(run){
   if (!SRCH.q) SRCH.q = S.lastSearch || null;
@@ -93,8 +92,10 @@ function renderSearchPage(run){
   $('#sClear').onclick = () => { SRCH.q = null; S.lastSearch = null; save(); SRCH.results = []; SRCH.groups = new Map(); renderSearchPage(); };
   $('#sGo').onclick = () => { if (SRCH.running) { SRCH.stop = true; return; } readSearchForm(); runCorpusSearch(); };
   $$('input', box).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { readSearchForm(); runCorpusSearch(); } });
+  if ((SRCH.q || {}).mode === 'basic' || !(SRCH.q || {}).mode) sbWire(box); else $$('[data-scope]', box).forEach(b => b.onclick = () => { readSearchForm(); sbScope(SRCH.q, b.dataset.scope); renderSearchPage(); });
+  srPaneWire();
   ($('#sBasic') || $('.stin') || $('#sPar'))?.focus();
-  if (SRCH.groups && SRCH.groups.size) { drawSearchResults(); if (SRCH.stat) $('#sStat').textContent = SRCH.stat; }
+  if (SRCH.groups && SRCH.groups.size) { srStat(); drawSearchResults(); }
   if (run) { readSearchForm(); runCorpusSearch(); }
 }
 // the run's button is an icon in the narrow form

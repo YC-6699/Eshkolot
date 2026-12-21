@@ -134,6 +134,7 @@ function openCatPicker(){
   $('#pkCancel', body).onclick = () => closePanel();
   $('#pkOk', body).onclick = () => {
     if (!sel.size && !setsOn.size) { toast('לא נבחר אף ספר'); return; }
+    q.scope = null;   // a ready scope (92-search-basic.ts) gives way to the choice made here
     if (sel.size >= all.size && !setsOn.size) q.pick = null;
     else if (sel.size * 2 <= all.size) q.pick = { inc: [...sel] };
     else q.pick = { exc: [...all].filter(p => !sel.has(p)) };

@@ -148,6 +148,53 @@ declare namespace Reader {
     sets?: string[];
     /** an older choice, by sections */
     cats?: string[] | null;
+    /** the basic box: every word exactly as typed (no prefixes, spelling or endings) */
+    exact?: boolean;
+    /** the words of the basic box clicked to be the other way round from `exact` */
+    flip?: string[];
+    /** the additions of a word that is not exact (the options under the box) */
+    add?: { pre: boolean; plene: boolean; suf: boolean };
+    /** a ready scope chosen by its button: 'book' (the open book and its commentaries), 'folder' (its folder), 'tanakh' */
+    scope?: string | null;
+    /** the scope's name, for its button */
+    scopeName?: string;
+    /** searched as typed: no fix of the English keyboard, no question made into words (92-search-basic.ts) */
+    asTyped?: boolean;
+  }
+  /** One line found by the library's search (13-search-engine.js, 40-fast-search.js). */
+  interface SearchHit {
+    /** the line of the book's text */
+    i: number;
+    ref: string;
+    snip: string;
+    /** parallels: the words in the parallel */
+    score: number;
+    words: string[];
+    /** how well it answers the search (the engine's, rsearch.rs) */
+    rel?: number;
+  }
+  /** The library's search now (`SRCH`, 13-search-engine.js). */
+  interface SearchRun {
+    running: boolean;
+    stop: boolean;
+    results: SearchHit[];
+    q: Search | null;
+    /** category → book number → its lines */
+    groups?: Map<string, Map<number, SearchHit[]>>;
+    stat?: string;
+    pendingRun?: boolean;
+    /** what the box's words were made into before the search, shown over the results (92-search-basic.ts) */
+    prep?: { text: string; keyboard: string | null; question: boolean; dropped: string[] } | null;
+    /** the results shown: only this category, or this book (93-search-results.ts) */
+    only?: { cat?: string; book?: number } | null;
+    /** how many lines were found, and whether the search stopped at its most */
+    total?: number;
+    max?: boolean;
+  }
+  /** A search the user saved (the star of the box). */
+  interface SavedSearch {
+    name: string;
+    q: Search;
   }
 
   /** The user's settings (`S`, 01-core.js), saved in the window and kept by the engine key by key (98-user-store.js).
@@ -305,6 +352,14 @@ declare namespace Reader {
     srchMode?: string;
     srchMore?: boolean;
     lastSearch?: Search | null;
+    /** the last searches, newest first (the box's list) */
+    srchHist?: Search[];
+    /** the searches the user saved with the star */
+    srchSaved?: SavedSearch[];
+    /** how the results are ordered: 'rel' (relevance, the default), 'lib' (the library's order), 'count' */
+    srchSort?: string;
+    /** where the results are shown: 'side' (the side panel, the default) or 'tab' (a tab of their own) */
+    srchWhere?: string;
     /** the tours seen, by their names, and the small hints (off only when false) */
     tourSeen?: Record<string, boolean>;
     tourHints?: boolean;
