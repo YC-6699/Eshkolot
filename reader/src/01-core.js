@@ -581,7 +581,7 @@ function barBuild(f, b){
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
   $('#bNav').onclick = () => basePanel(); $('#bNewWin').onclick = () => openInNewTab(place());
   bar.insertAdjacentHTML('beforeend', breadcrumbsHtml(f, b)); wireCrumbs(f);
-  $('#bFind').onclick = () => openSearch('book');
+  $('#bFind').onclick = () => findOpen();   // the bar over the page (94-find-bar.ts)
   $('#bMark').onclick = () => addBookmark();
   $('#bPrint').onclick = () => window.print();
 }
