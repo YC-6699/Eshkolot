@@ -33,7 +33,7 @@ struct L {
 }
 
 const TYPES: [&str; 8] = ["commentary", "targum", "source", "footnotes", "reference", "other", "ein_mishpat", "mesorat_hashas"];
-const CACHE_VERSION: i64 = 1;
+const CACHE_VERSION: i64 = 2; // 2: the kinds ein_mishpat and mesorat_hashas
 /// Only one build or read of the cache at a time.
 static LOCK: Mutex<()> = Mutex::new(());
 
