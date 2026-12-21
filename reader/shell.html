@@ -177,6 +177,13 @@ body{--esAn:#ffe08a}
 body:is(.theme-dark,.theme-brown,.theme-navy,.theme-slate){--esAn:#6b5a1e}
 .es-anw{background:var(--esAn)}
 .mgl.es-anc{background:var(--esAn);border-radius:3px}
+::highlight(es-gr){text-decoration:underline;text-decoration-color:var(--esGr);text-decoration-thickness:1.5px;text-underline-offset:.3em}
+.es-grw{text-decoration:underline 1.5px var(--esGr);text-underline-offset:.3em}
+body{--esGr:#c9a06e}
+body:is(.theme-dark,.theme-brown,.theme-navy,.theme-slate){--esGr:#8a6a3e}
+.grpop .esgrp{margin:6px 0 10px;max-width:22em;line-height:1.6}
+.grpop .esgrapp{max-width:32em;max-height:50vh;overflow:auto;border-top:0;padding-top:0}
+.grpop #esGrAll{margin-top:8px}
 body.esabo .es-ab>span,body.censor .es-cz>span{display:none}
 body.esabo .es-ab::after{content:attr(data-o)}
 body.censor .es-cz::after{content:attr(data-c)}
