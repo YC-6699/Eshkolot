@@ -3,31 +3,31 @@
   "id": "eshkolot",
   "name": "אשכולות",
   "kind": "open",
-  "version": "2026.12.20.1330",
+  "version": "2026.12.21.0736",
   "books_hash": "65638da3169d4717",
   "file": {
     "name": "eshkolot.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.20.1330/eshkolot.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.21.0736/eshkolot.okpack",
     "size": 7118848,
-    "sha256": "57b0e036f79aa3cd7ef72d38a5a1ff1c4f011e5ce63057cff8b4212f14fa3aa8"
+    "sha256": "46fdaa8f23d840c37d72844c85d6b14bd5ab354e1602bdd363e26691bf8d79b6"
   },
   "deltas": [
     {
-      "name": "eshkolot-from-08f64110f983.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.20.1330/eshkolot-from-08f64110f983.okdelta",
-      "size": 1490944,
-      "sha256": "aa46ddbc2dea85cd43a25d4f1a360c7dae58b252d9f9f12a18b7d160c45b68da",
-      "from": "2026.12.20.1113",
-      "from_hash": "08f64110f9837030"
+      "name": "eshkolot-from-65638da3169d.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.21.0736/eshkolot-from-65638da3169d.okdelta",
+      "size": 458752,
+      "sha256": "5547b49a42ac0a8932b3663eb6560d23f397fdb746c64ecb9e572509a8694f72",
+      "from": "2026.12.20.1330",
+      "from_hash": "65638da3169d4717"
     }
   ],
   "index": {
     "name": "eshkolot.okindex",
-    "size": 1346780,
-    "sha256": "4484307fafeee7fa5baf586e5117786f33b22106ff5c15673a6b8363401a1459",
+    "size": 1345613,
+    "sha256": "a03a0ac14f856fc16f94c3819572dd2e0a3da3d40c88981c1aa5c0b84bfc9d47",
     "corpus_version": 4,
     "books_hash": "65638da3169d4717",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.20.1330/eshkolot.okindex"
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.21.0736/eshkolot.okindex"
   },
-  "source_version": "v44-20261218123905+mam-b8a926ca+order-649092d6+fixes-136e711c"
+  "source_version": "v44-20261218123905+mam-0730d53c+order-649092d6+fixes-136e711c"
 }
