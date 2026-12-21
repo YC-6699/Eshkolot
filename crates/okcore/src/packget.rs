@@ -430,9 +430,13 @@ pub fn update_file_start(src: &str, packs: &[String]) -> Result<Updating> {
     let target = target.clone();
     let shown = target.to_string_lossy().to_string();
     let version = g(&d.version);
-    let job = spawn(target.clone(), 0, move |job| {
+    // how far it came is told by the size of the new version as it is written, against the installed pack's
+    // and the update's (the new one is about that size); the last part of the bar is the check of the result
+    // and its taking the old one's place, which the size does not show
+    let total = [&target, &src].iter().map(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)).sum::<u64>();
+    let job = spawn(target.clone(), total, move |job| {
         let out = target.with_extension("okpack.new");
-        let r = okpack::apply_delta(&target, &src, &out).and_then(|_| {
+        let r = applying_shown(job, &out, total, || okpack::apply_delta(&target, &src, &out)).and_then(|_| {
             if !okpack::swap_or_defer(&target, &out)? {
                 job.deferred.store(true, Ordering::Relaxed);
             }
@@ -440,10 +444,31 @@ pub fn update_file_start(src: &str, packs: &[String]) -> Result<Updating> {
         });
         if r.is_err() {
             let _ = std::fs::remove_file(&out);
+        } else {
+            job.done.store(total, Ordering::Relaxed);
         }
         r
     })?;
     Ok(Updating { job: Some(job), already: None, out: shown, version, name })
+}
+
+/// Runs `work`, which writes the file `out`, while the job's `done` follows that file's size: up to 95% of
+/// `total`, its expected size, so the user sees the update move and never a bar that is full before the end.
+fn applying_shown<T>(job: &Job, out: &Path, total: u64, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    let over = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while !over.load(Ordering::Relaxed) {
+                if let Ok(m) = std::fs::metadata(out) {
+                    job.done.store(m.len().min(total) / 20 * 19, Ordering::Relaxed);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+        });
+        let r = work();
+        over.store(true, Ordering::Relaxed);
+        r
+    })
 }
 
 fn import(job: &Job, data_dir: &Path, src: &Path, out: &Path) -> Result<()> {
@@ -597,6 +622,25 @@ pub fn remove(data_dir: &Path, path: &str) -> Result<bool> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_update_applied_from_a_file_shows_how_far_it_came_by_the_size_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("new.okpack");
+        let job = Job { done: 0.into(), total: 1000.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out: out.clone(), deferred: false.into() };
+        let mut seen = vec![];
+        applying_shown(&job, &out, 1000, || {
+            for n in [200usize, 600, 1400] {
+                std::fs::write(&out, vec![0u8; n])?;
+                std::thread::sleep(std::time::Duration::from_millis(1000));
+                seen.push(job.done.load(Ordering::Relaxed));
+            }
+            Ok(())
+        })
+        .unwrap();
+        // it moves with the file, and stops short of the end: the check of the result is still to come
+        assert_eq!(seen, vec![190, 570, 950]);
+    }
 
     #[test]
     fn renamed_repositories() {
