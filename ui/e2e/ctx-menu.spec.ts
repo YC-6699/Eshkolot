@@ -111,10 +111,10 @@ test('the library list: open a folder, a book in a new tab', async ({ page }) =>
   await page.waitForFunction(n => (S.tabs || []).length === n + 1, tabs);
 });
 
-test('a box inside the files search (a frame): the same menu', async ({ page }) => {
+test('a box inside a page of the program in a frame (the files search page): the same menu', async ({ page }) => {
   await reader(page);
-  await page.evaluate('S.srchMode = "files"; save(); if (S.side !== "search") sideToggle("search"); srchPaneShow()');
-  const fq = page.frameLocator('#spFiles iframe').locator('#q');
+  await page.evaluate('const f = document.createElement("iframe"); f.id = "tfr"; f.src = "search.html?mode=pane"; f.style.cssText = "position:fixed;top:80px;left:80px;width:600px;height:400px;z-index:9999;background:#fff"; document.body.appendChild(f)');
+  const fq = page.frameLocator('#tfr').locator('#q');
   await fq.fill('שלום עולם');
   await fq.evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 4));
   const cancelled = await fq.evaluate((el: HTMLInputElement) => {

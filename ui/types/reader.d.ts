@@ -956,4 +956,8 @@ declare namespace Reader {
 interface Window {
   /** the opening screen (the inline script of shell.html): when it began */
   __SPLASH?: { t0: number };
+  /** the files search's page, in the hidden frame that runs its OCR (61-files-ocr.ts; ui/src/main.ts) */
+  __okRunOcr?: () => void;
+  __okOcrState?: () => { running: boolean; n: number; total: number; file: string; page: string };
+  __okOcrStop?: () => void;
 }

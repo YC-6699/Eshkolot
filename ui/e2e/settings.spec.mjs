@@ -191,7 +191,7 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   });
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
-  expect(r.secs).toEqual(['הגדרות מערכת', 'תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'כלים', 'חיפוש בקבצים', 'קיצורי מקשים']);
+  expect(r.secs).toEqual(['הגדרות מערכת', 'תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'כלים', 'קבצים סרוקים', 'קיצורי מקשים']);
   // the system section holds the theme, the backups, the updates, the help and About
   await page.evaluate(() => openSettings('about'));
   await expect(page.locator('#okSet .setbody h2')).toHaveText('הגדרות מערכת');
@@ -315,17 +315,11 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   await page.evaluate(() => openHelp());
   expect(await at()).toEqual([true, 'keys', '']);
   await shut();
-  // the files search: its gear opens the reader's settings, and a change there reaches the search page
-  await page.evaluate(() => { S.side = 'search'; S.srchMode = 'files'; save(); frameApply(); srchPaneShow(); });
-  const fr = page.frameLocator('#spFiles iframe');
-  // (the page binds its buttons once it has read its settings from the engine)
-  await expect(async () => { await fr.locator('[data-drawer="settings"]').click(); expect(await at()).toEqual([true, 'files', '']); }).toPass({ timeout: 15000 });
-  await expect(page.locator('#okSet .setbody')).toContainText(lib.lib.split('/').pop());
-  const pfx = await page.evaluate(() => FSET.st.prefixes);
-  await page.locator('#okSet .setsw[aria-label="חיפוש כולל תחיליות"]').click();
-  await expect(fr.locator('#oPfx')).toBeChecked({ checked: !pfx });
-  await page.locator('#okSet .setsw[aria-label="חיפוש כולל תחיליות"]').click();
-  await expect(fr.locator('#oPfx')).toBeChecked({ checked: !!pfx });
+  // the files search was joined to the one search: only its OCR of scanned files is left, in its own section
+  await page.evaluate(() => openSettings(['files']));
+  expect(await at()).toEqual([true, 'files', '']);
+  await expect(page.locator('#okSet .setbody')).toContainText('זיהוי טקסט בקבצים סרוקים');
+  await expect(page.locator('#okSet .setbody')).toContainText('קבצים סרוקים בתיקיות הספרייה');
   await shut();
   await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
 });

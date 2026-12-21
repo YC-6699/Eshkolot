@@ -181,6 +181,7 @@ fn mtime_of(m: &std::fs::Metadata) -> i64 {
 impl Engine {
     pub fn open(data_dir: &Path) -> Result<Arc<Engine>> {
         std::fs::create_dir_all(data_dir)?;
+        let _ = crate::booktext::OCR_DIR.set(data_dir.join("ocr"));
         // updates of book packs that could not take the old pack's place last time (nothing holds them now)
         crate::okpack::finish_pending(&crate::packget::dir(data_dir));
         let idx_dir = data_dir.join("index");
@@ -666,6 +667,10 @@ impl Engine {
         }
         self.db.lock().execute("UPDATE files SET status = ?2, chars = ?3 WHERE path = ?1", params![path, status, text.len() as i64])?;
         self.reader.reload()?;
+        // the library's view and search of the book take it too (booktext.rs)
+        if status == "ocr" {
+            crate::booktext::ocr_put(path, text)?;
+        }
         Ok(())
     }
 

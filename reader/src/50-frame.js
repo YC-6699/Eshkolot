@@ -159,7 +159,7 @@ function sideToggle(which){
 }
 // חיפוש: one click opens or closes the panel; a double click opens the advanced window (95-search-adv.ts), the panel open for its results
 $('#tbSearch').onclick = () => sideToggle('search');
-$('#tbSearch').ondblclick = () => { if (S.side !== 'search' || S.srchMode !== 'books') { S.srchMode = 'books'; sideToggle('search'); } advOpen(); };
+$('#tbSearch').ondblclick = () => { if (S.side !== 'search') sideToggle('search'); advOpen(); };
 $('#tbBase').onclick = () => LIB.ready ? basePanel() : toast('יש לפתוח ספרייה קודם');
 $('#tbTools').onclick = () => calcOpen();
 $('#tbSet').onclick = () => document.body.classList.contains('set-open') ? setClose() : openSettings();

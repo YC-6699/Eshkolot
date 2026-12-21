@@ -558,22 +558,28 @@ test('work desks: a new desk has its own tabs, and the old desk comes back as it
   await page.waitForFunction(b => JSON.stringify(S.tabs.map(t => t.params.p || '')) === b, before);
 });
 
-test('the search panel: books or files, and the old search page opens the panel', async ({ page }) => {
+test('the search panel: one search, and the old search page opens the panel', async ({ page }) => {
   await page.goto(READER + '#search=1');
   await page.waitForFunction(() => LIB.ready);
   await expect(page.locator('#srchPane #sBasic')).toBeVisible();
   await expect(page.locator('#lib')).toBeHidden();
   await expect(page).not.toHaveURL(/search=1/);
-  // the files: the same panel, no other window
-  await page.locator('#srchPane [data-sm="files"]').click();
-  const fr = page.frameLocator('#spFiles iframe');
-  await expect(fr.locator('#q')).toBeVisible();
-  await expect(fr.locator('#preview')).toBeHidden();
-  // a file opens in a tab
+  // one search: no switch of books / files in the panel
+  await expect(page.locator('#srchPane [data-sm]')).toHaveCount(0);
+  await expect(page.locator('#spFiles')).toHaveCount(0);
+  // the folders the files search had become the library's, once (29-files-merge.ts)
+  const extra = await page.evaluate(() => DESK.store.get('extra'));
+  const merged = await page.evaluate(async () => { DESK.store.set('filesMerged', false); const r = await filesRootsMerge(['/somewhere'], true); return [r, DESK.store.get('filesMerged'), DESK.store.get('extra')]; });
+  expect(merged[0][0]).toBe('/somewhere');
+  expect(merged[0]).toContain(lib.lib);
+  expect(merged[1]).toBe(true);
+  expect(merged[2]).toEqual(merged[0]);
+  expect(await page.evaluate(() => filesRootsMerge(['/x'], true))).toEqual(['/x']);
+  await page.evaluate(d => DESK.store.set('extra', d), extra);
+  // a file tab of an older place still opens
   await page.evaluate(p => okFileTab({ path: p, q: 'ארץ', pfx: 1 }), lib.lib + '/תנך/בראשית.txt');
   await expect(page).toHaveURL(/fpv=/);
   await expect(page.locator('#view iframe.fpvframe')).toBeVisible();
-  await page.evaluate(() => { S.srchMode = 'books'; save(); });
 });
 
 test('switching from the library to the search: the new panel slides in over the old one, and the settings slide down the first time too', async ({ page }) => {

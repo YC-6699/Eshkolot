@@ -171,6 +171,53 @@ fn from_txt(t: String, name: &str) -> BookText {
     }
 }
 
+/// The folder of the text the OCR found in scanned PDFs (`<data>/ocr`), set when the engine opens. The files search
+/// recognises the text of a scan (`set_text` with status "ocr", `Engine::set_text`) and it is kept there too, so a
+/// scanned book of the library is shown and searched by it like a book with a text layer.
+pub static OCR_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+fn ocr_path(path: &Path) -> Option<PathBuf> {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(path.to_string_lossy().as_bytes());
+    let hex: String = h.iter().take(12).map(|b| format!("{b:02x}")).collect();
+    Some(OCR_DIR.get()?.join(format!("{hex}.txt")))
+}
+
+/// the file's size and time of change, as its OCR text was made from it
+fn ocr_stamp(path: &Path) -> Option<String> {
+    let m = std::fs::metadata(path).ok()?;
+    let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
+    Some(format!("{}|{mt}", m.len()))
+}
+
+/// Keeps the text the OCR found in a scanned PDF (pages as `pdf_text_full` gives them: "\f[עמוד N]\n…").
+pub fn ocr_put(path: &str, text: &str) -> Result<()> {
+    let p = Path::new(path);
+    let (Some(op), Some(stamp)) = (ocr_path(p), ocr_stamp(p)) else { return Ok(()) };
+    if let Some(d) = op.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = op.with_extension("part");
+    std::fs::write(&tmp, format!("{stamp}\n{text}"))?;
+    std::fs::rename(&tmp, &op)?;
+    Ok(())
+}
+
+/// The OCR text of a scanned PDF, while the file is the one it was made from.
+fn ocr_text(path: &Path) -> Option<String> {
+    let s = std::fs::read_to_string(ocr_path(path)?).ok()?;
+    let (stamp, text) = s.split_once('\n')?;
+    (Some(stamp.to_string()) == ocr_stamp(path)).then(|| text.to_string())
+}
+
+/// A mark that changes when a PDF gets its OCR text: the kept conversion and the search index take it then.
+pub fn ocr_mark(path: &Path) -> String {
+    match ocr_path(path) {
+        Some(op) if extract::ext_of(path) == "pdf" => std::fs::metadata(op).map(|m| format!("|ocr{}", m.len())).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
 fn cache_path(data_dir: &Path, path: &Path) -> PathBuf {
     use sha2::{Digest, Sha256};
     let h = Sha256::digest(path.to_string_lossy().as_bytes());
@@ -182,7 +229,7 @@ fn cache_path(data_dir: &Path, path: &Path) -> PathBuf {
 fn file_sig(path: &Path) -> Result<String> {
     let m = std::fs::metadata(path).with_context(|| format!("הקובץ לא נמצא: {}", path.display()))?;
     let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
-    Ok(format!("OKBT{VER}{}|{}|{mt}|{}", extract::pdf_mark(path), m.len(), path.display()))
+    Ok(format!("OKBT{VER}{}{}|{}|{mt}|{}", extract::pdf_mark(path), ocr_mark(path), m.len(), path.display()))
 }
 
 fn read_cache(cp: &Path, sig: &str) -> Option<BookText> {
@@ -954,6 +1001,11 @@ fn odt_lines(buf: &[u8]) -> Result<Vec<String>> {
 /// PDF: the text of each page under a heading "עמוד …"; a scan of images has no text to show.
 pub fn pdf_to_text(path: &Path, name: &str) -> Result<String> {
     let (t, _) = extract::pdf_text_full(path)?;
+    pdf_pages_to_text(&t, name, path)
+}
+
+/// The pages of a PDF ("\f[עמוד N]\n…") in the reader's format; a scan with no text takes the text the OCR found in it.
+fn pdf_pages_to_text(t: &str, name: &str, path: &Path) -> Result<String> {
     let mut out = vec![format!("<h1>{}</h1>", esc(name))];
     let mut chars = 0usize;
     let mut pages: Vec<Vec<String>> = vec![];
@@ -966,6 +1018,9 @@ pub fn pdf_to_text(path: &Path, name: &str) -> Result<String> {
         chars += p.iter().map(|l| jlen(l)).sum::<usize>();
     }
     if chars < 20 {
+        if let Some(o) = ocr_text(path).filter(|o| o.chars().filter(|c| c.is_alphabetic()).count() >= 20) {
+            return pdf_pages_to_text(&o, name, Path::new(""));
+        }
         for pn in 1..=pages.len().clamp(1, 9) {
             out.push(format!("<h2>עמוד {}</h2>", heb(pn as i64)));
         }
@@ -988,6 +1043,29 @@ mod tests {
         let out = plain_txt_to_text(t, "משנה");
         assert!(out.starts_with("<h1>משנה</h1>\n<h2>מסכת ברכות</h2>\n<h3>פרק ראשון</h3>\n<h4>משנה א</h4>"), "{out}");
     }
+    #[test]
+    fn a_scanned_pdf_takes_the_text_its_ocr_found_while_the_file_is_the_same() {
+        let dir = std::env::temp_dir().join(format!("okbt-ocr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ocr = OCR_DIR.get_or_init(|| dir.join("ocr")).clone();
+        let pdf = dir.join("סרוק.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4 scanned").unwrap();
+        let none = "\u{0C}[עמוד 1]\n\n\u{0C}[עמוד 2]\n";
+        // no OCR yet: the notice
+        assert!(pdf_pages_to_text(none, "סרוק", &pdf).unwrap().contains("אין שכבת טקסט"));
+        let before = ocr_mark(&pdf);
+        ocr_put(pdf.to_str().unwrap(), "\u{0C}[עמוד 1]\nבראשית ברא אלהים את השמים ואת הארץ\n\u{0C}[עמוד 2]\nוהארץ היתה תהו ובהו").unwrap();
+        assert!(ocr.exists());
+        assert_ne!(ocr_mark(&pdf), before, "the kept conversion and the index take the new text");
+        let t = pdf_pages_to_text(none, "סרוק", &pdf).unwrap();
+        assert_eq!(t, "<h1>סרוק</h1>\n<h2>עמוד א׳</h2>\nבראשית ברא אלהים את השמים ואת הארץ\n<h2>עמוד ב׳</h2>\nוהארץ היתה תהו ובהו");
+        // the file changed: its old OCR text is not its text
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&pdf, b"%PDF-1.4 scanned, another one").unwrap();
+        assert!(pdf_pages_to_text(none, "סרוק", &pdf).unwrap().contains("אין שכבת טקסט"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn structured_text_is_kept() {
         assert!(is_structured("<h1>x</h1>\nשורה"));
