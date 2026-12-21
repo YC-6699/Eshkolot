@@ -171,7 +171,9 @@ jobs:
             # links (kept by the books' titles, line for line) still serve it. Never exported whole (meta export=no); its books are, one by one, unless meta export_block names them.
             # and the Bavli of אשכולות (its text is the program's eshkolot-library/fixes, applied below): its tractates by
             # Otzaria's work ids, so Otzaria's commentaries and links (by title, line for line) serve it
-            like=(); [ "${ESH:-}" = 1 ] && like=(--like 'otzaria:תלמוד בבלי/סדר זרעים/ברכות')
+            # (every tractate that has a correction file: its work id, read from the file)
+            like=()
+            if [ "${ESH:-}" = 1 ]; then while IFS= read -r w; do like+=(--like "$w"); done < <(jq -r '.work' app/eshkolot-library/fixes/*.json); fi
             $RUNNER_TEMP/packtool subset $ID.okpack eshkolot.okpack --bible "${like[@]}" --set id=eshkolot --set "name=אשכולות" --set priority=30 \
               --set kind=open --set export=no --set "update_url=https://raw.githubusercontent.com/$REPO/library/eshkolot/manifest.json" \
               --set alias_rules= \
