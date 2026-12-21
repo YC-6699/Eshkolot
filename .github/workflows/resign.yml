@@ -1,0 +1,45 @@
+# Signs a published release's installer again for the version its latest.json announces, and puts the new
+# signature into latest.json. For a release whose signature names another version than latest.json
+# (0.5.13 was signed as 0.5.13 while latest.json announced 5.13.0, and every installed copy refused it:
+# tauri-plugin-updater's SignedVersionMismatch). The installer itself is not changed.
+# Needs the repository secret TAURI_SIGNING_PRIVATE_KEY (the update signing key).
+name: resign
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release's tag (e.g. v0.5.13)
+        required: true
+permissions:
+  contents: write
+jobs:
+  resign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sign again and replace latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          set -euo pipefail
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          mkdir work && cd work
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'latest.json' -p '*-setup.exe'
+          exe=$(ls *-setup.exe | head -1)
+          fv=$(node -p "require('./latest.json').version")
+          npm install -g @tauri-apps/cli@2.13.0
+          tauri signer sign --app-version "$fv" "$exe"
+          node -e "
+            const fs=require('fs'); const j=JSON.parse(fs.readFileSync('latest.json','utf8'));
+            const p=j.platforms['windows-x86_64'];
+            if (!p.url.endsWith('/'+process.argv[1])) throw new Error('latest.json names another file: '+p.url);
+            p.signature=fs.readFileSync(process.argv[1]+'.sig','utf8').trim();
+            fs.writeFileSync('latest.json', JSON.stringify(j,null,2));
+            console.log(Buffer.from(p.signature,'base64').toString().split('\n')[2]);
+          " "$exe"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" latest.json --clobber

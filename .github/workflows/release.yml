@@ -98,6 +98,15 @@ jobs:
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "The repository secret TAURI_SIGNING_PRIVATE_KEY is missing (Settings → Secrets and variables → Actions)." }
           npm install -g @tauri-apps/cli@2.13.0
           tauri build
+          # The updater checks that the version in the installer's signature is the version latest.json announces
+          # (tauri-plugin-updater: SignedVersionMismatch). latest.json announces 0.X.Y as X.Y.0 (scripts/release-files.mjs),
+          # so the installer is signed again for that number; otherwise every installed copy refuses the update.
+          $v = (Get-Content tauri.conf.json -Raw | ConvertFrom-Json).version
+          $fv = node -e "const n=process.argv[1].split('.').map(Number);console.log(n[0]===0?n[1]+'.'+n[2]+'.0':process.argv[1])" $v
+          $exe = Get-ChildItem ../target/release/bundle/nsis -Filter "*_${v}_x64-setup.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No installer of version $v" }
+          tauri signer sign --app-version $fv $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Signing the installer for version $fv failed" }
 
       - name: Read the program's name
         id: app
