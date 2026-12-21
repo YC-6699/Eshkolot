@@ -364,6 +364,8 @@ declare namespace Reader {
     srchHist?: Search[];
     /** the searches the user saved with the star */
     srchSaved?: SavedSearch[];
+    /** the user's families of words (the search's syntax `<name>`, 97-search-mine.ts): a name and its forms */
+    srchFams?: Record<string, string[]>;
     /** how the results are ordered: 'rel' (relevance, the default), 'lib' (the library's order), 'count' */
     srchSort?: string;
     /** where the results are shown: 'side' (the side panel, the default) or 'tab' (a tab of their own) */

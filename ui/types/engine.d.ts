@@ -774,7 +774,15 @@ declare namespace Engine {
    * "rel" | "name" | "date" | "date_asc"
    */
   sort?: string, offset?: number, limit?: number, names_only?: boolean, };
-  type SearchParseArgs = { text: string, };
+  type SearchParseArgs = { text: string,
+  /**
+   * A family: its forms.
+   */
+  fams?: { [key in string]: Array<string> },
+  /**
+   * A saved search: its line.
+   */
+  saved?: { [key in string]: string }, };
   type SearchParsed = { text: string, q: SearchQuery, notes: Array<string>, words: Array<SearchWord>,
   /**
    * '' = by the distances, 'sent' = in one sentence, 'line' = in the paragraph.
@@ -836,15 +844,6 @@ declare namespace Engine {
    */
   range?: string, };
   type SearchResult = { total: number, hits: Array<Hit>, took_ms: number, highlight: Highlight, prefixes: boolean, error: string | null, };
-  type SearchSyntax = { words: Array<SearchWord>,
-  /**
-   * '' = by the distances, 'sent' = in one sentence, 'line' = in the paragraph.
-   */
-  range: string,
-  /**
-   * All the words within so many words, in any order ({5}); 0 = by the distances.
-   */
-  within: number, };
   type SearchTerm = { text: string, pre?: boolean, plene?: boolean, suf?: boolean,
   /**
    * Approximately: a letter or two otherwise (a misprint, a misread scan) still finds it (`=` of the syntax).
@@ -863,6 +862,15 @@ declare namespace Engine {
    * The next word stands `lo`..`hi` words after this one (1, 1 = right after it).
    */
   lo: number, hi: number, };
+  type SearchWriteArgs = { fams?: { [key in string]: Array<string> }, words: Array<SearchWord>,
+  /**
+   * '' = by the distances, 'sent' = in one sentence, 'line' = in the paragraph.
+   */
+  range: string,
+  /**
+   * All the words within so many words, in any order ({5}); 0 = by the distances.
+   */
+  within: number, };
   type SearchWritten = { text: string, q: SearchQuery, };
   type SetTextArgs = { path: string, text: string,
   /**
@@ -944,6 +952,65 @@ declare namespace Engine {
    */
   replace?: boolean | null, };
   type Which = { which: string, };
+  type WhoCites = { hits: Array<WhoCitesHit>,
+  /**
+   * Every form was searched to its end (else the time ran out first, and `next` goes on).
+   */
+  done: boolean,
+  /**
+   * Where to go on from: the form, and the candidate in it.
+   */
+  next: Array<number>,
+  /**
+   * The forms searched, as written (for the window's note).
+   */
+  forms: Array<string>, };
+  type WhoCitesArgs = {
+  /**
+   * The book's title.
+   */
+  title: string,
+  /**
+   * Its other names (`aliases` of the scan).
+   */
+  aliases?: Array<string> | null,
+  /**
+   * The place: a chapter (or a daf: daf·2, +1 for its second side) …
+   */
+  u: number,
+  /**
+   * … and a verse (0 for a daf, or a book of one level).
+   */
+  v: number,
+  /**
+   * The place is a daf.
+   */
+  daf?: boolean,
+  /**
+   * Books (their keys) to leave out.
+   */
+  skip?: Array<string> | null,
+  /**
+   * Where the last answer stopped (its `next`): the form, and the candidate in it.
+   */
+  from?: Array<number> | null,
+  /**
+   * For about how long (1.5 s).
+   */
+  ms?: number | null, };
+  type WhoCitesHit = {
+  /**
+   * the book (its key)
+   */
+  k: string,
+  /**
+   * the line
+   */
+  l: number,
+  /**
+   * the line's text around the citation, the citation's words marked
+   */
+  snip: string, };
   type YkBackup = { files?: { [rel: string]: string } | null, inline?: { [rel: string]: string } | null, big?: number | null };
   type YkBackupArgs = {
   /**
@@ -1114,7 +1181,7 @@ declare namespace Engine {
     search_forms: { args: SearchFormsArgs; answer: Array<Array<string>> };
     search_parse: { args: SearchParseArgs; answer: SearchParsed };
     search_prep: { args: SearchPrepArgs; answer: SearchPrep };
-    search_write: { args: SearchSyntax; answer: SearchWritten };
+    search_write: { args: SearchWriteArgs; answer: SearchWritten };
     set_text: { args: SetTextArgs; answer: boolean };
     settings: { args: Nothing; answer: Settings };
     settings_backup: { args: SettingsBackupArgs; answer: BackupSaved };
@@ -1130,6 +1197,7 @@ declare namespace Engine {
     touch: { args: TouchArgs; answer: boolean };
     user_all: { args: Nothing; answer: UserAll };
     user_put: { args: UserPut; answer: UserKept };
+    who_cites: { args: WhoCitesArgs; answer: WhoCites };
     wipe: { args: Nothing; answer: boolean };
     xlsx_read: { args: OfPath; answer: Untyped };
     yk_add_media: { args: YkMediaArgs; answer: Untyped };

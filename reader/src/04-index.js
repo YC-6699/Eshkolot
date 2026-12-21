@@ -28,7 +28,7 @@ function refsFor(f, b, e){
 async function openSources(f, b, e){
   const list = refsFor(f, b, e);
   const u = b.units[ST.unit];
-  const body = openPanel(`${list.length === 1 ? "מצוטט במקום אחד" : `מצוטט ב־${list.length} מקומות`} – ${f.title} ${u.title || ''}:${heb(e.ord)}`, `<div class="vcpanel"><div class="row"><input id="srcf" placeholder="סינון לפי שם ספר…" style="flex:1;padding:5px"></div><div id="srcl" class="loading">טוען…</div></div>`);
+  const body = openPanel(`${!list.length ? 'מי מביא' : list.length === 1 ? "מצוטט במקום אחד" : `מצוטט ב־${list.length} מקומות`} – ${f.title} ${u.title || ''}:${heb(e.ord)}`, `<div class="vcpanel"><div class="row"><input id="srcf" placeholder="סינון לפי שם ספר…" style="flex:1;padding:5px"></div><div id="srcl" class="loading">טוען…</div></div>`);
   const byBook = new Map(); for (const [id, raw] of list) { if (!byBook.has(id)) byBook.set(id, []); byBook.get(id).push(raw); }
   const out = []; let n = 0;
   for (const [id, raws] of byBook) {
@@ -41,7 +41,9 @@ async function openSources(f, b, e){
     if (++n % 10 === 0 && $('#srcl')) $('#srcl').textContent = `טוען… ${n}/${byBook.size}`;
   }
   if (!$('#srcl')) return;
-  $('#srcl').className = ''; $('#srcl').innerHTML = out.join('') || '<div class="empty">אין</div>';
+  $('#srcl').className = ''; $('#srcl').innerHTML = out.join('') || '<div class="empty">אין הפניה בסוגריים</div>';
+  // "מי מביא": the places that cite it in words, without brackets (97-who-cites.ts)
+  whoCitesMore(f, wcPlace(b.kind0, b.depth, e.ord, e.addr), list);
   $$('#srcl .res').forEach(d => d.onclick = () => go({ p: d.dataset.p, l: d.dataset.l }));
   $('#srcf').oninput = ev => { const q = norm(ev.target.value); $$('#srcl .res').forEach(d => d.style.display = !q || d.dataset.n.includes(q) ? '' : 'none'); };
 }

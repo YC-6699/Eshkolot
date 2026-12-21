@@ -1107,6 +1107,29 @@ body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .advhelp td:first-child{white-space:nowrap;width:1%}
 .advhelp code{font:14px var(--font);color:var(--brand)}
 .advhelp p{margin:8px 0 0}
+/* the user's own (97-search-mine.ts): the page "שלי" in the advanced window, and the forms window */
+.advline .advmineb .ic{width:15px;height:15px}
+.advmine{margin:6px 30px 0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--box);max-height:40vh;overflow:auto;font-size:13px}
+.minepage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.minepage h3,.minecol h3{margin:0 0 6px;font:600 13px var(--ui);color:var(--brand)}
+.minerow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:5px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.minerow code{font:14px var(--font);color:var(--ink)}
+.minerow .mineforms{color:var(--muted)}
+.minebtns{display:flex;gap:4px;margin-inline-start:auto}
+.minebtns .spsmall{padding:1px 7px}
+.minebtns .ic{width:12px;height:12px}
+.minepage section>.spsmall{margin-top:8px}
+.minewin{width:min(900px,94vw)}
+.minecols{display:flex;gap:14px;padding:6px 30px 12px;overflow:auto;max-height:60vh}
+.minecol{flex:1 1 220px;min-width:200px;display:flex;flex-direction:column}
+.minecol h3{font:600 17px var(--font)}
+.minebar{display:flex;gap:6px;margin-bottom:6px}
+.minebar .ic{width:12px;height:12px}
+.minelist{overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 0}
+.mineform{display:flex;align-items:center;gap:8px;padding:3px 10px;cursor:pointer;font:15px var(--font)}
+.mineform:hover{background:var(--brandSoft)}
+.mineform span{flex:1}
+.mineform small{color:var(--muted);font:12px var(--ui)}
 .advbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;padding:10px 30px 6px;font-size:13px}
 .advseg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .advseg button{border:0;background:var(--bg);color:var(--ink);padding:5px 14px;font:13px var(--ui);cursor:pointer}
@@ -1152,3 +1175,10 @@ body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .advpn{flex:1;font-size:12px;color:#b0413e}
 mark.fbm{background:color-mix(in srgb,var(--brand2) 35%,transparent);color:inherit;border-radius:2px;padding:0}
 mark.fbm.cur{background:var(--brand2);color:#fff;box-shadow:0 0 0 2px color-mix(in srgb,var(--brand2) 45%,transparent)}
+
+/* "מי מביא" (97-who-cites.ts): the places that cite a passage in words, under those in brackets */
+#wcBox{margin-top:14px}
+#wcBox .wchead{font-family:var(--ui);font-size:13px;font-weight:bold;color:var(--brand);padding:6px 2px;border-bottom:2px solid var(--brandSoft)}
+#wcBox .wcbk>.rt{font-family:var(--ui);font-size:12px;color:var(--accent2);font-weight:bold;padding:8px 2px 2px}
+#wcBox .wcn{font-weight:normal;opacity:.7}
+#wcBox .wcres mark{background:var(--brandSoft);color:inherit;border-radius:3px;padding:0 1px}

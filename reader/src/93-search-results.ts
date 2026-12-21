@@ -90,18 +90,22 @@ function srStat(): void {
     <span class="srtools"><label class="srsort" title="סדר התוצאות">${ICON('list')}<select id="srSort" aria-label="סדר התוצאות">${SR_SORTS.map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <button class="spsmall" id="sKwicT" title="תצוגת שורות (קונקורדנציה)">${S.kwic ? 'קטעים' : 'שורות'}</button>
     <button class="spsmall" id="srMove" title="${tab ? 'הצגת התוצאות בחלונית הצד' : 'הצגת התוצאות בלשונית משלהן'}">${ICON(tab ? 'sidebar' : 'tab')}${tab ? 'לחלונית' : 'ללשונית'}</button>
+    ${mineResultsBtns()}
     <button class="spsmall" id="sExpW" title="ייצוא התוצאות לקובץ Word">Word</button><button class="spsmall" id="sExpC" title="ייצוא התוצאות לקובץ Excel (CSV)">Excel</button></span>`;
   const so = $<HTMLSelectElement>('#srSort'); if (so) so.onchange = () => { S.srchSort = so.value; save(); srDraw(false); };
   const kw = $<HTMLButtonElement>('#sKwicT'); if (kw) kw.onclick = () => { S.kwic = !S.kwic; save(); srStat(); srDraw(false); };
   const mv = $<HTMLButtonElement>('#srMove'); if (mv) mv.onclick = () => srMove(tab ? 'side' : 'tab');
   const w = $<HTMLButtonElement>('#sExpW'); if (w) w.onclick = () => exportResults('doc');
   const c = $<HTMLButtonElement>('#sExpC'); if (c) c.onclick = () => exportResults('csv');
+  mineResultsWire();
 }
 
 type SrBook = { id: number; f: Reader.Book; hits: Reader.SearchHit[]; best: number };
 /** the results by category, each category's books in the order chosen */
 function srGroups(): { cat: string; n: number; books: SrBook[] }[] {
   const order = searchCats().cats; const sort = S.srchSort || 'rel';
+  const par = !!(SRCH.q && SRCH.q.mode === 'par');
+  const base = par ? bfBaseIds() : new Set<number>();
   const out: { cat: string; n: number; books: SrBook[] }[] = [];
   for (const [cat, g] of SRCH.groups || new Map<string, Map<number, Reader.SearchHit[]>>()) {
     const books: SrBook[] = [];
@@ -111,15 +115,29 @@ function srGroups(): { cat: string; n: number; books: SrBook[] }[] {
       n += hits.length;
       books.push({ id, f, hits, best: hits.reduce((a, h) => Math.max(a, h.rel || 0, h.score || 0), 0) });
     }
-    if (sort === 'rel') books.sort((a, b) => b.best - a.best || b.hits.length - a.hits.length || a.id - b.id);
+    // parallels: the source itself first — a base text (ספרי יסוד) before the books that cite it
+    if (par) books.sort((a, b) => Number(base.has(b.id)) - Number(base.has(a.id)) || b.best - a.best || b.hits.length - a.hits.length || a.id - b.id);
+    else if (sort === 'rel') books.sort((a, b) => b.best - a.best || b.hits.length - a.hits.length || a.id - b.id);
     else if (sort === 'count') books.sort((a, b) => b.hits.length - a.hits.length || a.id - b.id);
     else if (sort === 'date') books.sort((a, b) => chronoKey(a.f) - chronoKey(b.f) || a.id - b.id);
     else books.sort((a, b) => a.id - b.id);
     out.push({ cat, n, books });
   }
-  if (sort === 'count') out.sort((a, b) => b.n - a.n);
+  if (par) out.sort((a, b) => srLayer(a.cat) - srLayer(b.cat) || order.indexOf(a.cat) - order.indexOf(b.cat));
+  else if (sort === 'count') out.sort((a, b) => b.n - a.n);
   else out.sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
   return out;
+}
+/** the layer of a section of the library, for the parallels (the owner's order, Dec 2026): the verse, the Mishna,
+    the Talmud, the Midrash, the Rambam and the Shulchan Aruch, and then the books that cite them */
+function srLayer(cat: string): number {
+  const c = cat.replace(/["״׳']/g, '');
+  if (/^(מקרא|תנך|תורה נביאים)/.test(c)) return 0;
+  if (/^(משנה|תוספתא)(?! ברורה| תורה)/.test(c)) return 1;
+  if (/^(תלמוד|בבלי|ירושלמי|שס)/.test(c)) return 2;
+  if (/^מדרש/.test(c)) return 3;
+  if (/^(הלכה|רמבם|משנה תורה|שולחן ערוך|שלחן ערוך|טור)/.test(c)) return 4;
+  return 9;
 }
 /** a book's lines in the order chosen: by relevance the best first, else as they stand in the book */
 function srHitsOf(b: SrBook): Reader.SearchHit[] {

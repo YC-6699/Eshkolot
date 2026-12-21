@@ -78,7 +78,7 @@ const CTX_ITEMS = {
   dict: { t: 'חיפוש במילון', ic: 'dict', run: si => openDict(si.text) },
   ja: { t: 'באותיות ערביות', ic: 'text', run: si => { showTip(document.body, `<div class="tt">באותיות ערביות</div><div dir="rtl" style="font-size:20px;font-family:'Traditional Arabic','Arabic Typesetting','Segoe UI',serif">${esc(ja2ar(si.text))}</div>`); $('#tip').style.left = '30%'; $('#tip').style.top = '120px'; } },
   gloss: { t: 'הוספה למילון האישי', ic: 'plus', run: si => addGloss(si.text.trim().split(/\s+/)[0]) },
-  cited: { t: 'מצוטט ב…', ic: 'quote', when: si => { const p = selPlace(si); return !!(p && refsFor(p.f, p.b, p.b.E[p.i1]).length); },
+  cited: { t: 'מצוטט ב… / מי מביא', ic: 'quote', when: si => { const p = selPlace(si); const e = p && p.b.E[p.i1]; return !!(e && e.addr && e.addr.length); },
     run: si => { const p = selPlace(si); if (p) openSources(p.f, p.b, p.b.E[p.i1]); } },
 };
 const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', '-',
