@@ -112,6 +112,7 @@ declare namespace Engine {
    */
   n?: Loose, };
   type CalYear = { cal?: string | null, y?: Loose, };
+  type ClipText = { here: boolean, text: string | null, };
   type CorpusBook = { k: string, } & ({ db: string, id: number, n?: number | null, } | { pack: string, id: number, h?: string | null, } | { p: string, });
   type CorpusFindArgs = { q: SearchQuery,
   /**
@@ -894,6 +895,7 @@ declare namespace Engine {
     cal_months: { args: CalYear; answer: Untyped };
     cal_year: { args: CalEraYear; answer: Untyped };
     clear: { args: Which; answer: boolean };
+    clip_read: { args: Nothing; answer: ClipText };
     corpus_find: { args: CorpusFindArgs; answer: Untyped };
     corpus_scan: { args: CorpusScanArgs; answer: Untyped };
     corpus_status: { args: Nothing; answer: Untyped };
