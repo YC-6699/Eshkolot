@@ -952,6 +952,65 @@ declare namespace Engine {
    */
   replace?: boolean | null, };
   type Which = { which: string, };
+  type WhoCites = { hits: Array<WhoCitesHit>,
+  /**
+   * Every form was searched to its end (else the time ran out first, and `next` goes on).
+   */
+  done: boolean,
+  /**
+   * Where to go on from: the form, and the candidate in it.
+   */
+  next: Array<number>,
+  /**
+   * The forms searched, as written (for the window's note).
+   */
+  forms: Array<string>, };
+  type WhoCitesArgs = {
+  /**
+   * The book's title.
+   */
+  title: string,
+  /**
+   * Its other names (`aliases` of the scan).
+   */
+  aliases?: Array<string> | null,
+  /**
+   * The place: a chapter (or a daf: daf·2, +1 for its second side) …
+   */
+  u: number,
+  /**
+   * … and a verse (0 for a daf, or a book of one level).
+   */
+  v: number,
+  /**
+   * The place is a daf.
+   */
+  daf?: boolean,
+  /**
+   * Books (their keys) to leave out.
+   */
+  skip?: Array<string> | null,
+  /**
+   * Where the last answer stopped (its `next`): the form, and the candidate in it.
+   */
+  from?: Array<number> | null,
+  /**
+   * For about how long (1.5 s).
+   */
+  ms?: number | null, };
+  type WhoCitesHit = {
+  /**
+   * the book (its key)
+   */
+  k: string,
+  /**
+   * the line
+   */
+  l: number,
+  /**
+   * the line's text around the citation, the citation's words marked
+   */
+  snip: string, };
   type YkBackup = { files?: { [rel: string]: string } | null, inline?: { [rel: string]: string } | null, big?: number | null };
   type YkBackupArgs = {
   /**
@@ -1138,6 +1197,7 @@ declare namespace Engine {
     touch: { args: TouchArgs; answer: boolean };
     user_all: { args: Nothing; answer: UserAll };
     user_put: { args: UserPut; answer: UserKept };
+    who_cites: { args: WhoCitesArgs; answer: WhoCites };
     wipe: { args: Nothing; answer: boolean };
     xlsx_read: { args: OfPath; answer: Untyped };
     yk_add_media: { args: YkMediaArgs; answer: Untyped };

@@ -50,6 +50,7 @@ pub mod squery;
 pub mod ssyntax;
 pub mod store;
 pub mod synopsis;
+pub mod whocites;
 pub mod yk;
 pub mod ykbackup;
 

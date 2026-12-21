@@ -1175,3 +1175,10 @@ body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .advpn{flex:1;font-size:12px;color:#b0413e}
 mark.fbm{background:color-mix(in srgb,var(--brand2) 35%,transparent);color:inherit;border-radius:2px;padding:0}
 mark.fbm.cur{background:var(--brand2);color:#fff;box-shadow:0 0 0 2px color-mix(in srgb,var(--brand2) 45%,transparent)}
+
+/* "מי מביא" (97-who-cites.ts): the places that cite a passage in words, under those in brackets */
+#wcBox{margin-top:14px}
+#wcBox .wchead{font-family:var(--ui);font-size:13px;font-weight:bold;color:var(--brand);padding:6px 2px;border-bottom:2px solid var(--brandSoft)}
+#wcBox .wcbk>.rt{font-family:var(--ui);font-size:12px;color:var(--accent2);font-weight:bold;padding:8px 2px 2px}
+#wcBox .wcn{font-weight:normal;opacity:.7}
+#wcBox .wcres mark{background:var(--brandSoft);color:inherit;border-radius:3px;padding:0 1px}
