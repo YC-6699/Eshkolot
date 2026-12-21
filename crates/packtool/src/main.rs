@@ -24,7 +24,7 @@
 //!   packtool mam <pack.okpack> <MAM-simple folder> [--intro <in/mam-ws-intro>]   the Bible's books get MAM's newest text (okcore::mam), in place
 //!   packtool subset <pack.okpack> <out.okpack> (--bible | --like PATTERN) [--set key=value]...
 //!                          a pack of some of the pack's books (okpack::subset), same work ids, the meta set anew:
-//!                          --bible = the 39 books of the Bible (okcore::mam::BOOKS); --like = an SQL LIKE on work ids
+//!                          --bible = the 39 books of the Bible (okcore::mam::BOOKS); --like = an SQL LIKE on work ids (several --like: any of them)
 //!   packtool garsinan <synopses folder | dump.jsonl> <out.sqlite> [--version V] [--extra <plugin>]   the data of the tool "הכי גרסינן"
 
 use anyhow::{anyhow, bail, Result};
@@ -177,9 +177,10 @@ fn main() -> Result<()> {
         }
         Some("subset") => {
             let (Some(p), Some(o)) = (args.get(1), args.get(2)) else { bail!("usage: subset <pack> <out> (--bible | --like PATTERN) [--set key=value]...") };
-            let like = flag(&args, "--like");
+            // --like may be given several times: a book is kept when any of them fits its work id
+            let likes: Vec<String> = args.windows(2).filter(|w| w[0] == "--like").map(|w| w[1].clone()).collect();
             let bible = args.iter().any(|a| a == "--bible");
-            if like.is_none() && !bible {
+            if likes.is_empty() && !bible {
                 bail!("say which books: --bible or --like PATTERN");
             }
             let mut set = vec![];
@@ -190,7 +191,7 @@ fn main() -> Result<()> {
                     set.push((k.to_string(), v.to_string()));
                 }
             }
-            let like_re = like.map(|l| regex_of_like(&l));
+            let like_re: Vec<_> = likes.iter().map(|l| regex_of_like(l)).collect();
             let keep = |w: &str| {
                 if bible {
                     let parts: Vec<&str> = w.split_once(':').map(|x| x.1).unwrap_or("").split('/').collect();
@@ -198,7 +199,7 @@ fn main() -> Result<()> {
                         return true;
                     }
                 }
-                like_re.as_ref().is_some_and(|r| r(w))
+                like_re.iter().any(|r| r(w))
             };
             let n = okpack::subset(&PathBuf::from(p), &PathBuf::from(o), keep, &set)?;
             println!("{{\"books\": {n}}}");
