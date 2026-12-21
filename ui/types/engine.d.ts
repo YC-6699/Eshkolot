@@ -735,12 +735,30 @@ declare namespace Engine {
    * The books read last: { id: its place in the history, 0 the newest }.
    */
   recent?: { [key in string]: number } | null, };
+  type QkFound = {
+  /**
+   * The books found, the best first: the base texts (ספרי יסוד) whose names fit first, a group of their own.
+   */
+  ids: Array<number>,
+  /**
+   * How many of `ids` are that group.
+   */
+  base: number,
+  /**
+   * What was typed, made Hebrew: it was typed with the English keyboard (crtah, → בראשית), and searched so.
+   */
+  typed: string | null, };
   type QkIndexArgs = {
   /**
-   * The library's books, a row each: [id, title, name, folders, author, a book of the user's own]. Read where
-   * they are in the request: a library is tens of thousands of rows.
+   * The library's books, a row each: [id, title, name, folders, author, a book of the user's own, one of the
+   * base texts, its number in the engine's scan (-1: none)]. Read where they are in the request: a library is
+   * tens of thousands of rows.
    */
-  books: Array<[number, string, string, string, string, boolean]>, };
+  books: Array<[number, string, string, string, string, boolean, boolean, number]>,
+  /**
+   * The engine's scan the numbers are of (`lib_scan`): the books' other names are taken from it.
+   */
+  scan?: number | null, };
   type Root = { path: string, name: string, };
   type SaveSettingsArgs = { settings: Settings, };
   type SaveTextArgs = { path: string, text: string, };
@@ -1081,7 +1099,7 @@ declare namespace Engine {
     pdf_meta: { args: OfPath; answer: Untyped };
     pdf_open: { args: OfPath; answer: Untyped };
     pdf_outline: { args: OfPath; answer: Untyped };
-    qk_find: { args: QkFindArgs; answer: Array<number> };
+    qk_find: { args: QkFindArgs; answer: QkFound };
     qk_index: { args: QkIndexArgs; answer: number };
     read_text_file: { args: OfPath; answer: SettingsText };
     rebuild: { args: Nothing; answer: boolean };

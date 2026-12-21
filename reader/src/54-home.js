@@ -31,64 +31,45 @@ function homeSearch(text){
   srchRun();
 }
 /* the home page's two searches in one box (S.homeQ): 'b' = a book by its name or author — the engine finds and
-   ranks them (qk_index / qk_find, library.rs; the books read last first) —, 't' = the words inside the books
-   (homeSearch: the side panel's search) */
-const HMQ = { scan: null, made: null, wait: null, list: [], at: 0, n: 0, seq: 0 };
-/* the engine's list of names is made once for a list of books — asked for when the box gets the focus, so it is there
-   by the first letter (a library of 40,000 books is a second of work), and never twice at once: letters typed fast
-   all wait for the one request —, and anew after a scan */
-function hmqIndex(){
-  const files = LIB.files;
-  if (HMQ.scan === files && HMQ.made) return HMQ.made;
-  /** @type {Engine.QkIndexArgs['books']} */
-  const rows = [];
-  files.forEach((f, i) => { if (f.supported) rows.push([i, f.title || '', f.name || '', (f.dirs || []).join(' '), authorOf(f) || '', !f.pack]); });
-  HMQ.scan = files;
-  return HMQ.made = DESK.call('qk_index', { books: rows }).catch(e => { if (HMQ.scan === files) HMQ.scan = null; throw e; });
-}
+   ranks them (`bookFind`, 96-book-find.ts: base texts first, a place written in the box first of all) —, 't' = the
+   words inside the books (homeSearch: the side panel's search) */
+const HMQ = { wait: null, list: [], base: 0, typed: null, ref: null, at: 0, n: 0, seq: 0 };
 async function hmqFind(q){
   const seq = ++HMQ.seq;
-  q = q.trim();
-  let list = [];
-  if (q) {
-    try {
-      // the engine answers with the books' numbers in the list it was given: after a scan in the meantime, once more
-      for (let turn = 0; turn < 2; turn++) {
-        await hmqIndex();
-        /** @type {{[id: string]: number}} */
-        const recent = {}; let n = 0;
-        for (const h of S.history || []) {
-          const f = h.params && LIB.byPath.get(h.params.p);
-          if (f && !(f.id in recent)) recent[f.id] = n++;
-          if (n >= 12) break;
-        }
-        const files = LIB.files, ids = await DESK.call('qk_find', { q, max: 40, recent });
-        if (HMQ.scan !== files || files !== LIB.files) continue;
-        list = ids.map(i => files[i]).filter(f => f && libShown(f) && !edHidden(f));
-        break;
-      }
-    } catch(e) { console.warn('qk_find', e); }
-  }
+  const r = await bookFind(q, 40);
   if (seq !== HMQ.seq) return;
-  HMQ.list = list; HMQ.at = 0; hmqDraw(q);
+  HMQ.list = r ? r.list : []; HMQ.base = r ? r.base : 0; HMQ.typed = r ? r.typed : null; HMQ.ref = r ? r.ref : null;
+  HMQ.at = 0; hmqDraw(q.trim());
 }
-// the list under the box: the books found, as many as the screen holds below it, and last the search inside the books
+/* the list under the box: a place written in the box, the books found (the base texts first, under a heading of their
+   own), as many as the screen holds below it, and last the search inside the books. Its options are numbered in
+   order: the place (when there is one), the books, the search. */
 function hmqDraw(q){
   const box = $('#hmQ'), ul = $('#hmQl'), page = $('#view > .hm2'); if (!box || !ul || !page) return;
   if (!q || S.homeQ === 't') { ul.hidden = true; ul.innerHTML = ''; box.classList.remove('open'); return; }
   const room = page.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom - 12;
-  const books = HMQ.list.slice(0, Math.max(1, Math.min(8, Math.floor((room - 50) / 52))));
-  HMQ.n = books.length;
+  const r0 = HMQ.ref ? 1 : 0;
+  const books = HMQ.list.slice(0, Math.max(1, Math.min(8, Math.floor((room - 50 - (HMQ.base ? 52 : 0) - (HMQ.typed ? 26 : 0)) / 52)) - r0));
+  HMQ.n = r0 + books.length;
   if (HMQ.at > HMQ.n) HMQ.at = 0;
-  ul.innerHTML = books.map((f, i) => {
-    const a = authorOf(f), where = (f.dirs || []).slice(1).slice(-2).join(' › ');
-    return `<li role="option" data-i="${i}"${i === HMQ.at ? ' class="on"' : ''}>${ICON('book')}<span><b>${esc(f.title)}</b>${a ? `<small>${esc(a)}</small>` : ''}</span><i>${esc(where)}</i></li>`;
-  }).join('') + (books.length ? '' : '<li class="none">לא נמצא ספר בשם זה</li>')
-    + `<li role="option" data-i="${books.length}" class="all${HMQ.at === books.length ? ' on' : ''}">${ICON('search')}<span>חיפוש «${esc(q)}» בתוך הספרים</span></li>`;
+  const grp = HMQ.base && HMQ.base < books.length;
+  let h = HMQ.typed ? `<li class="typed">חיפשתי «${esc(HMQ.typed)}» (הוקלד במקלדת האנגלית)</li>` : '';
+  if (HMQ.ref) h += `<li role="option" data-i="0" class="ref${HMQ.at === 0 ? ' on' : ''}">${ICON('next')}<span><b>מעבר אל ${esc(bfRefName(HMQ.ref))}</b></span></li>`;
+  books.forEach((f, k) => {
+    const i = r0 + k, a = authorOf(f), where = (f.dirs || []).slice(1).slice(-2).join(' › ');
+    if (grp && k === 0) h += '<li class="grp">ספרי יסוד</li>';
+    if (grp && k === HMQ.base) h += '<li class="grp">ספרים</li>';
+    h += `<li role="option" data-i="${i}"${i === HMQ.at ? ' class="on"' : ''}>${ICON('book')}<span><b>${esc(f.title)}</b>${a ? `<small>${esc(a)}</small>` : ''}</span><i>${esc(where)}</i></li>`;
+  });
+  if (!HMQ.n) h += '<li class="none">לא נמצא ספר בשם זה</li>';
+  h += `<li role="option" data-i="${HMQ.n}" class="all${HMQ.at === HMQ.n ? ' on' : ''}">${ICON('search')}<span>חיפוש «${esc(q)}» בתוך הספרים</span></li>`;
+  ul.innerHTML = h;
   ul.hidden = false; box.classList.add('open');
 }
 function hmqPick(i, ev){
-  if (i < HMQ.n) { const f = HMQ.list[i]; if (f) openBook({ p: f.path }, ev); }
+  const r0 = HMQ.ref ? 1 : 0;
+  if (i < r0) gotoRef($('#hmQi').value);
+  else if (i < HMQ.n) { const f = HMQ.list[i - r0]; if (f) openBook({ p: f.path }, ev); }
   else homeSearch($('#hmQi').value);
 }
 const hmqPh = () => S.homeQ === 't' ? 'חיפוש מילים בתוך כל הספרים' : 'חיפוש ספר לפי שם או מחבר';
@@ -112,7 +93,7 @@ function hmqWire(){
   i.onblur = () => hmqDraw('');
   i.onfocus = () => {
     if (S.homeQ === 't' || !LIB.ready) return;
-    if (i.value.trim()) HMQ.wait = hmqFind(i.value); else hmqIndex().catch(() => {});
+    if (i.value.trim()) HMQ.wait = hmqFind(i.value); else bookFindIndex().catch(() => {});
   };
   ul.onmousedown = ev => ev.preventDefault();   // the box keeps the focus while a row is clicked
   ul.onclick = ev => { const li = ev.target.closest('li[data-i]'); if (li) hmqPick(+li.dataset.i, ev); };
@@ -122,7 +103,7 @@ function hmqWire(){
     const q = i.value.trim(); if (!q) return;
     // Enter right after the last letter: the book of what is written now, not of the list of the letters before
     await HMQ.wait;
-    if (i.isConnected && i.value.trim() === q) hmqPick(HMQ.list.length ? HMQ.at : HMQ.n, ev);
+    if (i.isConnected && i.value.trim() === q) hmqPick(HMQ.n ? HMQ.at : HMQ.n, ev);
   };
   $('#hmBrowse').onclick = () => go({ libx: 1 });
 }

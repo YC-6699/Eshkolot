@@ -234,6 +234,14 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 #hmQl{position:absolute;z-index:20;top:100%;inset-inline:-1px;margin:0;padding:4px 0 6px;list-style:none;border:1px solid var(--brand);border-top:1px solid var(--line);border-radius:0 0 18px 18px;background:var(--paper);box-shadow:0 0 0 3px var(--brandSoft),0 10px 24px rgba(0,0,0,.12);clip-path:inset(0 -6px -40px -6px)}
 #hmQl li{display:flex;align-items:center;gap:12px;height:52px;padding:0 18px;cursor:pointer;color:var(--ink);font:14px var(--ui)}
 #hmQl li.on{background:var(--brandSoft)}
+#hmQl li.grp,#hmQl li.typed{height:26px;cursor:default;font-size:12px;color:var(--muted)}
+#hmQl li.grp{color:var(--brand);font-weight:600}
+#hmQl li.ref b{color:var(--brand)}
+/* the library panel's book search (96-book-find.ts): group headings, the English keyboard note, a place to step to */
+#tree .bfgrp{padding:8px 10px 2px;font:600 12px var(--ui);color:var(--brand)}
+#tree .bfnote{padding:6px 10px;font:12px var(--ui);color:var(--muted)}
+#tree .bfref{display:flex;align-items:center;gap:6px;color:var(--brand)}
+#tree .bfref .ic{width:15px;height:15px;flex:none}
 #hmQl li .ic{flex:none;width:18px;height:18px;color:var(--brand2)}
 #hmQl li span{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 #hmQl li b,#hmQl li small,#hmQl li i{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

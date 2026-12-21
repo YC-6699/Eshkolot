@@ -719,11 +719,41 @@ fn otz_candidates(fs: &[F], other_ed: &[bool], pairs: &Value) -> Vec<Value> {
 struct Qk {
     id: i64,
     main: bool,
+    /// one of the base texts (ספרי יסוד): shown in a group of its own before the other books
+    base: bool,
     title_len: usize,
     t: String,
     n: String,
     all: String,
     lt: String,
+    /// its other names (a pack book the library's order renamed: its source title), normalised
+    al: Vec<String>,
+}
+
+/// Is `tok` an acronym of words that follow each other in `name`: each of them begins with its part of `tok`
+/// (שוע = שו|ע = שולחן ערוך, מב = משנה ברורה, שות = שאלות ותשובות), two words at least?
+fn qk_acronym(tok: &str, name: &str) -> bool {
+    let t: Vec<char> = tok.chars().collect();
+    if t.len() < 2 {
+        return false;
+    }
+    let words: Vec<Vec<char>> = name.split(' ').filter(|w| !w.is_empty()).map(|w| w.chars().collect()).collect();
+    // from word i, the letters of tok from k on: can they be the beginnings of words i, i+1, …?
+    fn rest(t: &[char], k: usize, words: &[Vec<char>], i: usize, n: usize) -> bool {
+        if k == t.len() {
+            return n >= 2;
+        }
+        let Some(w) = words.get(i) else { return false };
+        let mut j = 0;
+        while j < w.len() && k + j < t.len() && w[j] == t[k + j] {
+            j += 1;
+            if rest(t, k + j, words, i + 1, n + 1) {
+                return true;
+            }
+        }
+        false
+    }
+    (0..words.len()).any(|i| rest(&t, 0, &words, i, 0))
 }
 
 fn qk() -> &'static parking_lot::Mutex<Vec<Qk>> {
@@ -755,23 +785,33 @@ fn qk_loose(s: &str) -> String {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QkIndexArgs<'a> {
-    /// The library's books, a row each: [id, title, name, folders, author, a book of the user's own]. Read where
-    /// they are in the request: a library is tens of thousands of rows.
+    /// The library's books, a row each: [id, title, name, folders, author, a book of the user's own, one of the
+    /// base texts, its number in the engine's scan (-1: none)]. Read where they are in the request: a library is
+    /// tens of thousands of rows.
     #[serde(borrow)]
-    books: Vec<(i64, &'a str, &'a str, &'a str, &'a str, bool)>,
+    books: Vec<(i64, &'a str, &'a str, &'a str, &'a str, bool, bool, i64)>,
+    /// The engine's scan the numbers are of (`lib_scan`): the books' other names are taken from it.
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    scan: Option<u64>,
 }
 
 /// The books for quick open (kept until the next list); answers how many.
 pub(crate) fn qk_index(_: &std::path::Path, a: QkIndexArgs) -> anyhow::Result<usize> {
+    let scan = a.scan.and_then(crate::libscan::get);
     let idx: Vec<Qk> = a
         .books
         .into_iter()
-        .map(|(id, title, name, dirs, au, main)| {
+        .map(|(id, title, name, dirs, au, main, base, g)| {
             let tt = if title.is_empty() { name } else { title };
             let (t, n, d, au) = (norm(tt), norm(name), norm(dirs), norm(au));
             let lt = format!("{} {}", qk_loose(tt), qk_loose(name));
             let all = format!("{t} {n} {au} {d}");
-            Qk { id, main, title_len: ulen(tt), t, n, all, lt }
+            let al = match (&scan, usize::try_from(g)) {
+                (Some(sc), Ok(g)) => sc.get(g).map(|e| e.aliases.iter().map(|x| norm(x)).filter(|x| !x.is_empty() && *x != t).collect()).unwrap_or_default(),
+                _ => vec![],
+            };
+            Qk { id, main, base, title_len: ulen(tt), t, n, all, lt, al }
         })
         .collect();
     let n = idx.len();
@@ -796,14 +836,30 @@ pub struct QkFindArgs {
     recent: Option<HashMap<String, f64>>,
 }
 
-/// The reader's qkBooks: the ids of the best books for what was typed, the best first.
-pub(crate) fn qk_find(_: &std::path::Path, a: QkFindArgs) -> anyhow::Result<Vec<i64>> {
+/// `qk_find`'s answer.
+#[derive(serde::Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QkFound {
+    /// The books found, the best first: the base texts (ספרי יסוד) whose names fit first, a group of their own.
+    pub ids: Vec<i64>,
+    /// How many of `ids` are that group.
+    pub base: usize,
+    /// What was typed, made Hebrew: it was typed with the English keyboard (crtah, → בראשית), and searched so.
+    pub typed: Option<String>,
+}
+
+/// The books for what was typed, the best first (the book-list search of the library panel and the home page).
+pub(crate) fn qk_find(_: &std::path::Path, a: QkFindArgs) -> anyhow::Result<QkFound> {
     let q = a.q.as_deref().unwrap_or("");
+    // Hebrew typed with the English keyboard: no Hebrew letter at all, and every word a Hebrew one in its keys
+    let p = crate::squery::prep(q);
+    let typed = p.keyboard.as_ref().map(|_| p.text.clone());
+    let q = typed.as_deref().unwrap_or(q);
     let max = a.max.unwrap_or(40) as usize;
     let recent = a.recent.unwrap_or_default();
     let nq = norm(q);
     if nq.is_empty() {
-        return Ok(vec![]);
+        return Ok(QkFound { ids: vec![], base: 0, typed: None });
     }
     let toks: Vec<&str> = nq.split(' ').collect();
     let lq = qk_loose(q);
@@ -814,12 +870,21 @@ pub(crate) fn qk_find(_: &std::path::Path, a: QkFindArgs) -> anyhow::Result<Vec<
     for x in idx.iter() {
         let mut s: f64 = if x.t == nq || x.n == nq {
             100.0
+        } else if x.al.contains(&nq) {
+            95.0
         } else if x.t.starts_with(&nq) || x.n.starts_with(&nq) {
             85.0
+        } else if x.al.iter().any(|a| a.starts_with(&nq)) {
+            80.0
         } else if x.t.contains(&nq) || x.n.contains(&nq) {
             70.0
         } else if toks.iter().all(|t| x.t.contains(t) || x.n.contains(t)) {
             60.0
+        } else if x.al.iter().any(|a| toks.iter().all(|t| a.contains(t))) {
+            55.0
+        } else if toks.iter().all(|t| x.t.contains(t) || qk_acronym(t, &x.t)) {
+            // an acronym of the name: שוע ערוה"ש, מב
+            50.0
         } else if toks.iter().all(|t| x.all.contains(t)) {
             40.0
         } else if ltoks.iter().all(|t| x.lt.contains(t)) {
@@ -839,13 +904,41 @@ pub(crate) fn qk_find(_: &std::path::Path, a: QkFindArgs) -> anyhow::Result<Vec<
         s -= ((ulen(&x.t) as f64 - nql) / 6.0).min(10.0);
         out.push((s, x.title_len, x));
     }
-    out.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
-    Ok(out.iter().take(max).map(|x| x.2.id).collect())
+    // a base text whose name fits (not one found only by its folder or author) leads, a group of its own
+    let lead = |x: &(f64, usize, &Qk)| x.2.base && x.0 >= 55.0;
+    out.sort_by(|a, b| lead(b).cmp(&lead(a)).then(b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal)).then(a.1.cmp(&b.1)));
+    let ids: Vec<i64> = out.iter().take(max).map(|x| x.2.id).collect();
+    let base = out.iter().take(max).take_while(|x| lead(x)).count();
+    Ok(QkFound { ids, base, typed })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_book_list_search_puts_the_base_texts_first_and_reads_acronyms_and_the_english_keyboard() {
+        let dir = std::path::Path::new(".");
+        let rows: Vec<(i64, &str, &str, &str, &str, bool, bool, i64)> = vec![
+            (0, "בראשית רבה", "בראשית רבה", "מדרש", "", false, false, -1),
+            (1, "רש\"י על בראשית", "רש\"י על בראשית", "תנך מפרשים", "רש\"י", false, false, -1),
+            (2, "בראשית", "בראשית", "תנך תורה", "", false, true, -1),
+            (3, "תמיד", "תמיד", "תלמוד בבלי", "", false, true, -1),
+            (4, "תמיד נר", "תמיד נר", "ספרים", "", false, false, -1),
+            (5, "שולחן ערוך, אורח חיים", "שולחן ערוך, אורח חיים", "הלכה", "", false, true, -1),
+            (6, "משנה ברורה", "משנה ברורה", "הלכה", "", false, false, -1),
+        ];
+        qk_index(dir, QkIndexArgs { books: rows, scan: None }).unwrap();
+        let find = |q: &str| qk_find(dir, QkFindArgs { q: Some(q.into()), max: Some(10), recent: None }).unwrap();
+        let r = find("בראשית");
+        assert_eq!((r.ids[0], r.base), (2, 1));
+        let r = find("תמיד");
+        assert_eq!((r.ids[0], r.base), (3, 1));
+        assert_eq!(find("שו\"ע או\"ח").ids.first(), Some(&5));
+        assert_eq!(find("מ\"ב").ids.first(), Some(&6));
+        let r = find("crtah,");
+        assert_eq!(r.typed.as_deref(), Some("בראשית"));
+        assert_eq!(r.ids[0], 2);
+    }
     #[test]
     fn a_book_named_like_a_collection_is_not_its_base() {
         // משנה ברורה is not the Mishna, and a book called just "משנה" is no commentary's base by that name alone
