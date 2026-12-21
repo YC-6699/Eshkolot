@@ -13,6 +13,10 @@ const github = http.createServer((req, res) => {
     seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
     res.setHeader('Content-Type', 'application/json');
     if (req.method === 'GET' && req.url.includes('/issues')) return res.end(JSON.stringify(issues));
+    if (req.method === 'GET' && req.url === '/repos/o/r') {
+      if (req.headers.authorization !== 'Bearer secret-key') { res.statusCode = 401; return res.end('{}'); }
+      return res.end(JSON.stringify({ full_name: 'o/r', private: true }));
+    }
     if (req.method === 'PUT' && req.url.includes('/contents/shots/')) {
       if (seen.filter((s) => s.method === 'PUT' && s.url === req.url).length > 1) { res.statusCode = 422; return res.end('{}'); }
       res.statusCode = 201; return res.end('{}');
@@ -50,10 +54,16 @@ if (serve) { console.log('feedback test server on', URL_); setInterval(() => { i
 else {
   test.after(() => { github.close(); site.close(); });
 
-  test('GET says whether the key is set, and gives nothing else', async () => {
-    const r = await call(null, '1.1.1.1', 'GET');
-    assert.deepEqual(r.j, { ok: true, ready: true });
-    assert.equal(seen.length, 0);
+  test('GET says whether the key is set and GitHub takes it, and gives nothing else', async () => {
+    let r = await call(null, '1.1.1.1', 'GET');
+    assert.deepEqual(r.j, { ok: true, ready: true, works: true });
+    assert.deepEqual(seen.map((s) => [s.method, s.url]), [['GET', '/repos/o/r']]);
+    // a key GitHub no longer takes (revoked, expired): set, but not working
+    process.env.FEEDBACK_TOKEN = 'revoked-key';
+    r = await call(null, '1.1.1.1', 'GET');
+    process.env.FEEDBACK_TOKEN = 'secret-key';
+    assert.deepEqual(r.j, { ok: true, ready: true, works: false, github: 401 });
+    seen.length = 0;
   });
 
   test('a picture, then the report: one issue with the picture in it, made with the server\'s key', async () => {
