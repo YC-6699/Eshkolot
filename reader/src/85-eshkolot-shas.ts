@@ -50,9 +50,11 @@ document.addEventListener('click', eshShasVerseClick);
 SET_MORE.push(secs => {
   const text = secs.find(s => s.id === 'text');
   if (!text || !Array.isArray(text.groups)) return;
-  const at = text.groups.findIndex(g => g.name === 'נוסח');
-  text.groups.splice(at < 0 ? text.groups.length : at + 1, 0, { name: 'הבבלי של אשכולות', rows: [
-    Object.assign(sw('shasKt', 'חלוקה לפסקאות', 'כל שלב בדיון בפסקה משלו. כשכבוי, הטקסט מוצג בשורות של אוצריא'), { on: () => S.shasKt !== false, kw: 'קיטוע פסקאות גמרא בבלי' }),
-    Object.assign(sw('shasAbOrig', 'ראשי תיבות כבמקור', 'כמו שכתוב בדפוס וילנא, במקום ראשי התיבות הפתוחים'), { on: () => S.shasAbOrig === true, kw: 'ראשי תיבות קיצורים גמרא בבלי' }),
-  ] });
+  // beside the other settings of the text (the owner's wish: one place, few words)
+  const g = text.groups.find(x => x.name === 'נוסח');
+  if (!g) return;
+  g.rows.push(
+    Object.assign(sw('shasKt', 'חלוקה לפסקאות בתלמוד בבלי', ''), { on: () => S.shasKt !== false, kw: 'קיטוע פסקאות גמרא בבלי' }),
+    Object.assign(sw('shasAbOrig', 'ראשי תיבות כבמקור בתלמוד בבלי', ''), { on: () => S.shasAbOrig === true, kw: 'ראשי תיבות קיצורים גמרא בבלי' }),
+  );
 });
