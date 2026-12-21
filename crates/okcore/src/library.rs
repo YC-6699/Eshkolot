@@ -494,6 +494,8 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
         let root_dir = if cr >= 0 { fs[i].dirs[cr as usize].clone() } else { String::new() };
         let mut tgt_tok: HashSet<String> = tokens_of(&fs[tgt].title).into_iter().chain(tokens_of(&fs[tgt].name)).chain(tokens_of(&root_dir)).collect();
         tgt_tok.insert("על".into());
+        // "הגהות הב"ח על מסכת ברכות" is "הגהות הב"ח", not "הגהות הב"ח – מסכת"
+        tgt_tok.insert("מסכת".into());
         let keep = |w: &&str| -> bool {
             let n = norm(w);
             !n.is_empty() && !tgt_tok.contains(&n) && !chain_tok.contains(&n)

@@ -977,7 +977,8 @@ pub fn lines_touching(path: &str, books: &[i64]) -> Result<Vec<(i64, i64, String
     })
 }
 
-/// Every book's links to another pack's books (`links_out`): [(book, [[title, kind, [line, line there, …]], …])].
+/// Every book's links to another pack's books (`links_out`): [(book, [[title, kind, [line, line there, …], "in"?], …])].
+/// "in": the other book is the commentary (or translation) of this one, its links pointing in.
 pub fn links_out(path: &str) -> Result<Vec<(i64, Value)>> {
     with_pack(path, |p| {
         if !has_table(p.conn, "main", "book_extra")? {
@@ -1718,7 +1719,7 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
                     }
                     v
                 }
-                // links to another pack's books: [[title, kind, [line, line there, …]], …]
+                // links to another pack's books: [[title, kind, [line, line there, …], "in"?], …]
                 "links_out" => Value::Array(
                     v.as_array()
                         .into_iter()
@@ -1732,7 +1733,11 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
                                     m.push(y);
                                 }
                             }
-                            json!([x[0], x[1], m])
+                            let mut y = json!([x[0], x[1], m]);
+                            if let Some(d) = x.get(3) {
+                                y.as_array_mut().unwrap().push(d.clone());
+                            }
+                            y
                         })
                         .collect(),
                 ),
@@ -2122,7 +2127,11 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
                         }
                         for (p, mm) in m.into_iter().enumerate() {
                             if !mm.is_empty() {
-                                outs[p].push(json!([x[0], x[1], mm]));
+                                let mut y = json!([x[0], x[1], mm]);
+                                if let Some(d) = x.get(3) {
+                                    y.as_array_mut().unwrap().push(d.clone());
+                                }
+                                outs[p].push(y);
                             }
                         }
                     }

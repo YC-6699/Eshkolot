@@ -345,6 +345,7 @@ function mgCite(){
   const nr = refsFor(f, b, e).length; if (!nr) return;
   v.insertAdjacentHTML('beforeend', `<button class="mgcite" id="mg2src" title="המקומות בספרייה שמביאים את ה${b.kind0 === 'daf' ? 'קטע' : 'פסוק'} הזה">${nr === 1 ? "מצוטט במקום אחד" : `מצוטט ב־${nr} מקומות`}</button>`);
   $('#mg2src').onclick = ev => { ev.stopPropagation(); openSources(f, b, e); };
+  mesoretButtons(f, b, e, v);
 }
 
 /* the place the reader is at */
