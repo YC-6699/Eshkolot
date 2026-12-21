@@ -297,13 +297,24 @@ function buildLinks(){
   }
   // Otzaria's commentaries on their books, as the engine matched them (45-library-engine.js)
   try { otzAugment(); } catch(e) { console.warn('otzAugment', e); }
-  // a book of the canon is no one's commentary (34-clean-look.js)
+  // a book of the canon is no one's commentary (34-clean-look.js), and an edition beside its main book is a book of its
+  // own (edTwin); both stay among the main book's versions
   for (const f of LIB.files) {
-    if (f.target == null || !isCanonBase(f)) continue;
+    if (f.target == null || !(isCanonBase(f) || edTwin(f))) continue;
     const t = LIB.files[f.target]; if (t) t.children = (t.children || []).filter(x => x !== f.id);
     f.target = null; f.role = undefined; f.otz = false;
   }
   CORPB.files = null; // the lists of corpBooks depend on the links (34-clean-look.js)
+}
+
+/** An edition of a book in the same folder under the same name (a private pool's copy beside Otzaria's, one row of the
+    list with a choice of edition, 84-editions.js): the engine names it a version of the main book, but it is a book
+    of its own (the owner's rule, Dec 2026). It is opened, clicked and searched as itself, with its own pack's
+    commentaries, never sent on to the main book.
+    @param {Reader.Book} f */
+function edTwin(f){
+  const t = f.role === 'version' && f.target != null ? LIB.files[f.target] : null;
+  return !!t && norm(t.title || t.name) === norm(f.title || f.name) && t.dirs.length === f.dirs.length && t.dirs.every((d, i) => d === f.dirs[i]);
 }
 
 /* ---------------- book parsing ---------------- */
