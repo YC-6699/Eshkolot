@@ -8,9 +8,11 @@
    הבסיסית ובשורה הצרה של "מתקדם" בחלונית.
    נפתח בלחיצה כפולה על "חיפוש" בשורה העליונה, או בכפתור "החלון המלא".
    ===================================================================== */
+/** a search in the syntax's terms (the engine's `Syntax`, ssyntax.rs) */
+type AdvSx = { words: Engine.SearchWord[]; range: string; within: number };
 const ADV: {
   el: HTMLElement | null;
-  sx: Engine.SearchSyntax;
+  sx: AdvSx;
   text: string;
   q: Engine.SearchQuery | null;
   notes: string[];
@@ -20,7 +22,7 @@ const ADV: {
 
 /** a text that uses the syntax: marks before or after a word, patterns, distances, a range before the words */
 function advIsSyntax(text: string): boolean {
-  return /(^|\s)[-#!=+](?=[^\s\d])|[^\s#]#(\s|$)|[*~[\]{}()]|\?[א-ת]|^\s*(משפט|פסקה|שורה|מסמך|\d+):/.test(text);
+  return /(^|\s)[-#!=+](?=[^\s\d])|[^\s#]#(\s|$)|[*~[\]{}()<]|\?[א-ת]|^\s*(משפט|פסקה|שורה|מסמך|\d+):/.test(text);
 }
 /** a new word of the list or the table, with the options the settings give a new word */
 function advWord(w: string): Engine.SearchWord {
@@ -31,7 +33,7 @@ function advWord(w: string): Engine.SearchWord {
 async function advParse(text: string): Promise<boolean> {
   const gen = ++ADV.gen;
   let p: Engine.SearchParsed;
-  try { p = await DESK.call('search_parse', { text }); } catch(e) { return false; }
+  try { p = await DESK.call('search_parse', Object.assign({ text }, mineKnown())); } catch(e) { return false; }
   if (gen !== ADV.gen) return false;
   ADV.sx = { words: p.words, range: p.range, within: p.within };
   ADV.text = p.text; ADV.q = p.q; ADV.notes = p.notes;
@@ -40,7 +42,7 @@ async function advParse(text: string): Promise<boolean> {
 async function advWrite(): Promise<void> {
   const gen = ++ADV.gen;
   let p: Engine.SearchWritten;
-  try { p = await DESK.call('search_write', ADV.sx); } catch(e) { return; }
+  try { p = await DESK.call('search_write', Object.assign({ fams: mineFams() }, ADV.sx)); } catch(e) { return; }
   if (gen !== ADV.gen) return;
   ADV.text = p.text; ADV.q = p.q; ADV.notes = [];
   const box = $<HTMLInputElement>('#advQ'); if (box) box.value = p.text;
@@ -57,7 +59,7 @@ async function advPrepare(q: Reader.Search): Promise<boolean> {
   const text = q.mode === 'adv' ? (q.adv || '') : (q.terms || []).map(t => t.text).join(' ');
   if (q.mode !== 'adv' && !advIsSyntax(text)) { delete q.eq; return true; }
   let p: Engine.SearchParsed;
-  try { p = await DESK.call('search_parse', { text }); } catch(e) { delete q.eq; return true; }
+  try { p = await DESK.call('search_parse', Object.assign({ text }, mineKnown())); } catch(e) { delete q.eq; return true; }
   const stat = $('#sStat');
   if (!p.q.terms.length) { if (stat) stat.textContent = p.notes[0] || 'לא הוקלדו מילים'; return false; }
   q.eq = p.q;
@@ -96,9 +98,11 @@ function advOpen(text?: string): void {
   bg.innerHTML = `<div class="updwin advwin" role="dialog" aria-modal="true" aria-label="חיפוש מתקדם"><button class="updx" title="סגירה (Esc)" aria-label="סגירה">${ICON('close')}</button>
     <div class="advhead"><h2>חיפוש מתקדם</h2><p>כותבים בשורה בתחביר של בר אילן, או בוחרים לכל מילה את האפשרויות שלה ברשימה או בטבלה. שלושתן אותו חיפוש.</p></div>
     <div class="advline"><input id="advQ" value="${esc(start)}" placeholder="למשל: #נר [1:3] חנוכה#" autocomplete="off" spellcheck="false" aria-label="החיפוש בתחביר">
+      <button class="advhelpb advmineb" id="advMineB" title="חיפושים שמורים, משפחות מילים וחיפושים אחרונים" aria-expanded="false">${ICON('star')}</button>
       <button class="advhelpb" id="advHelpB" title="סימני התחביר" aria-expanded="false">?</button></div>
     <div class="advnotes" id="advNotes" role="status"></div>
     <div class="advhelp" id="advHelp" hidden>${advHelpHtml()}</div>
+    <div class="advmine" id="advMine" hidden></div>
     <div class="advbar"><div class="advseg" role="tablist">${[['list', 'רשימה'], ['table', 'טבלה']].map(([k, n]) => `<button data-advv="${k}" role="tab">${n}</button>`).join('')}</div>
       <div class="advrange" role="radiogroup" aria-label="איפה המילים">
         <label><input type="radio" name="advR" value="">במרחקים שבין המילים</label>
@@ -117,6 +121,8 @@ function advOpen(text?: string): void {
   line.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); advRun(); } });
   const hb = need($<HTMLButtonElement>('#advHelpB', bg), '#advHelpB');
   hb.onclick = () => { const h = need($('#advHelp', bg), '#advHelp'); h.hidden = !h.hidden; hb.setAttribute('aria-expanded', String(!h.hidden)); };
+  const mb = need($<HTMLButtonElement>('#advMineB', bg), '#advMineB');
+  mb.onclick = () => { const h = need($('#advMine', bg), '#advMine'); h.hidden = !h.hidden; mb.setAttribute('aria-expanded', String(!h.hidden)); if (!h.hidden) mineAdvDraw(); };
   $$<HTMLButtonElement>('[data-advv]', bg).forEach(b => b.onclick = () => { S.srchAdvView = b.dataset.advv === 'table' ? 'table' : 'list'; save(); advWords(); });
   $$<HTMLInputElement>('input[name=advR]', bg).forEach(r => r.onchange = () => advRangeSet());
   const wi = need($<HTMLInputElement>('#advWithin', bg), '#advWithin');
@@ -282,6 +288,8 @@ function advHelpHtml(): string {
     ['נר שבת {5}', 'כולן בתוך 5 מילים, בכל סדר', ''],
     ['משפט: נר שבת', 'באותו משפט (עד נקודה או נקודתיים), בכל סדר', ''],
     ['פסקה: נר שבת', 'באותה פסקה, בכל מקום ובכל סדר', ''],
+    ['#<שבט>', 'משפחת מילים ששמרתם: כל אחת מהצורות שלה (הכוכב שליד השורה)', ''],
+    ['{שם} לוי', 'חיפוש שמור: השורה שלו נכנסת במקומו', ''],
   ];
   return `<table><tbody>${rows.map(r => `<tr><td><code dir="rtl">${esc(r[0])}</code></td><td>${esc(r[1])}${r[2] ? ` <span class="setmuted">(${esc(r[2])})</span>` : ''}</td></tr>`).join('')}</tbody></table>
     <p class="setmuted">אפשר לחבר סימנים: <code>#!נר#</code>. ברשימה ובטבלה: רווח עובר למילה הבאה, הדבקה של כמה מילים ממלאת כמה שדות, ו־Alt עם אות מסמן אפשרות למילה שבה הסמן: P אותיות שימוש, S סיומות, M מלא וחסר, A מקורב, N לא בשורה.</p>`;

@@ -774,7 +774,15 @@ declare namespace Engine {
    * "rel" | "name" | "date" | "date_asc"
    */
   sort?: string, offset?: number, limit?: number, names_only?: boolean, };
-  type SearchParseArgs = { text: string, };
+  type SearchParseArgs = { text: string,
+  /**
+   * A family: its forms.
+   */
+  fams?: { [key in string]: Array<string> },
+  /**
+   * A saved search: its line.
+   */
+  saved?: { [key in string]: string }, };
   type SearchParsed = { text: string, q: SearchQuery, notes: Array<string>, words: Array<SearchWord>,
   /**
    * '' = by the distances, 'sent' = in one sentence, 'line' = in the paragraph.
@@ -836,15 +844,6 @@ declare namespace Engine {
    */
   range?: string, };
   type SearchResult = { total: number, hits: Array<Hit>, took_ms: number, highlight: Highlight, prefixes: boolean, error: string | null, };
-  type SearchSyntax = { words: Array<SearchWord>,
-  /**
-   * '' = by the distances, 'sent' = in one sentence, 'line' = in the paragraph.
-   */
-  range: string,
-  /**
-   * All the words within so many words, in any order ({5}); 0 = by the distances.
-   */
-  within: number, };
   type SearchTerm = { text: string, pre?: boolean, plene?: boolean, suf?: boolean,
   /**
    * Approximately: a letter or two otherwise (a misprint, a misread scan) still finds it (`=` of the syntax).
@@ -863,6 +862,15 @@ declare namespace Engine {
    * The next word stands `lo`..`hi` words after this one (1, 1 = right after it).
    */
   lo: number, hi: number, };
+  type SearchWriteArgs = { fams?: { [key in string]: Array<string> }, words: Array<SearchWord>,
+  /**
+   * '' = by the distances, 'sent' = in one sentence, 'line' = in the paragraph.
+   */
+  range: string,
+  /**
+   * All the words within so many words, in any order ({5}); 0 = by the distances.
+   */
+  within: number, };
   type SearchWritten = { text: string, q: SearchQuery, };
   type SetTextArgs = { path: string, text: string,
   /**
@@ -1114,7 +1122,7 @@ declare namespace Engine {
     search_forms: { args: SearchFormsArgs; answer: Array<Array<string>> };
     search_parse: { args: SearchParseArgs; answer: SearchParsed };
     search_prep: { args: SearchPrepArgs; answer: SearchPrep };
-    search_write: { args: SearchSyntax; answer: SearchWritten };
+    search_write: { args: SearchWriteArgs; answer: SearchWritten };
     set_text: { args: SetTextArgs; answer: boolean };
     settings: { args: Nothing; answer: Settings };
     settings_backup: { args: SettingsBackupArgs; answer: BackupSaved };

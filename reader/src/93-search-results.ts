@@ -90,12 +90,14 @@ function srStat(): void {
     <span class="srtools"><label class="srsort" title="סדר התוצאות">${ICON('list')}<select id="srSort" aria-label="סדר התוצאות">${SR_SORTS.map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <button class="spsmall" id="sKwicT" title="תצוגת שורות (קונקורדנציה)">${S.kwic ? 'קטעים' : 'שורות'}</button>
     <button class="spsmall" id="srMove" title="${tab ? 'הצגת התוצאות בחלונית הצד' : 'הצגת התוצאות בלשונית משלהן'}">${ICON(tab ? 'sidebar' : 'tab')}${tab ? 'לחלונית' : 'ללשונית'}</button>
+    ${mineResultsBtns()}
     <button class="spsmall" id="sExpW" title="ייצוא התוצאות לקובץ Word">Word</button><button class="spsmall" id="sExpC" title="ייצוא התוצאות לקובץ Excel (CSV)">Excel</button></span>`;
   const so = $<HTMLSelectElement>('#srSort'); if (so) so.onchange = () => { S.srchSort = so.value; save(); srDraw(false); };
   const kw = $<HTMLButtonElement>('#sKwicT'); if (kw) kw.onclick = () => { S.kwic = !S.kwic; save(); srStat(); srDraw(false); };
   const mv = $<HTMLButtonElement>('#srMove'); if (mv) mv.onclick = () => srMove(tab ? 'side' : 'tab');
   const w = $<HTMLButtonElement>('#sExpW'); if (w) w.onclick = () => exportResults('doc');
   const c = $<HTMLButtonElement>('#sExpC'); if (c) c.onclick = () => exportResults('csv');
+  mineResultsWire();
 }
 
 type SrBook = { id: number; f: Reader.Book; hits: Reader.SearchHit[]; best: number };

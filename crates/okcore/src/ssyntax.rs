@@ -11,9 +11,28 @@
 //! Between words: `[1:4]` the next word 1 to 4 words after this one (negative = before it); none = right after
 //! it. Before the words: `10:` every next word up to 10 words after, `משפט:` all in one sentence, `פסקה:` all in
 //! the paragraph (a line of the book). Anywhere: `{5}` all within 5 words, in any order.
+//!
+//! The user's own (stage 6): `<שבט>` a family of words — forms the user saved, any one of them, with the word's
+//! marks like any word (`#<שבט>#`) — and `{name}` a saved search, put into the line in its place. Both are the
+//! window's settings and come with the request (`Known`).
 
 use crate::rsearch::{Gap, QueryIn, TermIn};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// The user's families of words and saved searches, by their names: what `<name>` and `{name}` stand for.
+#[derive(Deserialize, Default, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "SearchKnown"))]
+pub struct Known {
+    /// A family: its forms.
+    #[serde(default, deserialize_with = "fams_lenient")]
+    #[cfg_attr(test, ts(optional, as = "Option<HashMap<String, Vec<String>>>"))]
+    pub fams: HashMap<String, Vec<String>>,
+    /// A saved search: its line.
+    #[serde(default, deserialize_with = "saved_lenient")]
+    #[cfg_attr(test, ts(optional, as = "Option<HashMap<String, String>>"))]
+    pub saved: HashMap<String, String>,
+}
 
 /// A word of the search, as the window shows it.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
@@ -85,15 +104,95 @@ pub struct Written {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SearchParseArgs {
     text: String,
+    #[serde(flatten)]
+    known: Known,
+}
+
+/// `search_write`'s arguments: the words, and the families they may name.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SearchWriteArgs {
+    #[serde(flatten)]
+    syntax: Syntax,
+    #[serde(default, deserialize_with = "fams_lenient")]
+    #[cfg_attr(test, ts(optional, as = "Option<HashMap<String, Vec<String>>>"))]
+    fams: HashMap<String, Vec<String>>,
+}
+
+/// The families as the window's kept settings hold them: a name whose value is not a list of words is left out,
+/// and so is a form that is not text (kept data must never make a search fail).
+fn fams_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<String, Vec<String>>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let mut out = HashMap::new();
+    if let Some(m) = v.as_object() {
+        for (k, f) in m {
+            let forms: Vec<String> = f.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            if !forms.is_empty() {
+                out.insert(k.clone(), forms);
+            }
+        }
+    }
+    Ok(out)
+}
+/// The saved searches' lines, read the same way.
+fn saved_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<String, String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_object().map(|m| m.iter().filter_map(|(k, t)| t.as_str().map(|t| (k.clone(), t.to_string()))).collect()).unwrap_or_default())
 }
 
 /// `search_parse`: a line of the syntax → its words and the search.
 pub(crate) fn search_parse(_: &std::path::Path, a: SearchParseArgs) -> anyhow::Result<Parsed> {
-    Ok(parse(&a.text))
+    Ok(parse_with(&a.text, &a.known))
 }
 /// `search_write`: the words (from the list or the table) → their line and the search.
-pub(crate) fn search_write(_: &std::path::Path, a: Syntax) -> anyhow::Result<Written> {
-    Ok(Written { text: write(&a), q: query(&a) })
+pub(crate) fn search_write(_: &std::path::Path, a: SearchWriteArgs) -> anyhow::Result<Written> {
+    let known = Known { fams: a.fams, saved: HashMap::new() };
+    Ok(Written { text: write(&a.syntax), q: query_with(&a.syntax, &known) })
+}
+
+/// `<name>` → the name, when the word is a family.
+fn fam_name(w: &str) -> Option<&str> {
+    w.strip_prefix('<')?.strip_suffix('>').map(str::trim).filter(|n| !n.is_empty())
+}
+
+/// `{name}` (not a number: `{5}` is a distance) → the saved search's line, in its place; a saved search may name
+/// another, three deep at most.
+fn with_saved(text: &str, known: &Known, notes: &mut Vec<String>) -> String {
+    let mut out = text.to_string();
+    for _ in 0..3 {
+        let mut next = String::new();
+        let mut rest = out.as_str();
+        let mut changed = false;
+        while let Some(a) = rest.find('{') {
+            next.push_str(&rest[..a]);
+            let Some(b) = rest[a..].find('}') else {
+                next.push_str(&rest[a..]);
+                rest = "";
+                break;
+            };
+            let name = rest[a + 1..a + b].trim();
+            if name.parse::<u32>().is_err() && !name.is_empty() {
+                match known.saved.get(name) {
+                    Some(t) => {
+                        next.push_str(t);
+                        changed = true;
+                    }
+                    None => {
+                        notes.push(format!("{{{name}}}: אין חיפוש שמור בשם הזה"));
+                    }
+                }
+            } else {
+                next.push_str(&rest[a..a + b + 1]);
+            }
+            rest = &rest[a + b + 1..];
+        }
+        next.push_str(rest);
+        out = next;
+        if !changed {
+            break;
+        }
+    }
+    out
 }
 
 fn is_letter(c: char) -> bool {
@@ -138,7 +237,7 @@ fn tokens(text: &str) -> Vec<String> {
 }
 
 /// One word of the line with its marks → the word, or what is wrong with it.
-fn word_token(t: &str) -> Result<Word, String> {
+fn word_token(t: &str, known: &Known) -> Result<Word, String> {
     let mut w = Word::new("");
     let mut s = t;
     if let Some(r) = s.strip_prefix('-') {
@@ -173,6 +272,16 @@ fn word_token(t: &str) -> Result<Word, String> {
     if core.is_empty() {
         return Err(format!("\"{t}\": אין כאן מילה"));
     }
+    if core.starts_with('<') {
+        return match fam_name(&core) {
+            Some(n) if known.fams.get(n).is_some_and(|f| !f.is_empty()) => {
+                w.w = format!("<{n}>");
+                Ok(w)
+            }
+            Some(n) => Err(format!("<{n}>: אין משפחת מילים בשם הזה")),
+            None => Err(format!("\"{t}\": משפחת מילים נכתבת כך: <שם>")),
+        };
+    }
     let mut depth = 0;
     for c in core.chars() {
         match c {
@@ -194,8 +303,13 @@ fn word_token(t: &str) -> Result<Word, String> {
 }
 
 pub fn parse(text: &str) -> Parsed {
+    parse_with(text, &Known::default())
+}
+pub fn parse_with(text: &str, known: &Known) -> Parsed {
     let mut sx = Syntax::default();
     let mut notes = vec![];
+    let text = with_saved(text, known, &mut notes);
+    let text = text.as_str();
     let mut all: Option<(i32, i32)> = None;
     let mut set: Vec<bool> = vec![];
     for (i, t) in tokens(text).iter().enumerate() {
@@ -241,14 +355,10 @@ pub fn parse(text: &str) -> Parsed {
             continue;
         }
         if t.starts_with('{') {
-            notes.push(format!("{t}: חיפוש שמור או מרחק נכתב כך: {{5}}"));
+            notes.push(format!("{t}: מרחק נכתב כך: {{5}}, וחיפוש שמור כך: {{שם}}"));
             continue;
         }
-        if t.starts_with('<') {
-            notes.push(format!("{t}: משפחות מילים עדיין אינן קיימות"));
-            continue;
-        }
-        match word_token(t) {
+        match word_token(t, known) {
             Ok(w) => {
                 sx.words.push(w);
                 set.push(false);
@@ -267,7 +377,7 @@ pub fn parse(text: &str) -> Parsed {
     if !sx.words.is_empty() && sx.words.iter().all(|w| w.neg) {
         notes.push("כל המילים בשלילה: צריך לפחות מילה אחת לחפש".into());
     }
-    Parsed { text: write(&sx), q: query(&sx), syntax: sx, notes }
+    Parsed { text: write(&sx), q: query_with(&sx, known), syntax: sx, notes }
 }
 
 /// The word with its marks, as the line writes it.
@@ -332,7 +442,15 @@ pub fn write(sx: &Syntax) -> String {
 
 /// The search the engine runs.
 pub fn query(sx: &Syntax) -> QueryIn {
+    query_with(sx, &Known::default())
+}
+pub fn query_with(sx: &Syntax, known: &Known) -> QueryIn {
     let term = |w: &Word| {
+        // a family: any of its forms
+        if let Some(f) = fam_name(&w.w).and_then(|n| known.fams.get(n)) {
+            let forms: Vec<&str> = f.iter().map(|x| x.trim()).filter(|x| !x.is_empty()).collect();
+            return TermIn { text: forms.join("|"), pre: w.pre, plene: w.plene, suf: w.suf, approx: w.approx };
+        }
         // whole-word alternatives (outside parentheses) become the matcher's |
         let mut text = String::new();
         let mut depth = 0;
@@ -384,6 +502,32 @@ mod tests {
         assert_eq!(parse("נר [4:1] שבת").text, "נר [1:4] שבת");
         assert_eq!(parse("10: נר שבת חנוכה").text, "נר [1:10] שבת [1:10] חנוכה");
         assert_eq!(parse("+רמב\"ם").text, "רמב\"ם");
+    }
+
+    #[test]
+    fn families_and_saved_searches_are_the_users_own() {
+        let known =
+            Known { fams: HashMap::from([("שבט".to_string(), vec!["שבט".to_string(), "שבטים".to_string(), "מטה".to_string()])]), saved: HashMap::from([("חנוכה".to_string(), "#נר [1:3] חנוכה".to_string())]) };
+        let p = parse_with("#<שבט> לוי", &known);
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        assert_eq!(p.text, "#<שבט> לוי");
+        let s = Search::new(p.q).unwrap();
+        assert!(s.test_line("ויהי למטה לוי").is_some());
+        assert!(s.test_line("שבטים לוי").is_some());
+        assert!(s.test_line("בית לוי").is_none());
+        // a saved search goes into the line in its place, a distance stays one
+        let p = parse_with("{חנוכה}", &known);
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        assert_eq!(p.text, "#נר [1:3] חנוכה");
+        let p = parse_with("{חנוכה} {5}", &known);
+        assert!(p.notes.is_empty(), "{:?}", p.notes);
+        assert_eq!(p.text, "#נר חנוכה {5}");
+        // unknown names are told
+        assert!(!parse_with("<אין>", &known).notes.is_empty());
+        assert!(!parse_with("{אין}", &known).notes.is_empty());
+        // the window's words name a family too
+        let w = search_write(std::path::Path::new("."), SearchWriteArgs { syntax: parse_with("<שבט>", &known).syntax, fams: known.fams.clone() }).unwrap();
+        assert_eq!(w.q.terms[0].text, "שבט|שבטים|מטה");
     }
 
     #[test]
