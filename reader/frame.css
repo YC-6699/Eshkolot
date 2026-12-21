@@ -787,7 +787,7 @@ body.theme-clear ::selection,body.theme-slate ::selection{background:rgba(0,88,1
 #tree > .kids > .tn.dir.open{top:var(--trR);z-index:7}
 #tree > .kids > .kids > .tn.dir.open{top:calc(var(--trR)*2);z-index:6}
 #tree > .kids > .kids > .kids > .tn.dir.open{top:calc(var(--trR)*3);z-index:5}
-#tree .kids .kids .kids .kids .tn.dir.open{position:static}
+#tree .kids .kids .kids .kids .tn.dir.open{position:relative} /* not stuck, but still the place of its own arrow (::before): static, the arrow stood in the middle of the folder above */
 
 /* the frame's gold lines (the owner's wish, from the site): a thin line of the brand's gold under the top row and along
    the side panel's edge; when the opening screen goes away (65-splash.ts → body.lines-in) they are drawn once, like the

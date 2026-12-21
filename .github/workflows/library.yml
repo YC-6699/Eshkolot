@@ -88,6 +88,12 @@ jobs:
           if [ -f books/order/order.json ]; then v="$v+order-$(sha256sum books/order/order.json | cut -c1-8)"; fi
           # and so are our own corrections of its books (fixes/<id>/*.json)
           if [ -d books/fixes/$ID ] && [ -n "$(ls -A books/fixes/$ID)" ]; then v="$v+fixes-$(find books/fixes/$ID -type f -name '*.json' -print0 | sort -z | xargs -0 cat | sha256sum | cut -c1-8)"; fi
+          # and the library אשכולות's own texts (the program's eshkolot-library/fixes: its Bavli), read from the program's
+          # repository, as its checkout comes later
+          if [ "$ID" = otzaria ]; then
+            t=$(gh api "repos/$REPO/contents/eshkolot-library?ref=${{ inputs.app_ref || 'main' }}" --jq '.[] | select(.name == "fixes") | .sha' 2>/dev/null || true)
+            [ -n "$t" ] && v="$v+esh-$(echo "$t" | cut -c1-8)"
+          fi
           echo "source version: $v"
           old=$(jq -r '.source_version // ""' books/$ID/manifest.json 2>/dev/null || true)
           if [ "$v" = "$old" ] && [ "${{ inputs.force || 'no' }}" != "yes" ]; then echo "unchanged"; echo "go=0" >> $GITHUB_OUTPUT; else echo "go=1" >> $GITHUB_OUTPUT; fi
@@ -153,7 +159,9 @@ jobs:
             # the library "אשכולות" (the program's own, the owner's decision of Dec 2026): Otzaria's books of the Bible
             # with MAM's newest text, the same work ids, so it shows its Bible in place of Otzaria's and Otzaria's
             # links (kept by the books' titles, line for line) still serve it. Never exported whole (meta export=no); its books are, one by one, unless meta export_block names them.
-            $RUNNER_TEMP/packtool subset $ID.okpack eshkolot.okpack --bible --set id=eshkolot --set "name=אשכולות" --set priority=30 \
+            # and the Bavli of אשכולות (its text is the program's eshkolot-library/fixes, applied below): its tractates by
+            # Otzaria's work ids, so Otzaria's commentaries and links (by title, line for line) serve it
+            $RUNNER_TEMP/packtool subset $ID.okpack eshkolot.okpack --bible --like 'otzaria:תלמוד בבלי/סדר זרעים/ברכות' --set id=eshkolot --set "name=אשכולות" --set priority=30 \
               --set kind=open --set export=no --set "update_url=https://raw.githubusercontent.com/$REPO/library/eshkolot/manifest.json" \
               --set alias_rules= \
               --set "credits=$(cat app/scripts/eshkolot-credits.md)"
@@ -172,6 +180,19 @@ jobs:
             # our own corrections of the books (fixes/<id>/, see okcore fixes.rs): applied again at every build; a
             # correction whose lines the source changed is left out and listed in fixes.json (never applied by half)
             if [ -d books/fixes/$P ]; then $RUNNER_TEMP/packtool fixes $P.okpack books/fixes/$P | tee fixes-$P.json; fi
+            # the library אשכולות's own texts (the Bavli of אשכולות: Vilna's text with niqqud, punctuation, paragraphs …, made
+            # on Otzaria's lines, see eshkolot-library/README.md). One that no longer fits Otzaria's book (its source changed)
+            # is never left as Otzaria's text in this pack: the book is taken out, and the build says so
+            if [ "$P" = eshkolot ] && [ -d app/eshkolot-library/fixes ]; then
+              $RUNNER_TEMP/packtool fixes eshkolot.okpack app/eshkolot-library/fixes | tee fixes-esh.json
+              mkdir -p esh-out
+              for w in $(jq -r '.failed[].work | @base64' fixes-esh.json); do
+                w=$(echo "$w" | base64 -d); echo "::warning::the text of אשכולות for $w no longer fits Otzaria's book: taken out of the pack"
+                $RUNNER_TEMP/packtool fix-remove eshkolot.okpack "$w" "does not fit the source" | jq '.always = true' > "esh-out/$(echo "$w" | sha256sum | cut -c1-12).json"
+              done
+              if [ -n "$(ls -A esh-out)" ]; then $RUNNER_TEMP/packtool fixes eshkolot.okpack esh-out; fi
+              rm -rf esh-out
+            fi
             # the library's own order (order/order.json, made from the order editor): applied again at every build,
             # so an update from the source never undoes it; one file serves every pack
             if [ -f books/order/order.json ]; then $RUNNER_TEMP/packtool order $P.okpack books/order/order.json > /dev/null; fi

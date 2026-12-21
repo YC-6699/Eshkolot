@@ -19,6 +19,15 @@ fn ref_re() -> &'static Regex {
     })
 }
 
+/// A quote's place, `data-r="…"` (the Bavli of אשכולות).
+fn data_r_re() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#"data-r="([^"]{2,60})""#).unwrap())
+}
+fn unescape(s: &str) -> String {
+    s.replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
 // what the window takes out before it shows a line: cantillation (S.teamim off) and niqqud (S.nikud off),
 // as TEAMIM_RE and NIKUD_RE of 01-core.js
 fn teamim(c: char) -> bool {
@@ -44,15 +53,19 @@ pub fn of_text(text: &str, find: &dyn Fn(&str) -> Option<String>) -> Vec<Value> 
     let mut seen: HashSet<String> = HashSet::new();
     let mut out = vec![];
     for line in text.split('\n') {
-        if !line.contains('(') {
+        // a verse quoted in the Bavli of אשכולות names its place in the quote's `data-r` ("משלי יג, יב", no
+        // brackets): the window looks it up as "(משלי יג, יב)" when the quote is clicked
+        let quoted: Vec<String> = if line.contains("data-r=\"") { data_r_re().captures_iter(line).map(|c| format!("({})", unescape(&c[1]))).collect() } else { vec![] };
+        if !line.contains('(') && quoted.is_empty() {
             continue;
         }
         let plain = strip_tags(line);
-        if !plain.contains('(') {
+        if !plain.contains('(') && quoted.is_empty() {
             continue;
         }
         // the line as the window may show it: as written, without cantillation, without niqqud, without both
         let mut forms = vec![plain.clone()];
+        forms.extend(quoted);
         if plain.chars().any(|c| teamim(c) || nikud(c)) {
             for f in [&teamim as &dyn Fn(char) -> bool, &nikud, &|c| teamim(c) || nikud(c)] {
                 let s: String = plain.chars().filter(|&c| !f(c)).collect();
@@ -106,5 +119,12 @@ mod tests {
             ["(בְּרֵאשִׁית א, ב)", "בראשית.txt", 1, 2]
         ]);
         assert_eq!(Value::Array(r), want);
+    }
+
+    #[test]
+    fn a_quotes_place() {
+        let find = |n: &str| -> Option<String> { (n == "בראשית").then(|| "בראשית.txt".to_string()) };
+        let t = "אמר: <span class=\"es-vs\" data-r=\"בראשית א, ה\">\"ויהי ערב\"</span>, <span class=\"es-vs\" data-r=\"לא ידוע א, ב\">\"…\"</span>";
+        assert_eq!(Value::Array(of_text(t, &find)), json!([["(בראשית א, ה)", "בראשית.txt", 1, 5]]));
     }
 }

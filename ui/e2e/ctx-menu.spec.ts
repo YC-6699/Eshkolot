@@ -130,3 +130,21 @@ test('a box inside the files search (a frame): the same menu', async ({ page }) 
   await rows.filter({ hasText: 'הדבקה' }).click();
   await expect(fq).toHaveValue('שלום עולםשלום');
 });
+
+test('a book found by the library filter: shown in its place in the list', async ({ page }) => {
+  await reader(page);
+  await page.evaluate('S.side = "lib"; S.sideView = "tree"; save(); openDirs.clear(); sideDraw && sideDraw()');
+  await page.locator('#libfilter').fill('בראשית');
+  await page.waitForFunction('document.querySelectorAll("#tree .tn.file").length > 0 && !document.querySelector("#tree .tn.dir")');
+  expect(await rightClick(page, '#tree .tn.file')).toBe(true);
+  const rows = page.locator('#ctx.ctx2 button');
+  if (process.env['OK_SHOTS']) await page.screenshot({ path: process.env['OK_SHOTS'] + '/ctx-reveal.png' });
+  await rows.filter({ hasText: 'הצג ספר זה בעץ הספרים' }).click();
+  await expect(page.locator('#libfilter')).toHaveValue('');
+  const id = await page.evaluate<number>('LIB.files.find(f => f.title === "בראשית").id');
+  await expect(page.locator(`#tree .tn[data-file="${id}"]`)).toBeVisible();
+  expect(await page.locator('#tree .tn.dir.open').count()).toBeGreaterThan(0);
+  // without a filter the row is not offered: the book is already in its place
+  expect(await rightClick(page, `#tree .tn[data-file="${id}"]`)).toBe(true);
+  await expect(rows.filter({ hasText: 'הצג ספר זה בעץ הספרים' })).toHaveCount(0);
+});
