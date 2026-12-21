@@ -3,7 +3,8 @@
 // key is inside the program that users install (a key there can be taken out of the file, and
 // would let anyone read every user's report and e-mail address).
 //
-//   GET                         → {ok, ready}            (is the key set?)
+//   GET                         → {ok, ready, works, github?}  (is the key set, and does GitHub
+//                                 still take it? — open the address in a browser to check)
 //   POST {op: "shot",  at, n, ext, data}                 → {ok, name}     one picture, base64
 //   POST {op: "report", at, kind, text, email?, version?, info?, shots?: [[n, ext], …]} → {ok, number}
 //
@@ -19,7 +20,7 @@ const API = process.env.FEEDBACK_API || 'https://api.github.com';
 const MAX_TEXT = 60000, MAX_SHOT = 3.4e6 /* base64 letters */, PER_HOUR = 60, IP_HOUR = 12;
 const KINDS = { bug: 'תקלה', idea: 'בקשת פונקציה', typo: 'טעות בספר', book: 'טעות בספר' };
 
-const gh = (method, path, body) => fetch(`${API}/repos/${REPO}/${path}`, {
+const gh = (method, path, body) => fetch(`${API}/repos/${REPO}${path ? `/${path}` : ''}`, {
   method,
   headers: {
     Accept: 'application/vnd.github+json', 'User-Agent': 'eshkolot-site', 'X-GitHub-Api-Version': '2022-11-28',
@@ -59,7 +60,17 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const out = (st, o) => { res.status(st).json(o); };
   const ready = !!process.env.FEEDBACK_TOKEN;
-  if (req.method === 'GET') return out(200, { ok: true, ready });
+  if (req.method === 'GET') {
+    // the key may be set and yet refused (revoked, expired, its repository no longer in it):
+    // ask GitHub for the repository itself, which the key can read
+    if (!ready) return out(200, { ok: true, ready, works: false });
+    try {
+      const r = await gh('GET', '');
+      return out(200, { ok: true, ready, works: r.ok, ...(r.ok ? {} : { github: r.status }) });
+    } catch {
+      return out(200, { ok: true, ready, works: false, github: 'unreachable' });
+    }
+  }
   if (req.method !== 'POST') return out(405, { error: 'method' });
   if (!ready) return out(503, { error: 'not ready' });
   const b = req.body;
