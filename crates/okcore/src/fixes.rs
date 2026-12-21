@@ -286,13 +286,11 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             }
             continue;
         }
-        if fix.edits.is_empty() {
-            if !fix.links_out.is_empty() {
-                if add_links_out(pack, &fix.work, &fix.links_out)? {
-                    linked += 1;
-                } else {
-                    missing.push(json!({ "file": file, "work": fix.work }));
-                }
+        if fix.edits.is_empty() && !fix.links_out.is_empty() {
+            if add_links_out(pack, &fix.work, &fix.links_out)? {
+                linked += 1;
+            } else {
+                missing.push(json!({ "file": file, "work": fix.work }));
             }
             continue;
         }

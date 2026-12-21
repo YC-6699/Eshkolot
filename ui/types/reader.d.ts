@@ -272,6 +272,8 @@ declare namespace Reader {
     shasAbOrig?: boolean;
     /** the Bavli of אשכולות: which words the manuscripts read otherwise are marked — 'main' (default: three main witnesses or more), 'more' (two), 'all', 'off' */
     shasGr?: 'main' | 'more' | 'all' | 'off';
+    /** the Bavli of אשכולות: the side panel "מבנה הסוגיה" open beside the text (default closed) */
+    sgPanel?: boolean;
     censor: boolean;
     flow: boolean;
     /** the commentaries follow the reading */
