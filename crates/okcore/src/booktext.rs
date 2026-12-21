@@ -136,6 +136,24 @@ pub fn get(data_dir: &Path, src: &Src) -> Result<BookText> {
     }
 }
 
+/// Some lines of a pack's book, exactly as `get`'s text has them (line `i` = its `i`-th line), reading only
+/// the parts of the pack that hold them; None when the book is converted on reading (a plain text, whose lines
+/// `get` makes anew), and the whole text must then be read.
+pub fn pack_lines(pack: &str, id: i64, want: &[usize]) -> Result<Option<std::collections::HashMap<usize, String>>> {
+    let some = crate::okpack::book_some_lines(pack, id, want, 20000)?;
+    let head = some.head.strip_prefix('\u{FEFF}').unwrap_or(&some.head);
+    if !is_structured(head) {
+        return Ok(None);
+    }
+    let mut lines = some.lines;
+    if let Some(l) = lines.get_mut(&0) {
+        if let Some(r) = l.strip_prefix('\u{FEFF}') {
+            *l = r.to_string();
+        }
+    }
+    Ok(Some(lines))
+}
+
 /// A pack's book in the reader's format, exactly as `get` gives it (for the packs' ready search index).
 pub fn text_of_pack_book(pack: &str, id: i64) -> Result<String> {
     Ok(from_txt(crate::okpack::book_text(pack, id)?, "").text)

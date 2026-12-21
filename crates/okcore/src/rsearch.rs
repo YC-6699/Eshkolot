@@ -1,7 +1,8 @@
 //! The reader's library search, word for word as the reader has always matched (reader/src/13-search-engine.js):
 //! prefixes, full/defective spelling (מלא/חסר), suffixes, alternatives (א | ב, א או ב), wildcards (* ?),
 //! words that must not appear, the distance between the words and their order, and the search for
-//! parallels (a pasted passage). The index (corpus.rs) finds the lines that can match; this decides.
+//! parallels (a pasted passage: `Par`, by its letters). The index (corpus.rs) finds the lines that can match;
+//! this decides.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,16 @@ pub fn loose_w(w: &str) -> String {
     }
     let first = it.next().unwrap();
     std::iter::once(first).chain(it.filter(|c| *c != 'ו' && *c != 'י')).collect()
+}
+
+/// A word for the search's full/defective spelling (מלא/חסר): ו and י inside it do not count, its first and last
+/// letters do (a last ו or י is a letter of the word: כמוהו is not כמה, אליו is not אלי).
+pub fn plene_w(w: &str) -> String {
+    let n = len(w);
+    if n <= 2 {
+        return w.to_string();
+    }
+    w.chars().enumerate().filter(|&(i, c)| i == 0 || i == n - 1 || (c != 'ו' && c != 'י')).map(|(_, c)| c).collect()
 }
 
 fn strip_tags(s: &str) -> String {
@@ -140,7 +151,7 @@ impl Term {
                     re.push('$');
                     Alt::Pattern(Regex::new(&re).unwrap_or_else(|_| Regex::new("^$").unwrap()))
                 } else {
-                    Alt::Word { a: a.clone(), core: if t.plene { loose_w(a) } else { a.clone() } }
+                    Alt::Word { a: a.clone(), core: if t.plene { plene_w(a) } else { a.clone() } }
                 }
             })
             .collect();
@@ -154,17 +165,23 @@ impl Term {
             Alt::Pattern(re) => re.is_match(w),
             Alt::Word { a, core } => {
                 let wl = len(w);
-                let mut cands: Vec<&str> = vec![w];
+                // the word, and what is left of it without each prefix (marked)
+                let mut cands: Vec<(&str, bool)> = vec![(w, false)];
                 if self.pre {
                     for p in PREFIXES {
                         if wl > len(p) + 1 && w.starts_with(p) {
-                            cands.push(&w[p.len()..]);
+                            cands.push((&w[p.len()..], true));
                         }
                     }
                 }
                 let ends_ht = a.ends_with('ה') || a.ends_with('ת');
                 let a_cut: Option<&str> = if self.suf && ends_ht { a.char_indices().last().map(|(i, _)| &a[..i]) } else { None };
-                for c in cands {
+                for (c, after_prefix) in cands {
+                    // a ו that begins the word sought stands only at the beginning of a word: after a prefix it is
+                    // written twice (הוועד); a single one there is a letter of another word (שב־ועות is not ועת)
+                    if after_prefix && a.starts_with('ו') && c.starts_with('ו') && !c.starts_with("וו") {
+                        continue;
+                    }
                     let cl = len(c);
                     let mut forms: Vec<&str> = vec![c];
                     if self.suf {
@@ -175,7 +192,7 @@ impl Term {
                         }
                     }
                     for fm in forms {
-                        let same = if self.plene { loose_w(fm) == *core } else { fm == core };
+                        let same = if self.plene { plene_w(fm) == *core } else { fm == a };
                         if same {
                             return true;
                         }
@@ -285,9 +302,9 @@ pub struct Search {
     pub q: QueryIn,
     pub terms: Vec<Term>,
     not: Vec<Term>,
-    /// parallels: the passage's words and its pairs of neighbouring words
+    /// parallels: the passage's words (normalised), and the matcher made of them
     pub par_words: Vec<String>,
-    par_big: HashSet<String>,
+    par: Option<Par>,
     nw: RefCell<HashMap<String, String>>,
 }
 
@@ -311,6 +328,175 @@ pub struct Hit {
     pub words: Vec<String>,
 }
 
+/// The search for parallels, by letters ("seed and extend"): the passage and the line are written as their
+/// letters only (no niqqud, no final forms, ו and י past a word's first letter left out, no spaces, so a word
+/// split or joined otherwise still matches); a pair of neighbouring words that both share (a seed) is extended
+/// letter by letter to each side for as long as the two texts go on alike, a letter added, missing or another
+/// costing a point (`extend`). The line is a parallel when one such stretch holds enough letters (`need`).
+struct Par {
+    /// the passage's words, loose (`loose_w`)
+    words: Vec<String>,
+    /// its letters, and where each word begins in them
+    letters: Vec<char>,
+    rev: Vec<char>,
+    start: Vec<usize>,
+    /// the runs of words that may begin a match, by their first two words → (where the run begins in the
+    /// passage, its number of words)
+    seeds: HashMap<(String, String), Vec<(usize, usize)>>,
+    need: i32,
+}
+
+/// letters and where each word begins
+fn letters_of(words: &[String]) -> (Vec<char>, Vec<usize>) {
+    let mut l = vec![];
+    let mut st = vec![];
+    for w in words {
+        st.push(l.len());
+        l.extend(w.chars());
+    }
+    (l, st)
+}
+
+/// How far `b` goes on as `a` from their beginnings: the best score of an alignment of a beginning of each
+/// (a letter alike +1, another letter, one added or one missing −1; at most 3 letters out of step), stopping
+/// once it falls 5 below the best; and the letters of each that it took.
+fn extend(a: &[char], b: &[char]) -> (i32, usize, usize) {
+    const W: usize = 3;
+    const X: i32 = 5;
+    const NEG: i32 = i32::MIN / 2;
+    let width = 2 * W + 1;
+    // row i, place d: the cell (i, j = i + d - W)
+    let mut prev = vec![NEG; width];
+    for (d, c) in prev.iter_mut().enumerate() {
+        if d >= W && d - W <= b.len() {
+            *c = -((d - W) as i32);
+        }
+    }
+    let (mut best, mut bi, mut bj) = (0, 0, 0);
+    for i in 1..=a.len() {
+        let mut cur = vec![NEG; width];
+        let mut row = NEG;
+        for d in 0..width {
+            let Some(j) = (i + d).checked_sub(W) else { continue };
+            if j > b.len() {
+                continue;
+            }
+            let mut h = if j == 0 { -(i as i32) } else { NEG };
+            if j >= 1 && prev[d] > NEG {
+                h = h.max(prev[d] + if a[i - 1] == b[j - 1] { 1 } else { -1 });
+            }
+            if d + 1 < width && prev[d + 1] > NEG {
+                h = h.max(prev[d + 1] - 1);
+            }
+            if d >= 1 && j >= 1 && cur[d - 1] > NEG {
+                h = h.max(cur[d - 1] - 1);
+            }
+            cur[d] = h;
+            row = row.max(h);
+            if h > best {
+                (best, bi, bj) = (h, i, j);
+            }
+        }
+        if row < best - X {
+            break;
+        }
+        prev = cur;
+    }
+    (best, bi, bj)
+}
+
+impl Par {
+    fn new(words: &[String]) -> Par {
+        let words: Vec<String> = words.iter().map(|w| loose_w(w)).collect();
+        let (letters, start) = letters_of(&words);
+        let rev = letters.iter().rev().copied().collect();
+        // a short passage need not be matched whole: about two thirds of it, and 12 letters (some three words) at most
+        let need = ((letters.len() * 3).div_ceil(5)).min(12) as i32;
+        let mut p = Par { words, letters, rev, start, seeds: HashMap::new(), need };
+        let all: Vec<(usize, usize)> = (0..p.words.len().saturating_sub(1)).map(|i| (i, 2)).collect();
+        p.seeds_from(&all);
+        p
+    }
+    /// The seeds: runs of words of the passage (where it begins, how many words, at least 2).
+    fn seeds_from(&mut self, runs: &[(usize, usize)]) {
+        self.seeds.clear();
+        for &(i, n) in runs {
+            if n >= 2 && i + n <= self.words.len() {
+                self.seeds.entry((self.words[i].clone(), self.words[i + 1].clone())).or_default().push((i, n));
+            }
+        }
+    }
+    /// Whether the line's words from `k` on are the seed's.
+    fn seed_at(&self, lw: &[String], k: usize, i: usize, n: usize) -> bool {
+        k + n <= lw.len() && (2..n).all(|x| lw[k + x] == self.words[i + x])
+    }
+    /// The line's words (normalised) that hold a parallel, and how many they are; None when it has none.
+    fn test(&self, nw: &[String]) -> Option<(Vec<usize>, usize)> {
+        let lw: Vec<String> = nw.iter().map(|w| loose_w(w)).collect();
+        let mut seeded = false;
+        for k in 0..lw.len().saturating_sub(1) {
+            if let Some(at) = self.seeds.get(&(lw[k].clone(), lw[k + 1].clone())) {
+                if at.iter().any(|&(i, n)| self.seed_at(&lw, k, i, n)) {
+                    seeded = true;
+                    break;
+                }
+            }
+        }
+        if !seeded {
+            return None;
+        }
+        let (ll, lst) = letters_of(&lw);
+        let lrev: Vec<char> = ll.iter().rev().copied().collect();
+        // the stretches found: line letters [from, to) and their score
+        let mut found: Vec<(usize, usize, i32)> = vec![];
+        for k in 0..lw.len().saturating_sub(1) {
+            let Some(at) = self.seeds.get(&(lw[k].clone(), lw[k + 1].clone())) else { continue };
+            let ls = lst[k];
+            if found.iter().any(|&(a, b, _)| a <= ls && ls < b) {
+                continue;
+            }
+            let mut best: Option<(usize, usize, i32)> = None;
+            for &(i, n) in at {
+                if !self.seed_at(&lw, k, i, n) {
+                    continue;
+                }
+                let ps = self.start[i];
+                let sl: usize = self.words[i..i + n].iter().map(|w| w.chars().count()).sum();
+                let (rs, _, rb) = extend(&self.letters[ps + sl..], &ll[ls + sl..]);
+                let (lsc, _, lb) = extend(&self.rev[self.letters.len() - ps..], &lrev[ll.len() - ls..]);
+                let sc = sl as i32 + rs + lsc;
+                if best.is_none_or(|b| sc > b.2) {
+                    best = Some((ls - lb, ls + sl + rb, sc));
+                }
+            }
+            if let Some(b) = best {
+                found.push(b);
+            }
+        }
+        let good: Vec<&(usize, usize, i32)> = found.iter().filter(|f| f.2 >= self.need).collect();
+        if good.is_empty() {
+            return None;
+        }
+        let mut hits = vec![];
+        let mut most = 0;
+        for &&(a, b, _) in &good {
+            let mut n = 0;
+            for (k, w) in lw.iter().enumerate() {
+                let (s, e) = (lst[k], lst[k] + w.chars().count());
+                if s < b && a < e && !w.is_empty() {
+                    n += 1;
+                    if !hits.contains(&k) {
+                        hits.push(k);
+                    }
+                }
+            }
+            most = most.max(n);
+        }
+        hits.sort_unstable();
+        Some((hits, most))
+    }
+}
+
 impl Search {
     pub fn new(q: QueryIn) -> Result<Search, String> {
         if q.mode == "par" {
@@ -318,18 +504,26 @@ impl Search {
             if par_words.len() < 4 {
                 return Err("יש להדביק לפחות 4 מילים".into());
             }
-            let par_big = par_words.windows(2).map(|p| format!("{} {}", loose_w(&p[0]), loose_w(&p[1]))).collect();
-            return Ok(Search { q, terms: vec![], not: vec![], par_words, par_big, nw: Default::default() });
+            let par = Some(Par::new(&par_words));
+            return Ok(Search { q, terms: vec![], not: vec![], par_words, par, nw: Default::default() });
         }
         let terms: Vec<Term> = q.terms.iter().filter(|t| !t.text.trim().is_empty()).map(Term::new).collect();
         if terms.is_empty() {
             return Err("לא הוקלדו מילים".into());
         }
         let not = q.not.split_whitespace().map(|w| Term::new(&TermIn { text: w.into(), pre: true, plene: true, suf: true })).collect();
-        Ok(Search { q, terms, not, par_words: vec![], par_big: HashSet::new(), nw: Default::default() })
+        Ok(Search { q, terms, not, par_words: vec![], par: None, nw: Default::default() })
     }
     pub fn is_par(&self) -> bool {
         self.q.mode == "par"
+    }
+    /// Parallels: the runs of the passage's words that may begin a match, as (first word, number of words).
+    /// A pair found in very many lines of the library (אמר רבי, את השמים) begins none by itself: a line sharing
+    /// only it with the passage is no parallel; it still counts inside a match that a rarer run began.
+    pub fn par_seeds(&mut self, runs: &[(usize, usize)]) {
+        if let Some(p) = self.par.as_mut() {
+            p.seeds_from(runs);
+        }
     }
     fn nw_of(&self, w: &str) -> String {
         if let Some(r) = self.nw.borrow().get(w) {
@@ -350,24 +544,8 @@ impl Search {
         }
         let words: Vec<&str> = plain.split(|c: char| !word_char(c)).filter(|w| !w.is_empty()).collect();
         let nw: Vec<String> = words.iter().map(|w| self.nw_of(w)).collect();
-        let (hit, score): (Vec<usize>, usize) = if self.is_par() {
-            let mut sc = 0;
-            let mut hits: Vec<usize> = vec![];
-            let mut seen = HashSet::new();
-            for k in 0..nw.len().saturating_sub(1) {
-                if self.par_big.contains(&format!("{} {}", loose_w(&nw[k]), loose_w(&nw[k + 1]))) {
-                    sc += 1;
-                    for x in [k, k + 1] {
-                        if seen.insert(x) {
-                            hits.push(x);
-                        }
-                    }
-                }
-            }
-            if sc < 2 {
-                return None;
-            }
-            (hits, sc)
+        let (hit, score): (Vec<usize>, usize) = if let Some(p) = &self.par {
+            p.test(&nw)?
         } else {
             let pos: Vec<Vec<usize>> = self.terms.iter().map(|t| (0..nw.len()).filter(|&k| t.test(&nw[k])).collect()).collect();
             if pos.iter().any(|a| a.is_empty()) {
@@ -438,6 +616,59 @@ mod tests {
         assert_eq!(h.snip, "בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת <mark>הָאָרֶץ</mark>");
         assert!(s.test_line("<i class=\"footnote\">ארץ</i>").is_none());
         let p = Search::new(QueryIn { mode: "par".into(), par: "בראשית ברא אלהים את השמים".into(), ..Default::default() }).unwrap();
-        assert_eq!(p.test_line("ובו ציטוט: בראשית ברא אלהים את").unwrap().score, 3);
+        // the score is the number of the line's words in the parallel
+        assert_eq!(p.test_line("ובו ציטוט: בראשית ברא אלהים את").unwrap().score, 4);
+    }
+
+    #[test]
+    fn full_and_defective_spelling_keeps_the_last_letter_and_the_words_beginning() {
+        // feedback #18: "כמוהו ועת" with prefixes and מלא/חסר found כמה and שבועות
+        let k = t("כמוהו", true, true, false);
+        assert!(k.test(&norm_w("כמוהו")) && k.test(&norm_w("וכמהו")));
+        assert!(!k.test(&norm_w("כמה")) && !k.test(&norm_w("בכמה")));
+        let v = t("ועת", true, true, false);
+        assert!(v.test(&norm_w("ועת")) && v.test(&norm_w("שוועת")));
+        assert!(!v.test(&norm_w("שבועות")) && !v.test(&norm_w("בועות")) && !v.test(&norm_w("שבועת")));
+        // a word that begins with ו, after a prefix: written twice
+        assert!(t("ועד", true, true, false).test(&norm_w("הוועד")));
+        // inside the word, ו and י still do not count
+        assert!(t("אהרון", false, true, false).test(&norm_w("אהרן")));
+        assert!(!t("אליו", false, true, false).test(&norm_w("אלי")));
+    }
+
+    fn par(passage: &str) -> Search {
+        Search::new(QueryIn { mode: "par".into(), par: passage.into(), ..Default::default() }).unwrap()
+    }
+
+    #[test]
+    fn parallels_by_letters() {
+        let p = par("מאימתי קורין את שמע בערבית משעה שהכהנים נכנסים לאכול בתרומתן");
+        // a pair alike begins it, and it goes on through other spellings (נכנסין, לוכל) and niqqud
+        let h = p.test_line("ותנן משעה שהכהנים נכנסין לוכל בתרומתן דהיינו צאת הכוכבים").unwrap();
+        assert_eq!(h.words, vec!["משעה", "שהכהנים", "נכנסין", "לוכל", "בתרומתן"]);
+        // words joined otherwise
+        assert!(p.test_line("קורין את שמע בערבית משעהשהכהנים נכנסים").is_some());
+        assert!(p.test_line("מֵאֵימָתַי קוֹרִין אֶת שְׁמַע בְּעַרְבִית").is_some());
+        // two words alike are no parallel
+        assert!(p.test_line("מאימתי קורין לה כן ולמה").is_none());
+        // a seed that the library has in very many lines begins nothing by itself
+        let mut q = par("אמר רבי יוחנן משום רבי שמעון בן יוחי");
+        q.par_seeds(&[(2, 4)]);
+        assert!(q.test_line("אמר רבי יוחנן הלכה כרבי מאיר").is_none());
+        let h = q.test_line("והא אמר רבי יוחנן משום רבי שמעון בן יוחי כל העוסק").unwrap();
+        assert_eq!(h.score, 8);
+        // but counts inside a parallel that a rarer one began
+        assert_eq!(h.words.first().map(String::as_str), Some("אמר"));
+    }
+
+    #[test]
+    fn extending_a_seed() {
+        let c = |s: &str| s.chars().collect::<Vec<_>>();
+        // alike to the end
+        assert_eq!(extend(&c("אבגד"), &c("אבגדהו")), (4, 4, 4));
+        // a letter missing in the second is one point
+        assert_eq!(extend(&c("אבגדהו"), &c("אבדהו")).0, 4);
+        // nothing alike: nothing taken
+        assert_eq!(extend(&c("אבגד"), &c("זחטי")), (0, 0, 0));
     }
 }
