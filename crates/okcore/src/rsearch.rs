@@ -326,6 +326,9 @@ pub struct Hit {
     pub snip: String,
     pub score: usize,
     pub words: Vec<String>,
+    /// How well the line answers the search, for sorting by relevance: the words as they were typed (not only
+    /// by their additions) and close together score higher; for parallels, the words in the parallel.
+    pub rel: u32,
 }
 
 /// The search for parallels, by letters ("seed and extend"): the passage and the line are written as their
@@ -544,8 +547,9 @@ impl Search {
         }
         let words: Vec<&str> = plain.split(|c: char| !word_char(c)).filter(|w| !w.is_empty()).collect();
         let nw: Vec<String> = words.iter().map(|w| self.nw_of(w)).collect();
-        let (hit, score): (Vec<usize>, usize) = if let Some(p) = &self.par {
-            p.test(&nw)?
+        let (hit, score, rel): (Vec<usize>, usize, u32) = if let Some(p) = &self.par {
+            let (hit, score) = p.test(&nw)?;
+            (hit, score, score as u32)
         } else {
             let pos: Vec<Vec<usize>> = self.terms.iter().map(|t| (0..nw.len()).filter(|&k| t.test(&nw[k])).collect()).collect();
             if pos.iter().any(|a| a.is_empty()) {
@@ -554,7 +558,9 @@ impl Search {
             if !self.not.is_empty() && nw.iter().any(|w| self.not.iter().any(|t| t.test(w))) {
                 return None;
             }
-            (proximity(&pos, self.q.dist, self.q.order)?, 0)
+            let hit = proximity(&pos, self.q.dist, self.q.order)?;
+            let rel = self.relevance(&hit, &nw);
+            (hit, 0, rel)
         };
         let lo = hit.iter().min().unwrap().saturating_sub(12);
         let hi = (hit.iter().max().unwrap() + 13).min(words.len());
@@ -567,12 +573,29 @@ impl Search {
         if hi < words.len() {
             snip.push_str(" …");
         }
-        Some(Hit { snip, score, words: hit.iter().map(|&k| words[k].to_string()).collect() })
+        Some(Hit { snip, score, words: hit.iter().map(|&k| words[k].to_string()).collect(), rel })
+    }
+    /// The words found at `hit` (one place a word of the search): 0–10 for the words found as they were typed,
+    /// 10 more when they stand side by side (5 when one or two words apart), 2 more in the order typed.
+    fn relevance(&self, hit: &[usize], nw: &[String]) -> u32 {
+        let n = hit.len().max(1) as u32;
+        let exact = hit.iter().zip(&self.terms).filter(|&(&k, t)| t.alts.iter().any(|a| *a == nw[k])).count() as u32;
+        let (lo, hi) = (*hit.iter().min().unwrap_or(&0), *hit.iter().max().unwrap_or(&0));
+        let span = hi - lo + 1 - hit.len().min(hi - lo + 1);
+        let near = if span == 0 {
+            10
+        } else if span <= 2 {
+            5
+        } else {
+            0
+        };
+        let order = if hit.len() > 1 && hit.windows(2).all(|p| p[0] < p[1]) { 2 } else { 0 };
+        exact * 10 / n + near + order
     }
 }
 
 pub fn hit_json(k: &str, l: u64, r: &str, h: &Hit) -> Value {
-    json!({ "k": k, "l": l, "r": r, "snip": h.snip, "score": h.score, "words": h.words })
+    json!({ "k": k, "l": l, "r": r, "snip": h.snip, "score": h.score, "words": h.words, "rel": h.rel })
 }
 
 #[cfg(test)]
@@ -607,6 +630,18 @@ mod tests {
         assert_eq!(proximity(&[vec![0], vec![30]], 5, false), None);
         assert_eq!(proximity(&[vec![5], vec![1]], 5, true), None);
         assert_eq!(proximity(&[vec![5], vec![1]], 5, false), Some(vec![5, 1]));
+    }
+
+    #[test]
+    fn relevance_prefers_the_words_as_typed_and_side_by_side() {
+        let t = |x: &str| TermIn { text: x.into(), pre: true, plene: true, suf: true };
+        let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![t("נר"), t("חנוכה")], dist: 5, ..Default::default() }).unwrap();
+        let rel = |line: &str| s.test_line(line).unwrap().rel;
+        let exact = rel("מצות נר חנוכה איש וביתו");
+        assert_eq!(exact, 22);
+        assert!(exact > rel("מצות הנר של חנוכה"));
+        assert!(rel("מצות הנר של חנוכה") > rel("הנר הזה שאנו מדליקים לכבוד ימי חנוכת"));
+        assert!(rel("חנוכה נר") < exact);
     }
 
     #[test]

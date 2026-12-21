@@ -10,7 +10,7 @@ use crate::hebnum::{daf_label, gem, heb, Val};
 use anyhow::Result;
 use parking_lot::Mutex;
 use regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
@@ -544,6 +544,78 @@ fn map(data_dir: &Path, a: &MapArgs) -> Result<Value> {
         }
     }
     Ok(json!({ "res": r.to_json(), "otz": false }))
+}
+
+/// `book_around`: the lines of a book around one line of its text (a search's result shown with what is before and
+/// after it, the search's preview), and the headings it stands under.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "BookAroundArgs"))]
+pub(crate) struct AroundArgs {
+    c: BookIn,
+    /// the line of the book's text (a search result's `l`)
+    line: u64,
+    /// how many entries before and after it (2)
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    n: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct AroundLine {
+    /// the line of the text it begins at
+    raw: usize,
+    /// as book_open gives it
+    html: String,
+    /// the line asked for
+    hit: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct BookAround {
+    lines: Vec<AroundLine>,
+    /// the headings over the line, from the book's top level down
+    heads: Vec<String>,
+}
+
+pub(crate) fn book_around(data_dir: &Path, a: AroundArgs) -> Result<BookAround> {
+    let c = book(data_dir, &a.c)?;
+    let line = a.line as usize;
+    let n = a.n.unwrap_or(2).min(20) as usize;
+    if c.e.is_empty() {
+        return Ok(BookAround { lines: vec![], heads: vec![] });
+    }
+    // the entry that holds the line: the last one beginning at it or before
+    let at = c.e.iter().rposition(|e| e.raw <= line).unwrap_or(0);
+    let mut heads: Vec<(u8, String)> = vec![];
+    for e in &c.e[..=at] {
+        if let Some(h) = e.h {
+            heads.retain(|(l, _)| *l < h);
+            heads.push((h, e.text.clone().unwrap_or_else(|| e.html.clone())));
+        }
+    }
+    // lines of text around it, never past a heading
+    let mut start = at;
+    let mut k = 0;
+    while start > 0 && k < n && c.e[start - 1].h.is_none() {
+        start -= 1;
+        k += 1;
+    }
+    let mut lines = vec![];
+    let mut after = 0;
+    for (i, e) in c.e.iter().enumerate().skip(start) {
+        if i > at {
+            if e.h.is_some() || after >= n {
+                break;
+            }
+            after += 1;
+        }
+        if e.h.is_none() {
+            lines.push(AroundLine { raw: e.raw, html: e.html.clone(), hit: i == at });
+        }
+    }
+    Ok(BookAround { lines, heads: heads.into_iter().map(|(_, t)| t).collect() })
 }
 
 /// `book_lines`: { c: a book (source + title), idx: [entry, …] } → { n: its number of entries, lines: [[entry, the

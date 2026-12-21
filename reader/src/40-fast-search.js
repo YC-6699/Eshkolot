@@ -48,9 +48,7 @@ async function fastSearch(q, list, pick, MAX, progress){
   const stale = new Set();
   let total = 0, from = 0, last = performance.now();
   if (useIndex) {
-    // the index is told which books to leave out, or which only to search: whichever list is shorter
-    let skip = [], only = null;
-    if (pick) { const inIx = LIB.files.filter(f => f.supported && FAST.sent.has(f.path)); const out = inIx.filter(f => !pick.has(f.path)); if (out.length * 2 > inIx.length) only = inIx.filter(f => pick.has(f.path)).map(f => f.path); else skip = out.map(f => f.path); }
+    const { skip, only } = fastScope(pick);
     for (;;) {
       let page;
       try { page = await DESK.call('corpus_find', Object.assign({ q: qq, from, limit: Math.min(2000, MAX - total), skip }, only ? { only } : {})); } catch(e) { console.warn('corpus_find', e); return null; }
@@ -95,6 +93,14 @@ async function fastSearch(q, list, pick, MAX, progress){
   }
   return { total, rest };
 }
+/** the index is told which books to leave out, or which only to search: whichever list is shorter
+    @param {Set<string> | null} pick
+    @returns {{skip: string[], only: string[] | null}} */
+function fastScope(pick){
+  let skip = [], only = null;
+  if (pick) { const inIx = LIB.files.filter(f => f.supported && FAST.sent.has(f.path)); const out = inIx.filter(f => !pick.has(f.path)); if (out.length * 2 > inIx.length) only = inIx.filter(f => pick.has(f.path)).map(f => f.path); else skip = out.map(f => f.path); }
+  return { skip, only };
+}
 /** one result from the engine, into the page's groups (category → book → lines), as the page's own search adds them
     @param {Reader.Book} f */
 function fastAddHit(f, r){
@@ -102,5 +108,5 @@ function fastAddHit(f, r){
   const cat = categoryOf(f);
   if (!SRCH.groups.has(cat)) SRCH.groups.set(cat, new Map());
   const g = SRCH.groups.get(cat); if (!g.has(f.id)) g.set(f.id, []);
-  g.get(f.id).push({ i: r.l, ref: r.r, snip: r.snip, score: r.score, words: r.words });
+  g.get(f.id).push({ i: r.l, ref: r.r, snip: r.snip, score: r.score, words: r.words, rel: r.rel || 0 });
 }

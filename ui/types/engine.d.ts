@@ -39,6 +39,19 @@ declare namespace Engine {
    * Sets of witnesses: in each, the text of every witness of one passage.
    */
   sets: Array<Array<string>>, };
+  type AroundLine = {
+  /**
+   * the line of the text it begins at
+   */
+  raw: number,
+  /**
+   * as book_open gives it
+   */
+  html: string,
+  /**
+   * the line asked for
+   */
+  hit: boolean, };
   type Backup = { name: string,
   /**
    * when it was made (ms)
@@ -49,6 +62,20 @@ declare namespace Engine {
    */
   auto: boolean, note: string, };
   type BackupSaved = { name: string, time: number, };
+  type BookAround = { lines: Array<AroundLine>,
+  /**
+   * the headings over the line, from the book's top level down
+   */
+  heads: Array<string>, };
+  type BookAroundArgs = { c: BookRef,
+  /**
+   * the line of the book's text (a search result's `l`)
+   */
+  line: number,
+  /**
+   * how many entries before and after it (2)
+   */
+  n?: number | null, };
   type BookLinesArgs = { c: BookRef,
   /**
    * the entries wanted, by their numbers in the book
@@ -718,6 +745,7 @@ declare namespace Engine {
   type SaveSettingsArgs = { settings: Settings, };
   type SaveTextArgs = { path: string, text: string, };
   type ScreenShot = { png: string, w: number, h: number, };
+  type SearchFormsArgs = { terms: Array<SearchTerm>, };
   type SearchOpts = { q: string, prefixes?: boolean | null,
   /**
    * all plain words within this many words of each other
@@ -727,6 +755,24 @@ declare namespace Engine {
    * "rel" | "name" | "date" | "date_asc"
    */
   sort?: string, offset?: number, limit?: number, names_only?: boolean, };
+  type SearchPrep = {
+  /**
+   * What to search: the text itself when nothing was changed.
+   */
+  text: string,
+  /**
+   * The text as typed, when its words were typed with the English keyboard and were made Hebrew.
+   */
+  keyboard: string | null,
+  /**
+   * A question written freely: only the words worth searching were kept.
+   */
+  question: boolean,
+  /**
+   * The words of the question that were left out.
+   */
+  dropped: Array<string>, };
+  type SearchPrepArgs = { text: string, };
   type SearchQuery = {
   /**
    * 'par' = lines like the passage `par` (parallels); any other = the words of `terms`.
@@ -882,6 +928,7 @@ declare namespace Engine {
     align_pars: { args: AlignParsArgs; answer: Array<Array<[[number, number], [number, number]]>> };
     align_rows: { args: AlignRowsArgs; answer: Untyped };
     bad_files: { args: Nothing; answer: Array<string> };
+    book_around: { args: BookAroundArgs; answer: BookAround };
     book_lines: { args: BookLinesArgs; answer: Untyped };
     book_lines_many: { args: BookLinesManyArgs; answer: Untyped };
     book_map: { args: BookMapArgs; answer: Untyped };
@@ -996,6 +1043,8 @@ declare namespace Engine {
     scanned: { args: Nothing; answer: Array<string> };
     screen_capture: { args: Nothing; answer: ScreenShot };
     search: { args: SearchOpts; answer: SearchResult };
+    search_forms: { args: SearchFormsArgs; answer: Array<Array<string>> };
+    search_prep: { args: SearchPrepArgs; answer: SearchPrep };
     set_text: { args: SetTextArgs; answer: boolean };
     settings: { args: Nothing; answer: Settings };
     settings_backup: { args: SettingsBackupArgs; answer: BackupSaved };
