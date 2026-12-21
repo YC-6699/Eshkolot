@@ -23,7 +23,11 @@ test('the window shows every version from the copy inside, newest first, with bo
   await expect(vs.first()).toBeVisible();
   expect(await vs.count()).toBeGreaterThan(5);
   const order: string[] = await vs.evaluateAll(els => els.map(e => e.getAttribute('data-v') ?? ''));
-  const num = (v: string) => v.split('.').reduce((n, p) => n * 1000 + Number(p), 0);
+  // 0.X.Y (the beta numbering after 5.12.0) stands where X.Y.0 would
+  const num = (v: string) => {
+    const n = v.split('.').map(Number);
+    return (n[0] === 0 ? [...n.slice(1), 0] : n).reduce((a, p) => a * 1000 + p, 0);
+  };
   expect(order.map(num)).toEqual([...order].map(num).sort((a, b) => b - a));
   await expect(page.locator('.wnwin .wnv li b').first()).toBeVisible();
   // a picture that came with the program is shown from beside the page
