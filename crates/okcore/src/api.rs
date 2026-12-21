@@ -747,6 +747,19 @@ pub(crate) struct Done {
     ok: bool,
 }
 
+/// The clipboard's text, for the program's own menu of a box one types in (`platform::clipboard_text`).
+/// `here` = false where the program cannot read it (not Windows): the window then reads it itself.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct ClipText {
+    here: bool,
+    text: Option<String>,
+}
+
+pub(crate) fn clip_read(_: &Arc<Engine>, _: Nothing) -> Result<ClipText> {
+    Ok(ClipText { here: cfg!(windows), text: crate::platform::clipboard_text() })
+}
+
 /// Windows' own dictation into the box that has the focus.
 pub(crate) fn dictate(_: &Arc<Engine>, _: Nothing) -> Result<Done> {
     crate::feedback::dictate()?;

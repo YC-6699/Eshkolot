@@ -1,23 +1,86 @@
 /* =====================================================================
    The right click everywhere (the owner's request, Dec 2026: "two menus" — the program's own on selected
-   text, and Windows' browser menu with Back, Refresh, Save as, Print, Inspect everywhere else). Now the
-   browser's menu never shows, except in a box one types in (its own cut / copy / paste):
+   text, and Windows' browser menu with Back, Refresh, Save as, Print, Inspect everywhere else; and his rule:
+   "בתוכנה הזאת הכל שלנו, בלי שאריות מאחרים"). The browser's menu never shows (WebView2's own menu is
+   also turned off in every window, main.rs `no_browser_menu`); the program's menu answers instead:
    - on a line of a book: the line is selected and the program's menu of selected text opens for it
      (copy, copy with the source, bookmark, personal note, notebook, highlight… — 56-context.js);
+   - in a box one types in: undo, cut, copy, paste, select all (paste reads the clipboard through the
+     engine, `clip_read`: the window's own reading would ask permission in a window of WebView2's);
+   - on a book or a folder of the library list: open, open in a new tab, favourites, the section;
    - on a tab: a new tab, a copy of this tab, closing it, the tab closed last;
+   - on text selected elsewhere: copying it;
    - anywhere else: back and forward in the tab, a new tab, the tab closed last, and in a book its
      bookmark and search;
-   - in the pages shown inside the program (the files search): copying what is selected, nothing else.
-   Places with a menu of their own (the library list, the personal מאגרים) keep it: they cancel the
-   event first, and this one only answers an event no one answered. S.ctxmenu === false (settings ←
-   תפריט ההקשר) leaves the browser's menu, as before.
+   - in the pages shown inside the program (the files search, ירוץ קורא): the boxes' menu, and copying
+     what is selected.
+   A place with a menu of its own cancels the event first, and this one only answers an event no one
+   answered. S.ctxmenu === false (settings ← תפריט ההקשר) only stops the menu of a book's text.
    ===================================================================== */
-type CtxRow = { t: string; ic: string; key?: string; off?: boolean; run: () => void } | '-';
+type CtxRow = { t: string; ic: string; key?: string; off?: boolean; run: () => void | Promise<void> } | '-';
 
-/** Is this an element one types in? There the browser's own menu (cut, copy, paste) stays. */
-function cpEditable(t: EventTarget | null): boolean {
+Object.assign(ICONS, {
+  cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20"/><path d="M8.1 15.9 20 4"/>',
+  paste: '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  selall: '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2.5"/><path d="M8 12h8"/>',
+});
+
+type Editable = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
+const CP_TEXT_INPUT = /^(text|search|url|tel|email|password|number)?$/;
+
+/** The box one types in that the event is on (an input of text, a textarea, an editable element), or null. */
+function cpEditable(t: EventTarget | null): Editable | null {
   const el = t && (t as Node).nodeType === 1 ? t as Element : t && (t as Node).parentElement;
-  return !!(el && el.closest('input, textarea, select, [contenteditable=""], [contenteditable=true]'));
+  const box = el && el.closest('input, textarea, [contenteditable=""], [contenteditable=true], [contenteditable=plaintext-only]');
+  if (!box) return null;
+  if (box.tagName === 'INPUT' && !CP_TEXT_INPUT.test((box.getAttribute('type') || '').toLowerCase())) return null;
+  return box as Editable;
+}
+
+/** The clipboard's text: from the engine (Windows), else — the test server — the window's own reading. */
+async function cpClipText(): Promise<string | null> {
+  try { const a = await DESK.call('clip_read', {}); if (a.here) return a.text; } catch(e) { /* no engine: the window's own */ }
+  try { return await navigator.clipboard.readText(); } catch(e) { return null; }
+}
+
+/** The menu of a box one types in: undo, cut, copy, paste, select all — what the browser's menu gave there. */
+function cpEditRows(box: Editable): CtxRow[] {
+  const d = box.ownerDocument, win = d.defaultView;
+  const field = box.tagName === 'INPUT' || box.tagName === 'TEXTAREA' ? box as HTMLInputElement | HTMLTextAreaElement : null;
+  const ro = field ? field.readOnly || field.disabled : false;
+  const secret = !!field && field.getAttribute('type') === 'password';
+  // what is selected now, kept: the click on the menu must find it again in the box
+  let from: number | null = null, to: number | null = null, range: Range | null = null, text = '';
+  if (field) {
+    try { from = field.selectionStart; to = field.selectionEnd; } catch(e) { /* a number box has no selection to read */ }
+    if (from != null && to != null) text = field.value.slice(from, to);
+  } else {
+    const sel = win && win.getSelection();
+    if (sel && sel.rangeCount && box.contains(sel.anchorNode)) { range = sel.getRangeAt(0).cloneRange(); text = sel.toString(); }
+  }
+  const back = () => {
+    box.focus();
+    if (field && from != null && to != null) { try { field.setSelectionRange(from, to); } catch(e) { /* not a box with a selection */ } }
+    const sel = win && win.getSelection();
+    if (range && sel) { sel.removeAllRanges(); sel.addRange(range); }
+  };
+  const write = async (t: string) => { try { await navigator.clipboard.writeText(t); return true; } catch(e) { toast('ההעתקה לא הצליחה'); return false; } };
+  return [
+    { t: 'ביטול', ic: 'undo', key: 'Ctrl+Z', off: ro, run: () => { back(); d.execCommand('undo'); } },
+    '-',
+    { t: 'גזירה', ic: 'cut', key: 'Ctrl+X', off: ro || secret || !text, run: async () => { if (await write(text)) { back(); d.execCommand('delete'); } } },
+    { t: 'העתקה', ic: 'copy', key: 'Ctrl+C', off: secret || !text, run: () => { void write(text); back(); } },
+    { t: 'הדבקה', ic: 'paste', key: 'Ctrl+V', off: ro, run: async () => {
+      let t = await cpClipText();
+      if (!t) { toast('אין טקסט להדבקה'); back(); return; }
+      t = t.replace(/\r\n?/g, '\n');
+      if (box.tagName === 'INPUT') t = t.replace(/\n+/g, ' ');
+      back(); d.execCommand('insertText', false, t);
+    } },
+    '-',
+    { t: 'בחירת הכל', ic: 'selall', key: 'Ctrl+A', run: () => { box.focus(); if (field) field.select(); else d.execCommand('selectAll'); } },
+  ];
 }
 
 /** Draws the rows into the program's menu (#ctx, the look of the menu of selected text) at x, y. */
@@ -38,7 +101,7 @@ function cpShow(x: number, y: number, rows: CtxRow[]): void {
     const b = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-cp]') : null; if (!b) return;
     const r = clean[Number(b.dataset['cp'])];
     m.style.display = 'none';
-    if (r && r !== '-' && !r.off) r.run();
+    if (r && r !== '-' && !r.off) void r.run();
   };
 }
 
@@ -82,35 +145,67 @@ function cpLine(ev: MouseEvent): boolean {
   return true;
 }
 
+/** The rows of a book or a folder in the library list (#tree): open it, in a new tab, favourites, its section. */
+function cpTreeRows(row: HTMLElement): CtxRow[] {
+  const own = (path: string) => !path.startsWith('cat:') && !path.startsWith('set:') && path !== PACKS.root && !path.startsWith(PACKS.root + '/');
+  const dir = row.dataset['dir'];
+  if (dir != null) return [
+    { t: row.classList.contains('open') ? 'סגירת התיקייה' : 'פתיחת התיקייה', ic: 'folder', run: () => row.click() },
+    ...(own(dir) ? ['-' as const, { t: 'שיוך למאגר…', ic: 'library', run: () => assignCategory(dir) }] : []),
+  ];
+  const f = LIB.files[Number(row.dataset['file'])];
+  if (!f || !f.supported) return [];
+  const fav = isFav(f);
+  return [
+    { t: 'פתיחה', ic: 'book', run: () => row.click() },
+    { t: 'פתיחה בלשונית חדשה', ic: 'plus', run: () => openInNewTab({ p: f.path }) },
+    '-',
+    { t: fav ? 'הסרה מהמועדפים' : 'הוספה למועדפים', ic: 'star', run: () => favToggle(f) },
+    ...(own(f.path) ? [{ t: 'שיוך למאגר…', ic: 'library', run: () => assignCategory(f.path) }] : []),
+  ];
+}
+
+/** Copying text selected outside a book's text (a panel, a list, a dialog). */
+function cpCopyRow(text: string): CtxRow {
+  return { t: 'העתקה', ic: 'copy', key: 'Ctrl+C', run: () => clipWrite(text, 'הועתק') };
+}
+
 window.addEventListener('contextmenu', ev => {
-  if (ev.defaultPrevented || S.ctxmenu === false || cpEditable(ev.target)) return;
+  if (ev.defaultPrevented) return;
   ev.preventDefault();
-  const sel = window.getSelection();
-  if (sel && sel.toString().trim()) return;   // selected text outside a book (a panel, a list): no menu of its own
-  if (cpLine(ev)) return;
+  const x = ev.clientX, y = ev.clientY;
+  const box = cpEditable(ev.target);
+  if (box) { cpShow(x, y, cpEditRows(box)); return; }
   const t = ev.target instanceof Element ? ev.target : null;
+  const sel = window.getSelection(), text = sel ? sel.toString().trim() : '';
+  if (text) { cpShow(x, y, [cpCopyRow(text), '-', ...cpTabRows()]); return; }   // a book's selected text was the menu of 56-context.js
+  if (S.ctxmenu !== false && cpLine(ev)) return;
+  const tn = t && t.closest<HTMLElement>('#tree [data-dir], #tree [data-file]');
+  if (tn) { cpShow(x, y, cpTreeRows(tn)); return; }
   const tab = t && t.closest<HTMLElement>('#tabs [data-t]');
-  if (tab) { cpShow(ev.clientX, ev.clientY, cpTabMenu(Number(tab.dataset['t']))); return; }
+  if (tab) { cpShow(x, y, cpTabMenu(Number(tab.dataset['t']))); return; }
   const rows = cpTabRows();
   if (ST.bookId != null && t && t.closest('#view, #navrow')) rows.push('-',
     { t: 'הוספת סימניה', ic: 'bookmark', key: keysHint('bookmark'), run: () => addBookmark() },
     { t: 'חיפוש בספר', ic: 'find', key: keysHint('find'), run: () => { if (!(ST.mode === 'pdf' && pdfFindFocus())) openSearch('book'); } });
-  cpShow(ev.clientX, ev.clientY, rows);
+  cpShow(x, y, rows);
 });
 
-/* the pages shown inside the program (the files search): no browser menu there either (its Back would move
-   the frame's own page); selected text gets the one thing that helps there, copying it */
+/* the pages shown inside the program (the files search, ירוץ קורא): no browser menu there either (its Back would
+   move the frame's own page); a box one types in gets the boxes' menu, selected text copying it */
 function cpFrame(d: Document): void {
   if (d.documentElement.dataset['okCtx']) return;
   d.documentElement.dataset['okCtx'] = '1';
   d.addEventListener('contextmenu', ev => {
-    if (ev.defaultPrevented || S.ctxmenu === false || cpEditable(ev.target)) return;
+    if (ev.defaultPrevented) return;
     ev.preventDefault();
     const win = d.defaultView, frame = win && win.frameElement;
+    if (!frame) return;
+    const at = frame.getBoundingClientRect(), x = at.left + ev.clientX, y = at.top + ev.clientY;
+    const box = cpEditable(ev.target);
+    if (box) { cpShow(x, y, cpEditRows(box)); return; }
     const text = win ? String(win.getSelection() || '').trim() : '';
-    if (!text || !frame) return;
-    const at = frame.getBoundingClientRect();
-    cpShow(at.left + ev.clientX, at.top + ev.clientY, [{ t: 'העתקה', ic: 'copy', key: 'Ctrl+C', run: () => clipWrite(text, 'הועתק') }]);
+    if (text) cpShow(x, y, [cpCopyRow(text)]);
   });
   d.addEventListener('mousedown', () => { const m = $('#ctx'); if (m) m.style.display = 'none'; });
 }

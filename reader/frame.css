@@ -955,3 +955,7 @@ body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .wnnone{color:var(--muted);text-align:center;padding:40px 0}
 #ctx.ctx2 button[disabled]{opacity:.38;cursor:default}
 #ctx.ctx2 button[disabled]:hover{background:none}
+/* the right-click menu stands above every window of the program (a dialog, the settings, the update window): it is
+   opened on them too, in their boxes; only the tooltip is higher */
+#ctx.ctx2{z-index:2147482000}
+#ctx.ctx2 .ctxsub{z-index:2147482001}

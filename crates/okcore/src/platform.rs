@@ -109,3 +109,49 @@ pub fn has_word() -> bool {
         false
     }
 }
+
+/// The text on the clipboard, for the program's own menu of a box one types in (its "הדבקה"): the
+/// window's own reading of the clipboard asks the user's permission in a window of WebView2's, and the
+/// owner's rule is that nothing of another's is shown in the program. `None` = no text there.
+#[cfg(windows)]
+pub fn clipboard_text() -> Option<String> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::*;
+    use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        IsClipboardFormatAvailable(CF_UNICODETEXT).ok()?;
+        // another program may hold the clipboard for a moment
+        let mut open = OpenClipboard(None);
+        for _ in 0..10 {
+            if open.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            open = OpenClipboard(None);
+        }
+        open.ok()?;
+        let text = GetClipboardData(CF_UNICODETEXT).ok().and_then(|h| {
+            let mem = HGLOBAL(h.0);
+            let p = GlobalLock(mem) as *const u16;
+            if p.is_null() {
+                return None;
+            }
+            let mut n = 0usize;
+            while *p.add(n) != 0 {
+                n += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+            let _ = GlobalUnlock(mem); // "fails" when the lock count reaches zero: that is the normal end
+            Some(s)
+        });
+        let _ = CloseClipboard();
+        text
+    }
+}
+
+/// Elsewhere (the test server on Linux) the program cannot read the clipboard: the window reads it itself.
+#[cfg(not(windows))]
+pub fn clipboard_text() -> Option<String> {
+    None
+}
