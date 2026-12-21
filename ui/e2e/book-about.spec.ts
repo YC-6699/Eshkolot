@@ -39,8 +39,9 @@ test('the book\'s ⋯ opens its about: source as a link, license, pack and versi
   await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId]?.title === 'בראשית');
 
   // from the menu ⋯ of the text view
-  await page.evaluate(() => $('#barMore')?.classList.add('open'));
-  await page.locator('#bAbout5').click();
+  await expect(page.locator('#nvTools #bMore5')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#bMore5').click();
+  await page.locator('#barMore #bAbout5').click();
   const w = page.locator('#panel .bka');
   await expect(w.locator('.bkatitle')).toHaveText('בראשית');
   await expect(w).toContainText('מהדורת בדיקה');
