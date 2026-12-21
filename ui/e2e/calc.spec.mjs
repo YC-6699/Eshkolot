@@ -8,6 +8,9 @@ const READER = '/index.html?desk=1';
 async function ready(page) {
   const answers = [lib.lib, lib.second];
   page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  // the welcome screen, so the library is this one and never what a test before left in the engine
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
   await page.goto(READER);
   await page.waitForFunction(() => (document.querySelector('#welcome h1') && document.querySelector('#welcome').offsetParent) || (typeof LIB !== 'undefined' && LIB.ready && LIB.files.length > 0), null, { timeout: 30000 });
   if (await page.locator('#welcome h1').isVisible()) {
