@@ -108,6 +108,14 @@ function sbTags(): void {
   const host = $('#sTags'), exl = $('#sEx'); const q = SRCH.q;
   if (!host || !exl || !q || (q.mode || 'basic') !== 'basic') return;
   const terms = (q.terms || []).filter(t => t.text.trim());
+  // the syntax (95-search-adv.ts): the words are searched as the marks say, so the tags and the additions say nothing
+  const sx = terms.map(t => t.text).join(' ');
+  if (advIsSyntax(sx)) {
+    host.innerHTML = ''; SB.formsKey = ''; clearTimeout(SB.formsT);
+    exl.innerHTML = `<span class="sbexh">בתחביר: כל מילה כפי שהסימנים שלה אומרים.</span> <a id="sAdvFull">פתיחה בחלון המתקדם</a>`;
+    const a = $('#sAdvFull', exl); if (a) a.onclick = () => advOpen(sx);
+    return;
+  }
   host.innerHTML = terms.map(t => { const plain = sbPlain(q, t.text); return `<button class="sbtag ${plain ? 'plain' : ''}" data-w="${esc(t.text)}" title="${plain ? 'בדיוק כפי שהוקלדה. לחיצה: גם עם תוספות' : 'עם תוספות. לחיצה: בדיוק כפי שהוקלדה'}">${esc(t.text)}</button>`; }).join('');
   $$<HTMLButtonElement>('.sbtag', host).forEach(b => b.onclick = () => {
     const w = b.dataset.w || ''; const fl = new Set(q.flip || []);
@@ -135,7 +143,7 @@ async function sbPrep(q: Reader.Search): Promise<void> {
   SRCH.prep = null;
   if ((q.mode || 'basic') !== 'basic' || q.asTyped) { q.asTyped = false; return; }
   const text = (q.terms || []).map(t => t.text).join(' ').trim();
-  if (!text) return;
+  if (!text || advIsSyntax(text)) return;   // the syntax is searched as it is written (95-search-adv.ts)
   let p: Engine.SearchPrep;
   try { p = await DESK.call('search_prep', { text }); } catch(e) { return; }
   if (p.text === text) return;
@@ -167,6 +175,7 @@ function sbPrepWire(): void {
 /* ---- history and saved searches ---- */
 function sbLabel(q: Reader.Search): string {
   if (q.mode === 'par') return 'מקבילות: ' + (q.par || '').trim().split(/\s+/).slice(0, 8).join(' ') + '…';
+  if (q.mode === 'adv') return q.adv || '';
   return (q.terms || []).map(t => t.text).filter(Boolean).join(' ');
 }
 function sbSame(a: Reader.Search, b: Reader.Search): boolean { return sbLabel(a) === sbLabel(b) && (a.mode || 'basic') === (b.mode || 'basic'); }
@@ -212,7 +221,7 @@ function sbHistClose(): void { const p = $('#sbHistPop'); if (p) p.remove(); SB.
 
 /* ---- nothing found: other searches, each with how many it finds ---- */
 async function sbSuggest(q: Reader.Search, skip: string[], only: string[] | null): Promise<void> {
-  const main = $('#sMain'); if (!main || !q || q.mode === 'par') return;
+  const main = $('#sMain'); if (!main || !q || q.mode === 'par' || q.mode === 'adv' || q.eq) return;
   const terms = (q.terms || []).filter(t => t.text.trim());
   if (!terms.length) return;
   const base: Engine.SearchQuery = { mode: q.mode || 'basic', terms: terms.map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, par: '' };
