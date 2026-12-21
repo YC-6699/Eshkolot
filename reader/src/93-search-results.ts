@@ -14,7 +14,7 @@ const SR_SORTS: [string, string][] = [['rel', 'רלוונטיות'], ['lib', 'ס
 function srWhere(): string { if (!SR.where) SR.where = S.srchWhere === 'tab' ? 'tab' : 'side'; return SR.where; }
 /** the results' frame: the line of their state and tools, and the results */
 function srBoxHtml(): string {
-  return `<div class="sphead2"><div id="sStat" class="sstat"></div></div><div id="sPrep"></div><div class="sres"><div class="sside" id="sSide"></div><div class="smain" id="sMain"></div><div class="spv" id="sPv"></div></div>`;
+  return `<div class="sphead2"><div id="sStat" class="sstat"></div></div><div class="srbar" id="srBar" hidden><i></i></div><div id="sPrep"></div><div class="sres"><div class="sside" id="sSide"></div><div class="smain" id="sMain"></div><div class="spv" id="sPv"></div></div>`;
 }
 /** the side panel's part under the form: the results, or a line saying they are in their tab */
 function srPaneHtml(): string {
@@ -77,6 +77,13 @@ function srStatShort(): string {
   const st = SRCH.stat || '';
   const parts = st.split(' · ');
   return [(parts[0] || st).replace(/ ב־[\d,]+ מאגרים/, '').replace('חיבורים', 'ספרים')].concat(parts.filter(p => /נעצר|לא נקראו/.test(p))).join(' · ');
+}
+/** the bar of a search under way (the owner's wish: to see that it still searches): how much of it is done, 0…1;
+    null = the search ended */
+function srProgress(frac: number | null): void {
+  const bar = $('#srBar'); if (!bar) return;
+  bar.hidden = frac == null;
+  const i = bar.firstElementChild; if (i instanceof HTMLElement && frac != null) i.style.width = `${Math.max(3, Math.round(frac * 100))}%`;
 }
 /** the line over the results: how many, the order, the place, and the export */
 function srStat(): void {
@@ -203,11 +210,15 @@ document.addEventListener('keydown', ev => {
 });
 /** a result opened in its book: the words marked, in this tab or a new one */
 function srOpen(d: HTMLElement, newTab: boolean, mode?: string): void {
-  const words = Array.from(d.querySelectorAll('mark')).map(m => m.textContent || '');
   const prm: Reader.Place = { p: d.dataset.p || '', l: d.dataset.l || '' };
   if (mode) prm.m = mode;
-  if (newTab || srWhere() === 'tab') openInNewTab(prm); else go(prm);
-  ST.hl = words.length ? { text: words[0] || '', opts: { ignoreMarks: true }, path: d.dataset.p || '' } : null;
+  const hl = srHl(d);
+  if (newTab || srWhere() === 'tab') openInNewTab(prm, hl); else { ST.hl = hl; go(prm); }
+}
+/** the words a result found, to be marked in its book (each of them, not the whole passage: the owner's wish) */
+function srHl(d: HTMLElement): Reader.View['hl'] {
+  const words = [...new Set(Array.from(d.querySelectorAll('mark')).map(m => (m.textContent || '').trim()).filter(Boolean))];
+  return words.length ? { text: words[0] || '', words, opts: { ignoreMarks: true }, path: d.dataset.p || '' } : null;
 }
 /** the lines around a result, from the engine */
 async function srAround(d: HTMLElement, n: number): Promise<Engine.BookAround | null> {

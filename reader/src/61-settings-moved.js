@@ -263,7 +263,8 @@ function luSetPage(s){
   ], { val: () => { const n = luSetFiles(s).length; return n.toLocaleString() + ' ספרים' + ((S.libShow.off || []).includes('set:' + s.id) ? ' · לא מוצג' : ''); }, kw: 'מאגר אישי חדש וירטואלי' });
 }
 
-/* ---------- חיפוש בקבצים: the engine's settings of the files search ---------- */
+/* ---------- קבצים סרוקים: the OCR of scanned PDFs (the files search was joined to the one search, 29-files-merge.ts:
+   its folders are the library's, so only its OCR is left here, run by 61-files-ocr.ts) ---------- */
 const FSET = { st: null, stats: null, ocr: null };
 async function fsetLoad(){
   try {
@@ -273,65 +274,29 @@ async function fsetLoad(){
 }
 async function fsetSave(redraw = true){
   FSET.st = await DESK.call('save_settings', { settings: FSET.st });
-  try { localStorage.setItem('ok-files-rev', String(Date.now())); } catch(e) {}   // the files search page reads its settings again
   if (redraw) setRedraw();
 }
-function filesFrame(){ const fr = document.querySelector('#spFiles iframe'); return fr && fr.contentWindow; }
 /** @returns {Reader.Section} */
 function filesSection(){
   const need = () => { if (!FSET.st) { fsetLoad().then(() => { if (FSET.st && SETW.cur === 'files') setRedraw(); }); return true; } return false; };
   const fs = () => FSET.st || {};
-  const per = root => ((FSET.stats && FSET.stats.by_root) || []).filter(x => x.root === root).reduce((a, x) => a + x.n, 0);
   const scanned = () => ((FSET.stats && FSET.stats.by_root) || []).filter(x => x.status === 'scanned').reduce((a, x) => a + x.n, 0);
   const eng = (k, t, d, opt = {}) => Object.assign(sw(`fs_${k}`, t, d), { get: () => !!fs()[k], set: v => { if (FSET.st) { FSET.st[k] = v; fsetSave(false); } } }, opt);
-  return { id: 'files', name: 'חיפוש בקבצים', icon: 'folderSearch', groups: [
-    { name: 'תיקיות לחיפוש', note: 'התיקיות שקובצי ה־Word, ה־PDF והטקסט שבהן נכנסים לחיפוש בקבצים. התוכנה רק קוראת את הקבצים: היא לא משנה, לא מוחקת ולא מזיזה אותם.', rows: [
-      Object.assign(htm('', '', () => {
-        if (need()) return '<span class="setmuted">טוען…</span>';
-        const roots = fs().roots || [];
-        return `<div class="ctxed">${roots.map((r, i) => `<div class="ctxe"><span class="nm">${ICON('folder')}<span><b>${esc(r.name || DESK.baseName(r.path))}</b><br><small><bdi dir="ltr">${esc(r.path)}</bdi> · ${per(r.path).toLocaleString()} קבצים</small></span></span><button class="setbtn" data-frm="${i}">הסרה</button></div>`).join('') || '<div class="setmuted">עוד לא נבחרו תיקיות</div>'}</div>
-          <div class="ctxadd"><button class="setbtn pri" id="fsAdd">הוספת תיקייה</button></div>`;
-      }, box => {
-        if (!$('#fsAdd', box)) return;
-        $('#fsAdd', box).onclick = async () => {
-          const p = await DESK.pick(true, 'בחירת תיקייה לחיפוש'); if (!p) return;
-          if ((FSET.st.roots || []).some(r => r.path === p)) { toast('התיקייה כבר ברשימה'); return; }
-          FSET.st.roots = (FSET.st.roots || []).concat([{ path: p, name: '' }]); await fsetSave(); toast('התיקייה נוספה – האינדוקס מתחיל ברקע');
-        };
-        $$('[data-frm]', box).forEach(b => b.onclick = async () => {
-          const r = FSET.st.roots[+b.dataset.frm];
-          if (!(await okConfirm(`להסיר את "${r.name || DESK.baseName(r.path)}" מהחיפוש?\nהקבצים במחשב לא יימחקו.`, { ok: 'הסרה', danger: true }))) return;
-          FSET.st.roots = FSET.st.roots.filter(x => x !== r); await fsetSave();
-        });
-      }), { wideRow: true }),
-    ] },
-    { name: 'האינדקס', rows: [
-      eng('watch', 'מעקב אחרי שינויים בתיקיות', 'קובץ חדש או שהשתנה נכנס לחיפוש מעצמו'),
-      act('סריקה עכשיו', 'בדיקת כל התיקיות, וקליטה של מה שנוסף או השתנה', 'סריקה', () => { DESK.call('scan', {}); toast('הסריקה התחילה'); }),
-      act('בנייה מחדש מאפס', 'כשהחיפוש מחזיר תוצאות לא נכונות. עלול לקחת זמן', 'בנייה', async () => { if (!(await okConfirm('לבנות את האינדקס מחדש מאפס?\nזה עלול לקחת זמן.', { ok: 'בנייה' }))) return; await DESK.call('rebuild', {}); toast('הבנייה מחדש התחילה'); }),
-    ] },
-    { name: 'חיפוש ותצוגה', rows: [
-      eng('prefixes', 'חיפוש כולל תחיליות', 'ברירת המחדל: מוצא את המילה גם עם ו, ה, ב, כ, ל, מ, ש בתחילתה'),
-      Object.assign(rng('fs_font', 'גודל הטקסט בתוצאות ובתצוגה המקדימה', '', 12, 22), {
-        get: () => (fs().ui && fs().ui.fontSize) || 15,
-        set: v => { if (!FSET.st) return; FSET.st.ui = Object.assign({}, FSET.st.ui || {}, { fontSize: +v }); fsetSave(false); },
-      }),
-    ] },
-    { name: 'זיהוי טקסט בקבצים סרוקים (OCR)', note: 'קובץ PDF סרוק (תמונה בלי טקסט) אפשר לקרוא אבל לא לחפש בו. זיהוי הטקסט נעשה ברכיב של Windows, לאט (כמה שניות לעמוד), ברקע.', rows: [
+  return { id: 'files', name: 'קבצים סרוקים', icon: 'folderSearch', groups: [
+    { name: 'זיהוי טקסט בקבצים סרוקים (OCR)', note: 'קובץ PDF סרוק (תמונה בלי טקסט) שבתיקיות הספרייה אפשר לקרוא אבל לא לחפש בו. זיהוי הטקסט נעשה ברכיב של Windows, לאט (כמה שניות לעמוד), ברקע. הטקסט שזוהה נכנס לחיפוש, וגם מוצג בכפתור "טקסט ה־OCR" של הספר. את התיקיות עצמן בוחרים במקומות הספרייה.', rows: [
       eng('ocr', 'זיהוי טקסט בקבצים סרוקים', 'כבוי כברירת מחדל', { after: () => setRedraw() }),
       htm('מצב', '', () => {
-        if (!FSET.st) return '';
+        if (need()) return '<span class="setmuted">טוען…</span>';
         const o = FSET.ocr || {};
-        return `<span class="setmuted">${o.engine ? (o.hebrew ? 'רכיב זיהוי הטקסט בעברית של Windows מותקן.' : 'צריך להוסיף ל־Windows את השפה עברית: הגדרות ← זמן ושפה ← שפה ← הוספת שפה ← עברית.') : 'זמין בגרסת Windows של התוכנה.'} ${scanned().toLocaleString()} קבצים סרוקים באינדקס.</span>`;
+        return `<span class="setmuted">${o.engine ? (o.hebrew ? 'רכיב זיהוי הטקסט בעברית של Windows מותקן.' : 'צריך להוסיף ל־Windows את השפה עברית: הגדרות ← זמן ושפה ← שפה ← הוספת שפה ← עברית.') : 'זמין בגרסת Windows של התוכנה.'} ${scanned().toLocaleString()} קבצים סרוקים בתיקיות הספרייה.</span><div class="setmuted" id="ocrLine">${esc(ocrLine())}</div>`;
       }),
-      act('זיהוי טקסט בקבצים הסרוקים', 'מתחיל עכשיו, בחלונית החיפוש בקבצים', 'התחלה', () => {
+      act('זיהוי טקסט בקבצים הסרוקים', 'ברקע; אפשר להמשיך לעבוד בינתיים', 'התחלה', () => {
         const o = FSET.ocr || {};
         if (!fs().ocr) { toast('יש להפעיל קודם את זיהוי הטקסט'); return; }
         if (!o.hebrew) { toast('רכיב זיהוי הטקסט בעברית אינו מותקן'); return; }
-        setClose(); S.side = 'search'; S.srchMode = 'files'; save(); frameApply(); srchPaneShow();
-        const go = (n = 0) => { const w = filesFrame(); if (w && w.__okRunOcr) w.__okRunOcr(); else if (n < 40) setTimeout(() => go(n + 1), 250); };
-        go();
+        ocrStart();
       }),
+      act('עצירה', 'הזיהוי נעצר אחרי העמוד שבעבודה', 'עצירה', () => ocrStop()),
     ] },
   ] };
 }

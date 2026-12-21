@@ -785,8 +785,9 @@ declare namespace Reader {
     sel: string | null;
     /** the view: 'mg', 'plain', 'one', 'dbl', 'pdf', 'syn', 'cmp', 'par' … */
     mode: string;
-    /** the words to mark (a search result that was opened) and the book they are marked in */
-    hl: { path: string; text: string; opts?: any } | null;
+    /** the words to mark (a search result that was opened) and the book they are marked in; `words` = every word the
+        result found, each marked as the find bar marks (`mark.fbm`), and its line not painted */
+    hl: { path: string; text: string; opts?: any; words?: string[] } | null;
     /** the line to go to */
     line: number | null;
     /** counts the loads, so a slow one that was overtaken draws nothing */
@@ -955,4 +956,8 @@ declare namespace Reader {
 interface Window {
   /** the opening screen (the inline script of shell.html): when it began */
   __SPLASH?: { t0: number };
+  /** the files search's page, in the hidden frame that runs its OCR (61-files-ocr.ts; ui/src/main.ts) */
+  __okRunOcr?: () => void;
+  __okOcrState?: () => { running: boolean; n: number; total: number; file: string; page: string };
+  __okOcrStop?: () => void;
 }

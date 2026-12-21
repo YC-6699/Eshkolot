@@ -335,6 +335,8 @@ async function drawSettings(body: HTMLElement) {
 // ---------------------------------------------------------------- OCR (optional, Windows only)
 // started from the reader's settings (הגדרות ← חיפוש בקבצים)
 window.__okRunOcr = () => { if (!S.ocr.running) runOcr(); };
+window.__okOcrState = () => ({ running: S.ocr.running, n: S.ocr.n, total: S.ocr.total, file: S.ocr.file, page: S.ocr.page });
+window.__okOcrStop = () => { S.ocr.stop = true; };
 async function runOcr() {
   const files = (await safe(call('scanned', {}))) || [];
   if (!files.length) return toast('אין קבצים סרוקים');

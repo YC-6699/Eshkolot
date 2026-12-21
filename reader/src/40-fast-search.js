@@ -61,6 +61,7 @@ async function fastSearch(q, list, pick, MAX, progress){
         if (total >= MAX) break;
       }
       from = page.next;
+      if (page.candidates) srProgress(Math.min(1, page.next / page.candidates));
       if (SRCH.stop || total >= MAX || page.done) break;
       if (performance.now() - last > 400) { last = performance.now(); progress(total); }
       await maybeYield();
@@ -84,6 +85,7 @@ async function fastSearch(q, list, pick, MAX, progress){
         for (let j = i; j < page.next; j++) done.add(part[j].k);
         if (page.next <= i) break;
         i = page.next;
+        srProgress((at + i) / books.length);
         if (performance.now() - last > 400) { last = performance.now(); progress(total); }
         await maybeYield();
       }

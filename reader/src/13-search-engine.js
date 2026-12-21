@@ -45,10 +45,11 @@ async function runCorpusSearch(){
   SRCH.results = []; SRCH.groups = new Map(); SRCH.only = null; SRCH.total = 0; $('#sMain').innerHTML = ''; if ($('#sSide')) $('#sSide').innerHTML = '';
   sbHistAdd(q);
   srShow();   // the results' place: the side panel or their tab (93-search-results.ts)
+  srProgress(0);
   const t0 = performance.now(); const MAX = 20000;
   // the engine searches its index, and reads by itself the books the index does not hold yet
   const fast = await fastSearch(q, list, pick, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
-  SRCH.running = false; if ($('#sGo')) $('#sGo').textContent = 'חפש!';
+  SRCH.running = false; srProgress(null); if ($('#sGo')) $('#sGo').textContent = 'חפש!';
   if (fast && fast.error) { srchGoIcon(); return; }
   const total = fast ? fast.total : 0;
   SRCH.total = total; SRCH.max = total >= MAX;

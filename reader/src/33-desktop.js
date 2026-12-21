@@ -83,6 +83,7 @@ async function fxLoad(){
     if (!dirs.length && !DESK.store.get('cleared')) { try { for (const r of (await DESK.call('settings', {})).roots || []) if (r.path && !dirs.includes(r.path)) dirs.push(r.path); } catch(e) {} }
     DESK.store.set('fixed', saved); DESK.store.set('extra', dirs); DESK.store.set('places2', true);
   }
+  dirs = await filesRootsMerge(dirs);   // the files search's folders are the library's (29-files-merge.ts)
   FX.dirs = []; FX.gone = [];
   for (const p of dirs) { const h = await deskHandle(p); if (h && h.kind === 'directory') FX.dirs.push(h); else FX.gone.push(p); }
   FX.handles = {};

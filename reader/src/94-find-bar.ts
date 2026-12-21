@@ -217,7 +217,6 @@ window.addEventListener('hashchange', () => fbAgain());
 /** the words go to the search in the books, in the side panel */
 function fbToSearch(): void {
   const q = FIND.q; if (!q) return;
-  if (S.srchMode === 'files') S.srchMode = 'books';
   if (SRCH.q && SRCH.q.mode !== 'basic') SRCH.q.mode = 'basic';
   S.side = 'search'; save(); frameApply(); srchPaneShow(); renderSearchPage();
   window.setTimeout(() => {

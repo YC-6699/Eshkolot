@@ -6,7 +6,7 @@
    תיקון מקלדת אנגלית ושאלה חופשית לפני החיפוש (המנוע: squery.rs),
    והצעות עם מספר תוצאות כשלא נמצא דבר.
    ===================================================================== */
-const SB = { formsT: 0, formsKey: '', hist: false };
+const SB = { formsT: 0, formsKey: '', hist: false, rerunT: 0 };
 
 /** the additions a word that is not exact gets (the options under the box) */
 function sbAdd(q: Reader.Search): { pre: boolean; plene: boolean; suf: boolean } {
@@ -40,8 +40,16 @@ function sbFormHtml(q: Reader.Search): string {
     <div class="sbrow"><div class="sbtags" id="sTags"></div>
       <label class="sbsw" title="מדויק: כל מילה בדיוק כפי שהוקלדה. עם תוספות: גם עם אותיות שימוש, בכתיב מלא וחסר ועם סיומות">
         <span>מדויק</span><input type="checkbox" role="switch" id="sExact" ${q.exact ? '' : 'checked'}><span>עם תוספות</span></label></div>
+    ${sbAddHtml(q)}
     <div class="sbex" id="sEx"></div>
     ${sbScopeHtml(q)}`;
+}
+/** which additions "עם תוספות" means, right under its switch and only while it is on (the owner's wish: the
+    switch opens them, together; in "מדויק" they do nothing, so they are not shown) */
+function sbAddHtml(q: Reader.Search): string {
+  const a = q.add || { pre: true, plene: true, suf: true };
+  const chk = (id: string, on: boolean, t: string, tip: string) => `<label class="spchk" title="${esc(tip)}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${esc(t)}</label>`;
+  return `<div class="sbadd" id="sAdd"${q.exact ? ' hidden' : ''}>${chk('sPre', a.pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', a.plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', a.suf !== false, 'סיומות', 'גם עם סיומות')}</div>`;
 }
 /** the scope row: where to search (67-search-pick.js) and the ready buttons */
 function sbScopeHtml(q: Reader.Search): string {
@@ -71,6 +79,17 @@ function sbScope(q: Reader.Search, k: string): void {
   q.pick = { inc: [...new Set(list.map(b => b.path))] };
 }
 
+/** a change of how the words are searched (the switch, a tag, the additions) while results are shown runs the search
+    again, so the results never belong to the form as it was before (a search still running is stopped first) */
+function sbRerun(): void {
+  if (!SRCH.running && !SRCH.stat) return;
+  clearTimeout(SB.rerunT);
+  SB.rerunT = window.setTimeout(() => {
+    if (SRCH.running) SRCH.stop = true;
+    const go = () => { if (SRCH.running) SB.rerunT = window.setTimeout(go, 60); else void runCorpusSearch(); };
+    go();
+  }, 250);
+}
 function sbWire(box: HTMLElement): void {
   const inp = $<HTMLInputElement>('#sBasic', box); if (!inp) return;
   // the form is drawn for a search not made yet: it is this one
@@ -82,7 +101,8 @@ function sbWire(box: HTMLElement): void {
     else if (e.key === 'Escape' && $('#sbHistPop')) { e.stopPropagation(); sbHistClose(); }
   });
   const ex = $<HTMLInputElement>('#sExact', box);
-  if (ex) ex.onchange = () => { q.exact = !ex.checked; q.flip = []; sbReadBasic(q); sbTags(); };
+  if (ex) ex.onchange = () => { q.exact = !ex.checked; q.flip = []; sbReadBasic(q); sbTags(); sbRerun(); };
+  $$<HTMLInputElement>('#sAdd input', box).forEach(c => c.addEventListener('change', () => { q.add = sbAdd(q); sbReadBasic(q); sbTags(); sbRerun(); }));
   const st = $<HTMLButtonElement>('#sStar', box); if (st) st.onclick = () => sbStar();
   const hi = $<HTMLButtonElement>('#sHist', box); if (hi) hi.onclick = () => { $('#sbHistPop') ? sbHistClose() : sbHistOpen(); };
   sbScopeWire(box);
@@ -112,15 +132,18 @@ function sbTags(): void {
   const sx = terms.map(t => t.text).join(' ');
   if (advIsSyntax(sx)) {
     host.innerHTML = ''; SB.formsKey = ''; clearTimeout(SB.formsT);
+    const adx = $('#sAdd'); if (adx) adx.hidden = true;
     exl.innerHTML = `<span class="sbexh">בתחביר: כל מילה כפי שהסימנים שלה אומרים.</span> <a id="sAdvFull">פתיחה בחלון המתקדם</a>`;
     const a = $('#sAdvFull', exl); if (a) a.onclick = () => advOpen(sx);
     return;
   }
+  // the additions are shown while some word is searched with them (the switch on, or a word flipped to them)
+  const ad = $('#sAdd'); if (ad) ad.hidden = !terms.some(t => !sbPlain(q, t.text)) && !!q.exact;
   host.innerHTML = terms.map(t => { const plain = sbPlain(q, t.text); return `<button class="sbtag ${plain ? 'plain' : ''}" data-w="${esc(t.text)}" title="${plain ? 'בדיוק כפי שהוקלדה. לחיצה: גם עם תוספות' : 'עם תוספות. לחיצה: בדיוק כפי שהוקלדה'}">${esc(t.text)}</button>`; }).join('');
   $$<HTMLButtonElement>('.sbtag', host).forEach(b => b.onclick = () => {
     const w = b.dataset.w || ''; const fl = new Set(q.flip || []);
     fl.has(w) ? fl.delete(w) : fl.add(w); q.flip = [...fl];
-    sbReadBasic(q); sbTags();
+    sbReadBasic(q); sbTags(); sbRerun();
   });
   // the forms: asked of the engine when the words rest a moment
   const key = JSON.stringify(terms);

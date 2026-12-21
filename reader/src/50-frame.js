@@ -159,7 +159,7 @@ function sideToggle(which){
 }
 // חיפוש: one click opens or closes the panel; a double click opens the advanced window (95-search-adv.ts), the panel open for its results
 $('#tbSearch').onclick = () => sideToggle('search');
-$('#tbSearch').ondblclick = () => { if (S.side !== 'search' || S.srchMode !== 'books') { S.srchMode = 'books'; sideToggle('search'); } advOpen(); };
+$('#tbSearch').ondblclick = () => { if (S.side !== 'search') sideToggle('search'); advOpen(); };
 $('#tbBase').onclick = () => LIB.ready ? basePanel() : toast('יש לפתוח ספרייה קודם');
 $('#tbTools').onclick = () => calcOpen();
 $('#tbSet').onclick = () => document.body.classList.contains('set-open') ? setClose() : openSettings();
@@ -167,10 +167,11 @@ $('#tbSet').onclick = () => document.body.classList.contains('set-open') ? setCl
 Object.defineProperty(S, 'libOpen', { get(){ return S.side === 'lib'; }, set(v){ if (v) S.side = 'lib'; else if (S.side === 'lib') S.side = null; }, enumerable: false, configurable: true });
 
 /* ---------- opening a book: in a new tab, unless the setting says otherwise ---------- */
-function openBook(params, ev){
-  ST.hl = null;
+/** @param {Reader.Place} params @param {MouseEvent} [ev] @param {Reader.View['hl']} [hl] the words to mark (a search result) */
+function openBook(params, ev, hl){
+  ST.hl = hl || null;
   const cur = parseHash();
-  if ((ev && (ev.ctrlKey || ev.metaKey)) || (S.bookNewTab !== false && cur.p && cur.p !== params.p)) openInNewTab(params);
+  if ((ev && (ev.ctrlKey || ev.metaKey)) || (S.bookNewTab !== false && cur.p && cur.p !== params.p)) openInNewTab(params, hl);
   else go(params);
   if (!S.sidePin && S.side) { S.side = null; save(); frameApply(); }
 }

@@ -411,7 +411,7 @@ impl Source {
             Source::File { p } => {
                 let (len, mt) = file_stat(p)?;
                 // a PDF of the user's is indexed again when the PDF reading improved (a pack book carries its own hash)
-                return Some(format!("{VERSION}{}|{len}|{mt}", crate::extract::pdf_mark(Path::new(p))));
+                return Some(format!("{VERSION}{}{}|{len}|{mt}", crate::extract::pdf_mark(Path::new(p)), booktext::ocr_mark(Path::new(p))));
             }
             Source::Db { db, .. } => db,
             Source::Pack { pack, .. } => pack,

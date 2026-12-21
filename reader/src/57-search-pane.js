@@ -1,51 +1,35 @@
 /* =====================================================================
    חיפוש בחלונית הצד (במקום חלונית הספרייה; אף פעם לא שתיהן יחד).
-   בספרים: החיפוש בכל הספרייה (13-search-engine.js), בצורה צרה. תוצאה נפתחת בספר.
-   בקבצים: החיפוש בקובצי Word ו־PDF שבתיקיות (search.html?mode=pane, באותו חלון),
-   וקובץ שנבחר נפתח בלשונית (#fpv=<נתיב>), עם המילים מסומנות.
-   אין עוד חלון חיפוש נפרד.
+   חיפוש אחד בכל הספרייה (13-search-engine.js), בצורה צרה. תוצאה נפתחת בספר.
+   החיפוש בקבצים אוחד אליו (29-files-merge.ts): התיקיות שלו הן תיקיות של הספרייה, ואין מתג
+   "בספרים / בקבצים". אין עוד חלון חיפוש נפרד. (לשונית של קובץ, #fpv=, נשארה לכתובות שנשמרו.)
    ===================================================================== */
 const SP = { built: false, drawn: false };
-if (S.srchMode !== 'files') S.srchMode = 'books';
+S.srchMode = 'books';   // (one search: an older 'files' is forgotten)
 
 function srchPaneShow(){
   if (!$('#srchPane')) return;
   spSync();
-  if (S.srchMode === 'files') {
-    let fr = $('#spFiles iframe');
-    if (!fr) { $('#spFiles').innerHTML = `<iframe title="חיפוש בקבצים" src="search.html?mode=pane"></iframe>`; fr = $('#spFiles iframe'); }
-    setTimeout(() => { try { const q = fr.contentDocument && fr.contentDocument.getElementById('q'); if (q) q.focus(); } catch(e) {} }, 60);
-    return;
-  }
   if (!SP.drawn) renderSearchPage();
   else { sbScopeRefresh(); const i = $('#sBasic') || $('#sAdvQ') || $('#sPar'); if (i) i.focus(); }
 }
-// the panel's parts are made once; which of the two is shown follows S.srchMode
+// the panel's part is made once
 function spSync(){
   const pane = $('#srchPane'); if (!pane) return;
   if (!SP.built) {
     SP.built = true;
-    pane.innerHTML = `<div class="sidehead" id="spHead"><div class="sideseg" role="tablist">
-        <button data-sm="books" role="tab">${ICON('library')}<span>בספרים</span></button>
-        <button data-sm="files" role="tab">${ICON('file')}<span>בקבצים</span></button></div></div>
-      <div id="spBooks"></div><div id="spFiles" hidden></div>`;
-    $$('[data-sm]', pane).forEach(b => b.onclick = () => { S.srchMode = b.dataset.sm; save(); srchPaneShow(); });
+    pane.innerHTML = `<div id="spBooks"></div>`;
     // a result opens like a book from the list (a new tab, by the setting), with the words marked
     $('#spBooks').addEventListener('click', ev => {
       const d = ev.target.closest('.sr'); if (!d || ev.target.closest('.srctx, .srpv') || d.closest('.srwide')) return;
       ev.stopPropagation(); ev.preventDefault();
-      const words = [...d.querySelectorAll('mark')].map(m => m.textContent);
-      openBook({ p: d.dataset.p, l: d.dataset.l }, ev);
-      ST.hl = words.length ? { text: words[0], opts: { ignoreMarks: true }, path: d.dataset.p } : null;
+      openBook({ p: d.dataset.p, l: d.dataset.l }, ev, srHl(d));
     }, true);
   }
-  $$('[data-sm]', pane).forEach(b => { const on = b.dataset.sm === S.srchMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-  $('#spBooks').hidden = S.srchMode !== 'books';
-  $('#spFiles').hidden = S.srchMode !== 'files';
 }
 // the words of the reader, searched in the library (the selection menu)
 function srchRun(){
-  S.srchMode = 'books'; S.side = 'search'; save(); frameApply(); srchPaneShow();
+  S.side = 'search'; save(); frameApply(); srchPaneShow();
   renderSearchPage(true); SRCH.pendingRun = false;
 }
 
@@ -66,7 +50,6 @@ function searchViewHtml(){
     ${words}
     <details class="spmore" ${S.srchMore ? 'open' : ''}><summary>אפשרויות</summary>
       ${q.mode === 'basic' ? `<div class="spline"><label>מרחק בין המילים, עד</label><input type="number" id="sDist" min="0" max="50" value="${q.dist}"><label>מילים</label></div><div class="spline">${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר')}</div>` : ''}
-      ${q.mode === 'basic' ? `<div class="spline"><label>התוספות של מילה:</label>${chk('sPre', (q.add || t0).pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', (q.add || t0).plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', (q.add || t0).suf !== false, 'סיומות', 'גם עם סיומות')}</div>` : ''}
       <div class="spline">${chk('sNotes', q.notes, 'גם בהערות השוליים', '')}</div>
       <div class="spline"><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
     </details>
@@ -78,7 +61,7 @@ function renderSearchPage(run){
   if (!SRCH.q) SRCH.q = S.lastSearch || null;
   // a tab of the old search page: the search is in the panel now, and the tab shows the home page
   if (parseHash().search) { if (S.side !== 'search') { S.side = 'search'; save(); frameApply(); } go({}, false); }
-  if (S.side !== 'search' || S.srchMode !== 'books') { S.side = 'search'; S.srchMode = 'books'; save(); frameApply(); }
+  if (S.side !== 'search') { S.side = 'search'; save(); frameApply(); }
   spSync();
   const box = $('#spBooks'); if (!box) return;
   SP.drawn = true;
