@@ -92,7 +92,15 @@ jobs:
           # repository, as its checkout comes later
           if [ "$ID" = otzaria ]; then
             t=$(gh api "repos/$REPO/contents/eshkolot-library?ref=${{ inputs.app_ref || 'main' }}" --jq '.[] | select(.name == "fixes") | .sha' 2>/dev/null || true)
-            [ -n "$t" ] && v="$v+esh-$(echo "$t" | cut -c1-8)"
+            # only once a released program shows them (its 85-eshkolot-shas.ts; an older one would also give the lesson tool
+            # this text): the release named latest holds the commit that brought the folder in
+            if [ -n "$t" ]; then
+              first=$(gh api "repos/$REPO/commits?path=eshkolot-library/fixes&per_page=100" --jq '.[-1].sha')
+              latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+              st=$(gh api "repos/$REPO/compare/$first...$latest" --jq .status 2>/dev/null || echo none)
+              if [ "$st" = ahead ] || [ "$st" = identical ]; then v="$v+esh-$(echo "$t" | cut -c1-8)"; echo "ESH=1" >> $GITHUB_ENV
+              else echo "the Bavli of אשכולות waits for a release of the program after $first (latest: $latest, $st)"; fi
+            fi
           fi
           echo "source version: $v"
           old=$(jq -r '.source_version // ""' books/$ID/manifest.json 2>/dev/null || true)
@@ -161,7 +169,8 @@ jobs:
             # links (kept by the books' titles, line for line) still serve it. Never exported whole (meta export=no); its books are, one by one, unless meta export_block names them.
             # and the Bavli of אשכולות (its text is the program's eshkolot-library/fixes, applied below): its tractates by
             # Otzaria's work ids, so Otzaria's commentaries and links (by title, line for line) serve it
-            $RUNNER_TEMP/packtool subset $ID.okpack eshkolot.okpack --bible --like 'otzaria:תלמוד בבלי/סדר זרעים/ברכות' --set id=eshkolot --set "name=אשכולות" --set priority=30 \
+            like=(); [ "${ESH:-}" = 1 ] && like=(--like 'otzaria:תלמוד בבלי/סדר זרעים/ברכות')
+            $RUNNER_TEMP/packtool subset $ID.okpack eshkolot.okpack --bible "${like[@]}" --set id=eshkolot --set "name=אשכולות" --set priority=30 \
               --set kind=open --set export=no --set "update_url=https://raw.githubusercontent.com/$REPO/library/eshkolot/manifest.json" \
               --set alias_rules= \
               --set "credits=$(cat app/scripts/eshkolot-credits.md)"
@@ -183,7 +192,7 @@ jobs:
             # the library אשכולות's own texts (the Bavli of אשכולות: Vilna's text with niqqud, punctuation, paragraphs …, made
             # on Otzaria's lines, see eshkolot-library/README.md). One that no longer fits Otzaria's book (its source changed)
             # is never left as Otzaria's text in this pack: the book is taken out, and the build says so
-            if [ "$P" = eshkolot ] && [ -d app/eshkolot-library/fixes ]; then
+            if [ "$P" = eshkolot ] && [ "${ESH:-}" = 1 ] && [ -d app/eshkolot-library/fixes ]; then
               $RUNNER_TEMP/packtool fixes eshkolot.okpack app/eshkolot-library/fixes | tee fixes-esh.json
               mkdir -p esh-out
               for w in $(jq -r '.failed[].work | @base64' fixes-esh.json); do
