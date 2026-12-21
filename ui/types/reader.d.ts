@@ -274,6 +274,8 @@ declare namespace Reader {
     shasGr?: 'main' | 'more' | 'all' | 'off';
     /** the Bavli of אשכולות: the side panel "מבנה הסוגיה" open beside the text (default closed) */
     sgPanel?: boolean;
+    /** the Bavli of אשכולות: the sages' names — 'mark' (default: in another colour, a click tells who he may be), 'click' (no colour), 'off' */
+    shasNames?: 'mark' | 'click' | 'off';
     censor: boolean;
     flow: boolean;
     /** the commentaries follow the reading */
