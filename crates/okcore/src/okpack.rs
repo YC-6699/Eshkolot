@@ -2197,6 +2197,11 @@ pub fn book_by_work(path: &str, work: &str) -> Result<Option<(i64, String)>> {
 }
 
 /// The books of a pack whose work id matches an SQL LIKE pattern: (id, work, title, hash).
+/// A pack's own id (its meta `id`), when it has one.
+pub fn pack_id(path: &str) -> Option<String> {
+    with_pack(path, |p| Ok(p.conn.query_row("SELECT value FROM pack WHERE key = 'id'", [], |r| r.get::<_, String>(0)).ok())).ok().flatten()
+}
+
 pub fn books_like(path: &str, like: &str) -> Result<Vec<(i64, String, String, String)>> {
     with_pack(path, |p| {
         let mut st = p.conn.prepare("SELECT id, work, title, hash FROM book WHERE work LIKE ?1")?;
