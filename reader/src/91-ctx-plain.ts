@@ -174,7 +174,6 @@ function cpRevealInTree(f: Reader.Book): void {
   localStorage.setItem('ok-open', JSON.stringify([...openDirs]));
   const inp = $('#libfilter') as HTMLInputElement | null;
   if (inp) inp.value = '';
-  const clr = $('#libClr'); if (clr) clr.hidden = true;
   drawTree();
   const row = document.querySelector<HTMLElement>(`#tree .tn[data-file="${f.id}"]`);
   if (!row) return;

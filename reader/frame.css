@@ -531,6 +531,7 @@ body.side-anim #main{overflow-x:hidden}
 .libfw{position:relative;width:100%}
 .libfw #libfilter{padding-left:30px}
 .libclr{position:absolute;left:5px;top:50%;transform:translateY(-50%);width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
+#libfilter:placeholder-shown ~ .libclr{display:none}
 .libclr:hover{background:var(--hov);color:var(--ink)}
 .libclr .ic{width:13px;height:13px;stroke-width:2;pointer-events:none}
 #libReset .ic{width:18px;height:18px}
