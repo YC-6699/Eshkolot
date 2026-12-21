@@ -23,8 +23,14 @@ const out = join(root, 'release'); mkdirSync(out, { recursive: true });
 // a name without spaces or Hebrew, so that the download address is exactly the file name
 const name = `${appInfo().slug}_${version}_x64-setup.exe`;
 copyFileSync(join(dir, exe), join(out, name));
+// The updater reads `version`. From 5.12.0 on the program orders 0.X.Y as X.Y.0 (version_key in src-tauri/src/main.rs),
+// but a copy older than 5.12.0 knows only "a higher number" and would never take 0.5.13 over 5.11.0: so the version is
+// written here as the number it stands for (0.5.13 → 5.13.0), which both kinds of copies order the same way, and the
+// version itself is `app_version`, which the program shows (shown_version). The release, its tag and its file keep 0.X.Y.
+const updaterVersion = v => { const n = v.split('.').map(Number); return n[0] === 0 ? `${n[1]}.${n[2]}.0` : v; };
 const latest = {
-  version,
+  version: updaterVersion(version),
+  app_version: version,
   notes,
   pub_date: new Date().toISOString(),
   platforms: { 'windows-x86_64': { signature: readFileSync(join(dir, exe + '.sig'), 'utf8').trim(), url: `https://github.com/${repo}/releases/download/v${version}/${name}` } },
