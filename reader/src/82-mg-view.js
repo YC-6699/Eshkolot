@@ -468,6 +468,7 @@ function mgComms(){
   }
   mgOneTools(kids[0]);
   mgDnD();
+  eshAnAfter();
   if ($('#mg2pick2')) $('#mg2pick2').onclick = ev => { ev.stopPropagation(); mgPicker($('#mg2pick') || ev.currentTarget); };
 }
 // one commentary: its tools stand in the row of its name (the picker), so its window needs no title row
@@ -493,14 +494,17 @@ function mgBlockHtml(c, bl){ const idx = bl.idx.filter(i => !c.E[i].h); return b
 const MGZ = { lines: new Map(), n: 0, io: null };
 function mgChunks(c, bl, room){
   const idx = bl.idx.filter(i => !c.E[i].h); const out = []; let cur = [], n = 0;
-  for (const i of idx.length ? idx : bl.idx) { const h = c.E[i].html; cur.push(h); n += h.length; if (n >= 4000) { out.push([cur, n]); cur = []; n = 0; } }
+  // each line is wrapped with its number in the book (span.mgl[data-ci]): the words of the text it speaks of, 85-eshkolot-anchors.ts
+  for (const i of idx.length ? idx : bl.idx) { const h = c.E[i].html; cur.push([i, h]); n += h.length; if (n >= 4000) { out.push([cur, n]); cur = []; n = 0; } }
   if (cur.length) out.push([cur, n]);
   return out.map(([x, len]) => {
-    if (!room || room.left > 0) { if (room) room.left -= len; return `<div class="mgck">${x.map(h => render(h)).join('<br>')}</div>`; }
+    if (!room || room.left > 0) { if (room) room.left -= len; return `<div class="mgck">${mgLines(x)}</div>`; }
     const id = ++MGZ.n; MGZ.lines.set(id, x);
     return `<div class="mgck mgz" data-z="${id}" style="height:${Math.max(1, Math.round(len / 50))}lh"></div>`;
   }).join('');
 }
+/** a piece of a commentary's lines, [number in the book, its html] each */
+function mgLines(x){ return x.map(([i, h]) => `<span class="mgl" data-ci="${i}">${render(h)}</span>`).join('<br>'); }
 /** the waiting pieces of the windows just drawn are watched; a piece seen is put in, and the one after it too */
 function mgLazy(){
   if (MGZ.io) MGZ.io.disconnect();
@@ -515,7 +519,7 @@ function mgFill(z){
   const id = +z.dataset.z, x = MGZ.lines.get(id);
   if (MGZ.io) MGZ.io.unobserve(z);
   z.classList.remove('mgz'); z.removeAttribute('data-z'); z.style.height = '';
-  if (x) { z.innerHTML = x.map(h => render(h)).join('<br>'); MGZ.lines.delete(id); }
+  if (x) { z.innerHTML = mgLines(x); MGZ.lines.delete(id); }
 }
 // each commentary in a small window of its own, scrolled by itself: in the user's order (S.mgOrder, by dragging),
 // beside the text or below it (fixed by dragging or by the button, S.mgWhere; else where there is room), the order

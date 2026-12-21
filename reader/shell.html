@@ -171,6 +171,12 @@ body:is(.theme-dark,.theme-brown,.theme-navy){--esMl:#dba878}
 .es-vs{cursor:pointer}
 .es-vs:hover{text-decoration:underline dotted var(--muted);text-underline-offset:.25em}
 .es-hdr{color:var(--accent);font-weight:bold}
+/* the words a commentary's passage speaks of, and that passage (85-eshkolot-anchors.ts) */
+::highlight(es-an){background-color:var(--esAn)}
+body{--esAn:#ffe08a}
+body:is(.theme-dark,.theme-brown,.theme-navy,.theme-slate){--esAn:#6b5a1e}
+.es-anw{background:var(--esAn)}
+.mgl.es-anc{background:var(--esAn);border-radius:3px}
 body.esabo .es-ab>span,body.censor .es-cz>span{display:none}
 body.esabo .es-ab::after{content:attr(data-o)}
 body.censor .es-cz::after{content:attr(data-c)}
