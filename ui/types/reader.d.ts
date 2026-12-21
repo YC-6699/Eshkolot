@@ -160,6 +160,10 @@ declare namespace Reader {
     scopeName?: string;
     /** searched as typed: no fix of the English keyboard, no question made into words (92-search-basic.ts) */
     asTyped?: boolean;
+    /** the search in the syntax (Bar-Ilan's, 95-search-adv.ts): the line as typed */
+    adv?: string;
+    /** and the search the engine made of it (`search_parse`), the one run */
+    eq?: Engine.SearchQuery;
   }
   /** One line found by the library's search (13-search-engine.js, 40-fast-search.js). */
   interface SearchHit {
@@ -364,6 +368,12 @@ declare namespace Reader {
     srchSort?: string;
     /** where the results are shown: 'side' (the side panel, the default) or 'tab' (a tab of their own) */
     srchWhere?: string;
+    /** the advanced window shows the words as 'list' (the default) or 'table' (95-search-adv.ts) */
+    srchAdvView?: string;
+    /** a word added in the advanced window's list or table starts with these options (on only when true) */
+    srchAdvPre?: boolean;
+    srchAdvSuf?: boolean;
+    srchAdvPlene?: boolean;
     /** the tours seen, by their names, and the small hints (off only when false) */
     tourSeen?: Record<string, boolean>;
     tourHints?: boolean;

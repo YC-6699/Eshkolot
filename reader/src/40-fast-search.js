@@ -44,7 +44,8 @@ function fastNote(){
 async function fastSearch(q, list, pick, MAX, progress){
   const s = FAST.st; const useIndex = !!(s && s.ready && s.ok);
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
-  const qq = { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, par: q.par || '' };
+  // a search in the syntax runs as the engine read it (q.eq, 95-search-adv.ts)
+  const qq = q.eq ? Object.assign({}, q.eq, { notes: !!q.notes }) : { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, par: q.par || '' };
   const stale = new Set();
   let total = 0, from = 0, last = performance.now();
   if (useIndex) {

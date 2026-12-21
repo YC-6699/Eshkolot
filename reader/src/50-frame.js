@@ -33,7 +33,7 @@ const FRAME = { T: DESK.T || null, picked: 0 };
   const hold = document.createElement('div'); hold.id = 'oldTop'; hold.hidden = true; document.body.appendChild(hold);
   [...top.children].forEach(el => { if (el.id !== 'logo' && el.id !== 'winctl') hold.appendChild(el); });
   const b = (id, ic, t, tip) => `<button class="tb2" id="${id}" title="${tip || t}">${ICON(ic)}<span>${t}</span></button>`;
-  const html = b('tbLib', 'library', 'ספרייה', 'רשימת הספרים (לחיצה כפולה: הספרייה המורחבת בלשונית חדשה)') + b('tbSearch', 'search', 'חיפוש') + b('tbBase', 'base', 'ספרי יסוד')
+  const html = b('tbLib', 'library', 'ספרייה', 'רשימת הספרים (לחיצה כפולה: הספרייה המורחבת בלשונית חדשה)') + b('tbSearch', 'search', 'חיפוש', 'חיפוש בספרים (לחיצה כפולה: החלון המתקדם)') + b('tbBase', 'base', 'ספרי יסוד')
     + `<button class="tb2" id="tbDesk" title="שולחנות עבודה">${ICON('desks')}<span id="tbDeskName">שולחנות עבודה</span>${ICON('chev', 'chv')}</button>`
     + '<div id="topgrow"></div>' + b('tbTools', 'tools', 'כלים') + b('tbSet', 'settings', 'הגדרות');
   const logo = $('#logo');
@@ -157,7 +157,9 @@ function sideToggle(which){
   $('#tbLib').onclick = () => { const now = performance.now(); if (now - t0 > 450) before = S.side; t0 = now; sideToggle('lib'); };
   $('#tbLib').ondblclick = () => { S.side = before; save(); frameApply(); openInNewTab({ libx: 1 }); };
 }
+// חיפוש: one click opens or closes the panel; a double click opens the advanced window (95-search-adv.ts), the panel open for its results
 $('#tbSearch').onclick = () => sideToggle('search');
+$('#tbSearch').ondblclick = () => { if (S.side !== 'search' || S.srchMode !== 'books') { S.srchMode = 'books'; sideToggle('search'); } advOpen(); };
 $('#tbBase').onclick = () => LIB.ready ? basePanel() : toast('יש לפתוח ספרייה קודם');
 $('#tbTools').onclick = () => calcOpen();
 $('#tbSet').onclick = () => document.body.classList.contains('set-open') ? setClose() : openSettings();

@@ -1624,7 +1624,7 @@ impl Corpus {
 
     /// The words of one search term, as index terms (skeletons; with suffixes, every word that starts with one).
     fn term_query(&self, alts: &[String], suf: bool) -> Result<Option<Box<dyn Query>>> {
-        if alts.is_empty() || alts.iter().any(|x| x.contains('*') || x.contains('?')) {
+        if alts.is_empty() || alts.iter().any(|x| x.contains(['*', '?', '~', '('])) {
             return Ok(None);
         }
         let mut shoulds: Vec<(Occur, Box<dyn Query>)> = vec![];
@@ -1677,12 +1677,12 @@ impl Corpus {
                     Box::new(BooleanQuery::new(shoulds))
                 } else {
                     let mut musts: Vec<(Occur, Box<dyn Query>)> = vec![];
-                    for t in &s.terms {
+                    for t in s.terms.iter().filter(|t| t.indexable()) {
                         if let Some(q) = self.term_query(&t.alts, t.suf)? {
                             musts.push((Occur::Must, q));
                         }
                     }
-                    // words with * or ? only: every line is a candidate
+                    // only patterns or approximate words: every line is a candidate
                     if musts.is_empty() {
                         Box::new(tantivy::query::AllQuery)
                     } else {

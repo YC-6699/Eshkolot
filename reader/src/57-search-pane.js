@@ -18,7 +18,7 @@ function srchPaneShow(){
     return;
   }
   if (!SP.drawn) renderSearchPage();
-  else { sbScopeRefresh(); const i = $('#sBasic') || $('.stin') || $('#sPar'); if (i) i.focus(); }
+  else { sbScopeRefresh(); const i = $('#sBasic') || $('#sAdvQ') || $('#sPar'); if (i) i.focus(); }
 }
 // the panel's parts are made once; which of the two is shown follows S.srchMode
 function spSync(){
@@ -56,17 +56,16 @@ function searchViewHtml(){
   const cats = searchCats().cats;
   const t0 = q.terms[0];
   const chk = (id, on, t, tip) => `<label class="spchk" title="${tip}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${t}</label>`;
-  const termBox = (t, i) => `<div class="spterm"><input class="stin" data-i="${i}" value="${esc(t.text)}" placeholder="מילה ${i + 1} (חלופות: א | ב)">${i ? `<button class="spx" data-rmt="${i}" title="הסרת המילה">✕</button>` : ''}<div class="spflags"><label title="קידומות"><input type="checkbox" data-f="pre" data-i="${i}" ${t.pre ? 'checked' : ''}>קידומות</label><label title="מלא וחסר"><input type="checkbox" data-f="plene" data-i="${i}" ${t.plene ? 'checked' : ''}>מלא וחסר</label><label title="סיומות"><input type="checkbox" data-f="suf" data-i="${i}" ${t.suf ? 'checked' : ''}>סיומות</label></div></div>`;
   const words = q.mode === 'basic'
     ? sbFormHtml(q)   // the box, its tags, the example line and the scope (92-search-basic.ts)
     : q.mode === 'adv'
-    ? `${q.terms.map(termBox).join('')}<div class="spline"><button class="spsmall" id="sAddT">${ICON('plus')}מילה נוספת</button><span class="grow"></span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div><div class="spline"><label>בלי המילים</label><input id="sNot" value="${esc(q.not || '')}" class="spnot"></div>`
+    ? advPaneHtml(q)   // the line in the syntax, and the full window (95-search-adv.ts)
     : `<textarea id="sPar" placeholder="הדביקו קטע של 4 מילים לפחות: נמצא ציטוטים ומקבילות שלו בכל הספרייה, גם בשינויי נוסח">${esc(q.par || '')}</textarea><div class="spline"><span class="grow"></span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div>`;
   return `<div class="spform">
     <div class="spmodes" role="tablist">${[['basic', 'מילים'], ['adv', 'מתקדם'], ['par', 'מקבילות']].map(([m, n]) => `<button data-smode="${m}" class="${q.mode === m ? 'on' : ''}">${n}</button>`).join('')}</div>
     ${words}
     <details class="spmore" ${S.srchMore ? 'open' : ''}><summary>אפשרויות</summary>
-      ${q.mode !== 'par' ? `<div class="spline"><label>מרחק בין המילים, עד</label><input type="number" id="sDist" min="0" max="50" value="${q.dist}"><label>מילים</label></div><div class="spline">${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר')}</div>` : ''}
+      ${q.mode === 'basic' ? `<div class="spline"><label>מרחק בין המילים, עד</label><input type="number" id="sDist" min="0" max="50" value="${q.dist}"><label>מילים</label></div><div class="spline">${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר')}</div>` : ''}
       ${q.mode === 'basic' ? `<div class="spline"><label>התוספות של מילה:</label>${chk('sPre', (q.add || t0).pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', (q.add || t0).plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', (q.add || t0).suf !== false, 'סיומות', 'גם עם סיומות')}</div>` : ''}
       <div class="spline">${chk('sNotes', q.notes, 'גם בהערות השוליים', '')}</div>
       <div class="spline"><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
@@ -84,9 +83,7 @@ function renderSearchPage(run){
   const box = $('#spBooks'); if (!box) return;
   SP.drawn = true;
   box.innerHTML = searchViewHtml();
-  $$('[data-smode]', box).forEach(b => b.onclick = () => { readSearchFormSafe(); SRCH.q.mode = b.dataset.smode; if (SRCH.q.mode !== 'basic' && !SRCH.q.terms.length) SRCH.q.terms = [{ text: '', pre: true, plene: true, suf: true }]; renderSearchPage(); });
-  if ($('#sAddT')) $('#sAddT').onclick = () => { readSearchForm(); SRCH.q.terms.push({ text: '', pre: true, plene: true, suf: true }); renderSearchPage(); };
-  $$('[data-rmt]', box).forEach(a => a.onclick = () => { readSearchForm(); SRCH.q.terms.splice(+a.dataset.rmt, 1); renderSearchPage(); });
+  $$('[data-smode]', box).forEach(b => b.onclick = () => { readSearchFormSafe(); SRCH.q.mode = b.dataset.smode; if (SRCH.q.mode !== 'basic' && !SRCH.q.terms.length) SRCH.q.terms = [{ text: '', pre: true, plene: true, suf: true }]; if (SRCH.q.mode === 'adv' && !SRCH.q.adv) SRCH.q.adv = SRCH.q.terms.map(t => t.text).join(' ').trim(); renderSearchPage(); });
   $('.spmore', box).ontoggle = e => { S.srchMore = e.target.open; save(); };
   $('#sCats').onclick = () => openCatPicker();
   $('#sClear').onclick = () => { SRCH.q = null; S.lastSearch = null; save(); SRCH.results = []; SRCH.groups = new Map(); renderSearchPage(); };
@@ -94,7 +91,8 @@ function renderSearchPage(run){
   $$('input', box).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { readSearchForm(); runCorpusSearch(); } });
   if ((SRCH.q || {}).mode === 'basic' || !(SRCH.q || {}).mode) sbWire(box); else $$('[data-scope]', box).forEach(b => b.onclick = () => { readSearchForm(); sbScope(SRCH.q, b.dataset.scope); renderSearchPage(); });
   srPaneWire();
-  ($('#sBasic') || $('.stin') || $('#sPar'))?.focus();
+  if ((SRCH.q || {}).mode === 'adv') advPaneWire(box);
+  ($('#sBasic') || $('#sAdvQ') || $('#sPar'))?.focus();
   if (SRCH.groups && SRCH.groups.size) { srStat(); drawSearchResults(); }
   if (run) { readSearchForm(); runCorpusSearch(); }
 }
