@@ -30,6 +30,12 @@
 //! that level becomes a book of its own, in the same place, its work id the book's folder + "/" + its
 //! title (`okpack::split_book`). Splits are applied before every other correction, so a correction, an
 //! order rule or a `replaces` may name the parts by their work ids.
+//!
+//! `links_out: [[title, kind, [line, line there, …], "in"?], …]` (with or without edits) adds line links
+//! from the book to a book of another pack, by that book's title, after the edits (so the lines are the
+//! corrected text's): the book's extra `links_out`, read by `packlinks`. "in" turns them round: the other
+//! book comments on this one — the library אשכולות places Otzaria's הגהות הב"ח on its own Berakhot so, by
+//! the Bach's opening words, where Otzaria's book carries one link. A correction that fails adds none.
 
 use anyhow::{anyhow, bail, Result};
 use serde::Deserialize;
@@ -62,6 +68,10 @@ pub struct Fix {
     pub replaces: Option<String>,
     #[serde(default)]
     pub split: Option<Split>,
+    /// links to a book of another pack, `[[title, kind, [line, line there, …], "in"?], …]`, lines from 0
+    /// in the corrected text: kept as the book's extra `links_out`, in place of its links to that title
+    #[serde(default)]
+    pub links_out: Vec<Value>,
 }
 
 /// `split: {level?: 2, titles?: {heading: title}}`: the book is several works one after another, one
@@ -238,7 +248,7 @@ pub fn read_dir(dir: &Path) -> Result<Vec<(String, Fix)>> {
 /// `{applied, moved (the source changed elsewhere in the book), failed: [{file, work, reason}], missing}`.
 pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
     let fixes = read_dir(dir)?;
-    let (mut applied, mut moved, mut failed, mut missing, mut removed, mut replacing) = (0, 0, vec![], vec![], 0, 0);
+    let (mut applied, mut moved, mut failed, mut missing, mut removed, mut replacing, mut linked) = (0, 0, vec![], vec![], 0, 0, 0);
     let mut split = vec![];
     for (file, fix) in &fixes {
         let Some(sp) = &fix.split else { continue };
@@ -249,7 +259,7 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
         }
     }
     for (file, fix) in fixes {
-        if fix.split.is_some() && fix.edits.is_empty() && !fix.remove && fix.replaces.is_none() {
+        if fix.split.is_some() && fix.edits.is_empty() && !fix.remove && fix.replaces.is_none() && fix.links_out.is_empty() {
             continue;
         }
         if let Some(r) = &fix.replaces {
@@ -258,7 +268,7 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             } else {
                 missing.push(json!({ "file": file, "work": fix.work }));
             }
-            if fix.edits.is_empty() && !fix.remove {
+            if fix.edits.is_empty() && !fix.remove && fix.links_out.is_empty() {
                 continue;
             }
         }
@@ -273,6 +283,14 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
                     crate::okpack::remove_book(pack, &fix.work)?;
                     removed += 1;
                 }
+            }
+            continue;
+        }
+        if fix.edits.is_empty() && !fix.links_out.is_empty() {
+            if add_links_out(pack, &fix.work, &fix.links_out)? {
+                linked += 1;
+            } else {
+                missing.push(json!({ "file": file, "work": fix.work }));
             }
             continue;
         }
@@ -292,13 +310,31 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
         match (r, why) {
             (false, None) => missing.push(json!({ "file": file, "work": fix.work })),
             (_, Some(w)) => failed.push(json!({ "file": file, "work": fix.work, "reason": w })),
-            (true, None) => applied += 1,
+            (true, None) => {
+                applied += 1;
+                if !fix.links_out.is_empty() && add_links_out(pack, &fix.work, &fix.links_out)? {
+                    linked += 1;
+                }
+            }
         }
     }
-    if applied + removed + replacing + split.len() > 0 {
+    if applied + removed + replacing + linked + split.len() > 0 {
         crate::okpack::refresh_books_hash(pack)?;
     }
-    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "split": split, "moved": moved, "failed": failed, "missing": missing }))
+    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "linked": linked, "split": split, "moved": moved, "failed": failed, "missing": missing }))
+}
+
+/// Puts a correction's links to other packs' books into the book's `links_out`, in place of those it had to
+/// the same titles in the same direction. False: no such book.
+fn add_links_out(pack: &Path, work: &str, add: &[Value]) -> Result<bool> {
+    let p = pack.to_string_lossy().to_string();
+    let Some((id, _)) = crate::okpack::book_by_work(&p, work)? else { return Ok(false) };
+    let key = |x: &Value| (x[0].as_str().map(crate::hebnum::norm), x.get(3).and_then(|d| d.as_str()) == Some("in"));
+    let new: HashSet<_> = add.iter().map(key).collect();
+    let mut all: Vec<Value> = crate::okpack::book_extra(&p, id, "links_out")?.as_array().cloned().unwrap_or_default();
+    all.retain(|x| !new.contains(&key(x)));
+    all.extend(add.iter().cloned());
+    crate::okpack::set_extra(pack, work, "links_out", &Value::Array(all))
 }
 
 #[cfg(test)]

@@ -28,6 +28,7 @@ function eshShasApply(): void {
   b.toggle('esabo', S.shasAbOrig === true);
   b.toggle('nopunct', S.punct === false);
   eshGrSoon();
+  eshNmSoon();
 }
 
 /** A click on a quoted verse opens it (with Ctrl, in a new tab); not while text is being chosen. */

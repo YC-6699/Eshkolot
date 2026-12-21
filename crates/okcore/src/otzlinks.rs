@@ -32,7 +32,7 @@ struct L {
     he: Option<Value>,
 }
 
-const TYPES: [&str; 6] = ["commentary", "targum", "source", "footnotes", "reference", "other"];
+const TYPES: [&str; 8] = ["commentary", "targum", "source", "footnotes", "reference", "other", "ein_mishpat", "mesorat_hashas"];
 const CACHE_VERSION: i64 = 1;
 /// Only one build or read of the cache at a time.
 static LOCK: Mutex<()> = Mutex::new(());

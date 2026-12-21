@@ -2,7 +2,7 @@
    קישורי אוצריא: קריאת תיקיית links של אוצריא, אינדקס, קישור פירושים
    ===================================================================== */
 const OTZ = { ready: false, pairs: [], bySrc: new Map(), byTgt: new Map(), stat: null, valid: new Map() };
-const OTZ_TYPES = ['commentary', 'targum', 'source', 'footnotes', 'reference', 'other'];
+const OTZ_TYPES = ['commentary', 'targum', 'source', 'footnotes', 'reference', 'other', 'ein_mishpat', 'mesorat'];
 function otzIndexPairs(){
   OTZ.bySrc = new Map(); OTZ.byTgt = new Map();
   for (const p of OTZ.pairs) {
