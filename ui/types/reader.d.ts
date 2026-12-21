@@ -270,6 +270,8 @@ declare namespace Reader {
     shasKt?: boolean;
     /** the Bavli of אשכולות: its abbreviations as written in Vilna instead of written out (default off) */
     shasAbOrig?: boolean;
+    /** the Bavli of אשכולות: which words the manuscripts read otherwise are marked — 'main' (default: three main witnesses or more), 'more' (two), 'all', 'off' */
+    shasGr?: 'main' | 'more' | 'all' | 'off';
     censor: boolean;
     flow: boolean;
     /** the commentaries follow the reading */
