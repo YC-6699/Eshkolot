@@ -5,13 +5,16 @@
    crates/okcore/src/booktext.rs, bookparse.rs
    ===================================================================== */
 const BOOKENG = { mem: new Map() };
-/** where the engine finds the book: a file on the disk, a book of a pack, or of an Otzaria database */
-BOOKENG.src = f => {
+/** where the engine finds the book: a file on the disk, a book of a pack, or of an Otzaria database
+    @param {Reader.Book | null | undefined} f
+    @returns {Engine.BookSrc | null} */
+function bookSrc(f){
   if (!f) return null;
   if (f.pack) return { pack: f.pack.path, id: f.pack.id };
   if (f.db) return f.dbPath && f.dbId != null ? { db: f.dbPath, id: f.dbId, lines: f.dbLines == null ? null : f.dbLines } : null;
   const p = deskPathOf(f); return p ? { path: p, name: f.name } : null;
-};
+}
+BOOKENG.src = bookSrc;
 const failed = e => /^הקובץ לא נמצא/.test(String(e && e.message || e));
 /** a book's text in the reader's format: the engine converts every kind of file (booktext.rs)
  * @returns {Promise<string>} */

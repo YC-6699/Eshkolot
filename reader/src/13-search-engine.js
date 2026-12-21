@@ -5,10 +5,11 @@
 /* the search itself runs in the engine (rsearch.rs, corpus.rs; 40-fast-search.js): here only the form and the results */
 const NORM_FINAL_RE = /[ךםןףץ]/g;
 function normW(w){ return stripAllMarks(w).replace(/["'׳״`]/g, '').replace(NORM_FINAL_RE, c => FINAL[c]); }
+/** @type {Reader.SearchRun} */
 const SRCH = { running: false, stop: false, results: [], q: null };
 function readSearchForm(){
   const q = SRCH.q || {}; const mode = q.mode || 'basic';
-  if (mode === 'basic') { const words = ($('#sBasic').value || '').trim().split(/\s+/).filter(Boolean); const fl = { pre: $('#sPre').checked, plene: $('#sPle').checked, suf: $('#sSuf').checked }; q.terms = words.length ? words.map(w => Object.assign({ text: w }, fl)) : [Object.assign({ text: '' }, fl)]; }
+  if (mode === 'basic') sbReadBasic(q);   // the box, its tags and its switch (92-search-basic.ts)
   else if (mode === 'adv') { q.terms = $$('.stin').map(inp => { const i = inp.dataset.i; return { text: inp.value.trim(), pre: $(`[data-f=pre][data-i="${i}"]`).checked, plene: $(`[data-f=plene][data-i="${i}"]`).checked, suf: $(`[data-f=suf][data-i="${i}"]`).checked }; }); q.not = $('#sNot').value.trim(); }
   else q.par = $('#sPar').value;
   if ($('#sDist')) { q.dist = Math.max(0, +$('#sDist').value || 0); q.order = $('#sOrd').checked; }
@@ -32,39 +33,33 @@ function searchCats(){
 }
 async function runCorpusSearch(){
   const q = SRCH.q; if (!q) { srchGoIcon(); return; }   // (srchGoIcon, 57-search-pane.js: the run's button of the narrow form is an icon)
+  SRCH.stat = '';   // the last search's line is not this one's (a test waiting for the line waits for this search)
+  await sbPrep(q);   // Hebrew typed with the English keyboard, a question written freely (92-search-basic.ts)
   if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; srchGoIcon(); return; } }
   else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; srchGoIcon(); return; }
   // the chosen books (67-search-pick.js; an older choice of sections, q.cats, is read as the books of those sections)
   const pick = searchPickSet(q);
   const list = LIB.files.filter(f => f.supported && (!pick || pick.has(f.path)));
   SRCH.running = true; SRCH.stop = false; $('#sGo').textContent = 'עצור';
-  SRCH.results = []; SRCH.groups = new Map(); $('#sMain').innerHTML = ''; $('#sSide').innerHTML = '';
+  SRCH.results = []; SRCH.groups = new Map(); SRCH.only = null; SRCH.total = 0; $('#sMain').innerHTML = ''; if ($('#sSide')) $('#sSide').innerHTML = '';
+  sbHistAdd(q);
+  srShow();   // the results' place: the side panel or their tab (93-search-results.ts)
   const t0 = performance.now(); const MAX = 20000;
   // the engine searches its index, and reads by itself the books the index does not hold yet
   const fast = await fastSearch(q, list, pick, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
   SRCH.running = false; if ($('#sGo')) $('#sGo').textContent = 'חפש!';
   if (fast && fast.error) { srchGoIcon(); return; }
   const total = fast ? fast.total : 0;
+  SRCH.total = total; SRCH.max = total >= MAX;
   const missed = fast ? fast.rest.length : list.length;
   SRCH.stat = `${total.toLocaleString()}${total >= MAX ? '+' : ''} תוצאות ב־${[...SRCH.groups.values()].reduce((a, g) => a + g.size, 0).toLocaleString()} חיבורים ב־${SRCH.groups.size} מאגרים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ׳${fast ? ' · אינדקס מהיר' : ''}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && total < MAX ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
-  if ($('#sStat')) { $('#sStat').innerHTML = SRCH.stat + ` <button class="pbtn" id="sExpW">ייצוא לוורד</button> <button class="pbtn" id="sExpC">ייצוא לאקסל (CSV)</button>`; $('#sExpW').onclick = () => exportResults('doc'); $('#sExpC').onclick = () => exportResults('csv'); }
+  srStat();
   drawSearchResults();
   srchGoIcon();
+  if (!total && !SRCH.stop) { const sc = fastScope(pick); sbSuggest(q, sc.skip, sc.only); }
 }
-function drawSearchResults(partial){
-  const side = $('#sSide'), main = $('#sMain'); if (!side || !main) return;
-  if ($('#sKwicT') && !$('#sKwicT').onclick) $('#sKwicT').onclick = () => { S.kwic = !S.kwic; save(); drawSearchResults(); };
-  if (S.kwic && !partial) { drawKwic(); return; }
-  const order = searchCats().cats;
-  const groups = [...(SRCH.groups || new Map())].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
-  side.innerHTML = `<div class="sjump">קפוץ לחיבור מסוים</div>` + groups.map(([c, g]) => { const n = [...g.values()].reduce((a, x) => a + x.length, 0); return `<details><summary>${esc(c)} <small>(${n.toLocaleString()})</small></summary>${[...g].sort((a, b) => b[1].length - a[1].length).slice(0, 300).map(([id, arr]) => `<a data-jump="${id}">${esc(LIB.files[id].title)} <small>(${arr.length})</small></a>`).join('')}</details>`; }).join('');
-  if (partial && main.childElementCount > 0) return;
-  let n = 0;
-  main.innerHTML = groups.map(([c, g]) => { const tot = [...g.values()].reduce((a, x) => a + x.length, 0); return `<details class="sgrp" open><summary>${esc(c)} (${tot.toLocaleString()} תוצאות)</summary>${[...g].map(([id, arr]) => { const f = LIB.files[id]; const list = SRCH.q && SRCH.q.mode === 'par' ? arr.slice().sort((a, b) => b.score - a.score) : arr; return `<div class="sbook" id="sb${id}"><div class="sbt">${esc(f.title)} <small>(${arr.length})</small></div>${list.slice(0, 50).map(r => `<div class="sr" data-p="${esc(f.path)}" data-l="${r.i}"><span class="srn">${++n}.</span> <a class="srref">${esc(r.ref || f.title)}</a>${r.score ? ` <small>(${r.score} מילים משותפות)</small>` : ''}<div class="srs">${r.snip}</div></div>`).join('')}${arr.length > 50 ? `<a class="smore" data-more="${id}">עוד ${arr.length - 50} תוצאות בספר זה…</a>` : ''}</div>`; }).join('')}</details>`; }).join('') || (SRCH.running ? '' : '<div class="empty">לא נמצאו תוצאות</div>');
-  $$('[data-jump]', side).forEach(a => a.onclick = () => { const el = $('#sb' + a.dataset.jump); if (el) { el.closest('details').open = true; el.scrollIntoView({ block: 'start' }); } });
-  $$('.sr', main).forEach(d => d.onclick = ev => { const words = [...d.querySelectorAll('mark')].map(m => m.textContent); ST.hl = words.length ? { text: words[0], opts: { ignoreMarks: true }, path: d.dataset.p } : null; const prm = { p: d.dataset.p, l: d.dataset.l }; (ev.ctrlKey || ev.metaKey) ? openInNewTab(prm) : go(prm); });
-  $$('[data-more]', main).forEach(a => a.onclick = () => { const id = +a.dataset.more; const f = LIB.files[id]; let arr; for (const g of SRCH.groups.values()) if (g.has(id)) arr = g.get(id); a.outerHTML = arr.slice(50).map(r => `<div class="sr" data-p="${esc(f.path)}" data-l="${r.i}"><a class="srref">${esc(r.ref || f.title)}</a><div class="srs">${r.snip}</div></div>`).join(''); $$('.sr', main).forEach(d => d.onclick = () => go({ p: d.dataset.p, l: d.dataset.l })); });
-}
+/** the results, drawn by 93-search-results.ts (the side panel or their tab) */
+function drawSearchResults(partial){ srDraw(!!partial); }
 /** the results are kept by the books' numbers: after a scan that gave the books other numbers they go with their books,
     and those of a book no longer in the library are left out (09-renumber.ts)
     @param {(id: number) => number | null} to */

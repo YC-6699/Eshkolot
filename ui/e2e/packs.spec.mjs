@@ -336,7 +336,8 @@ test('a private pool that marks its copy of an open book as an edition joins tha
   // each pack's commentary goes to its own pack's edition (the owner's rule): the open pack's to the open book,
   // which is the main one whichever the scan lists first, and the private pool's to the pool's edition
   expect(await page.evaluate(() => ['פירוש על ספר אחר', 'ביאור על ספר אחר'].map(t => { const c = LIB.files.find(f => f.title === t); return c && c.target != null ? LIB.files[c.target].pack.name : null; }))).toEqual(['חבילת מהדורות', 'מאגר פרטי']);
-  expect(await page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר').map(f => [f.pack.name, f.role || null]).sort())).toEqual([['חבילת מהדורות', null], ['מאגר פרטי', 'version']].sort());
+  // an edition is a book of its own, never "a parallel version" of the main one that sends a click there
+  expect(await page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר').map(f => [f.pack.name, f.role || null, f.target ?? null]).sort())).toEqual([['חבילת מהדורות', null, null], ['מאגר פרטי', null, null]].sort());
   const path = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר אחר' && !edHidden(f)).path);
   await page.goto(READER + '#p=' + encodeURIComponent(path));
   await expect(page.locator('#crEd')).toHaveText('חבילת מהדורות');
@@ -347,6 +348,16 @@ test('a private pool that marks its copy of an open book as an edition joins tha
   expect(await shown()).toEqual(['מאגר פרטי']);
   // every edition is named by its title alone: the number that tells their paths apart is never shown
   expect(await page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר').map(f => f.name))).toEqual(['ספר אחר', 'ספר אחר']);
+  // the pool's edition opened by itself — as a search result opens it — stays itself: its own text, no notice, and a
+  // click on a passage keeps the user there (it once opened the open pack's book)
+  const own = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר אחר' && f.pack.name === 'מאגר פרטי').path);
+  await page.goto(READER + '#p=' + encodeURIComponent(own) + '&m=plain');
+  await expect(page.locator('#view')).toContainText('תאנית');
+  await expect(page.locator('#view .notice')).toHaveCount(0);
+  await page.locator('#view p', { hasText: 'תאנית' }).first().click();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => LIB.files[ST.bookId].pack.name)).toBe('מאגר פרטי');
+  await expect(page.locator('#view')).toContainText('תאנית');
 });
 
 test('two editions of a book are one row in the list; its path chooses the edition, and the choice is kept', async ({ page }) => {

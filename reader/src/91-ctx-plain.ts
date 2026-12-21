@@ -156,13 +156,30 @@ function cpTreeRows(row: HTMLElement): CtxRow[] {
   const f = LIB.files[Number(row.dataset['file'])];
   if (!f || !f.supported) return [];
   const fav = isFav(f);
+  const filtered = !!(($('#libfilter') as HTMLInputElement | null)?.value || '').trim();
   return [
+    ...(filtered ? [{ t: 'הצג ספר זה בעץ הספרים', ic: 'library', run: () => cpRevealInTree(f) }, '-' as const] : []),
     { t: 'פתיחה', ic: 'book', run: () => row.click() },
     { t: 'פתיחה בלשונית חדשה', ic: 'plus', run: () => openInNewTab({ p: f.path }) },
     '-',
     { t: fav ? 'הסרה מהמועדפים' : 'הוספה למועדפים', ic: 'star', run: () => favToggle(f) },
     ...(own(f.path) ? [{ t: 'שיוך למאגר…', ic: 'library', run: () => assignCategory(f.path) }] : []),
   ];
+}
+
+/** A book found by the library's filter shown in its place in the list (the owner's request, Dec 2026): the filter
+    is cleared, the folders on its way are opened, and its row is brought to the middle and lit for a moment. */
+function cpRevealInTree(f: Reader.Book): void {
+  for (const s of libTrail(f)) openDirs.add(s.key);
+  localStorage.setItem('ok-open', JSON.stringify([...openDirs]));
+  const inp = $('#libfilter') as HTMLInputElement | null;
+  if (inp) inp.value = '';
+  const clr = $('#libClr'); if (clr) clr.hidden = true;
+  drawTree();
+  const row = document.querySelector<HTMLElement>(`#tree .tn[data-file="${f.id}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.animate([{ background: 'var(--brandSoft)', boxShadow: 'inset -3px 0 0 var(--brand2)' }, { background: 'transparent' }], { duration: 1800, easing: 'ease-in' });
 }
 
 /** Copying text selected outside a book's text (a panel, a list, a dialog). */
