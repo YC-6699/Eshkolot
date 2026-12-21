@@ -312,19 +312,18 @@ document.addEventListener('keydown', e => { const p = $('#toolsPop'); if (e.key 
   const inp = $('#libfilter');
   if (inp && !$('#libClr')) {
     const w = document.createElement('div'); w.className = 'libfw'; inp.before(w); w.appendChild(inp);
-    w.insertAdjacentHTML('beforeend', `<button id="libClr" class="libclr" title="ניקוי" hidden>${ICON('close')}</button>`);
-    const sync = () => { $('#libClr').hidden = !inp.value; };
-    inp.addEventListener('input', sync);
-    $('#libClr').onclick = () => { inp.value = ''; sync(); drawTree(); inp.focus(); };
+    // the X shows only while the box has text: by the style alone (`:placeholder-shown`, frame.css), so whoever
+    // empties or fills the box needs to say nothing (a timer once checked it every 0.7 s for as long as the program ran)
+    w.insertAdjacentHTML('beforeend', `<button id="libClr" class="libclr" title="ניקוי">${ICON('close')}</button>`);
+    $('#libClr').onclick = () => { inp.value = ''; drawTree(); inp.focus(); };
     inp.addEventListener('keydown', e => { if (e.key === 'Escape' && inp.value) { e.stopPropagation(); $('#libClr').click(); } });
-    new MutationObserver(sync).observe(inp, { attributes: true }); setInterval(() => { if (!$('#libClr').hidden !== !!inp.value) sync(); }, 700);
   }
   const lc = $('#libCats');
   if (lc && !$('#libReset')) {
     lc.insertAdjacentHTML('afterend', `<button class="pbtn" id="libReset" title="צמצום: סגירת כל התיקיות">${ICON('collapse')}</button>`);
     $('#libReset').onclick = () => {
       openDirs.clear(); localStorage.setItem('ok-open', '[]');
-      if (inp) { inp.value = ''; const c = $('#libClr'); if (c) c.hidden = true; }
+      if (inp) inp.value = '';
       drawTree(); const t = $('#tree'); if (t) t.scrollTop = 0;
     };
   }

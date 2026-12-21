@@ -142,6 +142,13 @@ fn version_key(major: u64, minor: u64, patch: u64) -> (u64, u64, u64) {
     }
 }
 
+/// The version a release is called by (what the window shows and the what's new file names): latest.json says it in
+/// `app_version`, as its `version` is written the way the updater orders it (`X.Y.0` for 0.X.Y, see release-files.mjs)
+/// so that a copy older than 5.12.0, whose updater knows only "a higher number", still takes it.
+fn shown_version(u: &tauri_plugin_updater::Update) -> String {
+    u.raw_json.get("app_version").and_then(|v| v.as_str()).map(str::to_string).unwrap_or_else(|| u.version.clone())
+}
+
 /// The updater, with the versions' order above.
 fn updater(app: &tauri::AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
     use tauri_plugin_updater::UpdaterExt;
@@ -161,7 +168,7 @@ async fn update_check(app: tauri::AppHandle) -> Result<serde_json::Value, String
     let current = app.package_info().version.to_string();
     let found = updater(&app)?.check().await.map_err(|e| e.to_string())?;
     Ok(match found {
-        Some(u) => serde_json::json!({ "current": current, "version": u.version, "notes": u.body, "date": u.date.map(|d| d.to_string()) }),
+        Some(u) => serde_json::json!({ "current": current, "version": shown_version(&u), "notes": u.body, "date": u.date.map(|d| d.to_string()) }),
         None => serde_json::json!({ "current": current, "version": null }),
     })
 }
@@ -175,12 +182,12 @@ async fn update_fetch(app: tauri::AppHandle, pending: tauri::State<'_, PendingUp
     };
     if let Some((u, _)) = pending.0.lock().unwrap().as_ref() {
         if u.version == update.version {
-            return Ok(serde_json::json!(u.version));
+            return Ok(serde_json::json!(shown_version(u)));
         }
     }
     // download() checks the signature before it answers
     let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
-    let version = update.version.clone();
+    let version = shown_version(&update);
     *pending.0.lock().unwrap() = Some((update, bytes));
     Ok(serde_json::json!(version))
 }

@@ -36,6 +36,17 @@ test('the library filter: the base text first under its own heading, acronyms, t
   await filter.fill('nabv crurv');
   await expect(page.locator('#tree .bfnote')).toContainText('משנה ברורה');
   await expect(page.locator('#tree .tn.file').first()).toContainText('משנה ברורה');
+  // the filter's X: shown only while the box has text, however the box was filled or emptied (no timer watches it)
+  const clr = page.locator('#libClr');
+  await expect(clr).toBeVisible();
+  await clr.click();
+  await expect(filter).toHaveValue('');
+  await expect(clr).toBeHidden();
+  await page.evaluate(() => { const i = document.querySelector<HTMLInputElement>('#libfilter'); if (i) i.value = 'משנה'; });
+  await expect(clr).toBeVisible();
+  await page.locator('#libReset').click();
+  await expect(filter).toHaveValue('');
+  await expect(clr).toBeHidden();
 });
 
 test('a place written in the box is offered first, and opens there', async ({ page }) => {
