@@ -34,9 +34,7 @@ function spSync(){
     $('#spBooks').addEventListener('click', ev => {
       const d = ev.target.closest('.sr'); if (!d || ev.target.closest('.srctx, .srpv') || d.closest('.srwide')) return;
       ev.stopPropagation(); ev.preventDefault();
-      const words = [...d.querySelectorAll('mark')].map(m => m.textContent);
-      openBook({ p: d.dataset.p, l: d.dataset.l }, ev);
-      ST.hl = words.length ? { text: words[0], opts: { ignoreMarks: true }, path: d.dataset.p } : null;
+      openBook({ p: d.dataset.p, l: d.dataset.l }, ev, srHl(d));
     }, true);
   }
   $$('[data-sm]', pane).forEach(b => { const on = b.dataset.sm === S.srchMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
@@ -66,7 +64,6 @@ function searchViewHtml(){
     ${words}
     <details class="spmore" ${S.srchMore ? 'open' : ''}><summary>אפשרויות</summary>
       ${q.mode === 'basic' ? `<div class="spline"><label>מרחק בין המילים, עד</label><input type="number" id="sDist" min="0" max="50" value="${q.dist}"><label>מילים</label></div><div class="spline">${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר')}</div>` : ''}
-      ${q.mode === 'basic' ? `<div class="spline"><label>התוספות של מילה:</label>${chk('sPre', (q.add || t0).pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', (q.add || t0).plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', (q.add || t0).suf !== false, 'סיומות', 'גם עם סיומות')}</div>` : ''}
       <div class="spline">${chk('sNotes', q.notes, 'גם בהערות השוליים', '')}</div>
       <div class="spline"><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
     </details>

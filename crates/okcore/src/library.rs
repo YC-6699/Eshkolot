@@ -838,6 +838,11 @@ pub struct QkFindArgs {
     recent: Option<HashMap<String, f64>>,
 }
 
+/// Does a word of `hay` begin with `t` (`t` may hold several words)?
+fn word_starts(hay: &str, t: &str) -> bool {
+    hay.match_indices(t).any(|(i, _)| i == 0 || hay[..i].ends_with(' '))
+}
+
 /// `qk_find`'s answer.
 #[derive(serde::Serialize, Debug, PartialEq)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -880,10 +885,14 @@ pub(crate) fn qk_find(_: &std::path::Path, a: QkFindArgs) -> anyhow::Result<QkFo
             80.0
         } else if x.t.contains(&nq) || x.n.contains(&nq) {
             70.0
-        } else if toks.iter().all(|t| x.t.contains(t) || x.n.contains(t)) {
+        } else if toks.iter().all(|t| word_starts(&x.t, t) || word_starts(&x.n, t)) {
+            // every word typed begins a word of the name ("הלכות יסו" → "הלכות יסודי התורה")
             60.0
-        } else if x.al.iter().any(|a| toks.iter().all(|t| a.contains(t))) {
+        } else if x.al.iter().any(|a| toks.iter().all(|t| word_starts(a, t))) {
             55.0
+        } else if toks.iter().all(|t| x.t.contains(t) || x.n.contains(t)) {
+            // a word typed only inside a word of the name ("יסו" in "איסורי"): never ahead of the above
+            45.0
         } else if toks.iter().all(|t| x.t.contains(t) || qk_acronym(t, &x.t)) {
             // an acronym of the name: שוע ערוה"ש, מב
             50.0
@@ -929,7 +938,7 @@ mod tests {
             (5, "שולחן ערוך, אורח חיים", "שולחן ערוך, אורח חיים", "הלכה", "", false, true, -1),
             (6, "משנה ברורה", "משנה ברורה", "הלכה", "", false, false, -1),
         ];
-        qk_index(dir, QkIndexArgs { books: rows, scan: None }).unwrap();
+        qk_index(dir, QkIndexArgs { books: rows.clone(), scan: None }).unwrap();
         let find = |q: &str| qk_find(dir, QkFindArgs { q: Some(q.into()), max: Some(10), recent: None }).unwrap();
         let r = find("בראשית");
         assert_eq!((r.ids[0], r.base), (2, 1));
@@ -937,6 +946,13 @@ mod tests {
         assert_eq!((r.ids[0], r.base), (3, 1));
         assert_eq!(find("שו\"ע או\"ח").ids.first(), Some(&5));
         assert_eq!(find("מ\"ב").ids.first(), Some(&6));
+        // a word typed that begins a word of the name before one found inside a word
+        let rows2: Vec<(i64, &str, &str, &str, &str, bool, bool, i64)> =
+            vec![(0, "משנה תורה, הלכות איסורי מזבח", "משנה תורה, הלכות איסורי מזבח", "הלכה", "", false, true, -1), (1, "משנה תורה, הלכות יסודי התורה", "משנה תורה, הלכות יסודי התורה", "הלכה", "", false, true, -1)];
+        qk_index(dir, QkIndexArgs { books: rows2, scan: None }).unwrap();
+        let r = find("הלכות יסו");
+        assert_eq!((r.ids.first(), r.base), (Some(&1), 1));
+        qk_index(dir, QkIndexArgs { books: rows.clone(), scan: None }).unwrap();
         let r = find("crtah,");
         assert_eq!(r.typed.as_deref(), Some("בראשית"));
         assert_eq!(r.ids[0], 2);

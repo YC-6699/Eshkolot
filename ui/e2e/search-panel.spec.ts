@@ -48,8 +48,14 @@ test('the box: words as tags, the switch, the forms found, and a tag turned to e
   // the switch: every word exact
   await page.locator('#sExact').uncheck();
   await expect(page.locator('#sTags .sbtag.plain')).toHaveCount(2);
+  // the additions belong to the switch: hidden while every word is exact, back when a word is searched with them
+  await expect(page.locator('#sAdd')).toBeHidden();
+  await page.locator('#sTags .sbtag', { hasText: 'נר' }).click();
+  await expect(page.locator('#sAdd')).toBeVisible();
   await page.locator('#sExact').check();
   await expect(page.locator('#sTags .sbtag.plain')).toHaveCount(0);
+  await page.locator('#sAdd input#sPre').uncheck();
+  expect(await page.evaluate(() => (SRCH.q?.terms ?? []).map(t => [t.text, !!t.pre, !!t.plene]))).toEqual([['נר', false, true], ['חנוכה', false, true]]);
 });
 
 test('Hebrew typed with the English keyboard and a free question are searched as words, and as typed on request', async ({ page }) => {

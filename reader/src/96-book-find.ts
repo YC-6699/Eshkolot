@@ -25,7 +25,11 @@ type BookFound = {
 /** the numbers of the books of the base texts, in the list of now */
 function bfBaseIds(): Set<number> {
   const s = new Set<number>();
-  for (const [c] of BASE_ALL) for (const x of baseBooks(c) as { f: Reader.Book }[]) if (x.f.id != null) s.add(x.f.id);
+  const names = new Set<string>();
+  for (const [c] of BASE_ALL) for (const x of baseBooks(c) as { f: Reader.Book }[]) if (x.f.id != null) { s.add(x.f.id); names.add(norm(x.f.title || '')); }
+  // the ספרי יסוד panel keeps one book of a name, but a library of several packs may hold the same text in each
+  // (another edition, a private pool's copy): every one of them is a base text, whichever the list shows
+  for (const f of LIB.files) if (f.id != null && f.supported && f.role == null && f.target == null && names.has(norm(f.title || ''))) s.add(f.id);
   return s;
 }
 /* the engine's list of names is made once for a list of books — asked for when a box gets the focus, so it is there

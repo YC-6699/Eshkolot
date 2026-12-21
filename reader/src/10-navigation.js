@@ -75,7 +75,8 @@ function drawTabs(){
   navArrows();
   for (const v of TABVIEWS) if (v.tabsDrawn) v.tabsDrawn();
 }
-function openInNewTab(params){ S.tabs = S.tabs || []; S.tabs.push({ params, title: '' }); S.tabIdx = S.tabs.length - 1; save(); ST.hl = null; go(params); }
+/** @param {Reader.Place} params @param {Reader.View['hl']} [hl] the words to mark in it (a search result) */
+function openInNewTab(params, hl){ S.tabs = S.tabs || []; S.tabs.push({ params, title: '' }); S.tabIdx = S.tabs.length - 1; save(); ST.hl = hl || null; go(params); }
 /** @param {Reader.Book} f */
 function siblingsOf(f){
   if (TANAKH_N.has(norm(f.name)) && f.role == null) return TANAKH.map(n => LIB.keyMap.get(norm(n))).filter(id => id != null).map(id => LIB.files[id]);

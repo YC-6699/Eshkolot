@@ -427,13 +427,15 @@ function render(html, opt = {}){
   return S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
 }
 function highlightIn(root, q){
+  // a search result: each word it found, marked as the find bar marks (94-find-bar.ts)
+  if (q.words) { for (const w of q.words) highlightIn(root, { text: w, opts: Object.assign({ whole: true }, q.opts), cls: 'fbm' }); return; }
   const re = makeSearchRe(q.text, q.opts); if (!re) return;
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = []; while (tw.nextNode()) nodes.push(tw.currentNode);
   for (const n of nodes) {
     const s = n.nodeValue; const base = q.opts.ignoreMarks ? stripAllMarksKeepLen(s) : s;
     re.lastIndex = 0; let m, last = 0, frag = null;
-    while ((m = re.exec(base))) { if (!m[0].length) { re.lastIndex++; continue; } frag = frag || document.createDocumentFragment(); frag.appendChild(document.createTextNode(s.slice(last, m.index))); const mk = document.createElement('mark'); mk.textContent = s.slice(m.index, m.index + m[0].length); frag.appendChild(mk); last = m.index + m[0].length; }
+    while ((m = re.exec(base))) { if (!m[0].length) { re.lastIndex++; continue; } frag = frag || document.createDocumentFragment(); frag.appendChild(document.createTextNode(s.slice(last, m.index))); const mk = document.createElement('mark'); if (q.cls) mk.className = q.cls; mk.textContent = s.slice(m.index, m.index + m[0].length); frag.appendChild(mk); last = m.index + m[0].length; }
     if (frag) { frag.appendChild(document.createTextNode(s.slice(last))); n.parentNode.replaceChild(frag, n); }
   }
 }
@@ -637,14 +639,29 @@ function renderBaseUnit(b, u){
   const out = [];
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
-    const hit = ST.line != null && e.raw === ST.line ? ' hit' : '';
+    const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? ' hitw' : ' hit') : '';
     if (e.h) { if (i !== u.start) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(e.html)}</div>`); continue; }
     const key = lineKey(b, e);
     out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })} </span>`);
   }
   return out.join('');
 }
-function scrollToHit(){ const h = $('.hit') || $('mark'); if (h) h.scrollIntoView({ block: 'center' }); }
+function scrollToHit(){
+  // a search result's line: its words are the current ones (mark.fbm.cur), the line itself is not painted
+  const w = $('.hitw'); if (w) $$('mark.fbm', w).forEach(m => m.classList.add('cur'));
+  const h = $('.hit') || (w && ($('mark.fbm', w) || w)) || $('mark'); if (!h) return;
+  // the paragraphs above it are laid out after it is drawn (content-visibility, layoutRest), so their true heights move
+  // it: it is brought to the middle again each frame for a moment, until the user scrolls or presses a key
+  const t0 = performance.now(); let user = false;
+  const off = () => { user = true; };
+  for (const k of ['wheel', 'keydown', 'mousedown', 'touchstart']) window.addEventListener(k, off, { once: true, capture: true });
+  const step = () => {
+    if (user || !h.isConnected) return;
+    h.scrollIntoView({ block: 'center' });
+    if (performance.now() - t0 < 1500) requestAnimationFrame(step);
+  };
+  step();
+}
 /** A long chapter is shown at once: the screen draws only the paragraphs it shows (content-visibility in
     shell.html), and right after that the rest are laid out in the background, a small part every frame, so
     that scrolling fast later never meets text that is not ready and the scroll bar soon has its true length */
@@ -667,7 +684,7 @@ function renderPlain(f, b){
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
     if (e.h) { if (e.h === 1) continue; out.push(`<div class="ph${e.h}" id="e${i}">${render(e.html)}</div>`); continue; }
-    const hit = (ST.line != null && e.raw === ST.line) ? ' hit' : '';
+    const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? ' hitw' : ' hit') : '';
     out.push(`<p id="e${i}" class="${hit}${isComm && e.addr && e.addr.length ? ' linked' : ''}" data-i="${i}">${render(e.html, { hl: ST.hl })}</p>`);
   }
   const notice = isComm ? `<div class="notice">זהו ${f.role === 'version' ? 'נוסח מקביל של' : 'פירוש על'} <b>${esc(LIB.files[f.target].title)}</b>. לחיצה על קטע תפתח את המקום בספר המקורי במקראות גדולות.</div>` : '';

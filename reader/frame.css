@@ -410,6 +410,15 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .sbsw input::after{content:'';position:absolute;top:2px;right:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:right .15s}
 .sbsw input:checked{background:var(--brand)}
 .sbsw input:checked::after{right:15px}
+.srbar{height:3px;background:color-mix(in srgb,var(--brand) 15%,transparent);border-radius:2px;overflow:hidden;margin:2px 0 4px;position:relative}
+.srbar[hidden]{display:none}
+.srbar i{display:block;height:100%;width:3%;background:var(--brand);border-radius:2px;transition:width .3s}
+.srbar::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--brand2) 45%,transparent),transparent);animation:srbarRun 1.4s linear infinite}
+@keyframes srbarRun{from{transform:translateX(100%)}to{transform:translateX(-100%)}}
+@media (prefers-reduced-motion:reduce){.srbar::after{animation:none}}
+.sbadd{display:flex;flex-wrap:wrap;gap:4px 12px;font:12px var(--ui);color:var(--muted);padding:2px 0 2px}
+.sbadd[hidden]{display:none}
+.sbadd .spchk{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .sbex{font:12px var(--ui);color:var(--muted);line-height:1.5;min-height:1.5em}
 .sbex:empty{display:none}
 .sbexh{color:var(--muted)}
