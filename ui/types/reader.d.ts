@@ -215,6 +215,10 @@ declare namespace Reader {
     sds?: boolean;
     /** the Bible of אשכולות: its poetry a line for each stich (default on) */
     poetry?: boolean;
+    /** the Bavli of אשכולות: its paragraphs as it was divided (on, the default), or Otzaria's lines one by one */
+    shasKt?: boolean;
+    /** the Bavli of אשכולות: its abbreviations as written in Vilna instead of written out (default off) */
+    shasAbOrig?: boolean;
     censor: boolean;
     flow: boolean;
     /** the commentaries follow the reading */

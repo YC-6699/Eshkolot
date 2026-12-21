@@ -390,7 +390,7 @@ function render(html, opt = {}){
       if (n.nodeType === 1) {
         const tag = n.tagName;
         if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'OBJECT' || tag === 'EMBED' || tag === 'LINK' || tag === 'META' || tag === 'IMG' || tag === 'H1' && opt.noH1) { n.remove(); continue; }
-        for (const at of Array.from(n.attributes)) { const an = at.name.toLowerCase(); if (an.startsWith('on') || an === 'style' && /url\(/i.test(at.value) || an === 'href' && !(tag === 'A' && /^https?:\/\//i.test(at.value)) || an === 'src') n.removeAttribute(at.name); }
+        for (const at of Array.from(n.attributes)) { const an = at.name.toLowerCase(); if (an.startsWith('on') || an === 'style' && /url\(/i.test(at.value) || an === 'href' && !(tag === 'A' && /^https?:\/\//i.test(at.value)) || an === 'src') n.removeAttribute(at.name); else if (!S.nikud && (an === 'data-o' || an === 'data-c')) n.setAttribute(at.name, at.value.replace(NIKUD_RE, '')); }   // the words a setting shows in their place (85-eshkolot-shas.ts)
         if (!ALLOWED.has(tag) && !/^H[1-6]$/.test(tag)) { /* unknown tags are kept as inline containers */ }
         walk(n);
       } else if (n.nodeType === 3) {
@@ -945,9 +945,18 @@ document.addEventListener('mouseout', e => { if (e.target.closest && e.target.cl
 $('#tip').onmouseleave = hideTip;
 function showTip(anchor, html){ const t = $('#tip'); t.innerHTML = html; t.style.display = 'block'; const r = anchor.getBoundingClientRect(); const w = Math.min(480, window.innerWidth - 20); t.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, r.left + r.width / 2 - w / 2)) + 'px'; t.style.top = (r.bottom + 6 + 300 > window.innerHeight ? Math.max(10, r.top - 6 - Math.min(300, t.offsetHeight)) : r.bottom + 6) + 'px'; }
 function hideTip(){ $('#tip').style.display = 'none'; }
+/** Opens the place a reference names: the book by its number, its unit by its value (a chapter, a daf: u), and
+    the verse (v) when there is one; in a new tab with Ctrl. The links of the text (a.ref) and the quoted verses of
+    the Bavli of אשכולות (85-eshkolot-shas.ts) open so. */
+async function openRefAt(id, uv, v, newTab){
+  hideTip();
+  const b = await loadBook(id); const ui = b.unitOfVal.get(String(uv)) ?? 0; let k = null;
+  if (v) { const u = b.units[ui]; const e2 = b.E.slice(u.start, u.end).find(x => !x.h && (b.depth === 1 ? x.ord === +v : x.addr && x.addr[1] === +v)); if (e2) k = lineKey(b, e2); }
+  ST.hl = null; const prm = { p: LIB.files[id].path, u: ui, k }; newTab ? openInNewTab(prm) : go(prm);
+}
 document.addEventListener('click', async e => {
   const a = e.target.closest('a.ref');
-  if (a) { e.preventDefault(); e.stopPropagation(); hideTip(); const newTab = e.ctrlKey || e.metaKey; const b = await loadBook(+a.dataset.id); const ui = b.unitOfVal.get(String(a.dataset.u)) ?? 0; let k = null; if (a.dataset.v) { const u = b.units[ui]; const e2 = b.E.slice(u.start, u.end).find(x => !x.h && (b.depth === 1 ? x.ord === +a.dataset.v : x.addr && x.addr[1] === +a.dataset.v)); if (e2) k = lineKey(b, e2); } ST.hl = null; const prm = { p: LIB.files[+a.dataset.id].path, u: ui, k }; newTab ? openInNewTab(prm) : go(prm); return; }
+  if (a) { e.preventDefault(); e.stopPropagation(); openRefAt(+a.dataset.id, a.dataset.u, a.dataset.v, e.ctrlKey || e.metaKey); return; }
   const fm = e.target.closest('sup.footnote-marker');
   if (fm) { e.stopPropagation(); const n = fm.nextElementSibling; if (n && n.matches('i.footnote')) { if ($('#tip').style.display === 'block' && $('#tip').dataset.fm === fm.textContent) { hideTip(); return; } showTip(fm, `<div class="tt">הערה ${esc(fm.textContent)}</div>${n.innerHTML}`); $('#tip').dataset.fm = fm.textContent; } return; }
   if (!e.target.closest('#tip')) hideTip();

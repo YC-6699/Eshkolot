@@ -245,6 +245,11 @@ fn masechtot(data_dir: &Path) -> Vec<Option<Found>> {
     }
     let mut out: Vec<Option<Found>> = vec![None; MASECHTOT.len()];
     for (pack, _) in &packs {
+        // the library אשכולות has its own Bavli (punctuated, its abbreviations written out, in its own markup):
+        // the lesson tool keeps to the text it was made for
+        if okpack::pack_id(pack).as_deref() == Some("eshkolot") {
+            continue;
+        }
         // "…תלמוד בבלי/סדר מועד/שבת": the masechet itself, not a commentary's folder under it
         let Ok(rows) = okpack::books_like(pack, "%תלמוד בבלי/סדר %/%") else { continue };
         for (id, work, title, hash) in rows {

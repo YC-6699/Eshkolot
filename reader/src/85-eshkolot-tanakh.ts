@@ -27,7 +27,8 @@ function eshTanakhApply(): void {
   b.toggle('sds', S.sds !== false);
   b.toggle('poetry', S.poetry !== false);
   const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
-  b.toggle('eshtnk', eshBook(f));
+  b.toggle('eshtnk', eshBook(f) && !eshShasBook(f));   // its Bible and the introduction, never its Bavli
+  eshShasApply();   // and its Bavli (85-eshkolot-shas.ts)
 }
 
 /** The settings' rows: the one switch of the marks, with the note on its font, and the poetic lines.
