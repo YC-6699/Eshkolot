@@ -1,4 +1,5 @@
 //! אשכולות (מבית מכון אהלי קדם): the engine behind the desktop app.
+pub mod about;
 pub mod added;
 pub mod api;
 pub mod backup;

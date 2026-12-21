@@ -536,6 +536,22 @@ pub(crate) fn pack_version(_: &Arc<Engine>, a: OfPath) -> Result<okpack::PackInf
     okpack::version_info(Path::new(&a.path))
 }
 
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct BookAboutArgs {
+    /// the pack and the book's number in it
+    path: String,
+    id: i64,
+    /// the installed packs, where the authors' other books are looked for
+    #[serde(default)]
+    packs: Vec<String>,
+}
+
+/// A book's "אודות": its author, edition, source, library and license (`about.rs`).
+pub(crate) fn book_about(_: &Arc<Engine>, a: BookAboutArgs) -> Result<crate::about::BookAbout> {
+    crate::about::book_about(&a.path, a.id, &a.packs)
+}
+
 pub(crate) fn pack_credits(_: &Arc<Engine>, a: OfPath) -> Result<okpack::PackCredits> {
     okpack::credits(Path::new(&a.path))
 }
