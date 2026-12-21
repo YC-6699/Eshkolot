@@ -27,14 +27,17 @@ fn paths(dir: &str) -> Vec<String> {
     dir.lines().skip(1).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
 
-/// A kind of link as the reader's OTZ_TYPES: commentary, targum, source, footnotes, reference, other.
+/// A kind of link as the reader's OTZ_TYPES: commentary, targum, source, footnotes, reference, other, and the Talmud's
+/// עין משפט (to the codes) and מסורת התלמוד (to the parallel passages), which the reader offers apart.
 pub fn class(kind: &str) -> u8 {
     match kind {
+        "ein_mishpat" => 6,
+        "mesorat_hashas" => 7,
         "commentary" | "super_commentary" | "explication" => 0,
         "targum" | "translation" => 1,
         "source" | "quotation" | "midrash" | "mishnah_in_talmud" | "law" | "sifrei_mitzvot" | "liturgy" => 2,
         "footnotes" => 3,
-        "reference" | "linker" | "ein_mishpat" | "mesorat_hashas" => 4,
+        "reference" | "linker" => 4,
         _ => 5,
     }
 }
