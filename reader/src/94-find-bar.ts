@@ -1,0 +1,230 @@
+/* Ctrl+F in every tab (the search plan, stage 3; the owner's design, Dec 2026): a small bar that drops down over the
+   page, as in Chrome or PDF-XChange — a box, "3 מתוך 17", arrows to the next and the previous, and nothing else on the
+   screen. Every place found on the page is marked, the current one more strongly. In a book the search goes on past
+   the chapter shown (the engine's `text_grep` over this book gives the lines, and the arrows open the chapter of the
+   next one); where the book has chapters a choice keeps it to this chapter. A button takes the words to the search in
+   the books (the side panel). A PDF has its own find box (`36-pdf-viewer.js`), which says at once when the book is a
+   scan with no text. Its keys are actions of `KEYS` (80-shortcuts.js): find, the next (F3) and the previous. */
+type FbParsed = { E: { raw: number }[]; units: { start: number; end: number }[] };
+const FIND = {
+  q: '',
+  marks: [] as HTMLElement[],
+  cur: -1,
+  /** 'book': past the chapter shown too; 'unit': this chapter only */
+  scope: 'book',
+  /** the lines of the book that have the words (the engine), for `hitsOf` */
+  hits: [] as number[],
+  hitsOf: '',
+  /** after a chapter was opened by the arrows: which of its marks becomes the current one */
+  dir: 0,
+  gen: 0,
+  timer: 0,
+};
+function fbBar(): HTMLElement | null { return $('#fbBar'); }
+/** the book shown in the tab, when it is shown as text */
+function fbBook(): Reader.Book | null {
+  const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
+  return f && f.supported && ST.mode !== 'pdf' ? f : null;
+}
+function fbParsed(): FbParsed | null {
+  const f = fbBook(); if (!f) return null;
+  const b: FbParsed | undefined = CACHE.get(f.id);
+  return b || null;
+}
+/** the part of the page searched: the book's text (with the texts beside it), or the tab's own page */
+function fbRoot(): HTMLElement | null {
+  if (ST.bookId != null) return $('#content');
+  return $('#view');
+}
+function fbHasUnits(): boolean { const b = fbParsed(); return !!b && b.units.length > 1; }
+
+/** Ctrl+F: the bar, with the words of the selection, or of the search that opened this book */
+function findOpen(text?: string): void {
+  if (ST.mode === 'pdf' && pdfFindFocus()) return;
+  let bar = fbBar();
+  if (!bar) {
+    bar = document.createElement('div'); bar.id = 'fbBar'; bar.className = 'fbbar'; bar.setAttribute('role', 'search'); bar.dir = 'rtl';
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML = `<input id="fbQ" placeholder="חיפוש בדף" autocomplete="off" spellcheck="false" aria-label="חיפוש בדף">
+    <span class="fbn" id="fbN"></span>
+    <button class="fbb fbup" id="fbUp" title="הקודם (Shift+Enter)" aria-label="הקודם">${ICON('chev')}</button>
+    <button class="fbb" id="fbDn" title="הבא (Enter)" aria-label="הבא">${ICON('chev')}</button>
+    ${fbHasUnits() ? `<button id="fbSc" class="fbsc" title="לחיצה מחליפה: בכל הספר / בפרק הזה">${fbScName()}</button>` : ''}
+    <button class="fbb" id="fbAll" title="חיפוש המילים בכל הספרים (בחלונית החיפוש)" aria-label="חיפוש בכל הספרים">${ICON('library')}</button>
+    <button class="fbb" id="fbX" title="סגירה (Esc)" aria-label="סגירה">${ICON('close')}</button>`;
+  fbPlace();
+  const inp = need($<HTMLInputElement>('#fbQ', bar), '#fbQ');
+  const sel = (window.getSelection() || '').toString().trim();
+  const f = fbBook();
+  const want = text || (sel && sel.length < 80 && !/\n/.test(sel) ? sel : '') || FIND.q || (f && ST.hl && ST.hl.path === f.path ? ST.hl.text : '');
+  inp.value = want;
+  inp.addEventListener('input', () => { clearTimeout(FIND.timer); FIND.timer = window.setTimeout(() => fbRun(0), 160); });
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === 'F3') { e.preventDefault(); e.stopPropagation(); if (inp.value.trim() !== FIND.q) fbRun(0); else fbStep(e.shiftKey ? -1 : 1); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); findClose(); }
+  });
+  need($<HTMLButtonElement>('#fbUp', bar), '#fbUp').onclick = () => fbStep(-1);
+  need($<HTMLButtonElement>('#fbDn', bar), '#fbDn').onclick = () => fbStep(1);
+  need($<HTMLButtonElement>('#fbX', bar), '#fbX').onclick = () => findClose();
+  need($<HTMLButtonElement>('#fbAll', bar), '#fbAll').onclick = () => fbToSearch();
+  const sc = $<HTMLButtonElement>('#fbSc', bar);
+  if (sc) sc.onclick = () => { FIND.scope = FIND.scope === 'unit' ? 'book' : 'unit'; sc.textContent = fbScName(); fbCount(); inp.focus({ preventScroll: true }); };
+  inp.focus(); inp.select();
+  if (want) fbRun(0); else fbCount();
+}
+/** the name of where the arrows go: the whole book, or only this chapter (one button that turns over) */
+function fbScName(): string { return FIND.scope === 'unit' ? 'בפרק הזה' : 'בכל הספר'; }
+function findClose(): void {
+  fbClear(); FIND.q = ''; FIND.hits = []; FIND.hitsOf = '';
+  const bar = fbBar(); if (bar) bar.remove();
+}
+/** the bar stands at the top of the page, in its middle (over the gap between the text and the texts beside it,
+    never over a title or a commentary's own buttons at the sides) */
+function fbPlace(): void {
+  const bar = fbBar(), main = $('#main'); if (!bar || !main) return;
+  const r = main.getBoundingClientRect();
+  bar.style.top = Math.round(r.top + 6) + 'px';
+  bar.style.left = Math.round(Math.max(r.left + 8, r.left + (r.width - bar.offsetWidth) / 2)) + 'px';
+}
+window.addEventListener('resize', () => fbPlace());
+
+/** every place on the page marked anew; `dir` chooses the current one (0: the first on the screen) */
+function fbRun(dir: number): void {
+  fbClear();
+  const inp = $<HTMLInputElement>('#fbQ'); if (!inp) return;
+  const q = inp.value.trim(); FIND.q = q;
+  if (!q) { fbCount(); return; }
+  const re = makeSearchRe(q, { ignoreMarks: true });
+  if (!re) { fbSay('ביטוי לא תקין'); return; }
+  const root = fbRoot(); if (root) FIND.marks = fbMark(root, re);
+  FIND.cur = FIND.marks.length ? fbFirst(dir) : -1;
+  fbShow();
+  const f = fbBook();
+  if (f && FIND.hitsOf !== f.path + '\n' + q) fbBookHits(f, q);
+}
+/** which mark is the current one: the first on the screen, or (after the arrows opened this chapter) the first or
+    the last of the line the engine found */
+function fbFirst(dir: number): number {
+  if (dir) {
+    const hit = $('#content .hit');
+    const inHit = FIND.marks.map((m, i) => hit && hit.contains(m) ? i : -1).filter(i => i >= 0);
+    if (inHit.length) return dir > 0 ? need(inHit[0], 'mark') : need(inHit[inHit.length - 1], 'mark');
+    return dir > 0 ? 0 : FIND.marks.length - 1;
+  }
+  const main = $('#main'); const top = main ? main.getBoundingClientRect().top : 0;
+  const i = FIND.marks.findIndex(m => m.getBoundingClientRect().bottom > top + 4);
+  return i >= 0 ? i : 0;
+}
+function fbMark(root: HTMLElement, re: RegExp): HTMLElement[] {
+  const nodes: Text[] = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => {
+      const p = n.parentElement;
+      if (!p || p.closest('script, style, textarea, input, #fbBar, .fbm')) return NodeFilter.FILTER_REJECT;
+      return (n.nodeValue || '').trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n instanceof Text) nodes.push(n);
+  const out: HTMLElement[] = [];
+  for (const n of nodes) {
+    if (out.length >= 5000) break;
+    const s = n.nodeValue || ''; re.lastIndex = 0;
+    const found: [number, number][] = [];
+    for (let m = re.exec(s); m; m = re.exec(s)) { if (!m[0]) { re.lastIndex++; continue; } found.push([m.index, m.index + m[0].length]); }
+    if (!found.length) continue;
+    const frag = document.createDocumentFragment(); let at = 0;
+    for (const [a, b] of found) {
+      if (a > at) frag.appendChild(document.createTextNode(s.slice(at, a)));
+      const mk = document.createElement('mark'); mk.className = 'fbm'; mk.textContent = s.slice(a, b);
+      frag.appendChild(mk); out.push(mk); at = b;
+    }
+    if (at < s.length) frag.appendChild(document.createTextNode(s.slice(at)));
+    n.replaceWith(frag);
+  }
+  return out;
+}
+function fbClear(): void {
+  const parents = new Set<Node>();
+  for (const m of FIND.marks) { const p = m.parentNode; if (!p) continue; parents.add(p); m.replaceWith(document.createTextNode(m.textContent || '')); }
+  parents.forEach(p => p.normalize());
+  FIND.marks = []; FIND.cur = -1;
+}
+function fbShow(): void {
+  FIND.marks.forEach((m, i) => m.classList.toggle('cur', i === FIND.cur));
+  const m = FIND.marks[FIND.cur];
+  if (m) m.scrollIntoView({ block: 'center' });
+  fbCount();
+}
+function fbSay(t: string): void { const n = $('#fbN'); if (n) n.textContent = t; }
+/** "3 מתוך 17", and in a book how many lines of the whole book have the words */
+function fbCount(): void {
+  const n = $('#fbN'); if (!n) return;
+  const bar = fbBar(); if (bar) bar.classList.toggle('none', !!FIND.q && !FIND.marks.length && !FIND.hits.length);
+  if (!FIND.q) { n.textContent = ''; return; }
+  const f = fbBook();
+  const book = f && FIND.scope === 'book' && FIND.hitsOf === f.path + '\n' + FIND.q && fbHasUnits() ? FIND.hits.length : -1;
+  if (!FIND.marks.length && book <= 0) { n.textContent = 'לא נמצא'; return; }
+  const here = FIND.marks.length ? `${(FIND.cur + 1).toLocaleString()} מתוך ${FIND.marks.length.toLocaleString()}` : 'אין בפרק';
+  n.innerHTML = esc(here) + (book >= 0 ? ` <small title="השורות בספר כולו שיש בהן את המילים">· ${book.toLocaleString()} בספר</small>` : '');
+}
+/** the lines of the whole book that have the words (the engine reads the book, the window only gets the numbers) */
+async function fbBookHits(f: Reader.Book, q: string): Promise<void> {
+  const src = bookSrc(f); if (!src) return;
+  const gen = ++FIND.gen;
+  try {
+    const r = await DESK.call('text_grep', { books: [src], q, ignoreMarks: true, max: 20000, ms: 3000 });
+    if (gen !== FIND.gen) return;
+    const hits: unknown[] = Array.isArray(r && r.hits) ? r.hits : [];
+    FIND.hits = hits.map(h => Array.isArray(h) ? Number(h[1]) : NaN).filter(n => Number.isFinite(n)).sort((a, b) => a - b);
+    FIND.hitsOf = f.path + '\n' + q;
+  } catch(e) { FIND.hits = []; FIND.hitsOf = ''; }
+  fbCount();
+}
+/** the next (1) or the previous (-1) place: in the chapter, then (in the whole book) the chapter of the next line found */
+function fbStep(d: number): void {
+  if (!FIND.q) return;
+  const n = FIND.marks.length;
+  const next = FIND.cur + d;
+  if (n && next >= 0 && next < n) { FIND.cur = next; fbShow(); return; }
+  const f = fbBook(), b = fbParsed(), u = b ? b.units[ST.unit] : null;
+  if (f && b && u && FIND.scope === 'book' && FIND.hitsOf === f.path + '\n' + FIND.q && FIND.hits.length) {
+    const first = b.E[u.start], last = b.E[u.end - 1];
+    const from = first ? first.raw : 0, to = last ? last.raw : Infinity;
+    let l = d > 0 ? FIND.hits.find(x => x > to) : [...FIND.hits].reverse().find(x => x < from);
+    // past the end of the book: round to its beginning (or end), as long as that is another chapter
+    if (l == null) { const w = d > 0 ? FIND.hits[0] : FIND.hits[FIND.hits.length - 1]; if (w != null && (w < from || w > to)) l = w; }
+    if (l != null) { FIND.dir = d; go({ p: f.path, l: String(l) }); return; }
+  }
+  if (n) { FIND.cur = (next + n) % n; fbShow(); }
+}
+/** another chapter, book or page came: its places are marked as soon as it is drawn */
+function fbAgain(): void {
+  const bar = fbBar(); if (!bar) return;
+  fbPlace();
+  const old = FIND.marks[0] || null; const dir = FIND.dir; FIND.dir = 0;
+  const gen = ++FIND.gen; let tries = 0;
+  const tick = () => {
+    if (gen !== FIND.gen || !fbBar()) return;
+    const root = fbRoot();
+    const ready = root && !$('.loading', root) && (!old || !old.isConnected);
+    if (ready || ++tries > 40) { FIND.marks = []; fbRun(dir); return; }
+    window.setTimeout(tick, 100);
+  };
+  window.setTimeout(tick, 60);
+}
+window.addEventListener('hashchange', () => fbAgain());
+/** the words go to the search in the books, in the side panel */
+function fbToSearch(): void {
+  const q = FIND.q; if (!q) return;
+  if (S.srchMode === 'files') S.srchMode = 'books';
+  if (SRCH.q && SRCH.q.mode !== 'basic') SRCH.q.mode = 'basic';
+  S.side = 'search'; save(); frameApply(); srchPaneShow(); renderSearchPage();
+  window.setTimeout(() => {
+    const i = $<HTMLInputElement>('#sBasic'); if (!i) return;
+    i.value = q; i.dispatchEvent(new Event('input'));
+    const go1 = $<HTMLButtonElement>('#sGo'); if (go1) go1.click();
+  }, 60);
+}
+KEYS.add({ id: 'findnext', g: 'book', name: 'המקום הבא שנמצא', d: 'בסרגל החיפוש בדף (Ctrl+F)', keys: ['F3'], run: () => fbStep(1), when: () => !!fbBar(), rep: true });
+KEYS.add({ id: 'findprev', g: 'book', name: 'המקום הקודם שנמצא', d: 'בסרגל החיפוש בדף (Ctrl+F)', keys: ['Shift+F3'], run: () => fbStep(-1), when: () => !!fbBar(), rep: true });

@@ -204,7 +204,7 @@ window.addEventListener('contextmenu', ev => {
   const rows = cpTabRows();
   if (ST.bookId != null && t && t.closest('#view, #navrow')) rows.push('-',
     { t: 'הוספת סימניה', ic: 'bookmark', key: keysHint('bookmark'), run: () => addBookmark() },
-    { t: 'חיפוש בספר', ic: 'find', key: keysHint('find'), run: () => { if (!(ST.mode === 'pdf' && pdfFindFocus())) openSearch('book'); } });
+    { t: 'חיפוש בספר', ic: 'find', key: keysHint('find'), run: () => findOpen() });
   cpShow(x, y, rows);
 });
 

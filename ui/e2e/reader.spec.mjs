@@ -212,7 +212,7 @@ test('the line under the library filter: no count of linked books, and a מאג�
   await expect(page.locator('#libstat')).toContainText(n0.toLocaleString() + ' ספרים');
 });
 
-test('Ctrl+F opens the search in the book; a PDF without a text layer says it cannot be searched', async ({ page }) => {
+test('Ctrl+F opens the find bar over the book; a PDF without a text layer says it cannot be searched', async ({ page }) => {
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   // a scanned-like PDF: one page, no text at all
@@ -224,15 +224,14 @@ test('Ctrl+F opens the search in the book; a PDF without a text layer says it ca
   const dir = mkdtempSync(join(tmpdir(), 'ok-scan-'));
   writeFileSync(join(dir, 'ספר סרוק.pdf'), pdf);
   await openLibrary(page, [lib.lib, dir]);
-  // a text book: Ctrl+F opens the search in this book, with no notice
+  // a text book: Ctrl+F opens the find bar over the page (94-find-bar.ts)
   await page.evaluate(() => { const f = LIB.files.find(x => x.title === 'בראשית'); go({ p: f.path }); });
   await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId].title === 'בראשית');
   await page.locator('#main').click({ position: { x: 5, y: 5 } }).catch(() => {});
   await page.keyboard.press('Control+f');
-  await expect(page.locator('#ssc')).toHaveValue('book');
-  await page.waitForTimeout(800);
-  await expect(page.locator('#sstat')).not.toContainText('אין שכבת טקסט');
-  await page.evaluate(() => closePanel());
+  await expect(page.locator('#fbQ')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#fbBar')).toHaveCount(0);
   // the PDF without text
   await page.evaluate(() => { const f = LIB.files.find(x => /סרוק/.test(x.path)); go({ p: f.path }); });
   await page.waitForFunction(() => ST.bookId != null && /סרוק/.test(LIB.files[ST.bookId].path));

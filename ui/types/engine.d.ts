@@ -802,17 +802,36 @@ declare namespace Engine {
    * The books read last: { id: its place in the history, 0 the newest }.
    */
   recent?: { [key in string]: number } | null, };
+  type QkFound = {
+  /**
+   * The books found, the best first: the base texts (ספרי יסוד) whose names fit first, a group of their own.
+   */
+  ids: Array<number>,
+  /**
+   * How many of `ids` are that group.
+   */
+  base: number,
+  /**
+   * What was typed, made Hebrew: it was typed with the English keyboard (crtah, → בראשית), and searched so.
+   */
+  typed: string | null, };
   type QkIndexArgs = {
   /**
-   * The library's books, a row each: [id, title, name, folders, author, a book of the user's own]. Read where
-   * they are in the request: a library is tens of thousands of rows.
+   * The library's books, a row each: [id, title, name, folders, author, a book of the user's own, one of the
+   * base texts, its number in the engine's scan (-1: none)]. Read where they are in the request: a library is
+   * tens of thousands of rows.
    */
-  books: Array<[number, string, string, string, string, boolean]>, };
+  books: Array<[number, string, string, string, string, boolean, boolean, number]>,
+  /**
+   * The engine's scan the numbers are of (`lib_scan`): the books' other names are taken from it.
+   */
+  scan?: number | null, };
   type Root = { path: string, name: string, };
   type SaveSettingsArgs = { settings: Settings, };
   type SaveTextArgs = { path: string, text: string, };
   type ScreenShot = { png: string, w: number, h: number, };
   type SearchFormsArgs = { terms: Array<SearchTerm>, };
+  type SearchGap = { lo: number, hi: number, };
   type SearchOpts = { q: string, prefixes?: boolean | null,
   /**
    * all plain words within this many words of each other
@@ -822,6 +841,16 @@ declare namespace Engine {
    * "rel" | "name" | "date" | "date_asc"
    */
   sort?: string, offset?: number, limit?: number, names_only?: boolean, };
+  type SearchParseArgs = { text: string, };
+  type SearchParsed = { text: string, q: SearchQuery, notes: Array<string>, words: Array<SearchWord>,
+  /**
+   * '' = by the distances, 'sent' = in one sentence, 'line' = in the paragraph.
+   */
+  range: string,
+  /**
+   * All the words within so many words, in any order ({5}); 0 = by the distances.
+   */
+  within: number, };
   type SearchPrep = {
   /**
    * What to search: the text itself when nothing was changed.
@@ -860,9 +889,48 @@ declare namespace Engine {
   /**
    * The lines' notes are searched too.
    */
-  notes?: boolean, par?: string, };
+  notes?: boolean, par?: string,
+  /**
+   * Words that must not be in the line, each with its own additions (the syntax's -word).
+   */
+  nots?: Array<SearchTerm>,
+  /**
+   * From each word to the next, how far apart (the syntax's [1:4]); none = by `dist` and `order`.
+   */
+  gaps?: Array<SearchGap>,
+  /**
+   * 'sent' = all the words in one sentence, 'line' = anywhere in the line, in any order; '' = by the gaps.
+   */
+  range?: string, };
   type SearchResult = { total: number, hits: Array<Hit>, took_ms: number, highlight: Highlight, prefixes: boolean, error: string | null, };
-  type SearchTerm = { text: string, pre?: boolean, plene?: boolean, suf?: boolean, };
+  type SearchSyntax = { words: Array<SearchWord>,
+  /**
+   * '' = by the distances, 'sent' = in one sentence, 'line' = in the paragraph.
+   */
+  range: string,
+  /**
+   * All the words within so many words, in any order ({5}); 0 = by the distances.
+   */
+  within: number, };
+  type SearchTerm = { text: string, pre?: boolean, plene?: boolean, suf?: boolean,
+  /**
+   * Approximately: a letter or two otherwise (a misprint, a misread scan) still finds it (`=` of the syntax).
+   */
+  approx?: boolean, };
+  type SearchWord = {
+  /**
+   * The word: letters and * ? ~ (ס/ש) @; alternatives apart by / (עץ/אילן).
+   */
+  w: string, pre: boolean, suf: boolean, plene: boolean, approx: boolean,
+  /**
+   * Not in the line.
+   */
+  neg: boolean,
+  /**
+   * The next word stands `lo`..`hi` words after this one (1, 1 = right after it).
+   */
+  lo: number, hi: number, };
+  type SearchWritten = { text: string, q: SearchQuery, };
   type SetTextArgs = { path: string, text: string,
   /**
    * how the text was made (`ocr` when not said)
@@ -1099,7 +1167,7 @@ declare namespace Engine {
     pdf_meta: { args: OfPath; answer: Untyped };
     pdf_open: { args: OfPath; answer: Untyped };
     pdf_outline: { args: OfPath; answer: Untyped };
-    qk_find: { args: QkFindArgs; answer: Array<number> };
+    qk_find: { args: QkFindArgs; answer: QkFound };
     qk_index: { args: QkIndexArgs; answer: number };
     read_text_file: { args: OfPath; answer: SettingsText };
     rebuild: { args: Nothing; answer: boolean };
@@ -1112,7 +1180,9 @@ declare namespace Engine {
     screen_capture: { args: Nothing; answer: ScreenShot };
     search: { args: SearchOpts; answer: SearchResult };
     search_forms: { args: SearchFormsArgs; answer: Array<Array<string>> };
+    search_parse: { args: SearchParseArgs; answer: SearchParsed };
     search_prep: { args: SearchPrepArgs; answer: SearchPrep };
+    search_write: { args: SearchSyntax; answer: SearchWritten };
     set_text: { args: SetTextArgs; answer: boolean };
     settings: { args: Nothing; answer: Settings };
     settings_backup: { args: SettingsBackupArgs; answer: BackupSaved };

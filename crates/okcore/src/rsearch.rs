@@ -110,6 +110,45 @@ pub struct TermIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub suf: bool,
+    /// Approximately: a letter or two otherwise (a misprint, a misread scan) still finds it (`=` of the syntax).
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub approx: bool,
+}
+
+/// What the words may be apart, from one word of the search to the next: the next stands `lo`..`hi` words after
+/// it (1 = right after it; a negative number = before it), as Bar-Ilan's [1:4].
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "SearchGap"))]
+pub struct Gap {
+    pub lo: i32,
+    pub hi: i32,
+}
+
+/// The letters of a word that are a pattern (any letters, one letter, one or none, letters in turn).
+fn is_pattern(a: &str) -> bool {
+    a.contains(['*', '?', '~', '('])
+}
+
+/// The number of letters added, missing or other between two words (at most `max`+1 is told).
+fn edits(a: &[char], b: &[char], max: usize) -> usize {
+    if a.len().abs_diff(b.len()) > max {
+        return max + 1;
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1; b.len() + 1];
+        let mut low = cur[0];
+        for (j, cb) in b.iter().enumerate() {
+            cur[j + 1] = (prev[j] + usize::from(ca != cb)).min(prev[j + 1] + 1).min(cur[j] + 1);
+            low = low.min(cur[j + 1]);
+        }
+        if low > max {
+            return max + 1;
+        }
+        prev = cur;
+    }
+    prev[b.len()]
 }
 
 enum Alt {
@@ -124,6 +163,7 @@ pub struct Term {
     pre: bool,
     plene: bool,
     pub suf: bool,
+    pub approx: bool,
     memo: RefCell<HashMap<String, bool>>,
 }
 
@@ -133,7 +173,7 @@ impl Term {
         let m = alts
             .iter()
             .map(|a| {
-                if a.contains('*') || a.contains('?') {
+                if is_pattern(a) {
                     let mut re = String::from("^");
                     if t.pre {
                         re.push_str(&format!("(?:{})?", PREFIXES.join("|")));
@@ -142,6 +182,12 @@ impl Term {
                         match c {
                             '*' => re.push_str("[א-ת]*"),
                             '?' => re.push_str("[א-ת]"),
+                            '~' => re.push_str("[א-ת]?"),
+                            // letters in turn: (ס/ש), and @ = no letter
+                            '(' => re.push_str("(?:"),
+                            ')' => re.push(')'),
+                            '/' => re.push('|'),
+                            '@' => {}
                             c => re.push_str(&regex::escape(&c.to_string())),
                         }
                     }
@@ -155,10 +201,14 @@ impl Term {
                 }
             })
             .collect();
-        Term { alts, m, pre: t.pre, plene: t.plene, suf: t.suf, memo: RefCell::new(HashMap::new()) }
+        Term { alts, m, pre: t.pre, plene: t.plene, suf: t.suf, approx: t.approx, memo: RefCell::new(HashMap::new()) }
     }
     pub fn has_wildcard(&self) -> bool {
-        self.alts.iter().any(|a| a.contains('*') || a.contains('?'))
+        self.alts.iter().any(|a| is_pattern(a))
+    }
+    /// Can the index give the lines that have the word? Not for a pattern or an approximate word.
+    pub fn indexable(&self) -> bool {
+        !self.approx && !self.has_wildcard()
     }
     fn test_alt(&self, alt: &Alt, w: &str) -> bool {
         match alt {
@@ -196,6 +246,9 @@ impl Term {
                         if same {
                             return true;
                         }
+                        if self.approx && self.near(fm, a) {
+                            return true;
+                        }
                         if let Some(cut) = a_cut {
                             if fm == cut {
                                 return true;
@@ -206,6 +259,16 @@ impl Term {
                 false
             }
         }
+    }
+    /// Approximately the word: a letter otherwise in a word of 3 to 6 letters, two in a longer one (never a
+    /// word shorter than the one sought by more than that, and a word of one or two letters only as it is).
+    fn near(&self, w: &str, a: &str) -> bool {
+        let (wa, aa): (Vec<char>, Vec<char>) = (w.chars().collect(), a.chars().collect());
+        if aa.len() < 3 {
+            return false;
+        }
+        let max = if aa.len() <= 6 { 1 } else { 2 };
+        edits(&wa, &aa, max) <= max
     }
     /// Is this (normalised) word one of the term's forms?
     pub fn test(&self, w: &str) -> bool {
@@ -267,6 +330,73 @@ pub fn proximity(pos: &[Vec<usize>], dist: usize, order: bool) -> Option<Vec<usi
     best.pick
 }
 
+/// One place for each word, each at its distance from the word before it (`gaps`, the last one again for the
+/// words past them); the places closest together.
+pub fn chain(pos: &[Vec<usize>], gaps: &[Gap]) -> Option<Vec<usize>> {
+    fn gap(gaps: &[Gap], i: usize) -> Gap {
+        gaps.get(i).or(gaps.last()).copied().unwrap_or(Gap { lo: 1, hi: 1 })
+    }
+    fn rec(i: usize, picked: &mut Vec<usize>, pos: &[Vec<usize>], gaps: &[Gap], cost: i64, best: &mut (i64, Option<Vec<usize>>), work: &mut usize) {
+        if i == pos.len() {
+            if cost < best.0 {
+                *best = (cost, Some(picked.clone()));
+            }
+            return;
+        }
+        let g = gap(gaps, i - 1);
+        let prev = picked[i - 1] as i64;
+        for &p in &pos[i] {
+            *work += 1;
+            if *work > 200_000 || best.0 == 0 {
+                return;
+            }
+            let d = p as i64 - prev;
+            if d == 0 || d < g.lo as i64 || d > g.hi as i64 || picked.contains(&p) {
+                continue;
+            }
+            picked.push(p);
+            rec(i + 1, picked, pos, gaps, cost + d.abs() - 1, best, work);
+            picked.pop();
+        }
+    }
+    let mut best: (i64, Option<Vec<usize>>) = (i64::MAX, None);
+    let mut work = 0;
+    for &p in pos.first()? {
+        let mut picked = vec![p];
+        rec(1, &mut picked, pos, gaps, 0, &mut best, &mut work);
+        if best.0 == 0 || work > 200_000 {
+            break;
+        }
+    }
+    best.1
+}
+
+/// One place for each word, anywhere in the line, each its own place.
+fn anywhere(pos: &[Vec<usize>]) -> Option<Vec<usize>> {
+    let mut picked: Vec<usize> = vec![];
+    for ps in pos {
+        picked.push(*ps.iter().find(|p| !picked.contains(p))?);
+    }
+    Some(picked)
+}
+
+/// One place for each word, all in one sentence (`sent`: each word's sentence), the first such sentence.
+fn in_one_sentence(pos: &[Vec<usize>], sent: &[usize]) -> Option<Vec<usize>> {
+    let mut ids: Vec<usize> = pos.first()?.iter().map(|&p| sent[p]).collect();
+    ids.dedup();
+    'next: for s in ids {
+        let mut picked: Vec<usize> = vec![];
+        for ps in pos {
+            match ps.iter().find(|&&p| sent[p] == s && !picked.contains(&p)) {
+                Some(&p) => picked.push(p),
+                None => continue 'next,
+            }
+        }
+        return Some(picked);
+    }
+    None
+}
+
 /// A search in the books, as the search form makes it.
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "SearchQuery"))]
@@ -295,6 +425,18 @@ pub struct QueryIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub par: String,
+    /// Words that must not be in the line, each with its own additions (the syntax's -word).
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<TermIn>>"))]
+    pub nots: Vec<TermIn>,
+    /// From each word to the next, how far apart (the syntax's [1:4]); none = by `dist` and `order`.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<Gap>>"))]
+    pub gaps: Vec<Gap>,
+    /// 'sent' = all the words in one sentence, 'line' = anywhere in the line, in any order; '' = by the gaps.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
+    pub range: String,
 }
 
 /// A search, ready to test lines.
@@ -514,7 +656,8 @@ impl Search {
         if terms.is_empty() {
             return Err("לא הוקלדו מילים".into());
         }
-        let not = q.not.split_whitespace().map(|w| Term::new(&TermIn { text: w.into(), pre: true, plene: true, suf: true })).collect();
+        let mut not: Vec<Term> = q.not.split_whitespace().map(|w| Term::new(&TermIn { text: w.into(), pre: true, plene: true, suf: true, approx: false })).collect();
+        not.extend(q.nots.iter().filter(|t| !t.text.trim().is_empty()).map(Term::new));
         Ok(Search { q, terms, not, par_words: vec![], par: None, nw: Default::default() })
     }
     pub fn is_par(&self) -> bool {
@@ -545,7 +688,30 @@ impl Search {
         if plain.trim().is_empty() {
             return None;
         }
-        let words: Vec<&str> = plain.split(|c: char| !word_char(c)).filter(|w| !w.is_empty()).collect();
+        // the words, and the sentence each is in (a sentence ends at . : ? ! ;)
+        let mut words: Vec<&str> = vec![];
+        let mut sent: Vec<usize> = vec![];
+        let mut start: Option<usize> = None;
+        let mut sn = 0;
+        for (i, c) in plain.char_indices() {
+            if word_char(c) {
+                if start.is_none() {
+                    start = Some(i);
+                }
+                continue;
+            }
+            if let Some(b) = start.take() {
+                words.push(&plain[b..i]);
+                sent.push(sn);
+            }
+            if matches!(c, '.' | ':' | '?' | '!' | ';') {
+                sn += 1;
+            }
+        }
+        if let Some(b) = start {
+            words.push(&plain[b..]);
+            sent.push(sn);
+        }
         let nw: Vec<String> = words.iter().map(|w| self.nw_of(w)).collect();
         let (hit, score, rel): (Vec<usize>, usize, u32) = if let Some(p) = &self.par {
             let (hit, score) = p.test(&nw)?;
@@ -558,7 +724,12 @@ impl Search {
             if !self.not.is_empty() && nw.iter().any(|w| self.not.iter().any(|t| t.test(w))) {
                 return None;
             }
-            let hit = proximity(&pos, self.q.dist, self.q.order)?;
+            let hit = match self.q.range.as_str() {
+                "sent" => in_one_sentence(&pos, &sent)?,
+                "line" => anywhere(&pos)?,
+                _ if !self.q.gaps.is_empty() => chain(&pos, &self.q.gaps)?,
+                _ => proximity(&pos, self.q.dist, self.q.order)?,
+            };
             let rel = self.relevance(&hit, &nw);
             (hit, 0, rel)
         };
@@ -603,7 +774,7 @@ mod tests {
     use super::*;
 
     fn t(text: &str, pre: bool, plene: bool, suf: bool) -> Term {
-        Term::new(&TermIn { text: text.into(), pre, plene, suf })
+        Term::new(&TermIn { text: text.into(), pre, plene, suf, approx: false })
     }
 
     #[test]
@@ -634,7 +805,7 @@ mod tests {
 
     #[test]
     fn relevance_prefers_the_words_as_typed_and_side_by_side() {
-        let t = |x: &str| TermIn { text: x.into(), pre: true, plene: true, suf: true };
+        let t = |x: &str| TermIn { text: x.into(), pre: true, plene: true, suf: true, approx: false };
         let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![t("נר"), t("חנוכה")], dist: 5, ..Default::default() }).unwrap();
         let rel = |line: &str| s.test_line(line).unwrap().rel;
         let exact = rel("מצות נר חנוכה איש וביתו");
@@ -646,7 +817,7 @@ mod tests {
 
     #[test]
     fn a_line_with_a_snippet() {
-        let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![TermIn { text: "ארץ".into(), pre: true, plene: true, suf: true }], dist: 5, ..Default::default() }).unwrap();
+        let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![TermIn { text: "ארץ".into(), pre: true, plene: true, suf: true, approx: false }], dist: 5, ..Default::default() }).unwrap();
         let h = s.test_line("בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ<i class=\"footnote\">ארץ</i>").unwrap();
         assert_eq!(h.snip, "בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת <mark>הָאָרֶץ</mark>");
         assert!(s.test_line("<i class=\"footnote\">ארץ</i>").is_none());

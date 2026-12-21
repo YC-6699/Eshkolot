@@ -134,7 +134,7 @@ document.addEventListener('load', ev => {
   A('bookprev', 'book', 'הספר הקודם', ['Ctrl+ArrowRight'], () => stepBook(-1), { when: book });
   A('parent', 'book', 'חזרה לספר הראשי', ['KeyM'], () => $('#bParent').click(), { d: 'מתוך פירוש', when: () => !!$('#bParent') });
   A('toc', 'book', 'תוכן העניינים', [], () => $('#bToc').click(), { when: () => book() && !!$('#bToc') });
-  A('find', 'book', 'חיפוש בספר הפתוח', ['Ctrl+KeyF'], () => { if (!(ST.mode === 'pdf' && pdfFindFocus())) openSearch('book'); }, { typing: true, when: book });
+  A('find', 'book', 'חיפוש בדף', ['Ctrl+KeyF'], () => findOpen(), { d: 'סרגל קטן מעל הדף, בכל לשונית (94-find-bar.ts)', typing: true });
   A('bookmark', 'book', 'הוספת סימניה', ['KeyB'], () => addBookmark(), { when: book });
   A('copysrc', 'book', 'העתקה עם מקור', ['Ctrl+Alt+KeyC'], () => { $('#ctx').style.display = 'none'; ctxCopySrc(selIn()); }, { d: 'של הטקסט המסומן', when: () => !!selIn() });
   A('zoomin', 'book', 'הגדלת הכתב', ['Equal', 'Shift+Equal', 'NumpadAdd'], () => $('#bZoomIn').click(), { rep: true });

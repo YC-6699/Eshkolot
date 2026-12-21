@@ -581,7 +581,7 @@ function barBuild(f, b){
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
   $('#bNav').onclick = () => basePanel(); $('#bNewWin').onclick = () => openInNewTab(place());
   bar.insertAdjacentHTML('beforeend', breadcrumbsHtml(f, b)); wireCrumbs(f);
-  $('#bFind').onclick = () => openSearch('book');
+  $('#bFind').onclick = () => findOpen();   // the bar over the page (94-find-bar.ts)
   $('#bMark').onclick = () => addBookmark();
   $('#bPrint').onclick = () => window.print();
 }
@@ -857,6 +857,8 @@ function drawTree(){
     const qt = q.split(' ');
     const hits = LIB.files.filter(f => { if (!libShown(f)) return false; const h = norm(f.title + ' ' + f.name + ' ' + f.dirs.slice(-2).join(' ')); return qt.every(t => h.includes(t)); }).slice(0, 300);
     tree.innerHTML = hits.map(f => fileNode(f, true)).join('') || '<div class="empty" style="padding:10px">לא נמצא</div>';
+    // the engine's search then replaces it: base texts first, old names, acronyms, the English keyboard (96-book-find.ts)
+    libFindDraw($('#libfilter').value || '');
   } else {
     const rec = (n) => {
       let h = '';
@@ -904,19 +906,29 @@ $('#libfilter').oninput = () => { clearTimeout(drawTree._t); drawTree._t = setTi
 function markTree(f){ $$('.tn.cur').forEach(x => x.classList.remove('cur')); if (f) { const el = $(`.tn[data-file="${f.id}"]`); if (el) el.classList.add('cur'); } }
 
 /* ---------------- reference box ---------------- */
-function gotoRef(txt){
-  if (!LIB.ready) return;
-  txt = txt.trim(); if (!txt) return;
-  const raw = txt.replace(/[,]/g, ' ').replace(/([א-ת׳״"'])([.:])(?=\s|$)/g, '$1 $2').replace(/:/g, ' : ');
+/** a place written as a book's name and its numbers ("ברכות ב.", "בראשית א, ג"): the book (the longest beginning
+    that names one) and the rest; null when no beginning names a book
+    @param {string} txt
+    @returns {{id: number, rest: string[]} | null} */
+function refFind(txt){
+  const raw = txt.trim().replace(/[,]/g, ' ').replace(/([א-ת׳״"'])([.:])(?=\s|$)/g, '$1 $2').replace(/:/g, ' : ');
   const toks = raw.split(/\s+/).filter(Boolean);
-  // find the longest prefix that names a book
   for (let n = Math.min(toks.length, 7); n >= 1; n--) {
     const name = norm(toks.slice(0, n).join(' '));
     let id = LIB.keyMap.get(name);
     if (id == null) { const s = LIB.shortMap.get(name); if (s && s.length) id = (s.find(x => !x.coll) || s[0]).id; }
     if (id == null) id = LIB.titleMap.get(name);
     if (id == null) continue;
-    const rest = toks.slice(n).filter(t => t !== ':');
+    return { id, rest: toks.slice(n).filter(t => t !== ':') };
+  }
+  return null;
+}
+function gotoRef(txt){
+  if (!LIB.ready) return;
+  txt = txt.trim(); if (!txt) return;
+  const r = refFind(txt);
+  if (r) {
+    const { id, rest } = r;
     const f = LIB.files[id];
     loadBook(id).then(b => {
       let u = 0, k = null;

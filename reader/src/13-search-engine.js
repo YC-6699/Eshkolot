@@ -10,7 +10,7 @@ const SRCH = { running: false, stop: false, results: [], q: null };
 function readSearchForm(){
   const q = SRCH.q || {}; const mode = q.mode || 'basic';
   if (mode === 'basic') sbReadBasic(q);   // the box, its tags and its switch (92-search-basic.ts)
-  else if (mode === 'adv') { q.terms = $$('.stin').map(inp => { const i = inp.dataset.i; return { text: inp.value.trim(), pre: $(`[data-f=pre][data-i="${i}"]`).checked, plene: $(`[data-f=plene][data-i="${i}"]`).checked, suf: $(`[data-f=suf][data-i="${i}"]`).checked }; }); q.not = $('#sNot').value.trim(); }
+  else if (mode === 'adv') advReadForm(q);   // the line in the syntax (95-search-adv.ts)
   else q.par = $('#sPar').value;
   if ($('#sDist')) { q.dist = Math.max(0, +$('#sDist').value || 0); q.order = $('#sOrd').checked; }
   q.notes = $('#sNotes').checked; q.mode = mode;
@@ -35,6 +35,7 @@ async function runCorpusSearch(){
   const q = SRCH.q; if (!q) { srchGoIcon(); return; }   // (srchGoIcon, 57-search-pane.js: the run's button of the narrow form is an icon)
   SRCH.stat = '';   // the last search's line is not this one's (a test waiting for the line waits for this search)
   await sbPrep(q);   // Hebrew typed with the English keyboard, a question written freely (92-search-basic.ts)
+  if (!(await advPrepare(q))) { srchGoIcon(); return; }   // a search in the syntax: the engine reads it (95-search-adv.ts)
   if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; srchGoIcon(); return; } }
   else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; srchGoIcon(); return; }
   // the chosen books (67-search-pick.js; an older choice of sections, q.cats, is read as the books of those sections)
