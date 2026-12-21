@@ -1,0 +1,41 @@
+{
+ "Sefaria": {
+  "name": "ספריא",
+  "url": "https://www.sefaria.org.il",
+  "book_url": "https://www.sefaria.org.il/{ref}"
+ },
+ "DictaToOtzaria": {
+  "name": "הספרייה של דיקטה",
+  "url": "https://library.dicta.org.il",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.he"
+ },
+ "wikisourceToOtzaria": {
+  "name": "ויקיטקסט",
+  "url": "https://he.wikisource.org",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.he"
+ },
+ "ToratEmetToOtzaria": {
+  "name": "תורת אמת",
+  "url": "http://www.toratemetfreeware.com"
+ },
+ "National-LibraryToOtzaria": {
+  "name": "הספרייה הלאומית",
+  "url": "https://www.nli.org.il"
+ },
+ "Ben-YehudaToOtzaria": {
+  "name": "פרויקט בן־יהודה",
+  "url": "https://benyehuda.org"
+ },
+ "pninimToOtzaria": {
+  "name": "פנינים"
+ },
+ "OraytaToOtzaria": {
+  "name": "אורייתא"
+ },
+ "Otzarya-Unofficial-Books": {
+  "name": "ספרים שאינם באוצריא",
+  "url": "https://github.com/YairDaniel11/Otzarya-Unofficial-Books"
+ }
+}
