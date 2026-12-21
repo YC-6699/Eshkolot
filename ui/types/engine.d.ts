@@ -10,6 +10,10 @@ declare namespace Engine {
    */
   years: string | null, places: string | null, era: string | null, from: AboutLink | null,
   /**
+   * their article in the Hebrew Wikipedia (an address a source gives, never made up from the name)
+   */
+  wiki: string | null,
+  /**
    * other names the packs give them
    */
   aliases: Array<string>,

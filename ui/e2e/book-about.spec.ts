@@ -48,11 +48,11 @@ test('the book\'s ⋯ opens its about: source as a link, license, pack and versi
   await expect(w.locator('a[href="https://example.org/b"]')).toHaveText('מקור לדוגמה');
   await expect(w.locator('a[href^="https://creativecommons.org"]')).toHaveText('CC BY-SA 4.0');
   await expect(w).toContainText('חבילה פתוחה');
+  await expect(w).toContainText('קריאה, העתקה, הדפסה וייצוא');
   await expect(w.locator('#bkaCredit')).toHaveText('בראשית. מהדורת בדיקה. מקור: מקור לדוגמה. רישיון: CC BY-SA 4.0.');
-  // nothing invented: no author, no description, no fixes of ours (not the library אשכולות)
+  // nothing invented: no author, no changes of ours where none is recorded
   await expect(w).not.toContainText('המחבר');
-  await expect(w).not.toContainText('על הספר');
-  await expect(w).not.toContainText('התיקונים שלנו');
+  await expect(w).not.toContainText('שינויים בספר');
 
   // the other book has no about of its own: only what the pack knows, no license
   await page.evaluate(() => { closePanel(); const f = LIB.files.find(b => b.title === 'ברכות'); if (f) bookAboutOpen(f); });

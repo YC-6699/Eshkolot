@@ -62,6 +62,9 @@ pub struct AboutAuthor {
     pub era: Option<String>,
     #[serde(default)]
     pub from: Option<AboutLink>,
+    /// their article in the Hebrew Wikipedia (an address a source gives, never made up from the name)
+    #[serde(default)]
+    pub wiki: Option<String>,
     /// other names the packs give them
     #[serde(default)]
     pub aliases: Vec<String>,
