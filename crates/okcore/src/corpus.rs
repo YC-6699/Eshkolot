@@ -20,6 +20,7 @@ use crate::okpack;
 use crate::{booktext, platform, rsearch};
 use anyhow::{anyhow, bail, Result};
 use parking_lot::{Condvar, Mutex, RwLock};
+use rayon::prelude::*;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -829,6 +830,8 @@ struct Cached {
     hits: Vec<Hit>,
     /// the searchers the hits came from (their documents are read from the same ones)
     searchers: Vec<Searcher>,
+    /// parallels: the runs of the passage's words that begin a match (`par_seed_runs`)
+    seeds: Vec<(usize, usize)>,
 }
 
 /// a matching line: book, line number, where its bytes are in the book, and its document
@@ -1366,10 +1369,15 @@ impl Corpus {
     /// did. Answers { results, next, done, ms }.
     pub fn scan(&self, a: ScanArgs) -> Result<Value> {
         let t0 = Instant::now();
-        let s = match rsearch::Search::new(a.q) {
+        let mut s = match rsearch::Search::new(a.q) {
             Ok(s) => s,
             Err(e) => return Ok(json!({ "error": e })),
         };
+        // parallels begin where they begin in the index's books (`par_seed_runs`)
+        if s.is_par() {
+            let seeds = self.par_seed_runs(&s.par_words);
+            s.par_seeds(&seeds);
+        }
         let books = a.books;
         let from = a.from.unwrap_or(0) as usize;
         let limit = a.limit.unwrap_or(500).clamp(1, 20000) as usize;
@@ -1452,7 +1460,7 @@ impl Corpus {
         if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
             let q = BooleanQuery::new(musts);
             let (hits, searchers) = self.candidates(&q)?;
-            *last = Some(Cached { key, hits, searchers });
+            *last = Some(Cached { key, hits, searchers, seeds: vec![] });
         }
         let cached = last.as_ref().unwrap();
         let total = cached.hits.len();
@@ -1469,13 +1477,14 @@ impl Corpus {
         for (ord, job) in jobs {
             let Some((k, src, sig, st)) = job else { continue };
             // changed since it was indexed: the reader reads this book itself
-            let Some(text) = (if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st).ok() } else { None }) else {
+            let mine: Vec<Hit> = page.iter().filter(|h| h.book == ord).copied().collect();
+            let Some(text) = (if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st, &mine).ok() } else { None }) else {
                 stale.push(k);
                 continue;
             };
             let mut text = text;
-            for h in page.iter().filter(|h| h.book == ord) {
-                let Ok(line) = text.line(h.off, h.len) else { continue };
+            for h in &mine {
+                let Ok(line) = text.line(h) else { continue };
                 let d: TantivyDocument = searchers[h.ix as usize].doc(h.addr)?;
                 let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("").to_string();
                 items.push(json!({ "k": k, "l": h.line, "r": r, "t": line }));
@@ -1644,6 +1653,7 @@ impl Corpus {
         let t0 = Instant::now();
         // the candidates of a search are kept for its next pages: known by the search itself
         let key = format!("find|{}", serde_json::to_string(&a.q).unwrap_or_default());
+        let qin = a.q.clone();
         let s = match rsearch::Search::new(a.q) {
             Ok(s) => s,
             Err(e) => return Ok(json!({ "error": e })),
@@ -1656,15 +1666,15 @@ impl Corpus {
         {
             let mut last = self.last.lock();
             if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
+                // parallels: the runs of the passage that may begin a match (not the very common ones)
+                let seeds = if s.is_par() { self.par_seed_runs(&s.par_words) } else { vec![] };
                 let q: Box<dyn Query> = if s.is_par() {
-                    // a line that shares two pairs of neighbouring words with the passage holds two of its words
-                    // (or one word twice, when the passage repeats a word)
-                    let mut ws: Vec<String> = s.par_words.iter().map(|w| skel(&norm_w(w))).filter(|w| !w.is_empty()).collect();
-                    let repeats = s.par_words.windows(2).any(|p| rsearch::loose_w(&p[0]) == rsearch::loose_w(&p[1]));
-                    ws.sort();
-                    ws.dedup();
-                    let shoulds: Vec<(Occur, Box<dyn Query>)> = ws.iter().map(|w| (Occur::Should, Box::new(TermQuery::new(Term::from_field_text(self.f.words, w), IndexRecordOption::Basic)) as Box<dyn Query>)).collect();
-                    Box::new(BooleanQuery::with_minimum_required_clauses(shoulds, if repeats { 1 } else { 2.min(ws.len().max(1)) }))
+                    // a parallel begins with a run of the passage's words (a seed): the line holds them all
+                    let mut runs: Vec<Vec<String>> = seeds.iter().map(|&(i, n)| s.par_words[i..i + n].iter().map(|w| skel(w)).collect::<Vec<_>>()).filter(|r| r.iter().all(|w| !w.is_empty())).collect();
+                    runs.sort();
+                    runs.dedup();
+                    let shoulds: Vec<(Occur, Box<dyn Query>)> = runs.iter().map(|r| (Occur::Should, self.all_of(r))).collect();
+                    Box::new(BooleanQuery::new(shoulds))
                 } else {
                     let mut musts: Vec<(Occur, Box<dyn Query>)> = vec![];
                     for t in &s.terms {
@@ -1680,48 +1690,154 @@ impl Corpus {
                     }
                 };
                 let (hits, searchers) = self.candidates(&*q)?;
-                *last = Some(Cached { key: key.clone(), hits, searchers });
+                *last = Some(Cached { key: key.clone(), hits, searchers, seeds });
             }
         }
-        let (hits, searchers): (Vec<Hit>, Vec<Searcher>) = {
+        let (hits, searchers, seeds): (Vec<Hit>, Vec<Searcher>, Vec<(usize, usize)>) = {
             let last = self.last.lock();
             let c = last.as_ref().unwrap();
-            (c.hits.get(from..).unwrap_or(&[]).to_vec(), c.searchers.clone())
+            (c.hits.get(from..).unwrap_or(&[]).to_vec(), c.searchers.clone(), c.seeds.clone())
         };
         let candidates = from + hits.len();
         let mut results = vec![];
         let mut stale = vec![];
+        // the candidates by book: each book is read once, by the parts that hold its lines, and several books
+        // side by side (`search_pool`), a round of them at a time, until the page is full or its time is up
+        let mut groups = vec![];
+        let mut j = 0;
+        while j < hits.len() {
+            let ord = hits[j].book;
+            let end = hits[j..].iter().position(|h| h.book != ord).map(|p| j + p).unwrap_or(hits.len());
+            groups.push((j, end));
+            j = end;
+        }
+        let pool = search_pool();
+        let round = pool.current_num_threads() * 2;
+        // a matcher for each thread: it remembers the words it tested (not shared between threads)
+        let mut each = vec![];
+        if !groups.is_empty() {
+            for _ in 0..pool.current_num_threads() {
+                let mut t = rsearch::Search::new(qin.clone()).map_err(|e| anyhow!(e))?;
+                t.par_seeds(&seeds);
+                each.push(parking_lot::Mutex::new(t));
+            }
+        }
         let mut i = 0;
-        while i < hits.len() {
+        let mut g = 0;
+        while g < groups.len() {
             if results.len() >= limit || t0.elapsed() > budget {
                 break;
             }
-            let ord = hits[i].book;
-            let end = hits[i..].iter().position(|h| h.book != ord).map(|p| i + p).unwrap_or(hits.len());
-            let job = {
-                let bs = self.books.read();
-                bs.keys.get(&ord).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state)))
-            };
-            if let Some((k, src, sig, st)) = job {
-                if !skip.contains(&k) && only.as_ref().is_none_or(|o| o.contains(&k)) {
-                    match if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st).ok() } else { None } {
-                        None => stale.push(k),
-                        Some(mut text) => {
-                            for h in &hits[i..end] {
-                                let Ok(line) = text.line(h.off, h.len) else { continue };
-                                if let Some(hit) = s.test_line(&line) {
-                                    let d: TantivyDocument = searchers[h.ix as usize].doc(h.addr)?;
-                                    let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("");
-                                    results.push(rsearch::hit_json(&k, h.line, r, &hit));
-                                }
-                            }
-                        }
-                    }
-                }
+            let part = &groups[g..(g + round).min(groups.len())];
+            let done: Vec<Result<(Vec<Value>, Option<String>)>> = pool.install(|| {
+                part.par_iter()
+                    .map(|&(a, b)| {
+                        let s = each[rayon::current_thread_index().unwrap_or(0) % each.len()].lock();
+                        self.find_in_book(&s, &hits[a..b], &searchers, &skip, only.as_ref())
+                    })
+                    .collect()
+            });
+            for r in done {
+                let (found, gone) = r?;
+                results.extend(found);
+                stale.extend(gone);
             }
-            i = end;
+            g += part.len();
+            i = part.last().map(|x| x.1).unwrap_or(i);
         }
         Ok(json!({ "results": results, "next": from + i, "done": i >= hits.len(), "candidates": candidates, "stale": stale, "ms": t0.elapsed().as_millis() as u64 }))
+    }
+
+    /// A line holding every one of these index words.
+    fn all_of(&self, words: &[String]) -> Box<dyn Query> {
+        Box::new(BooleanQuery::new(words.iter().map(|w| (Occur::Must, Box::new(TermQuery::new(Term::from_field_text(self.f.words, w), IndexRecordOption::Basic)) as Box<dyn Query>)).collect()))
+    }
+
+    /// Parallels: the runs of the passage's words (`words`, normalised) that may begin a match, as (first word,
+    /// number of words). From each word, the shortest run of two to four words that the library has together
+    /// in at most `PAR_COMMON` lines; a word whose runs are all more common begins none (אמר רבי, את השמים
+    /// alone make no parallel). When no run is so rare, the rarest one.
+    fn par_seed_runs(&self, words: &[String]) -> Vec<(usize, usize)> {
+        // the pages of one search ask again: the last passage's answer is kept while the index is the same
+        static LAST: parking_lot::Mutex<Option<(String, Vec<(usize, usize)>)>> = parking_lot::Mutex::new(None);
+        let key = format!("{}|{}|{}", self.data_dir.display(), self.gen.load(Ordering::SeqCst), words.join(" "));
+        if let Some((k, runs)) = LAST.lock().as_ref() {
+            if *k == key {
+                return runs.clone();
+            }
+        }
+        let runs = self.par_seed_runs_now(words);
+        *LAST.lock() = Some((key, runs.clone()));
+        runs
+    }
+
+    fn par_seed_runs_now(&self, words: &[String]) -> Vec<(usize, usize)> {
+        let mut searchers = vec![self.reader.searcher()];
+        searchers.extend(self.packs.read().iter().map(|ix| ix.reader.searcher()));
+        let sk: Vec<String> = words.iter().map(|w| skel(w)).collect();
+        let df = |w: &str| -> u64 { searchers.iter().map(|s| s.doc_freq(&Term::from_field_text(self.f.words, w)).unwrap_or(0)).sum() };
+        let mut counted: HashMap<Vec<String>, u64> = HashMap::new();
+        let mut runs = vec![];
+        let mut rarest: Option<(u64, usize, usize)> = None;
+        for i in 0..sk.len().saturating_sub(1) {
+            if sk[i].is_empty() || sk[i + 1].is_empty() {
+                continue;
+            }
+            if df(&sk[i]).min(df(&sk[i + 1])) <= PAR_COMMON {
+                runs.push((i, 2));
+                continue;
+            }
+            // counting lines of common words takes time: a long passage has enough rarer runs
+            if counted.len() >= PAR_COUNTS {
+                continue;
+            }
+            for n in 2..=4.min(sk.len() - i) {
+                let r = sk[i..i + n].to_vec();
+                if r.iter().any(|w| w.is_empty()) {
+                    break;
+                }
+                let q = self.all_of(&r);
+                let c = *counted.entry(r).or_insert_with(|| searchers.iter().map(|s| s.search(&*q, &tantivy::collector::Count).unwrap_or(0) as u64).sum());
+                if c <= PAR_COMMON {
+                    runs.push((i, n));
+                    break;
+                }
+                if rarest.is_none_or(|x| c < x.0) {
+                    rarest = Some((c, i, n));
+                }
+            }
+        }
+        if runs.is_empty() {
+            runs.extend(rarest.map(|x| (x.1, x.2)));
+        }
+        runs
+    }
+
+    /// The matching lines of one book's candidates (all of one book), and the book's key when it changed since
+    /// it was indexed (the reader then reads it itself).
+    fn find_in_book(&self, s: &rsearch::Search, hits: &[Hit], searchers: &[Searcher], skip: &HashSet<String>, only: Option<&HashSet<String>>) -> Result<(Vec<Value>, Option<String>)> {
+        let Some(first) = hits.first() else { return Ok((vec![], None)) };
+        let job = {
+            let bs = self.books.read();
+            bs.keys.get(&first.book).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state)))
+        };
+        let Some((k, src, sig, st)) = job else { return Ok((vec![], None)) };
+        if skip.contains(&k) || only.is_some_and(|o| !o.contains(&k)) {
+            return Ok((vec![], None));
+        }
+        let Some(mut text) = (if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st, hits).ok() } else { None }) else {
+            return Ok((vec![], Some(k)));
+        };
+        let mut out = vec![];
+        for h in hits {
+            let Ok(line) = text.line(h) else { continue };
+            if let Some(hit) = s.test_line(&line) {
+                let d: TantivyDocument = searchers[h.ix as usize].doc(h.addr)?;
+                let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("");
+                out.push(rsearch::hit_json(&k, h.line, r, &hit));
+            }
+        }
+        Ok((out, None))
     }
 }
 
@@ -1756,26 +1872,58 @@ fn regex_escape(s: &str) -> String {
     o
 }
 
-/// The text of one book, for reading its matching lines.
+/// Parallels: a run of the passage's words found together in more lines than this does not begin a match
+/// (`par_seed_runs`), and at most `PAR_COUNTS` such counts are made for one passage.
+const PAR_COMMON: u64 = 5000;
+const PAR_COUNTS: usize = 40;
+
+/// The threads that read the candidates' books of a search side by side: the user waits for them, so they run
+/// at normal priority, and one core is left for the window.
+fn search_pool() -> &'static rayon::ThreadPool {
+    static P: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).saturating_sub(1).clamp(1, 8);
+        rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("search-{i}")).build().expect("thread pool")
+    })
+}
+/// The text of one book, for reading its matching lines: a file read at the lines' places, a pack's book by
+/// the parts that hold the lines asked for (`want`), or the whole converted text.
 enum BookBytes {
     File(std::fs::File),
+    Lines(HashMap<usize, String>),
     Text(String),
 }
 impl BookBytes {
-    fn open(c: &Corpus, src: &Source, st: State) -> Result<Self> {
+    fn open(c: &Corpus, src: &Source, st: State, want: &[Hit]) -> Result<Self> {
         Ok(match src {
             Source::File { p } if st != State::Conv => BookBytes::File(std::fs::File::open(p)?),
+            Source::Pack { pack, id, .. } => {
+                let lines: Vec<usize> = want.iter().map(|h| h.line as usize).collect();
+                match booktext::pack_lines(pack, *id, &lines)? {
+                    Some(l) => BookBytes::Lines(l),
+                    None => BookBytes::Text(booktext::get(&c.data_dir, &src.book_src())?.text),
+                }
+            }
             _ => BookBytes::Text(booktext::get(&c.data_dir, &src.book_src())?.text),
         })
     }
-    fn line(&mut self, off: u64, len: u64) -> Result<String> {
+    fn line(&mut self, h: &Hit) -> Result<String> {
         use std::io::{Read, Seek, SeekFrom};
+        let (off, len) = (h.off, h.len);
         match self {
             BookBytes::File(f) => {
                 let mut b = vec![0u8; len as usize];
                 f.seek(SeekFrom::Start(off))?;
                 f.read_exact(&mut b)?;
                 Ok(String::from_utf8(b)?)
+            }
+            BookBytes::Lines(m) => {
+                let l = m.get(&(h.line as usize)).ok_or_else(|| anyhow!("line out of range"))?;
+                let l = l.strip_suffix('\r').unwrap_or(l);
+                if l.len() as u64 != len {
+                    bail!("line changed");
+                }
+                Ok(l.to_string())
             }
             BookBytes::Text(s) => Ok(s.get(off as usize..(off + len) as usize).ok_or_else(|| anyhow!("line out of range"))?.to_string()),
         }

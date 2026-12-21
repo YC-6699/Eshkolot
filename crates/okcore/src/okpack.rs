@@ -696,6 +696,126 @@ pub fn book_lines(path: &str, id: i64) -> Result<Vec<String>> {
     })
 }
 
+/// Some lines of one book, decompressing only the chunks that hold them (the library search reads a few lines
+/// of thousands of books: a whole book each time was most of its time), and its opening lines `head`, as far as
+/// they hold `head_chars` letters (or the whole book): what decides how the book is read (`booktext::is_structured`).
+pub struct SomeLines {
+    pub head: String,
+    pub lines: HashMap<usize, String>,
+}
+
+pub fn book_some_lines(path: &str, id: i64, want: &[usize], head_chars: usize) -> Result<SomeLines> {
+    with_pack(path, |p| {
+        let mut d = match p.dict {
+            Some(dd) => zstd::bulk::Decompressor::with_prepared_dictionary(dd)?,
+            None => zstd::bulk::Decompressor::new()?,
+        };
+        let firsts: Vec<(i64, usize)> = {
+            let mut st = p.conn.prepare_cached("SELECT n, first FROM chunk WHERE book = ?1 ORDER BY n")?;
+            let r = st.query_map(params![id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?.max(0) as usize)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            r
+        };
+        if firsts.is_empty() {
+            let exists: Option<i64> = p.conn.query_row("SELECT id FROM book WHERE id = ?1", params![id], |r| r.get(0)).optional()?;
+            if exists.is_none() {
+                bail!("הספר לא נמצא בחבילה");
+            }
+        }
+        let mut st = p.conn.prepare_cached("SELECT data FROM chunk WHERE book = ?1 AND n = ?2")?;
+        let mut blob_of = |n: i64| -> Result<Vec<u8>> { Ok(st.query_row(params![id, n], |r| r.get(0))?) };
+        let mut read = |blob: Vec<u8>| -> Result<String> {
+            let size = zstd::zstd_safe::get_frame_content_size(&blob).ok().flatten().unwrap_or((blob.len() * 16) as u64).min(256 * 1024 * 1024) as usize;
+            Ok(String::from_utf8_lossy(&d.decompress(&blob, size.max(16))?).into_owned())
+        };
+        let mut out = SomeLines { head: String::new(), lines: HashMap::new() };
+        let mut want: Vec<usize> = want.to_vec();
+        want.sort_unstable();
+        want.dedup();
+        let mut wi = 0;
+        let mut head_letters = 0;
+        for (k, &(n, first)) in firsts.iter().enumerate() {
+            let end = firsts.get(k + 1).map(|x| x.1).unwrap_or(usize::MAX);
+            let for_head = head_letters <= head_chars;
+            while wi < want.len() && want[wi] < first {
+                wi += 1;
+            }
+            let has_wanted = wi < want.len() && want[wi] < end;
+            if !for_head && !has_wanted {
+                if wi >= want.len() {
+                    break;
+                }
+                continue;
+            }
+            if !has_wanted {
+                // only its opening is wanted: decompressed no further than it (a part is ~1,000 lines)
+                let blob = blob_of(n)?;
+                let mut dec = match p.dict {
+                    Some(dd) => zstd::stream::read::Decoder::with_prepared_dictionary(&blob[..], dd)?,
+                    None => zstd::stream::read::Decoder::with_buffer(&blob[..])?,
+                };
+                let need = (head_chars + 1 - head_letters) * 4 + 4;
+                let mut b = Vec::with_capacity(need);
+                std::io::Read::read_to_end(&mut std::io::Read::take(&mut dec, need as u64), &mut b)?;
+                let text = String::from_utf8_lossy(&b);
+                if !out.head.is_empty() {
+                    out.head.push('\n');
+                }
+                out.head.push_str(&text);
+                head_letters += text.chars().count() + 1;
+                continue;
+            }
+            if !for_head {
+                // decompressed only as far as the last line asked for in this part
+                let last = want[wi..].iter().take_while(|&&w| w < end).last().copied().unwrap_or(first);
+                let blob = blob_of(n)?;
+                let dec = match p.dict {
+                    Some(dd) => zstd::stream::read::Decoder::with_prepared_dictionary(&blob[..], dd)?,
+                    None => zstd::stream::read::Decoder::with_buffer(&blob[..])?,
+                };
+                let mut r = std::io::BufReader::with_capacity(64 * 1024, dec);
+                let mut buf = Vec::new();
+                for at in first..=last {
+                    buf.clear();
+                    if std::io::BufRead::read_until(&mut r, b'\n', &mut buf)? == 0 {
+                        break;
+                    }
+                    while wi < want.len() && want[wi] < at {
+                        wi += 1;
+                    }
+                    if want.get(wi) == Some(&at) {
+                        let l = buf.strip_suffix(b"\n").unwrap_or(&buf);
+                        out.lines.insert(at, String::from_utf8_lossy(l).into_owned());
+                    }
+                }
+                continue;
+            }
+            let text = read(blob_of(n)?)?;
+            if for_head {
+                if !out.head.is_empty() {
+                    out.head.push('\n');
+                }
+                out.head.push_str(&text);
+                head_letters += text.chars().count() + 1;
+            }
+            {
+                for (i, l) in text.split('\n').enumerate() {
+                    let at = first + i;
+                    while wi < want.len() && want[wi] < at {
+                        wi += 1;
+                    }
+                    if wi >= want.len() {
+                        break;
+                    }
+                    if want[wi] == at {
+                        out.lines.insert(at, l.to_string());
+                    }
+                }
+            }
+        }
+        Ok(out)
+    })
+}
+
 pub fn book_text(path: &str, id: i64) -> Result<String> {
     Ok(book_lines(path, id)?.join("\n"))
 }
@@ -3357,6 +3477,32 @@ mod tests {
         let id = open(&p).unwrap()["books"][0]["id"].as_i64().unwrap();
         assert_eq!(book_text(&p, id).unwrap(), text);
         assert_eq!(verify(&p).unwrap(), (1, vec![]));
+    }
+
+    #[test]
+    fn some_lines_of_a_long_book_are_read_by_their_parts_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("long.okpack");
+        let lines: Vec<String> = std::iter::once("<h1>ארוך</h1>".to_string()).chain((0..CHUNK * 3 + 5).map(|i| format!("שורה {i}"))).collect();
+        let mut w = Writer::create(&path, PackMeta { id: "l".into(), name: "ל".into(), ..Default::default() }).unwrap();
+        w.add(book("long", "ארוך", &["ספרים"], &lines.join("\n"))).unwrap();
+        w.finish().unwrap();
+        let p = path.to_string_lossy().to_string();
+        let id = open(&p).unwrap()["books"][0]["id"].as_i64().unwrap();
+        let want = [CHUNK * 2 + 7, 3, CHUNK, CHUNK * 3 + 5, CHUNK - 1, 3];
+        let got = book_some_lines(&p, id, &want, 100).unwrap();
+        for w in want {
+            assert_eq!(got.lines.get(&w), Some(&lines[w]), "line {w}");
+        }
+        assert_eq!(got.lines.len(), 5);
+        // the opening: as far as the letters asked for, when no line of its part is asked for
+        assert!(got.head.starts_with("<h1>ארוך</h1>\nשורה 0"));
+        let far = book_some_lines(&p, id, &[CHUNK * 2 + 7], 100).unwrap();
+        assert_eq!(far.lines.get(&(CHUNK * 2 + 7)), Some(&lines[CHUNK * 2 + 7]));
+        assert!(far.head.starts_with("<h1>ארוך</h1>\nשורה 0") && far.head.chars().count() >= 100 && far.head.len() < 2000, "{}", far.head.len());
+        // a line past the end is not there; a book that is not there is an error
+        assert!(book_some_lines(&p, id, &[CHUNK * 9], 0).unwrap().lines.is_empty());
+        assert!(book_some_lines(&p, id + 99, &[0], 0).is_err());
     }
 
     #[test]
