@@ -887,7 +887,6 @@ $('#tree').onclick = e => {
 };
 $$('#libmode [data-tm]').forEach(b => b.onclick = () => { S.treeMode = b.dataset.tm; save(); drawTree(); });
 $('#libCats').onclick = () => LIB.ready && openCatManager();
-$('#tree').oncontextmenu = e => { const d = e.target.closest('[data-dir],[data-file]'); if (!d) return; const path = d.dataset.dir || (d.dataset.file != null ? LIB.files[+d.dataset.file].path : null); if (!path || path.startsWith('cat:')) { if (d.dataset.file != null) { e.preventDefault(); assignCategory(LIB.files[+d.dataset.file].path); } return; } e.preventDefault(); assignCategory(path); };
 $('#libfilter').oninput = () => { clearTimeout(drawTree._t); drawTree._t = setTimeout(drawTree, 150); };
 /** marks the book shown in the tree; none = no book is shown
     @param {Reader.Book} [f] */

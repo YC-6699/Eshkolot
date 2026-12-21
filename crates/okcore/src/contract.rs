@@ -79,6 +79,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("cal_months", crate::calc::cal_months),
     cmd!("cal_year", crate::calc::cal_year),
     cmd!("clear", crate::api::clear),
+    cmd!("clip_read", crate::api::clip_read),
     cmd!("corpus_find", crate::corpus::corpus_find),
     cmd!("corpus_scan", crate::corpus::corpus_scan),
     cmd!("corpus_status", crate::corpus::corpus_status),

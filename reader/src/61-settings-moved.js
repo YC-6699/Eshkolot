@@ -141,11 +141,6 @@ function catTreeSets(){
     tree.insertAdjacentHTML('beforeend', `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(key)}">${esc(s.name)} <span class="badge">${n}</span></div>${o ? `<div class="kids">${libTreeHtml(key)}</div>` : ''}`);
   }
 }
-{
-  // a מאגר of the user's is not a folder: no "assign to a section" on it
-  const tr = document.getElementById('tree');
-  if (tr) tr.addEventListener('contextmenu', e => { const d = e.target.closest('[data-dir]'); if (d && d.dataset.dir.startsWith('set:')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-}
 const topSecOn = () => S.topSec && ((S.topSec.order || []).length || (S.topSec.hide || []).length);
 const topSecSort = list => {   // list: [{ label, … }] in the library's own order
   const ord = S.topSec.order || [], hide = new Set(S.topSec.hide || []);
