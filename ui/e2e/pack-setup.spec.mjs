@@ -251,8 +251,8 @@ test('a library comes with its ready search index: this computer does not index 
   await expect.poll(async () => page.evaluate(async () => { const st = await DESK.call('corpus_status', {}); const p = (st.packs || []).find(x => x.id === 'dl'); return p && p.total > 0 && p.covered === p.total; }), { timeout: 30_000 }).toBe(true);
   expect(asked.map(p => basename(p))).toContain('dl-1.okindex');
   // and the library search finds its words there
-  const r = await page.evaluate(() => DESK.call('corpus_find', { q: { mode: 'basic', terms: [{ text: 'אגסית' }], dist: 5 } }));
-  expect(r.results.map(x => x.k).join()).toContain('פאה');
+  const r = await page.evaluate(() => DESK.call('corpus_hits', { q: { mode: 'basic', terms: [{ text: 'אגסית' }], dist: 5 } }));
+  expect(r.books.map(x => x.k).join()).toContain('פאה');
   // the next start does not download it again
   asked.length = 0;
   await page.evaluate(() => PKS.autoUpdate());
@@ -301,8 +301,8 @@ test('a library that came without a search index gets one built here; its export
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'בראשית'));
   await page.evaluate(() => fastSync());
-  const found = await page.evaluate(() => DESK.call('corpus_find', { q: { mode: 'basic', terms: [{ text: 'המדויק' }], dist: 5 } }));
-  expect(found.results.length).toBeGreaterThan(0);
+  const found = await page.evaluate(() => DESK.call('corpus_hits', { q: { mode: 'basic', terms: [{ text: 'המדויק' }], dist: 5 } }));
+  expect(found.total).toBeGreaterThan(0);
   const cs = await page.evaluate(() => DESK.call('corpus_status', {}));
   const pk = (cs.packs || []).find(x => x.id === 'private');
   expect(pk && pk.covered).toBe(pk && pk.total);

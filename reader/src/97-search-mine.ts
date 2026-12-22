@@ -38,7 +38,7 @@ function mineName(n: string): string { return n.replace(/[<>{}[\]()]/g, '').repl
 /* ---- the books found, as a personal מאגר ---- */
 async function mineSaveBooks(): Promise<void> {
   const paths: string[] = [];
-  for (const g of SRCH.groups ? SRCH.groups.values() : []) for (const id of g.keys()) { const f = LIB.files[id]; if (f && !paths.includes(f.path)) paths.push(f.path); }
+  for (const g of srGroups()) for (const b of g.books) paths.push(b.f.path);
   if (!paths.length) { toast('אין ספרים בתוצאות'); return; }
   const q = SRCH.q; const label = q ? sbLabel(q) : '';
   const name = mineName((await okPrompt(`${paths.length.toLocaleString()} הספרים שנמצאו יישמרו כמאגר אישי, ואפשר יהיה לחפש רק בהם ("איפה לחפש") או להציג אותם בספרייה.`, 'תוצאות: ' + label, { title: 'שמירת הספרים כמאגר', ok: 'שמירה' })) || '');
@@ -54,14 +54,20 @@ type MineForm = { form: string; n: number; on: boolean };
 const MINE: { el: HTMLElement | null; words: { term: string; forms: MineForm[] }[] } = { el: null, words: [] };
 /** the letters of a form, without niqqud, cantillation or quotes, for counting */
 function mineBare(w: string): string { return w.replace(/[\u0591-\u05C7"'׳״]/g, '').trim(); }
-/** every form each word of the search was found in, by the results found (a hit holds its words in the order of the
-    search's words) */
+/** every form each word of the search was found in: the index's own count over ALL the results, and for the results
+    that were read line by line, by their words (a hit holds its words in the order of the search's words) */
 function mineCount(): { term: string; forms: MineForm[] }[] {
   const q = SRCH.q; if (!q) return [];
   const terms = q.eq ? q.eq.terms.map(t => t.text.replace(/\|/g, '/')) : (q.terms || []).filter(t => t.text.trim()).map(t => t.text);
   const maps = terms.map(() => new Map<string, number>());
-  for (const g of SRCH.groups ? SRCH.groups.values() : []) for (const arr of g.values()) for (const r of arr) {
-    (r.words || []).forEach((w, i) => { const m = maps[i]; const b = mineBare(w); if (m && b) m.set(b, (m.get(b) || 0) + 1); });
+  const L = SRCH.live;
+  // (the index keeps a word without its final letter's form: it is written here as it is read)
+  const fin: Record<string, string> = { 'כ': 'ך', 'מ': 'ם', 'נ': 'ן', 'פ': 'ף', 'צ': 'ץ' };
+  const asRead = (w: string) => w.length > 1 ? w.slice(0, -1) + (fin[w.slice(-1)] || w.slice(-1)) : w;
+  if (L) L.forms.forEach((fs, i) => { const m = maps[i]; if (m) for (const f of fs) { const b = asRead(mineBare(f.w)); if (b) m.set(b, (m.get(b) || 0) + f.n); } });
+  for (const g of SRCH.groups ? SRCH.groups.values() : []) for (const [id, arr] of g) {
+    const f = LIB.files[id]; if (L && f && L.books.has(f.path)) continue;
+    for (const r of arr) (r.words || []).forEach((w, i) => { const m = maps[i]; const b = mineBare(w); if (m && b) m.set(b, (m.get(b) || 0) + 1); });
   }
   return terms.map((term, i) => ({ term, forms: [...(maps[i] || new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'he')).slice(0, 300).map(([form, n]) => ({ form, n, on: true })) }));
 }
@@ -129,10 +135,14 @@ async function mineFormsRun(): Promise<void> {
 }
 
 /* ---- the buttons over the results (srStat, 93-search-results.ts) ---- */
-function mineResultsBtns(): string {
-  const q = SRCH.q; if (!q || !SRCH.total) return '';
-  return (q.mode === 'par' ? '' : `<button class="spsmall" id="srForms" title="כל צורה שבה נמצאה כל מילה, עם מספר הפעמים: חיפוש רק בחלק מהן, או שמירתן כמשפחה">צורות</button>`)
-    + `<button class="spsmall" id="srBooksSet" title="הספרים שנמצאו נשמרים כמאגר אישי, כדי לחפש שוב רק בהם">שמירה כמאגר</button>`;
+/** the forms button of the results' head: always there, resting while there are no results (or for parallels) */
+function mineResultsBtns(off: boolean): string {
+  const q = SRCH.q; const par = !!q && q.mode === 'par';
+  return `<button class="spsmall" id="srForms" ${off || par ? 'disabled' : ''} title="כל צורה שבה נמצאה כל מילה, עם מספר הפעמים: חיפוש רק בחלק מהן, או שמירתן כמשפחה">צורות</button>`;
+}
+/** in the head of the list of the books found */
+function mineBooksBtn(): string {
+  return `<button class="spsmall" id="srBooksSet" title="הספרים שנמצאו נשמרים כמאגר אישי, כדי לחפש שוב רק בהם">${ICON('star')}שמירה כמאגר</button>`;
 }
 function mineResultsWire(): void {
   const f = $<HTMLButtonElement>('#srForms'); if (f) f.onclick = () => mineFormsOpen();

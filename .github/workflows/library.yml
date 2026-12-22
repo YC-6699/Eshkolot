@@ -104,6 +104,14 @@ jobs:
               else echo "the Bavli of אשכולות waits for a release of the program after $first (latest: $latest, $st)"; fi
             fi
           fi
+          # the ready search index is made in the format the RELEASED program reads (corpus.rs VERSION, by the packtool
+          # of that release): a program does not use an index of a format newer than its own. When a release brings a
+          # new format the version here changes, and the pack is published again with an index of it (the pack's file
+          # is the same, so the programs only fetch the index). 4 was the format when this came in.
+          IX_REF=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+          IX_CV=$(gh api "repos/$REPO/contents/crates/okcore/src/corpus.rs?ref=$IX_REF" -H "Accept: application/vnd.github.raw" | grep -oP 'pub const VERSION: u32 = \K[0-9]+' | head -1 || true)
+          if [ -n "$IX_CV" ] && [ "$IX_CV" != 4 ]; then v="$v+ix$IX_CV"; fi
+          echo "IX_REF=$IX_REF" >> $GITHUB_ENV; echo "IX_CV=$IX_CV" >> $GITHUB_ENV
           echo "source version: $v"
           old=$(jq -r '.source_version // ""' books/$ID/manifest.json 2>/dev/null || true)
           if [ "$v" = "$old" ] && [ "${{ inputs.force || 'no' }}" != "yes" ]; then echo "unchanged"; echo "go=0" >> $GITHUB_OUTPUT; else echo "go=1" >> $GITHUB_OUTPUT; fi
@@ -125,7 +133,17 @@ jobs:
       - name: Build packtool
         if: steps.src.outputs.go == '1'
         working-directory: app
-        run: cargo build --release -p packtool && cp target/release/packtool $RUNNER_TEMP/packtool
+        run: |
+          cargo build --release -p packtool && cp target/release/packtool $RUNNER_TEMP/packtool
+          # the index is made by the released program's packtool when its format is another (see "Find the source version")
+          cp target/release/packtool $RUNNER_TEMP/packtool-index
+          here=$(grep -oP 'pub const VERSION: u32 = \K[0-9]+' crates/okcore/src/corpus.rs | head -1)
+          if [ -n "$IX_CV" ] && [ "$IX_CV" != "$here" ]; then
+            echo "the index's format: $IX_CV (release $IX_REF), not $here"
+            git fetch -q --depth 1 origin "refs/tags/$IX_REF:refs/tags/$IX_REF"
+            git worktree add -q ../app-rel "$IX_REF"
+            (cd ../app-rel && rustup toolchain install --no-self-update && cargo build --release -p packtool && cp target/release/packtool $RUNNER_TEMP/packtool-index)
+          fi
       - name: Get the source
         if: steps.src.outputs.go == '1'
         run: |
@@ -215,7 +233,7 @@ jobs:
             # the ready search index, made by the program's own indexing code (the program takes it only when
             # its corpus_version and the pack's books_hash match; otherwise it indexes the pack itself)
             if [ "${{ inputs.index || 'yes' }}" = yes ]; then
-              $RUNNER_TEMP/packtool index $P.okpack idx --okindex $P.okindex | tee index-$P.json
+              $RUNNER_TEMP/packtool-index index $P.okpack idx --okindex $P.okindex | tee index-$P.json
               du -sh idx && rm -rf idx && ls -la $P.okindex
             fi
             $RUNNER_TEMP/packtool info $P.okpack | tee info.txt | head -c 2000; echo

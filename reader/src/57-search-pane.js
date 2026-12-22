@@ -33,29 +33,24 @@ function srchRun(){
   renderSearchPage(true); SRCH.pendingRun = false;
 }
 
-/* the form, narrow: the words, the kind of search, and the rest folded under "אפשרויות" */
-function searchViewHtml(){
+/* The form, narrow. Every part of it has a place and a height of its own that nothing changes (the owner's rule:
+   nothing on the screen moves because of a click): the kinds of search, the words (the same height in the three
+   kinds), where to search, and the options in one row; what does not count now rests, dimmed, in its place. The form
+   stays at the top, and only the results under it scroll. */
+function spFormHtml(){
   const q = SRCH.q || { mode: 'basic', terms: [{ text: '', pre: true, plene: true, suf: true }], not: '', dist: 5, order: false, notes: false, cats: null };
   if (!q.terms || !q.terms.length) q.terms = [{ text: '', pre: true, plene: true, suf: true }];
-  const cats = searchCats().cats;
-  const t0 = q.terms[0];
-  const chk = (id, on, t, tip) => `<label class="spchk" title="${tip}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${t}</label>`;
-  const words = q.mode === 'basic'
-    ? sbFormHtml(q)   // the box, its tags, the example line and the scope (92-search-basic.ts)
-    : q.mode === 'adv'
+  const mode = q.mode || 'basic';
+  const chk = (id, on, t, tip, off) => `<label class="spchk${off ? ' off' : ''}" title="${tip}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}>${t}</label>`;
+  const words = mode === 'basic'
+    ? sbFormHtml(q)   // the box, its tags and the example line (92-search-basic.ts)
+    : mode === 'adv'
     ? advPaneHtml(q)   // the line in the syntax, and the full window (95-search-adv.ts)
-    : `<textarea id="sPar" placeholder="הדביקו קטע של 4 מילים לפחות: נמצא ציטוטים ומקבילות שלו בכל הספרייה, גם בשינויי נוסח">${esc(q.par || '')}</textarea><div class="spline"><span class="grow"></span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div>`;
-  return `<div class="spform">
-    <div class="spmodes" role="tablist">${[['basic', 'מילים'], ['adv', 'מתקדם'], ['par', 'מקבילות']].map(([m, n]) => `<button data-smode="${m}" class="${q.mode === m ? 'on' : ''}">${n}</button>`).join('')}</div>
-    ${words}
-    <details class="spmore" ${S.srchMore ? 'open' : ''}><summary>אפשרויות</summary>
-      ${q.mode === 'basic' ? `<div class="spline"><label>מרחק בין המילים, עד</label><input type="number" id="sDist" min="0" max="50" value="${q.dist}"><label>מילים</label></div><div class="spline">${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר')}</div>` : ''}
-      <div class="spline">${chk('sNotes', q.notes, 'גם בהערות השוליים', '')}</div>
-      <div class="spline"><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
-    </details>
-    ${q.mode === 'basic' ? '' : sbScopeHtml(q)}
-  </div>
-  ${srPaneHtml()}`;
+    : `<textarea id="sPar" placeholder="הדביקו קטע של 4 מילים לפחות: נמצא ציטוטים ומקבילות שלו בכל הספרייה, גם בשינויי נוסח">${esc(q.par || '')}</textarea><div class="spline spparl"><span class="sbexh grow">ציטוטים ומקבילות של הקטע</span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div>`;
+  return `<div class="sptop"><div class="spmodes" role="tablist">${[['basic', 'מילים'], ['adv', 'מתקדם'], ['par', 'מקבילות']].map(([m, n]) => `<button data-smode="${m}" class="${mode === m ? 'on' : ''}">${n}</button>`).join('')}</div><span class="grow"></span><button class="spsmall" id="sClear" title="ניקוי הטופס והתוצאות">ניקוי</button></div>
+    <div class="spbody ${mode}">${words}</div>
+    ${sbScopeHtml(q)}
+    <div class="spopts"><label class="spdist${mode === 'basic' ? '' : ' off'}" title="כמה מילים לכל היותר בין מילה למילה שאחריה">מרחק<input type="number" id="sDist" min="0" max="50" value="${q.dist == null ? 5 : q.dist}" ${mode === 'basic' ? '' : 'disabled'}></label>${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר שבו הוקלדו', mode !== 'basic')}${chk('sNotes', q.notes, 'בהערות', 'לחפש גם בהערות השוליים של הספרים', false)}${chk('sHeads', q.heads, 'בכותרות', 'לחפש גם בכותרות שבספרים: שמות פרקים, סימנים וכדומה', mode === 'par')}</div>`;
 }
 function renderSearchPage(run){
   if (!SRCH.q) SRCH.q = S.lastSearch || null;
@@ -65,26 +60,27 @@ function renderSearchPage(run){
   spSync();
   const box = $('#spBooks'); if (!box) return;
   SP.drawn = true;
-  box.innerHTML = searchViewHtml();
-  $$('[data-smode]', box).forEach(b => b.onclick = () => { readSearchFormSafe(); SRCH.q.mode = b.dataset.smode; if (SRCH.q.mode !== 'basic' && !SRCH.q.terms.length) SRCH.q.terms = [{ text: '', pre: true, plene: true, suf: true }]; if (SRCH.q.mode === 'adv' && !SRCH.q.adv) SRCH.q.adv = SRCH.q.terms.map(t => t.text).join(' ').trim(); renderSearchPage(); });
-  $('.spmore', box).ontoggle = e => { S.srchMore = e.target.open; save(); };
+  // the results' part is made once for the place they are shown in; a change of the form never draws them again
+  const where = srWhere();
+  let fresh = false;
+  if (!$('.spform', box) || box.dataset.where !== where) { box.dataset.where = where; box.innerHTML = `<div class="spform"></div>${srPaneHtml()}`; srPaneWire(); fresh = true; }
+  const form = $('.spform', box);
+  form.innerHTML = spFormHtml();
+  $$('[data-smode]', form).forEach(b => b.onclick = () => { if (b.classList.contains('on')) return; readSearchFormSafe(); SRCH.q.mode = b.dataset.smode; if (SRCH.q.mode !== 'basic' && !SRCH.q.terms.length) SRCH.q.terms = [{ text: '', pre: true, plene: true, suf: true }]; if (SRCH.q.mode === 'adv' && !SRCH.q.adv) SRCH.q.adv = SRCH.q.terms.map(t => t.text).join(' ').trim(); renderSearchPage(); });
   $('#sCats').onclick = () => openCatPicker();
-  $('#sClear').onclick = () => { SRCH.q = null; S.lastSearch = null; save(); SRCH.results = []; SRCH.groups = new Map(); renderSearchPage(); };
+  $('#sClear').onclick = () => { SRCH.run = (SRCH.run || 0) + 1; SRCH.running = false; SRCH.q = null; S.lastSearch = null; save(); SRCH.results = []; SRCH.groups = new Map(); SRCH.live = null; SRCH.only = null; SRCH.total = 0; SRCH.stat = ''; SRCH.prep = null; srProgress(null); renderSearchPage(); srStat(); void srRedraw(); };
   $('#sGo').onclick = () => { if (SRCH.running) { SRCH.stop = true; return; } readSearchForm(); runCorpusSearch(); };
-  $$('input', box).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { readSearchForm(); runCorpusSearch(); } });
-  if ((SRCH.q || {}).mode === 'basic' || !(SRCH.q || {}).mode) sbWire(box); else $$('[data-scope]', box).forEach(b => b.onclick = () => { readSearchForm(); sbScope(SRCH.q, b.dataset.scope); renderSearchPage(); });
-  srPaneWire();
-  if ((SRCH.q || {}).mode === 'adv') advPaneWire(box);
-  ($('#sBasic') || $('#sAdvQ') || $('#sPar'))?.focus();
-  if (SRCH.groups && SRCH.groups.size) { srStat(); drawSearchResults(); }
+  $$('input', form).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { readSearchForm(); runCorpusSearch(); } });
+  // an option changed: the words are searched again as they are now
+  $$('.spopts input', form).forEach(i => i.addEventListener('change', () => { readSearchFormSafe(); sbRerun(); }));
+  if ((SRCH.q || {}).mode === 'basic' || !(SRCH.q || {}).mode) sbWire(form); else sbScopeWire(form);
+  if ((SRCH.q || {}).mode === 'adv') advPaneWire(form);
+  ($('#sBasic') || $('#sAdvQ') || $('#sPar'))?.focus({ preventScroll: true });
+  if (fresh) { srStat(); if ((SRCH.groups && SRCH.groups.size) || SRCH.live) void srRedraw(); }
   if (run) { readSearchForm(); runCorpusSearch(); }
 }
-// the run's button is an icon in the narrow form
-function srchGoIcon(){ const g = $('#sGo'); if (g && g.classList.contains('spgo') && !g.classList.contains('wide')) g.innerHTML = ICON('search'); }
-{
-  const mo = new MutationObserver(() => { const g = $('#sGo'); if (g && !g.classList.contains('wide') && /^(עצור|חפש!)$/.test(g.textContent)) g.innerHTML = ICON(SRCH.running ? 'close' : 'search'); });
-  setTimeout(() => { const b = $('#srchPane'); if (b) mo.observe(b, { childList: true, subtree: true, characterData: true }); }, 0);
-}
+// the run's button: an icon in the narrow form, a word in the wide one; while a search runs it stops it
+function srchGoIcon(){ const g = $('#sGo'); if (!g) return; if (g.classList.contains('wide')) g.textContent = SRCH.running ? 'עצירה' : 'חיפוש'; else g.innerHTML = ICON(SRCH.running ? 'stop' : 'search'); }
 // every way that opened the search page opens the panel (go, 01-core.js); true = this was such a place
 function srchGo(params){
   if (!(params && params.search && !params.p)) return false;

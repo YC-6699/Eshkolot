@@ -180,10 +180,10 @@ test('where to search: the library tree with checkboxes, a box for a book\'s nam
   await expect(page.locator('#sCats')).toContainText('ספר אחד');
   await page.locator('#sGo').click();
   await page.waitForFunction(() => !SRCH.running && SRCH.stat);
-  const books = await page.evaluate(() => [...new Set([...SRCH.groups.values()].flatMap(g => [...g.keys()].map(id => LIB.files[id].title)))]);
+  const books = await page.evaluate(() => srGroups().flatMap(g => g.books.map(b => b.f.title)));
   expect(books).toEqual(['קונטרס הבדיקה']);
   // an older choice of sections that no longer exist searches the whole library
-  const all = await page.evaluate(async () => { SRCH.q.pick = null; SRCH.q.cats = ['אין כזה']; SRCH.stat = ''; await runCorpusSearch(); return [...new Set([...SRCH.groups.values()].flatMap(g => [...g.keys()].map(id => LIB.files[id].title)))].sort(); });
+  const all = await page.evaluate(async () => { SRCH.q.pick = null; SRCH.q.cats = ['אין כזה']; SRCH.stat = ''; await runCorpusSearch(); return srGroups().flatMap(g => g.books.map(b => b.f.title)).sort(); });
   expect(all).toEqual(['בראשית', 'קונטרס הבדיקה']);
 });
 
@@ -254,7 +254,9 @@ test("the engine finds exactly the lines the page's own search found, in every k
   const run = async (q) => {
     await page.evaluate(q => { SRCH.stat = ''; SRCH.q = q; runCorpusSearch(); }, q);
     await page.waitForFunction(() => !SRCH.running && SRCH.stat);
-    return page.evaluate(() => ({ stat: SRCH.stat, hits: [...SRCH.groups.values()].flatMap(g => [...g].flatMap(([id, a]) => a.map(x => [LIB.files[id].title, x.i, x.ref, x.snip, x.score].join('|')))).sort() }));
+    // (a search of words is answered by the index itself, and every result is asked of it; parallels, and books not
+    // in the index yet, are read line by line)
+    return page.evaluate(async () => ({ live: !!SRCH.live, hits: (await srAllHits(20000)).flatMap(b => b.hits.map(x => [b.f.title, x.i, x.ref, x.snip, x.score].join('|'))).sort() }));
   };
   const T = (text, pre = true, plene = true, suf = true) => ({ text, pre, plene, suf });
   const basic = (...w) => ({ mode: 'basic', terms: w.map(x => T(x)), not: '', dist: 5, order: false, notes: false, cats: null });
@@ -271,14 +273,14 @@ test("the engine finds exactly the lines the page's own search found, in every k
   let found = 0;
   for (const q of cases) {
     const fast = await run(q);
-    expect(fast.stat, JSON.stringify(q)).toContain('אינדקס מהיר');
+    expect(fast.live, JSON.stringify(q)).toBe(q.mode !== 'par');
     const slow = { hits: EXP['reader:' + JSON.stringify(q)] };
     expect(fast.hits, JSON.stringify(q)).toEqual(slow.hits);
     // before the index is ready, the engine reads the books itself (corpus_scan): the same lines
     const st = await page.evaluate(() => { const s = FAST.st; FAST.st = Object.assign({}, s, { ready: false }); return s; });
     const scan = await run(q);
     await page.evaluate(s => { FAST.st = s; }, st);
-    expect(scan.stat).toContain('אינדקס מהיר');
+    expect(scan.live).toBe(false);
     expect(scan.hits, JSON.stringify(q)).toEqual(slow.hits);
     found += fast.hits.length;
   }

@@ -13,8 +13,11 @@ use std::sync::OnceLock;
 
 pub const PREFIXES: &[&str] =
     &["ו", "ה", "ב", "כ", "ל", "מ", "ש", "וה", "וב", "וכ", "ול", "ומ", "וש", "שה", "שב", "שכ", "של", "שמ", "מה", "לה", "כה", "בה", "ושה", "ושב", "ושל", "ומה", "וכש", "כש", "לכש", "ולכש", "דה", "ד", "וד", "ודה", "א"];
+/// The endings a word may have (with "סיומות"). They are met in words whose final letters were made plain
+/// (`norm_w`), so they are written so: ימ, not ים (written with final letters, as they once were, an ending with
+/// one — the plural ־ים, ־ם, ־ן, ־ך — never fitted a word).
 pub const SUFFIXES: &[&str] =
-    &["ים", "ות", "ה", "ת", "ו", "י", "ך", "ם", "ן", "נו", "כם", "כן", "הם", "הן", "יה", "יו", "יך", "ינו", "יכם", "יהם", "יהן", "תי", "תם", "תן", "ני", "ית", "יות", "ין", "א", "יא", "ותיו", "ותיה", "ותינו", "ותיהם"];
+    &["ימ", "ות", "ה", "ת", "ו", "י", "כ", "מ", "נ", "נו", "כמ", "כנ", "המ", "הנ", "יה", "יו", "יכ", "ינו", "יכמ", "יהמ", "יהנ", "תי", "תמ", "תנ", "ני", "ית", "יות", "ינ", "א", "יא", "ותיו", "ותיה", "ותינו", "ותיהמ"];
 
 fn len(s: &str) -> usize {
     s.chars().count()
@@ -75,21 +78,62 @@ fn alt_split() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| Regex::new(r"\s*\|\s*|\s+או\s+").unwrap())
 }
-/// the reader's word: Hebrew block letters and marks, Latin letters, digits and quotes
-fn word_char(c: char) -> bool {
-    matches!(c, '\u{0590}'..='\u{05FF}' | 'a'..='z' | 'A'..='Z' | '0'..='9' | '"' | '\'')
+/// the reader's word: Hebrew block letters and marks, Latin letters, digits and quotes. The maqaf is no letter of
+/// a word: the two words it joins (וַיְהִי־אוֹר) are two words, each found by itself (joined, neither was ever found);
+/// nor is the sof pasuq (׃), which ends a sentence
+pub fn word_char(c: char) -> bool {
+    matches!(c, '\u{0590}'..='\u{05BD}' | '\u{05BF}'..='\u{05C2}' | '\u{05C4}'..='\u{05FF}' | 'a'..='z' | 'A'..='Z' | '0'..='9' | '"' | '\'')
+}
+/// The words of a line's plain text, as the search counts them, and the sentence each is in (a sentence ends at
+/// . : ? ! ;). The one place that says what a word is: the index (corpus.rs) keeps exactly these, by these places.
+pub fn words_of(plain: &str) -> (Vec<&str>, Vec<usize>) {
+    let mut words: Vec<&str> = vec![];
+    let mut sent: Vec<usize> = vec![];
+    let mut start: Option<usize> = None;
+    let mut sn = 0;
+    for (i, c) in plain.char_indices() {
+        if word_char(c) {
+            if start.is_none() {
+                start = Some(i);
+            }
+            continue;
+        }
+        if let Some(b) = start.take() {
+            words.push(&plain[b..i]);
+            sent.push(sn);
+        }
+        if matches!(c, '.' | ':' | '?' | '!' | ';' | '\u{05C3}') {
+            sn += 1;
+        }
+    }
+    if let Some(b) = start {
+        words.push(&plain[b..]);
+        sent.push(sn);
+    }
+    (words, sent)
+}
+/// A line's text as the search reads it: without its tags, and without its notes unless they are asked for.
+pub fn plain_of(line: &str, notes: bool) -> String {
+    if notes {
+        strip_tags(line)
+    } else {
+        strip_tags(&without_notes(line))
+    }
+}
+fn esc_into(o: &mut String, c: char) {
+    match c {
+        '&' => o.push_str("&amp;"),
+        '<' => o.push_str("&lt;"),
+        '>' => o.push_str("&gt;"),
+        '"' => o.push_str("&quot;"),
+        '\'' => o.push_str("&#39;"),
+        c => o.push(c),
+    }
 }
 pub fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
-        match c {
-            '&' => o.push_str("&amp;"),
-            '<' => o.push_str("&lt;"),
-            '>' => o.push_str("&gt;"),
-            '"' => o.push_str("&quot;"),
-            '\'' => o.push_str("&#39;"),
-            c => o.push(c),
-        }
+        esc_into(&mut o, c);
     }
     o
 }
@@ -152,8 +196,12 @@ fn edits(a: &[char], b: &[char], max: usize) -> usize {
 }
 
 enum Alt {
-    Word { a: String, core: String },
-    Pattern(Regex),
+    Word {
+        a: String,
+        core: String,
+    },
+    /// the pattern, and the same as the index's dictionary reads it (no anchors)
+    Pattern(Regex, String),
 }
 
 /// One search word with its alternatives, as the reader's makeTermMatcher.
@@ -164,6 +212,8 @@ pub struct Term {
     plene: bool,
     pub suf: bool,
     pub approx: bool,
+    /// the word as it was given (`spec`)
+    src: TermIn,
     memo: RefCell<HashMap<String, bool>>,
 }
 
@@ -174,7 +224,7 @@ impl Term {
             .iter()
             .map(|a| {
                 if is_pattern(a) {
-                    let mut re = String::from("^");
+                    let mut re = String::new();
                     if t.pre {
                         re.push_str(&format!("(?:{})?", PREFIXES.join("|")));
                     }
@@ -194,14 +244,21 @@ impl Term {
                     if t.suf {
                         re.push_str(&format!("(?:{})?", SUFFIXES.join("|")));
                     }
-                    re.push('$');
-                    Alt::Pattern(Regex::new(&re).unwrap_or_else(|_| Regex::new("^$").unwrap()))
+                    Alt::Pattern(Regex::new(&format!("^{re}$")).unwrap_or_else(|_| Regex::new("^$").unwrap()), re)
                 } else {
                     Alt::Word { a: a.clone(), core: if t.plene { plene_w(a) } else { a.clone() } }
                 }
             })
             .collect();
-        Term { alts, m, pre: t.pre, plene: t.plene, suf: t.suf, approx: t.approx, memo: RefCell::new(HashMap::new()) }
+        Term { alts, m, pre: t.pre, plene: t.plene, suf: t.suf, approx: t.approx, src: t.clone(), memo: RefCell::new(HashMap::new()) }
+    }
+    /// The word as it was given: another thread makes its own matcher of it (a matcher keeps what it tested, and
+    /// so serves one thread).
+    pub fn spec(&self) -> TermIn {
+        self.src.clone()
+    }
+    fn sig(&self) -> String {
+        format!("{}|{}{}{}{}", self.alts.join("\u{1}"), self.pre as u8, self.plene as u8, self.suf as u8, self.approx as u8)
     }
     pub fn has_wildcard(&self) -> bool {
         self.alts.iter().any(|a| is_pattern(a))
@@ -212,7 +269,7 @@ impl Term {
     }
     fn test_alt(&self, alt: &Alt, w: &str) -> bool {
         match alt {
-            Alt::Pattern(re) => re.is_match(w),
+            Alt::Pattern(re, _) => re.is_match(w),
             Alt::Word { a, core } => {
                 let wl = len(w);
                 // the word, and what is left of it without each prefix (marked)
@@ -259,6 +316,48 @@ impl Term {
                 false
             }
         }
+    }
+    /// Patterns (regular expressions over a whole word) that together take every word this term takes, and
+    /// maybe others: each word they find in a dictionary is still tested (`test`). None when no pattern says it
+    /// (a word sought approximately): then every word of the dictionary is tested.
+    pub fn dict_patterns(&self) -> Option<Vec<String>> {
+        if self.approx && self.m.iter().any(|m| matches!(m, Alt::Word { .. })) {
+            return None;
+        }
+        let pre = if self.pre { format!("(?:{})?", PREFIXES.join("|")) } else { String::new() };
+        let suf = if self.suf { format!("(?:{})?", SUFFIXES.join("|")) } else { String::new() };
+        Some(
+            self.m
+                .iter()
+                .map(|m| match m {
+                    Alt::Pattern(_, body) => body.clone(),
+                    Alt::Word { a, core } => {
+                        // full or defective spelling: ו and י may stand between the letters
+                        let mut x = String::new();
+                        if self.plene {
+                            for (i, c) in core.chars().enumerate() {
+                                if i > 0 {
+                                    x.push_str("[וי]*");
+                                }
+                                x.push_str(&regex::escape(&c.to_string()));
+                            }
+                        } else {
+                            x = regex::escape(a);
+                        }
+                        // with endings, a word that ends with ה or ת is also found without it
+                        if self.suf && (a.ends_with('ה') || a.ends_with('ת')) && len(a) > 1 {
+                            let cut: String = a.chars().take(len(a) - 1).collect();
+                            x = format!("(?:{x}|{})", regex::escape(&cut));
+                        }
+                        format!("{pre}{x}{suf}")
+                    }
+                })
+                .collect(),
+        )
+    }
+    /// Is this (normalised) word the word as it was typed (one of the alternatives, letter for letter)?
+    pub fn typed(&self, w: &str) -> bool {
+        self.alts.iter().any(|a| a == w)
     }
     /// Approximately the word: a letter otherwise in a word of 3 to 6 letters, two in a longer one (never a
     /// word shorter than the one sought by more than that, and a word of one or two letters only as it is).
@@ -380,14 +479,14 @@ fn anywhere(pos: &[Vec<usize>]) -> Option<Vec<usize>> {
     Some(picked)
 }
 
-/// One place for each word, all in one sentence (`sent`: each word's sentence), the first such sentence.
-fn in_one_sentence(pos: &[Vec<usize>], sent: &[usize]) -> Option<Vec<usize>> {
-    let mut ids: Vec<usize> = pos.first()?.iter().map(|&p| sent[p]).collect();
+/// One place for each word, all in one sentence (`sent`: the sentence of the word at a place), the first such sentence.
+fn in_one_sentence(pos: &[Vec<usize>], sent: &dyn Fn(usize) -> usize) -> Option<Vec<usize>> {
+    let mut ids: Vec<usize> = pos.first()?.iter().map(|&p| sent(p)).collect();
     ids.dedup();
     'next: for s in ids {
         let mut picked: Vec<usize> = vec![];
         for ps in pos {
-            match ps.iter().find(|&&p| sent[p] == s && !picked.contains(&p)) {
+            match ps.iter().find(|&&p| sent(p) == s && !picked.contains(&p)) {
                 Some(&p) => picked.push(p),
                 None => continue 'next,
             }
@@ -433,6 +532,10 @@ pub struct QueryIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<Vec<Gap>>"))]
     pub gaps: Vec<Gap>,
+    /// The headings are searched too (a heading is found as a line is).
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub heads: bool,
     /// 'sent' = all the words in one sentence, 'line' = anywhere in the line, in any order; '' = by the gaps.
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<String>"))]
@@ -684,34 +787,11 @@ impl Search {
     }
     /// The reader's test of one line of a book (the line as it is written, with its tags).
     pub fn test_line(&self, line: &str) -> Option<Hit> {
-        let plain = if self.q.notes { strip_tags(line) } else { strip_tags(&without_notes(line)) };
+        let plain = plain_of(line, self.q.notes);
         if plain.trim().is_empty() {
             return None;
         }
-        // the words, and the sentence each is in (a sentence ends at . : ? ! ;)
-        let mut words: Vec<&str> = vec![];
-        let mut sent: Vec<usize> = vec![];
-        let mut start: Option<usize> = None;
-        let mut sn = 0;
-        for (i, c) in plain.char_indices() {
-            if word_char(c) {
-                if start.is_none() {
-                    start = Some(i);
-                }
-                continue;
-            }
-            if let Some(b) = start.take() {
-                words.push(&plain[b..i]);
-                sent.push(sn);
-            }
-            if matches!(c, '.' | ':' | '?' | '!' | ';') {
-                sn += 1;
-            }
-        }
-        if let Some(b) = start {
-            words.push(&plain[b..]);
-            sent.push(sn);
-        }
+        let (words, sent) = words_of(&plain);
         let nw: Vec<String> = words.iter().map(|w| self.nw_of(w)).collect();
         let (hit, score, rel): (Vec<usize>, usize, u32) = if let Some(p) = &self.par {
             let (hit, score) = p.test(&nw)?;
@@ -724,33 +804,87 @@ impl Search {
             if !self.not.is_empty() && nw.iter().any(|w| self.not.iter().any(|t| t.test(w))) {
                 return None;
             }
-            let hit = match self.q.range.as_str() {
-                "sent" => in_one_sentence(&pos, &sent)?,
-                "line" => anywhere(&pos)?,
-                _ if !self.q.gaps.is_empty() => chain(&pos, &self.q.gaps)?,
-                _ => proximity(&pos, self.q.dist, self.q.order)?,
-            };
-            let rel = self.relevance(&hit, &nw);
+            let mut hit = self.place(&pos, &|p| sent[p])?;
+            // one word: the place it stands as it was typed, when it does (the line is ranked by it)
+            if self.terms.len() == 1 {
+                if let Some(&k) = pos[0].iter().find(|&&k| self.terms[0].typed(&nw[k])) {
+                    hit[0] = k;
+                }
+            }
+            let exact = hit.iter().zip(&self.terms).filter(|&(&k, t)| t.typed(&nw[k])).count();
+            let rel = Search::relevance(&hit, exact);
             (hit, 0, rel)
         };
         let lo = hit.iter().min().unwrap().saturating_sub(12);
         let hi = (hit.iter().max().unwrap() + 13).min(words.len());
         let hs: HashSet<usize> = hit.iter().copied().collect();
+        // the words around as they are written, with what stands between them (punctuation, brackets)
+        let at = |k: usize| words[k].as_ptr() as usize - plain.as_ptr() as usize;
+        let space = |c: char| c.is_whitespace();
+        let start = if lo == 0 { 0 } else { plain[..at(lo)].rfind(space).map(|p| p + 1).unwrap_or(0) };
+        let last = at(hi - 1) + words[hi - 1].len();
+        let end = if hi == words.len() { plain.len() } else { plain[last..].find(space).map(|p| last + p).unwrap_or(plain.len()) };
         let mut snip = String::new();
         if lo > 0 {
             snip.push_str("… ");
         }
-        snip.push_str(&(lo..hi).map(|k| if hs.contains(&k) { format!("<mark>{}</mark>", esc(words[k])) } else { esc(words[k]) }).collect::<Vec<_>>().join(" "));
+        // (where a tag stood there may be several spaces: one is written)
+        let between = |snip: &mut String, t: &str| {
+            let mut was = snip.is_empty() || snip.ends_with(' ');
+            for c in t.chars() {
+                if c.is_whitespace() {
+                    if !was {
+                        snip.push(' ');
+                    }
+                    was = true;
+                } else {
+                    esc_into(snip, c);
+                    was = false;
+                }
+            }
+        };
+        let mut cur = start;
+        for k in lo..hi {
+            between(&mut snip, &plain[cur..at(k)]);
+            if hs.contains(&k) {
+                snip.push_str("<mark>");
+                snip.push_str(&esc(words[k]));
+                snip.push_str("</mark>");
+            } else {
+                snip.push_str(&esc(words[k]));
+            }
+            cur = at(k) + words[k].len();
+        }
+        between(&mut snip, &plain[cur..end]);
+        let kept = snip.trim_end().len();
+        snip.truncate(kept);
+        // a character the book itself writes as an entity (&amp; &quot;) stays one, not escaped a second time
+        if snip.contains("&amp;") {
+            static E: OnceLock<Regex> = OnceLock::new();
+            let e = E.get_or_init(|| Regex::new(r"&amp;(amp|quot|lt|gt|nbsp|apos|#[0-9]{1,6}|#x[0-9a-fA-F]{1,5});").unwrap());
+            if e.is_match(&snip) {
+                snip = e.replace_all(&snip, "&$1;").into_owned();
+            }
+        }
         if hi < words.len() {
             snip.push_str(" …");
         }
         Some(Hit { snip, score, words: hit.iter().map(|&k| words[k].to_string()).collect(), rel })
     }
-    /// The words found at `hit` (one place a word of the search): 0–10 for the words found as they were typed,
-    /// 10 more when they stand side by side (5 when one or two words apart), 2 more in the order typed.
-    fn relevance(&self, hit: &[usize], nw: &[String]) -> u32 {
+    /// The places of the search's words in a line, one a word, by the search's rule (their distance and order, the
+    /// gaps between them, one sentence, or anywhere in the line): `pos` = the places each word of the search stands
+    /// at, `sent` = the sentence of the word at a place. The index's own search (ixfind.rs) decides by this too.
+    pub fn place(&self, pos: &[Vec<usize>], sent: &dyn Fn(usize) -> usize) -> Option<Vec<usize>> {
+        self.placer().place(pos, sent)
+    }
+    /// The search's rule alone (several threads may decide by it at once; the search itself keeps what it tested).
+    pub fn placer(&self) -> Placer<'_> {
+        Placer { q: &self.q }
+    }
+    /// How well the words found at `hit` answer the search: 0–10 for the words found as they were typed (`exact`
+    /// of them), 10 more when they stand side by side (5 when one or two words apart), 2 more in the order typed.
+    pub fn relevance(hit: &[usize], exact: usize) -> u32 {
         let n = hit.len().max(1) as u32;
-        let exact = hit.iter().zip(&self.terms).filter(|&(&k, t)| t.alts.iter().any(|a| *a == nw[k])).count() as u32;
         let (lo, hi) = (*hit.iter().min().unwrap_or(&0), *hit.iter().max().unwrap_or(&0));
         let span = hi - lo + 1 - hit.len().min(hi - lo + 1);
         let near = if span == 0 {
@@ -761,7 +895,34 @@ impl Search {
             0
         };
         let order = if hit.len() > 1 && hit.windows(2).all(|p| p[0] < p[1]) { 2 } else { 0 };
-        exact * 10 / n + near + order
+        exact as u32 * 10 / n + near + order
+    }
+    /// The words that must not be in the line.
+    pub fn nots(&self) -> &[Term] {
+        &self.not
+    }
+    /// A word of the search with its additions, as one text (what the index keeps the word's forms by).
+    pub fn term_sig(&self, i: usize) -> String {
+        self.terms[i].sig()
+    }
+    pub fn not_sig(&self, i: usize) -> String {
+        self.not[i].sig()
+    }
+}
+
+/// The rule by which a search's words must stand in a line (`Search::place`).
+#[derive(Clone, Copy)]
+pub struct Placer<'a> {
+    q: &'a QueryIn,
+}
+impl Placer<'_> {
+    pub fn place(&self, pos: &[Vec<usize>], sent: &dyn Fn(usize) -> usize) -> Option<Vec<usize>> {
+        match self.q.range.as_str() {
+            "sent" => in_one_sentence(pos, sent),
+            "line" => anywhere(pos),
+            _ if !self.q.gaps.is_empty() => chain(pos, &self.q.gaps),
+            _ => proximity(pos, self.q.dist, self.q.order),
+        }
     }
 }
 
@@ -816,11 +977,25 @@ mod tests {
     }
 
     #[test]
+    fn endings_with_final_letters() {
+        let s = Search::new(serde_json::from_value(json!({ "mode": "basic", "terms": [{ "text": "ספר", "pre": false, "plene": false, "suf": true }] })).unwrap()).unwrap();
+        for line in ["ספרים רבים", "כתב ספרם", "זה ספרך", "מן ספריהם", "ספרן של צדיקים"] {
+            assert!(s.test_line(line).is_some(), "{line}");
+        }
+        assert!(s.test_line("מספר הימים").is_none());
+        // the words between are shown as they are written
+        let h = s.test_line("אמר (לו): \"כתוב בספר\", וכתב ספרים.").unwrap();
+        assert_eq!(h.snip, "אמר (לו): &quot;כתוב בספר&quot;, וכתב <mark>ספרים</mark>.");
+    }
+
+    #[test]
     fn a_line_with_a_snippet() {
         let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![TermIn { text: "ארץ".into(), pre: true, plene: true, suf: true, approx: false }], dist: 5, ..Default::default() }).unwrap();
         let h = s.test_line("בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ<i class=\"footnote\">ארץ</i>").unwrap();
         assert_eq!(h.snip, "בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת <mark>הָאָרֶץ</mark>");
         assert!(s.test_line("<i class=\"footnote\">ארץ</i>").is_none());
+        // what the book writes as an entity is not escaped again
+        assert_eq!(s.test_line("שמים &amp; ארץ &quot;טובה&quot;").unwrap().snip, "שמים &amp; <mark>ארץ</mark> &quot;טובה&quot;");
         let p = Search::new(QueryIn { mode: "par".into(), par: "בראשית ברא אלהים את השמים".into(), ..Default::default() }).unwrap();
         // the score is the number of the line's words in the parallel
         assert_eq!(p.test_line("ובו ציטוט: בראשית ברא אלהים את").unwrap().score, 4);

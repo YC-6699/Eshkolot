@@ -340,10 +340,24 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 #srchPane{display:flex;flex-direction:column;min-height:0;flex:1}
 #srchPane[hidden]{display:none}
 #spHead[hidden]{display:none}
-#spBooks{flex:1;min-height:0;overflow:auto;padding:4px 12px 12px;scrollbar-width:thin}
+/* the search panel: the form stays at the top, every row of it at a height of its own, and only the results scroll */
+#spBooks{flex:1;min-height:0;display:flex;flex-direction:column;overflow:clip;padding:4px 0 0}
+#srchPane{container-type:inline-size}
 #spBooks[hidden]{display:none}
-.spform{display:flex;flex-direction:column;gap:8px;padding-top:4px}
-.spmodes{display:flex;gap:2px;background:var(--sel);border-radius:8px;padding:2px;align-self:flex-start}
+.spform{flex:none;display:flex;flex-direction:column;gap:6px;padding:4px 12px 8px}
+.sptop{display:flex;align-items:center;gap:6px;height:26px;flex:none}
+.sptop .grow{flex:1}
+.spbody{height:118px;flex:none;display:flex;flex-direction:column;gap:6px;min-height:0}
+.spbody .spq{height:36px;flex:none;box-sizing:border-box}
+.spbody.par #sPar{flex:1;min-height:0;height:auto;resize:none}
+.spparl{height:28px;flex:none;flex-wrap:nowrap}
+.spgo.wide{min-width:74px}
+.spbody.adv .advpn{flex:1;min-height:0;overflow:hidden;font:12px/1.5 var(--ui);color:var(--muted)}
+.spopts{display:flex;align-items:center;gap:10px;height:22px;flex:none;flex-wrap:nowrap;overflow:clip;white-space:nowrap;font:12px var(--ui);color:var(--ink)}
+.spopts .off,.spchk.off{opacity:.45;cursor:default}
+.spdist{display:inline-flex;align-items:center;gap:5px}
+.spdist input{width:42px;padding:1px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:12px var(--ui)}
+.spmodes{display:flex;gap:2px;background:var(--sel);border-radius:8px;padding:2px;flex:none}
 .spmodes button{border:0;background:none;padding:3px 12px;border-radius:6px;font:12.5px var(--ui);color:var(--muted);cursor:pointer}
 .spmodes button.on{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .spq{display:flex;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
@@ -363,7 +377,7 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .spflags{display:flex;gap:10px;font:11.5px var(--ui);color:var(--muted)}
 .spflags label{display:inline-flex;gap:3px;align-items:center;cursor:pointer}
 .spnot{flex:1;min-width:80px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
-#sPar{width:100%;box-sizing:border-box;height:90px;resize:vertical;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:7px 9px;font:13.5px/1.55 var(--ui)}
+#sPar{width:100%;box-sizing:border-box;height:90px;resize:none;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:7px 9px;font:13.5px/1.55 var(--ui)}
 .spsmall{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:3px 9px;font:12px var(--ui);color:var(--ink);cursor:pointer}
 .spsmall:hover{background:var(--sel)}
 .spsmall svg{width:14px;height:14px;opacity:.7}
@@ -372,16 +386,21 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .spmore summary::before{content:'‹';display:inline-block;margin-inline-end:6px;transition:transform .15s}
 .spmore[open] summary::before{transform:rotate(-90deg)}
 .spmore[open]{display:flex;flex-direction:column;gap:8px;padding-bottom:4px}
-.sphead2{display:flex;align-items:center;gap:6px;margin:10px 0 2px;border-top:1px solid var(--line);padding-top:8px}
+.sphead2{position:relative;flex:none;margin:0;padding:6px 12px}
 #srchPane .sstat{flex:1;text-align:start;margin:0;font:12px var(--ui);color:var(--muted)}
 #srchPane .sstat .pbtn{font-size:11.5px;padding:1px 7px;margin:2px 0}
-#srchPane .sres{display:block}
-#srchPane .sside{width:auto;position:static;max-height:none;overflow:visible}
-#srchPane .sgrp>summary{font:600 12.5px var(--ui);border-bottom:0;margin:10px 0 2px;color:var(--accent)}
-#srchPane .sbook{margin:2px 0 8px}
-#srchPane .sbt{font:600 13px var(--ui);color:var(--ink);margin:6px 0 2px}
+#srchPane .srside{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;border-top:1px solid var(--line)}
+#srchPane #sPrep{flex:none;padding:0 12px}
+#srchPane .sres{flex:1;min-height:0;display:flex;flex-direction:column;align-items:stretch;position:relative;gap:0}
+#srchPane .smain{min-width:0}
+#srchPane .smain{flex:1;min-height:0;overflow:auto;padding:0 12px 14px;scrollbar-width:thin;overflow-anchor:none}
+#srchPane .spv{display:none}
+/* the books found: a list that opens over the results, pushing nothing */
+#srchPane .sside{display:none;position:absolute;top:0;inset-inline:8px;width:auto;max-height:min(70%,460px);overflow:auto;z-index:6;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px;scrollbar-width:thin}
+#srchPane .sside.open{display:block}
+#srchPane .sbt{font:600 13px/22px var(--ui);color:var(--ink)}
 #srchPane .sbt small{color:var(--muted);font-weight:400}
-#srchPane .sr{padding:5px 6px;border:0;border-radius:6px;font-size:14px;line-height:1.55}
+#srchPane .sr{padding:5px 6px;border:0;border-radius:6px;font-size:15px}
 #srchPane .sr:hover{background:var(--sel)}
 #srchPane .srn{display:none}
 #srchPane .srref{font-size:12px}
@@ -396,31 +415,40 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .sbstar.on{color:var(--brand2)}
 .sbstar.on svg{fill:currentColor}
 .sbq .spgo{border-radius:0 7px 7px 0}
-.sbrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.sbtags{display:flex;flex-wrap:wrap;gap:4px;flex:1;min-width:0}
-.sbtag{border:1px solid var(--brand);background:var(--brandSoft);color:var(--ink);border-radius:12px;padding:1px 10px;font:13px var(--ui);cursor:pointer;line-height:1.6}
-.sbtag.plain{background:var(--bg);border-color:var(--line);color:var(--muted)}
+.sbrow{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;height:26px;flex:none}
+.sbrow .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sbtags{display:flex;flex-wrap:nowrap;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.sbtag{flex:none;white-space:nowrap;border:1px solid var(--brand);background:var(--brandSoft);color:var(--ink);border-radius:12px;padding:1px 10px;font:13px var(--ui);cursor:pointer;line-height:1.6}
+.sbtag.exact{background:var(--bg);border-color:var(--line);color:var(--muted)}
 .sbtag:hover{border-color:var(--brand)}
-.sbsw{display:inline-flex;align-items:center;gap:5px;font:12px var(--ui);color:var(--muted);cursor:pointer;white-space:nowrap}
+.sbsw{flex:none;display:inline-flex;align-items:center;gap:5px;font:12px var(--ui);color:var(--muted);cursor:pointer;white-space:nowrap}
 .sbsw input{appearance:none;-webkit-appearance:none;width:30px;height:17px;border-radius:9px;background:var(--line);position:relative;margin:0;cursor:pointer;transition:background .15s}
 .sbsw input::after{content:'';position:absolute;top:2px;right:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:right .15s}
 .sbsw input:checked{background:var(--brand)}
 .sbsw input:checked::after{right:15px}
-.srbar{height:3px;background:color-mix(in srgb,var(--brand) 15%,transparent);border-radius:2px;overflow:hidden;margin:2px 0 4px;position:relative}
-.srbar[hidden]{display:none}
+/* the bar of a search under way lies over the line under the results' head: it takes no room, and a search that is
+   answered at once never shows it */
+.srbar{position:absolute;inset-inline:12px;bottom:0;height:2px;background:color-mix(in srgb,var(--brand) 15%,transparent);border-radius:2px;overflow:hidden;margin:0;opacity:0;pointer-events:none;transition:opacity .15s}
+.srbar.on{opacity:1;transition-delay:.3s}
 .srbar i{display:block;height:100%;width:3%;background:var(--brand);border-radius:2px;transition:width .3s}
 .srbar::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--brand2) 45%,transparent),transparent);animation:srbarRun 1.4s linear infinite}
 @keyframes srbarRun{from{transform:translateX(100%)}to{transform:translateX(-100%)}}
 @media (prefers-reduced-motion:reduce){.srbar::after{animation:none}}
-.sbadd{display:flex;flex-wrap:wrap;gap:4px 12px;font:12px var(--ui);color:var(--muted);padding:2px 0 2px}
-.sbadd[hidden]{display:none}
+.sbadd{display:flex;flex-wrap:nowrap;align-items:center;gap:12px;height:20px;flex:none;overflow:clip;white-space:nowrap;font:12px var(--ui);color:var(--muted);transition:opacity .15s}
+.sbadd.off{opacity:.4}
+.sbadd.off .spchk{cursor:default}
 .sbadd .spchk{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
-.sbex{font:12px var(--ui);color:var(--muted);line-height:1.5;min-height:1.5em}
-.sbex:empty{display:none}
+.sbex{font:12px/18px var(--ui);color:var(--muted);height:18px;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sbex a{color:var(--brand);cursor:pointer}
 .sbexh{color:var(--muted)}
 .sbexw{color:var(--ink)}
 .sbexsep{margin:0 6px;color:var(--muted)}
-.sbscope{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:2px 10px;font:12px var(--ui);color:var(--ink);cursor:pointer}
+.sppick{flex-wrap:nowrap;height:26px;flex:none;gap:5px}
+.sppick #sCats{flex:1;min-width:0;height:24px}
+.sppick #sCats span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start}
+.sppick #sCats svg{flex:none}
+.sbscope{flex:none;white-space:nowrap;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:2px 10px;font:12px var(--ui);color:var(--ink);cursor:pointer}
+.sbscope:disabled{opacity:.45;cursor:default;background:var(--bg)}
 .sbscope:hover{background:var(--sel)}
 .sbscope.on{background:var(--brand);border-color:var(--brand);color:var(--priInk,#fff)}
 .sbpop{position:absolute;top:calc(100% + 4px);inset-inline:0;z-index:30;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:4px;max-height:320px;overflow:auto}
@@ -438,20 +466,29 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .sbsugit small{color:var(--muted)}
 
 /* ---- the results (93-search-results.ts): in the side panel or in their tab ---- */
-.srwhere{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font:12.5px var(--ui);color:var(--muted)}
+.srwhere{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0;border-top:1px solid var(--line);padding:10px 12px;font:12.5px var(--ui);color:var(--muted)}
 .srwhere svg{width:15px;height:15px}
 .srwhere a{color:var(--brand);cursor:pointer}
-#sResBox .sstat{display:flex;flex-direction:column;gap:5px;align-items:stretch}
-.srn1{font:12px var(--ui);color:var(--muted)}
-.srtools{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.srsort{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--line);border-radius:6px;padding:0 4px;background:var(--bg)}
+#sResBox .sstat{display:flex;flex-direction:column;gap:4px;align-items:stretch}
+.srl1{display:flex;align-items:center;gap:4px;height:24px;flex:none}
+.srn1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--ui);color:var(--muted)}
+.srtools{display:flex;flex-wrap:nowrap;gap:4px;align-items:center;height:26px;flex:none;overflow:clip}
+.srico{flex:none;border:0;background:none;color:var(--muted);width:26px;height:24px;display:grid;place-items:center;border-radius:6px;cursor:pointer;padding:0}
+.srico svg{width:15px;height:15px}
+.srico:hover:not(:disabled){background:var(--sel);color:var(--ink)}
+.srico.on{background:var(--brandSoft);color:var(--brand)}
+.srico:disabled,.srtools .spsmall:disabled{opacity:.4;cursor:default}
+.srtools .spsmall{flex:none;white-space:nowrap;height:24px}
+/* (the count of the books changes with every search: the button keeps one width, so its neighbours stay) */
+#srBooksB{width:116px;box-sizing:border-box;overflow:hidden}
+.srtools .spsmall.on{background:var(--brandSoft);border-color:var(--brand)}
+.srexp{inset-inline:auto 8px;top:30px;width:190px}
+.srsh input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:3px 8px;font:12.5px var(--ui);outline:none}
+.srsh{display:flex;align-items:center;gap:6px}
+.srsh .spsmall{flex:none}
+.srsort{flex:none;display:inline-flex;align-items:center;gap:3px;height:22px;border:1px solid var(--line);border-radius:6px;padding:0 6px;background:var(--bg);font:12px var(--ui);color:var(--muted)}
 .srsort svg{width:13px;height:13px;color:var(--muted)}
 .srsort select{border:0;background:none;font:12px var(--ui);color:var(--ink);padding:2px 0;outline:none}
-.srbooks>summary{cursor:pointer;font:12.5px var(--ui);color:var(--muted);padding:4px 0;list-style:none}
-.srbooks>summary::-webkit-details-marker{display:none}
-.srbooks>summary::before{content:'‹';display:inline-block;margin-inline-end:6px;transition:transform .15s}
-.srbooks[open]>summary::before{transform:rotate(-90deg)}
-.srbooks[open]{max-height:40vh;overflow:auto;border-bottom:1px solid var(--line);margin-bottom:4px;scrollbar-width:thin}
 .srcat{margin:2px 0 6px}
 .srcn,.srbk,.sside a.srcn,.sside a.srbk{display:flex;align-items:baseline;gap:6px;padding:2px 6px;border-radius:5px;cursor:pointer;font:12.5px var(--ui);color:var(--ink)}
 .srcn,.sside a.srcn{font-weight:600;color:var(--brand)}
@@ -468,7 +505,23 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .srpv:hover{background:var(--line);color:var(--ink)}
 .srpv svg{width:14px;height:14px;transition:transform .15s}
 .sr.open .srpv svg{transform:rotate(180deg)}
-.srctx{margin:6px 0 2px;padding:6px 8px;border-inline-start:3px solid var(--brand2);background:var(--bg);border-radius:4px;cursor:default}
+/* a result is a row of one height, whatever its words: the book's blocks are laid out before their lines come
+   (93-search-rows.ts), and nothing moves when they do */
+#sResBox .sbook{margin:0;padding:0 0 var(--pad);display:flow-root}
+#sResBox .sbt{height:var(--bt);box-sizing:border-box;margin:0;padding:calc(var(--bt) - 24px) 0 2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#sResBox .sr{height:var(--srh);box-sizing:border-box;overflow:hidden}
+#sResBox .srh{height:18px;overflow:hidden;white-space:nowrap}
+#sResBox .srs{margin-top:2px;line-height:22px;height:44px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#sResBox .smore{display:block;height:var(--mh);line-height:var(--mh);overflow:hidden;white-space:nowrap}
+#sResBox .sbook.wait{min-height:calc(var(--bt) + var(--n) * var(--srh) + var(--m) * var(--mh))}
+#sResBox .srpart{contain:layout style}
+.sbook.wait .sbt{opacity:.75}
+/* a category's name stays at the top of the results while its books are scrolled */
+#sResBox .sgh{position:sticky;top:0;z-index:2;height:24px;line-height:24px;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:var(--paper);font:600 12.5px/24px var(--ui);color:var(--brand)}
+#sResBox .sgh small{color:var(--muted);font-weight:400}
+.srwide .sgh{background:var(--bg)!important;border-bottom:1px solid var(--line)}
+/* the lines around a result: a card over the results under it, pushing nothing */
+.srctx{position:absolute;inset-inline:8px;z-index:7;max-height:55%;overflow:auto;padding:8px 10px;border:1px solid var(--line);border-inline-start:3px solid var(--brand2);background:var(--bg);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);cursor:default;scrollbar-width:thin}
 .pvhead{font:12px var(--ui);color:var(--muted);margin-bottom:4px}
 .pvtext p{margin:0 0 6px;font-family:var(--font);line-height:1.6}
 .pvtext p:not(.hit){color:var(--muted)}
@@ -482,14 +535,18 @@ body.srtabon #view{height:100%;padding:0;max-width:none}
 .srwide{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 16px 0;font-family:var(--ui)}
 .srwide .sphead2{margin:0 0 6px}
 .srwide .sstat{flex-direction:row!important;align-items:center!important;justify-content:space-between}
+.srwide .srl1{flex:1;min-width:0}
 .srwide .sres{flex:1;min-height:0;display:grid!important;grid-template-columns:minmax(180px,240px) minmax(0,1fr) minmax(260px,38%);grid-template-rows:minmax(0,1fr);align-items:stretch;gap:14px}
 .srwide .sside,.srwide .smain,.srwide .spv{overflow:auto;min-height:0;scrollbar-width:thin;padding-bottom:20px;position:static;max-height:none;width:auto}
 .srwide .sside{border-inline-end:1px solid var(--line);padding-inline-end:8px}
 .srsh{font:600 12.5px var(--ui);color:var(--muted);margin:2px 0 6px}
-.srwide .sgrp>summary{font:600 13px var(--ui);color:var(--brand);border-bottom:1px solid var(--line);margin:8px 0 4px;cursor:pointer}
-.srwide .sbt{font:600 13.5px var(--ui);color:var(--ink);margin:10px 0 2px}
+.srsh>span{flex:1}
+.srbkmore{padding:2px 16px;font-size:11.5px}
+.srwide .sbt{font:600 13.5px/22px var(--ui);color:var(--ink)}
 .srwide .sbt small{color:var(--muted);font-weight:400}
-.srwide .sr{border:0;border-radius:6px;padding:5px 8px;font-family:var(--font);font-size:15px;line-height:1.6;outline:none}
+.srwide .sr{border:0;border-radius:6px;padding:5px 8px;font-family:var(--font);font-size:15px;outline:none}
+.srwide .srs{line-height:24px!important;height:48px!important}
+.srwide .smain{overflow-anchor:none}
 .srwide .sr:hover{background:var(--sel)}
 .srwide .sr.sel{background:var(--brandSoft);box-shadow:inset 3px 0 0 var(--brand)}
 .srwide .srref{font:12.5px var(--ui);color:var(--brand)}
@@ -1188,3 +1245,11 @@ mark.fbm.cur{background:var(--brand2);color:#fff;box-shadow:0 0 0 2px color-mix(
 #wcBox .wcbk>.rt{font-family:var(--ui);font-size:12px;color:var(--accent2);font-weight:bold;padding:8px 2px 2px}
 #wcBox .wcn{font-weight:normal;opacity:.7}
 #wcBox .wcres mark{background:var(--brandSoft);color:inherit;border-radius:3px;padding:0 1px}
+/* a narrow search panel: the same rows, each still at one height of its own (two lines where one cannot hold it) */
+@container (max-width:300px){
+  .spopts{height:46px;flex-wrap:wrap;gap:2px 10px;align-content:space-between}
+  .sbsw>span:first-child{display:none}
+  .sbadd{gap:6px;font-size:11.5px}
+  .srtools{height:54px;flex-wrap:wrap;align-content:space-between}
+  .sppick .sbscope{padding-inline:7px}
+}

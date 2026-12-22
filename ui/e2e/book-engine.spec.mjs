@@ -144,14 +144,15 @@ test('Word, ODT, JSON and texts without headings are searched through the fast i
   const run = async (q) => {
     await page.evaluate(q => { SRCH.stat = ''; SRCH.q = q; runCorpusSearch(); }, q);
     await page.waitForFunction(() => !SRCH.running && SRCH.stat);
-    return page.evaluate(() => ({ stat: SRCH.stat, hits: [...SRCH.groups.values()].flatMap(g => [...g].flatMap(([id, a]) => a.map(x => [LIB.files[id].name, x.i, x.ref, x.snip, x.score].join('|')))).sort() }));
+    // (the index answers by itself: every result is asked of it)
+    return page.evaluate(async () => ({ live: !!SRCH.live && !SRCH.groups.size, hits: (await srAllHits(20000)).flatMap(b => b.hits.map(x => [b.f.name, x.i, x.ref, x.snip, x.score].join('|'))).sort() }));
   };
   const T = (text) => ({ text, pre: true, plene: true, suf: true });
   const basic = (...w) => ({ mode: 'basic', terms: w.map(x => T(x)), not: '', dist: 5, order: false, notes: false, cats: null });
   const seen = new Set();
   for (const q of [basic('מאימתי'), basic('קורין', 'שמע'), basic('מודגש'), basic('ראשונה'), basic('עמוק'), basic('מילה'), basic('הכהנים')]) {
     const fast = await run(q);
-    expect(fast.stat, JSON.stringify(q)).toContain('אינדקס מהיר');
+    expect(fast.live, JSON.stringify(q)).toBe(true);
     expect(fast.hits, JSON.stringify(q)).toEqual(EXP['search:' + JSON.stringify(q)]);
     for (const h of fast.hits) seen.add(h.split('|')[0]);
   }
