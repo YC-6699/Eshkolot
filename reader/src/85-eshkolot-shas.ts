@@ -50,13 +50,9 @@ function eshShasVerseClick(e: MouseEvent): void {
 document.addEventListener('click', eshShasVerseClick);
 
 SET_MORE.push(secs => {
-  const text = secs.find(s => s.id === 'text');
-  if (!text || !Array.isArray(text.groups)) return;
-  // beside the other settings of the text (the owner's wish: one place, few words)
-  const g = text.groups.find(x => x.name === 'נוסח');
-  if (!g) return;
-  g.rows.push(
-    Object.assign(sw('shasKt', 'חלוקה לפסקאות בתלמוד בבלי', ''), { on: () => S.shasKt !== false, kw: 'קיטוע פסקאות גמרא בבלי' }),
-    Object.assign(sw('shasAbOrig', 'ראשי תיבות כבמקור בתלמוד בבלי', ''), { on: () => S.shasAbOrig === true, kw: 'ראשי תיבות קיצורים גמרא בבלי' }),
+  // the Bavli's own part of תצוגת הספרים (the owner's wish: one place, few words)
+  setAt(secs, 'text/bavli').unshift(
+    Object.assign(sw('shasKt', 'חלוקה לפסקאות', ''), { on: () => S.shasKt !== false, kw: 'קיטוע פסקאות גמרא בבלי' }),
+    Object.assign(sw('shasAbOrig', 'ראשי תיבות כבמקור', ''), { on: () => S.shasAbOrig === true, kw: 'ראשי תיבות קיצורים גמרא בבלי' }),
   );
 });

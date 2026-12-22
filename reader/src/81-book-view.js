@@ -26,12 +26,12 @@ function bookFsApply(){
     @returns {Reader.Row[]} */
 function bookFsRows(){
   const n = () => Object.keys(S.bookFs || {}).length;
-  return [Object.assign(sw('bookZoom', 'גודל כתב נפרד לכל ספר', 'הגדלה והקטנה בתוך ספר (המקשים + ו־−) נשמרות לאותו ספר בלבד, והגודל הכללי לא משתנה'), { kw: 'גודל גופן לפי ספר התאמות', sub: () => [
-    act('איפוס הגדלים שנשמרו לספרים', n() ? `נשמר גודל משלו ל־${n()} ספרים` : 'עדיין לא נשמר גודל לאף ספר', 'איפוס', async () => {
+  return [Object.assign(sw('bookZoom', 'גודל כתב נפרד לכל ספר', 'הגדלה והקטנה בתוך ספר (+ ו־−) נשמרות לאותו ספר בלבד.'), { kw: 'גודל גופן לפי ספר התאמות', sub: () => [
+    act('איפוס הגדלים שנשמרו', '', 'איפוס', async () => {
       if (!n()) return;
       if (!await okConfirm('להחזיר את כל הספרים לגודל הכתב הכללי?', { ok: 'איפוס' })) return;
       S.bookFs = {}; save(); applySettings(); setRedraw();
-    }),
+    }, { val: () => n() ? `נשמר ל־${n()} ספרים` : 'לא נשמר לאף ספר' }),
   ] })];
 }
 

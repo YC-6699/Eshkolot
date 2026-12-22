@@ -5,7 +5,7 @@
    - 'book': the first time a text book is opened (the place row, the views, the book's buttons);
    - 'pdf': the first time a PDF book is opened (its bar).
    Offered by themselves only in the program (and on the test server with ?tour=1), never in a desk window (?ws=).
-   S.tourSeen = {main, book, pdf: true}; S.tourHints === false turns the short ones off. Settings: הגדרות מערכת ← עזרה.
+   S.tourSeen = {main, book, pdf: true}; S.tourHints === false turns the short ones off. Settings: עזרה.
    The guide's chapter "סיור בתוכנה" (reader/guide/guide.html) describes it. */
 const TOUR = { cur: null, i: 0, steps: [], els: null };
 
@@ -199,13 +199,11 @@ function tourOffer(name, delay){
 }
 // the short tours are offered where a book or a PDF is shown: renderBar and showBook (01-core.js)
 
-/* ---------- the settings: הגדרות מערכת ← עזרה ---------- */
+/* ---------- the settings: עזרה ---------- */
 SET_MORE.push(secs => {
-  const sys = secs.find(s => s.id === 'sys');
-  const help = sys && Array.isArray(sys.groups) && sys.groups.find(g => g.name === 'עזרה');
-  if (help) help.rows.push(
-    act('סיור בתוכנה', 'ליווי קצר בתוך התוכנה: כל חלק של החלון בתורו, עם הסבר', 'התחלה', () => { setClose(); go({}); setTimeout(() => tourStart('main'), 450); }, { kw: 'סיור הדרכה ליווי התחלה' }),
-    Object.assign(sw('tourHints', 'סיורים קצרים', 'הסבר קצר על הכפתורים, בפעם הראשונה שפותחים ספר ובפעם הראשונה שפותחים קובץ PDF'), { on: () => S.tourHints !== false }),
-    act('הצגת הסיורים מחדש', 'כל הסיורים יוצעו שוב, כמו בפעם הראשונה', 'איפוס', () => { S.tourSeen = {}; save(); toast('הסיורים יוצעו שוב'); }),
+  setAt(secs, 'help/help').push(
+    act('סיור בתוכנה', 'ליווי קצר בתוך התוכנה: כל חלק של החלון בתורו.', 'התחלה', () => { setClose(); go({}); setTimeout(() => tourStart('main'), 450); }, { kw: 'סיור הדרכה ליווי התחלה' }),
+    Object.assign(sw('tourHints', 'סיורים קצרים', 'הסבר קצר על הכפתורים, בפעם הראשונה שפותחים ספר או קובץ PDF.'), { on: () => S.tourHints !== false }),
+    act('הצגת הסיורים מחדש', 'כל הסיורים יוצעו שוב, כמו בפעם הראשונה.', 'איפוס', () => { S.tourSeen = {}; save(); toast('הסיורים יוצעו שוב'); }),
   );
 });

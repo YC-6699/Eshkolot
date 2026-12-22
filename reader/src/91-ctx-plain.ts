@@ -15,7 +15,7 @@
    - in the pages shown inside the program (the files search, ירוץ קורא): the boxes' menu, and copying
      what is selected.
    A place with a menu of its own cancels the event first, and this one only answers an event no one
-   answered. S.ctxmenu === false (settings ← תפריט ההקשר) only stops the menu of a book's text.
+   answered. S.ctxmenu === false (settings ← העתקה וסימון ← תפריט לחיצה ימנית) only stops the menu of a book's text.
    ===================================================================== */
 type CtxRow = { t: string; ic: string; key?: string; off?: boolean; run: () => void | Promise<void> } | '-';
 

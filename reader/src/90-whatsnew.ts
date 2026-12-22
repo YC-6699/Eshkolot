@@ -6,7 +6,7 @@
    out after this one was built is told too; with no internet the copy inside serves, or the last
    one that was read (localStorage `ok-whatsnew`). The update window (63-update-window.js) shows the
    new version's part (`whatsNewFor`), the whole history is a window of its own (`openWhatsNew`:
-   settings ← הגדרות מערכת ← עזרה, and a link in the update window).
+   settings ← עזרה, and a link in the update window).
    An item's text holds only **bold** and `code`; everything else is shown as it is written.
    ===================================================================== */
 type WnItem = { text: string; img: string };
@@ -152,9 +152,7 @@ function openWhatsNew(): void {
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && WN.el) { e.stopPropagation(); wnClose(); } }, true);
 
-/* ---------- the settings: הגדרות מערכת ← עזרה ---------- */
+/* ---------- the settings: עזרה ---------- */
 SET_MORE.push(secs => {
-  const sys = secs.find(s => s.id === 'sys');
-  const help = sys && Array.isArray(sys.groups) && sys.groups.find(g => g.name === 'עזרה');
-  if (help) help.rows.push(act('מה חדש', 'מה התחדש בכל גרסה של התוכנה', 'פתיחה', () => openWhatsNew(), { kw: 'מה חדש גרסאות שינויים חידושים היסטוריה' }));
+  setAt(secs, 'help/help').push(act('מה חדש', 'מה התחדש בכל גרסה של התוכנה.', 'פתיחה', () => openWhatsNew(), { kw: 'מה חדש גרסאות שינויים חידושים היסטוריה' }));
 });
