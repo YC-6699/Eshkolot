@@ -882,7 +882,7 @@ declare namespace Reader {
     k?: RowKey;
     /** its name */
     t?: string;
-    /** the line under its name */
+    /** what a user may still need to know, in a line or two: shown by the (i) beside its name, never under it */
     d?: string;
     /** more words the settings' search finds it by */
     kw?: string;
@@ -916,11 +916,15 @@ declare namespace Reader {
     html?: () => string;
     wire?: (el: any) => any;
     wideRow?: boolean;
-    /** `page`: its id (the path of `openSettings`), its groups, a short summary shown beside the arrow, "back to the usual" */
+    /** `page`: its id (the path of `openSettings`), its groups, "back to the usual" */
     id?: string;
     groups?: Group[] | (() => Group[]);
+    reset?: () => any;
+    resetName?: string;
+    /** a short state shown in grey beside the control (a page: its summary, beside the arrow) */
     val?: () => string;
-    reset?: () => void;
+    /** 'last' = it stays the last of its group, after the rows that other parts add */
+    at?: 'last';
     /** `text`: a wide box, its direction, the grey words in an empty box, runs at every letter typed */
     wide?: boolean;
     dir?: string;
@@ -934,22 +938,42 @@ declare namespace Reader {
   /** Rows of the settings under one small heading. */
   interface Group {
     name?: string;
-    /** a line under the heading */
+    /** what the heading explains: shown by the (i) beside it (a group with no name: a line above its rows) */
     note?: string;
+    /** a line that is always shown above the rows (a list of codes, never a plain explanation: that is `note`) */
+    lead?: string;
     rows: Row[];
   }
-  /** A section of the settings (a row of their side bar). */
+  /** A part of a category of the settings: a tab at the top of the category (or a heading, in a category shown as one page). */
+  interface Part {
+    id: string;
+    name: string;
+    groups: Group[];
+    /** what its name explains, behind an (i) (a category shown as one page) */
+    note?: string;
+    /** "back to the usual" of the whole part */
+    reset?: () => any;
+    resetName?: string;
+    /** more words the settings' search finds it by */
+    kw?: string;
+  }
+  /** A category of the settings (a row of their side bar): its parts, to which a later part of the program adds its own
+      rows (`SET_MORE`, `setAt`). */
   interface Section {
     id: string;
     name: string;
     /** a name of `ICON` */
     icon: string;
-    /** its groups, as a list: a later part adds its own to them (`SET_MORE`) */
-    groups: Group[];
-    /** a section that is made only when it is shown (קיצורי מקשים): its groups then, in place of `groups` */
-    make?: () => Group[];
-    /** more words the settings' search finds it by */
-    kw?: string;
+    subs: Part[];
+    /** all its parts on one page, under headings, in place of tabs (a category with few rows) */
+    flat?: boolean;
+    /** it stands at the end of the side bar, under the line (עזרה, אודות) */
+    end?: boolean;
+    /** what the category explains, behind an (i) beside its name */
+    note?: string;
+    /** "back to the usual" of the whole category (answers false when nothing was done) */
+    reset?: () => any;
+    resetName?: string;
   }
 }
 

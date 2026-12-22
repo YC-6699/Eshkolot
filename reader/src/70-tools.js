@@ -70,14 +70,12 @@ SET_MORE.push(secs => {
     if (st && (st.groups || st.path)) {
       r.sub = () => [st.groups
         ? page('tool-' + t.id, 'הגדרות ' + t.name, st.about || '', st.groups, st.opt || {})
-        : act('הגדרות ' + t.name, st.about || 'נמצאות במקום אחר בהגדרות', 'פתיחה', () => openSettings(st.path))];
+        : act('הגדרות ' + t.name, st.about || '', 'פתיחה', () => openSettings(st.path))];
       r.subOn = () => TOOLS.on(t.id);
     }
     return r;
   });
-  const sec = { id: 'tools', name: 'כלים', icon: 'tools', groups: [{ name: 'הכלים שבתוכנה', note: 'כלי כבוי לא מופיע ברשימה שנפתחת בכפתור כלים. ההגדרות של כל כלי נמצאות בתוכו.', rows }] };
-  const at = secs.findIndex(s => s.id === 'lib');
-  secs.splice(at >= 0 ? at + 1 : secs.length, 0, sec);
+  setAt(secs, 'tools/list').push(...rows);
 });
 {
   const st = document.createElement('style');

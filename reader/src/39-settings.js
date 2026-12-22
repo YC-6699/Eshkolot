@@ -1,10 +1,9 @@
 /* =====================================================================
-   חלון ההגדרות: חלון גדול עם סרגל צד (הגדרות מערכת, תצוגת הספרים, העתקה, תפריט ההקשר,
-   ספרייה, חיפוש בקבצים, קיצורי מקשים), חיפוש בהגדרות,
-   ומתגים / בוררים במקום תיבות סימון.  כל הגדרה נשמרת מיד.
-   דפי משנה כמו בהגדרות של Windows ו־Android: שורה מסוג 'page' נכנסת לדף
-   משלה (שורת נתיב למעלה וכפתור חזרה), והחיפוש בהגדרות מוצא גם את שורותיהם.
-   שורה יכולה לקרוא ולכתוב ערך מקונן בעצמה (get / set) במקום S[k].
+   חלון ההגדרות: סרגל צד של קטגוריות (כללי, תצוגת הספרים, ספרייה, חיפוש, העתקה וסימון, כלים,
+   קיצורי מקשים, ובסוף עזרה ואודות), ובראש כל קטגוריה לשוניות של חלקיה. כל הגדרה נשמרת מיד.
+   שם של שורה קצר, וההסבר שלה (אם צריך) מאחורי אייקון (i) שלידו. שורה מסוג 'page' נכנסת לדף משנה
+   (שורת נתיב למעלה וכפתור חזרה), והחיפוש בהגדרות מוצא גם את שורותיהם.
+   שורה יכולה לקרוא ולכתוב ערך מקונן בעצמה (get / set) במקום S[k].  המראה: reader/settings.css.
    ===================================================================== */
 Object.assign(ICONS, {
   palette: '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20 2 2 0 0 0 2-2v-.5a2 2 0 0 1 2-2h1.5A4.5 4.5 0 0 0 22 13 10 10 0 0 0 12 2z"/>',
@@ -80,145 +79,204 @@ const fontRow = (/** @type {Reader.RowKey} */ k, /** @type {Reader.RowKey} */ sk
 const setVal = r => r.get ? r.get() : S[r.k];
 const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
 
-/* The settings' sections. This file writes the sections themselves; a part of the program that has settings of its own
-   (the frame, ספרי יסוד, the copy forms, the tools …) writes them in its own file, as a function that gets the sections
-   and puts its rows into them: SET_MORE.push(secs => { … }). They run in the files' order, each on what those before it
-   left (61-settings-moved.js joins three sections into הגדרות מערכת, and later parts look for that one). */
+/* The settings' map: categories (the side bar) → parts (the tabs at the top of a category) → small groups of rows.
+   This file writes the whole map, so one look shows where everything is; a part of the program that has settings of its
+   own (the frame, ספרי יסוד, the copy forms, the tools …) writes its rows in its own file and puts them into their
+   place: SET_MORE.push(secs => { setAt(secs, 'text/bavli').push(row, …); }). A group that stays empty is not shown.
+   The wording (the owner's rule, Dec 2026): a row's name is short and says it all; `d` is only what a user may still
+   need to know, in a line or two — it is shown by the small (i) beside the name, never under it. */
 /** @type {((secs: Reader.Section[]) => void)[]} */
 const SET_MORE = [];
+/** The rows of a place in the settings: 'category/part' = the part's first group, or 'category/part/group' for one of
+    its groups by name (a group that is not there yet is made, last).
+    @param {Reader.Section[]} secs @param {string} where @returns {Reader.Row[]} */
+function setAt(secs, where){
+  const [c, p, ...rest] = where.split('/'), gname = rest.join('/');
+  const sec = secs.find(x => x.id === c), part = sec && sec.subs.find(x => x.id === p);
+  if (!part) { console.warn('settings: no such place: ' + where); return []; }
+  let g = gname ? part.groups.find(x => x.name === gname) : part.groups[0];
+  if (!g) { g = { name: gname, rows: [] }; part.groups.push(g); }
+  return g.rows;
+}
 function setSections(){
   const app = DESK.T;
-  const close = () => setClose();
-  const redraw = { after: () => setRedraw() };
+  /** a part of a category @returns {Reader.Part} */
+  const P = (id, name, groups, opt = {}) => Object.assign({ id, name, groups }, opt);
+  /** a small group of rows @returns {Reader.Group} */
+  const G = (name, rows, opt = {}) => Object.assign({ name, rows }, opt);
   // footnotes: one switch for both the marks in the text and the commentaries' popup (S.fn and S.fnHide were two)
   const fnOn = () => S.fn !== false && !S.fnHide;
   /** @type {Reader.Section[]} */
   const secs = [
-    // everything about how the books look and read is one section (the owner's wish: font, text, reading and מקראות גדולות were four)
-    { id: 'text', name: 'תצוגת הספרים', icon: 'text', groups: [
-      { name: 'כתב', rows: [
-        fontRow('font', 'fs', 'fbold', 'גופן הספרים', 'הטקסט של הספרים עצמם', 14, 40),
-        fontRow('cfont', 'cfs', 'cbold', 'גופן המפרשים', 'המפרשים שליד הטקסט ובמקראות גדולות', 12, 30),
-        ...bookFsRows(),   // a size for each book apart (81-book-view.js)
-        rng('lh', 'מרווח שורות', '', 1.2, 2.6, 0.05),
-        Object.assign(sw('justify', 'יישור לשני הצדדים', 'שורות ישרות משני צידי העמוד'), { on: () => S.justify !== false }),
-      ] },
-      { name: 'ניקוד וטעמים', rows: [
-        sw('nikud', 'ניקוד', ''),
-        Object.assign(sw('teamim', 'טעמי המקרא', ''), { sub: () => [
-          { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן מיוחד לטקסט עם טעמים', d: 'רק לטקסט שיש בו טעמי המקרא. כשכבוי, הוא מוצג בגופן הספרים', on: () => S.tfontOn !== false, kw: 'גופן טעמים כתר Keter' },
-        ] }),
-        eshSdsRow(),   // one switch, and the Bible of אשכולות in its font (85-eshkolot-tanakh.ts)
-        // shown unless turned off (81-book-view.js takes them out of the text shown)
-        Object.assign(sw('punct', 'סימני פיסוק', 'פסיק, נקודה, נקודתיים, סימן שאלה וסימן קריאה שבתוך הטקסט'), { on: () => S.punct !== false, kw: 'פיסוק נקודות פסיקים' }),
-      ] },
-      { name: 'נוסח', rows: [
-        page('hashem', 'שמות ה׳', 'איך שם הוי״ה ושם אלהים מוצגים בספרים', [
-          { name: 'שם הוי״ה', rows: [
-            seg('hashemV', 'הצגת שם הוי״ה', 'בכל הספרים: בתנ״ך, במפרשים ובשאר הספרים. הטקסט עצמו בספר לא משתנה', [['', 'כמו שכתוב'], ['h', 'ה׳'], ['ykvk', 'יקוק'], ['ydvd', 'ידוד'], ['yy', 'יי']]),
-          ] },
-          { name: 'שם אלהים', rows: [
-            Object.assign(sw('elokim', 'אלקים במקום אלהים', 'גם בנטיות: אלקיך, אלקינו, לאלקים'), { redraw: true }),
-          ] },
-        ], { val: () => ({ '': 'כמו שכתוב', h: 'ה׳', ykvk: 'יקוק', ydvd: 'ידוד', yy: 'יי' })[S.hashemV || ''] + (S.elokim ? ', אלקים' : ''), kw: 'הויה יקוק ידוד אלקים כינוי', reset: () => { S.hashemV = ''; S.elokim = false; } }),
-        sw('abb', 'פתיחת ראשי תיבות', ''),
-        sw('censor', 'נוסח הצנזורה', 'במקום הנוסח המקורי'),
-      ] },
-      { name: 'מספרים וסימונים', rows: [
-        sw('vn', 'מספרי פסוקים', ''), sw('aliyah', 'פרשות ועליות', ''), eshPoetryRow(),
-        sw('par', 'פרשיות פתוחות וסתומות', 'הסימנים {פ} ו־{ס}'),
-        sw('pg', 'עמודי הדפוס', 'בספרים מפרויקט פרידברג'),
-        sw('emnm', 'עין משפט', 'סימני עין משפט נר מצוה'),
-      ] },
-      { name: 'הערות שוליים', rows: [
-        Object.assign(sw('fn', 'הערות שוליים', 'מספר קטן בטקסט, ולחיצה עליו מציגה את ההערה'), { on: fnOn, set: v => { S.fn = v; S.fnHide = !v; }, redraw: true, sub: () => [
-          Object.assign(seg('fnMode', 'מקום ההערות', '', [['popup', 'בחלון קופץ'], ['pane', 'בתחתית הפסקה'], ['bottom', 'בסוף הפרק'], ['inline', 'בתוך הטקסט']]), {
-            get: () => S.fninline ? 'inline' : (S.fnMode || 'popup'),
-            set: v => { if (v === 'inline') { S.fninline = true; S.fnMode = 'popup'; } else { S.fninline = false; S.fnMode = v; } }, redraw: true }),
-        ] }),
-      ] },
-      { name: 'קריאה', rows: [
-        sw('flow', 'פסוקים ברצף', 'הפסוקים זה אחר זה, כמו בספר, ולא כל פסוק בשורה'),
-        sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ'),
-        page('mg', 'טקסטים מרובים', 'הטקסט עם מפרש אחד או עם כמה מפרשים, תרגומים והערות', [
-          { name: 'הפריסה', rows: [
-            Object.assign(seg('mgPos', 'מקום המפרשים', 'בתצוגת "מפרשים". מסביב: גם לצד הטקסט וגם מתחתיו (וכל מפרש אפשר להעביר בכפתור שליד שמו). גודל החלקים: בגרירת הקווים שביניהם', [['around', 'מסביב לטקסט'], ['side', 'לצד הטקסט'], ['below', 'מתחת לטקסט']]), { get: () => S.mgPos || 'around', redraw: true }),
-            Object.assign(sw('mgTr', 'תרגומים לצד הטקסט', 'כל תרגום בטור משלו, פסוק מול פסוק; תרגום עם מקור – המקור והתרגום בשני טורים'), { on: () => S.mgTr !== false, redraw: true }),
-            rng('mgcols', 'טורים לכל היותר', 'בכל חלק; כשיש מקום. בחלון צר פחות', 1, 4),
-            Object.assign(sw('sync', 'עוקבים אחרי הקריאה', 'בגלילת הטקסט מוצגים המפרשים של מה שבראש המסך'), { on: () => S.sync !== false }),
-          ] },
-          { name: 'צד החלוניות', rows: [
-            Object.assign(seg('mgSideAt', 'חלונית לצד הטקסט', 'בכל התצוגות: מפרש אחד בחלונית בצד, ומפרשים לצד הטקסט', [['left', 'משמאל לטקסט'], ['right', 'מימין לטקסט']]), { get: () => S.mgSideAt || 'left', redraw: true }),
-            Object.assign(seg('mgLowAt', 'חלונית מעל הטקסט או מתחתיו', 'בכל התצוגות: מפרש אחד בחלונית למטה, ומפרשים מתחת לטקסט', [['below', 'מתחת לטקסט'], ['above', 'מעל הטקסט']]), { get: () => S.mgLowAt || 'below', redraw: true }),
-          ] },
-          { name: 'סדר המפרשים', rows: [
-            Object.assign(sw('sortChrono', 'לפי סדר הדורות', 'כבוי: בסדר שבו נבחרו'), { on: () => S.sortChrono !== false, redraw: true }),
-          ] },
-        ], { val: () => ({ side: 'לצד הטקסט', below: 'מתחת לטקסט' }[S.mgPos] || 'מסביב לטקסט') + ' · עד ' + Math.min(4, S.mgcols) + ' טורים', kw: 'מקראות גדולות מפרשים מפרש אחד חלונית הערות טורים פריסה צד ימין שמאל מעל מתחת מסביב תרגום מקור', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgSrc: {}, mgSideAt: 'left', mgLowAt: 'below' }); } }),
-      ] },
+    { id: 'gen', name: 'כללי', icon: 'settings', subs: [
+      P('look', 'מראה ולשוניות', [
+        G('ערכת נושא', [{ kind: 'themes', t: '', kw: 'ערכת נושא צבעים מראה כהה בהיר' }]),
+        G('חלון ולשוניות', []),                                   // 52-frame-settings.js
+      ]),
+      P('upd', 'עדכונים', [
+        G('התוכנה', app ? [
+          act('בדיקת עדכונים', '', 'בדיקה', () => openUpdatePanel(), { pri: true, val: () => 'גרסה @@APP_VERSION@@' }),
+          Object.assign(sw('updAuto', 'בדיקה אוטומטית', 'בכל הפעלה, וכל שש שעות כשהתוכנה פתוחה.'), { on: () => S.updAuto !== false, after: () => updCloseChanged(), sub: () => [
+            Object.assign(sw('updClose', 'התקנה בסגירת התוכנה', 'הגרסה החדשה יורדת ברקע ומותקנת כשסוגרים את התוכנה. כשכבוי: מופיעה הודעה, ומעדכנים בלחיצה.'),
+              { on: () => S.updClose !== false, after: () => updCloseChanged() }),
+          ] }),
+        ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')]),
+        G('הספריות', app ? [
+          Object.assign(sw('packAuto', 'עדכון אוטומטי של הספריות', 'בכל הפעלה. יורדים רק הספרים שנוספו או תוקנו.'), { on: () => S.packAuto !== false }),
+        ] : []),
+      ]),
+      P('backup', 'גיבוי ואיפוס', bkGroups()),                    // 59-settings-backup.js
     ] },
-    { id: 'ctx', name: 'תפריט ההקשר', icon: 'list', groups: [
-      { name: 'מתי נפתח', rows: [
-        Object.assign(sw('ctxmenu', 'בלחיצה ימנית', 'על טקסט בספר'), { on: () => S.ctxmenu !== false }),
-        Object.assign(sw('selMenu', 'כשמסמנים טקסט', 'בלי לחיצה ימנית'), { on: () => S.selMenu !== false }),
-        sw('dictClick', 'מילון בלחיצה כפולה על מילה', 'לחיצה כפולה על מילה בספר פותחת אותה במילון'),
-      ] },
-      { name: 'הזרחה', rows: [
-        { kind: 'html', t: 'צבעי ההזרחה', d: 'לחיצה מסתירה או מחזירה צבע', html: () => `<div class="hlpick">${HL_COLORS.map(([c, n], i) => `<button data-hl="${i}" class="${(S.hlHide || []).includes(i) ? 'off' : ''}" title="${n}"><i style="background:${c}"></i></button>`).join('')}</div>`, wire: box => $$('[data-hl]', box).forEach(b => b.onclick = () => { const i = +b.dataset.hl; S.hlHide = (S.hlHide || []).includes(i) ? S.hlHide.filter(x => x !== i) : (S.hlHide || []).concat([i]); save(); setRedraw(); }) },
-      ] },
+    // everything about how the books look and read
+    { id: 'text', name: 'תצוגת הספרים', icon: 'text', subs: [
+      P('font', 'כתב ועמוד', [
+        G('', [setPrevRow()]),
+        G('כתב', [
+          fontRow('font', 'fs', 'fbold', 'גופן הספרים', '', 14, 40),
+          fontRow('cfont', 'cfs', 'cbold', 'גופן המפרשים', '', 12, 30),
+          ...bookFsRows(),   // a size for each book apart (81-book-view.js)
+        ]),
+        G('עמוד', [
+          rng('lh', 'מרווח שורות', '', 1.2, 2.6, 0.05),
+          Object.assign(sw('justify', 'יישור לשני הצדדים', ''), { on: () => S.justify !== false }),
+          // 52-frame-settings.js: the width of the book
+          Object.assign(sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ.'), { at: 'last' }),
+        ]),
+      ]),
+      P('marks', 'ניקוד ופיסוק', [
+        G('', [setPrevRow()]),
+        G('', [
+          sw('nikud', 'ניקוד', ''),
+          Object.assign(sw('teamim', 'טעמי המקרא', ''), { sub: () => [
+            { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן נפרד לטקסט עם טעמים', d: 'כשכבוי, גם טקסט עם טעמים מוצג בגופן הספרים.', on: () => S.tfontOn !== false, kw: 'גופן טעמים כתר Keter' },
+          ] }),
+          eshSdsRow(),   // one switch, and the Bible of אשכולות in its font (85-eshkolot-tanakh.ts)
+          // shown unless turned off (81-book-view.js takes them out of the text shown)
+          Object.assign(sw('punct', 'סימני פיסוק', 'פסיק, נקודה, נקודתיים, סימן שאלה וסימן קריאה. הספר עצמו לא משתנה.'), { on: () => S.punct !== false, kw: 'פיסוק נקודות פסיקים' }),
+        ]),
+      ]),
+      P('signs', 'סימונים', [
+        G('במקרא', [
+          sw('vn', 'מספרי פסוקים', ''),
+          sw('flow', 'פסוקים ברצף', 'הפסוקים זה אחר זה, ולא כל פסוק בשורה משלו.'),
+          sw('aliyah', 'פרשות ועליות', ''),
+          sw('par', 'פרשיות פתוחות וסתומות', 'הסימנים {פ} ו־{ס}.'),
+          eshPoetryRow(),
+        ]),
+        G('הערות וציונים', [
+          Object.assign(sw('fn', 'הערות שוליים', 'מספר קטן בטקסט. לחיצה עליו מציגה את ההערה.'), { on: fnOn, set: v => { S.fn = v; S.fnHide = !v; }, redraw: true, sub: () => [
+            Object.assign(sel('fnMode', 'מקום ההערות', '', [['popup', 'בחלון קופץ'], ['pane', 'בתחתית הפסקה'], ['bottom', 'בסוף הפרק'], ['inline', 'בתוך הטקסט']]), {
+              get: () => S.fninline ? 'inline' : (S.fnMode || 'popup'),
+              set: v => { if (v === 'inline') { S.fninline = true; S.fnMode = 'popup'; } else { S.fninline = false; S.fnMode = v; } }, redraw: true }),
+          ] }),
+          sw('pg', 'עמודי הדפוס', 'בספרים מפרויקט פרידברג.'),
+          sw('emnm', 'עין משפט נר מצוה', ''),
+        ]),
+      ]),
+      P('nusach', 'נוסח', [
+        G('שמות ה׳', [
+          Object.assign(seg('hashemV', 'שם הוי״ה', 'בכל הספרים. הספר עצמו לא משתנה.', [['', 'כמו שכתוב'], ['h', 'ה׳'], ['ykvk', 'יקוק'], ['ydvd', 'ידוד'], ['yy', 'יי']]), { kw: 'הויה יקוק ידוד כינוי שמות' }),
+          Object.assign(sw('elokim', 'אלקים במקום אלהים', 'גם בנטיות: אלקיך, אלקינו, לאלקים.'), { redraw: true }),
+        ]),
+        G('הטקסט', [
+          sw('abb', 'פתיחת ראשי תיבות', ''),
+          sw('censor', 'נוסח הצנזורה', 'במקום הנוסח המקורי.'),
+        ]),
+      ]),
+      P('bavli', 'תלמוד בבלי', [G('', [])]),                      // 85-eshkolot-shas.ts, 85-eshkolot-gars.ts, 88-sages.ts
+      P('mg', 'מפרשים ותרגומים', [
+        G('מקום המפרשים', [
+          Object.assign(seg('mgPos', 'בתצוגת "מפרשים"', 'מסביב: לצד הטקסט וגם מתחתיו. כל מפרש אפשר לגרור למקום אחר.', [['around', 'מסביב'], ['side', 'בצד'], ['below', 'מתחת']]), { get: () => S.mgPos || 'around', redraw: true, kw: 'מקום המפרשים מסביב לצד מתחת פריסה' }),
+          Object.assign(seg('mgSideAt', 'חלונית בצד', 'מפרש אחד בחלונית, ומפרשים לצד הטקסט.', [['left', 'משמאל'], ['right', 'מימין']]), { get: () => S.mgSideAt || 'left', redraw: true, kw: 'צד ימין שמאל חלונית' }),
+          Object.assign(seg('mgLowAt', 'חלונית תחתונה', 'מפרש אחד בחלונית, ומפרשים מתחת לטקסט.', [['below', 'מתחת לטקסט'], ['above', 'מעל הטקסט']]), { get: () => S.mgLowAt || 'below', redraw: true, kw: 'מעל מתחת חלונית' }),
+          rng('mgcols', 'טורים לכל היותר', 'בחלון צר מוצגים פחות.', 1, 4),
+        ]),
+        G('המפרשים', [
+          Object.assign(sw('sync', 'מעקב אחרי הקריאה', 'בגלילה מוצגים המפרשים של מה שבראש המסך.'), { on: () => S.sync !== false }),
+          Object.assign(sw('sortChrono', 'לפי סדר הדורות', 'כשכבוי: בסדר שבו נבחרו.'), { on: () => S.sortChrono !== false, redraw: true }),
+        ]),
+        G('תרגומים', [
+          Object.assign(sw('mgTr', 'תרגום בטור לצד הטקסט', 'פסוק מול פסוק. בתרגום שיש לו מקור: המקור והתרגום בשני טורים.'), { on: () => S.mgTr !== false, redraw: true }),
+          Object.assign(sw('parAlign', 'מקור ותרגום: פסקה מול פסקה', 'בתצוגה המקבילה של מקור ותרגום.'), { on: () => S.parAlign !== false, get: () => S.parAlign !== false }),
+          sw('jaArabic', 'ערבית־יהודית באותיות ערביות', ''),
+        ]),
+      ], { kw: 'מקראות גדולות טקסטים מרובים', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgSrc: {}, mgSideAt: 'left', mgLowAt: 'below' }); } }),
+      P('pdf', 'PDF', [G('', [])]),                               // 52-frame-settings.js
     ] },
-    { id: 'lib', name: 'ספרייה', icon: 'library', groups: [
-      { name: 'הספרים', rows: [
-        act('מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם והתיקיות שלך', 'ניהול', () => { close(); fxSetup(); }, { pri: true }),
-        act('הוספת ספרים', 'Word, PDF או טקסט, גם בגרירה לחלון', 'הוספה', () => openAddBooks()),
-        act('סריקה מחדש', 'קריאה מחדש של כל התיקיות', 'סריקה', async () => { await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); }),
-        ...(app ? [Object.assign(sw('packAuto', 'עדכון הספריות מעצמן', 'בכל הפעלה התוכנה בודקת אם יש ספרים חדשים או מתוקנים, ומורידה רק את השינויים'), { on: () => S.packAuto !== false })] : []),
-        // a pack book that is a more exact text of another pack's book (the extra books' כתאב אלתאג' commentaries) is
-        // served under that book's name and place (libscan.rs); such books are never listed themselves
-        ...(app ? [Object.assign(sw('exactTexts', 'שימוש בטקסטים מדוייקים יותר היכן שקיים', 'ספר שיש לו נוסח מדוייק יותר במאגר "ספרים שאינם באוצריא" נפתח בנוסח הזה, באותו שם ובאותו מקום ברשימה'),
-          { on: () => S.exactTexts !== false, kw: 'כתאב אלתאג נוסח מדויק מפרשים', after: async () => { if (!LIB.ready) return; await scanLibrary(); afterScan(); } })] : []),
-      ] },
-      { name: 'קליטה אוטומטית', rows: [
-        htm('תיקיות קליטה', 'קובץ שמועתק לתיקייה מסומנת נקלט לבד', () => {
-          const rs = LIB.roots.filter(r => r.handle && r.handle.kind !== 'file' && !r.added);
-          return rs.length ? `<div class="setchips">${rs.map(r => `<button class="setchip ${(S.watch || []).includes(r.name) ? 'on' : ''}" data-watch="${esc(r.name)}">${esc(r.name)}</button>`).join('')}</div>` : '<span class="setmuted">אין תיקיות</span>';
-        }, box => $$('[data-watch]', box).forEach(b => b.onclick = () => {
-          b.classList.toggle('on'); S.watch = $$('[data-watch].on', box).map(x => x.dataset.watch); save(); startWatch();
-        })),
-      ] },
-      { name: 'אינדקס החיפוש', rows: [
-        htm('מצב האינדקס', 'התוכנה בונה אותו לבד ומעדכנת כל ספר חדש או שהשתנה. ממנו החיפוש בספרייה ו"מצוטט ב…" ליד כל פסוק', () => {
+    { id: 'lib', name: 'ספרייה', icon: 'library', subs: [
+      P('places', 'ספריות ותיקיות', [
+        G('', []),                                                // 61-settings-moved.js: the places screen itself
+        G('עוד', [
+          act('הוספת ספרים', 'קובצי Word, PDF או טקסט. אפשר גם לגרור אותם לחלון.', 'הוספה', () => openAddBooks()),
+          act('סריקה מחדש', 'קריאה מחדש של כל התיקיות.', 'סריקה', async () => { await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); }),
+          htm('תיקיות קליטה', 'קובץ שמועתק לתיקייה מסומנת נקלט מעצמו.', () => {
+            const rs = LIB.roots.filter(r => r.handle && r.handle.kind !== 'file' && !r.added);
+            return rs.length ? `<div class="setchips">${rs.map(r => `<button class="setchip ${(S.watch || []).includes(r.name) ? 'on' : ''}" data-watch="${esc(r.name)}">${esc(r.name)}</button>`).join('')}</div>` : '<span class="setmuted">אין תיקיות</span>';
+          }, box => $$('[data-watch]', box).forEach(b => b.onclick = () => {
+            b.classList.toggle('on'); S.watch = $$('[data-watch].on', box).map(x => x.dataset.watch); save(); startWatch();
+          })),
+          // a pack book that is a more exact text of another pack's book (the extra books' כתאב אלתאג' commentaries) is
+          // served under that book's name and place (libscan.rs); such books are never listed themselves
+          ...(app ? [Object.assign(sw('exactTexts', 'נוסח מדויק יותר, כשיש', 'ספר שיש לו נוסח מדויק יותר במאגר "ספרים שאינם באוצריא" נפתח בנוסח הזה, באותו שם ובאותו מקום.'),
+            { on: () => S.exactTexts !== false, kw: 'כתאב אלתאג נוסח מדויק מפרשים טקסטים מדוייקים', after: async () => { if (!LIB.ready) return; await scanLibrary(); afterScan(); } })] : []),
+        ]),
+      ], { kw: 'מקומות הספרייה' }),
+      P('cats', 'מאגרים', []),                                    // 61-settings-moved.js
+      P('base', 'ספרי יסוד', [G('', [])]),                        // 53-base-books.js
+      P('links', 'קישורים', []),                                  // 61-settings-moved.js
+      P('ocr', 'קבצים סרוקים', []),                               // 61-settings-moved.js
+    ] },
+    { id: 'search', name: 'חיפוש', icon: 'search', flat: true, subs: [
+      P('res', 'התוצאות', [G('', [])]),                           // 93-search-results.ts
+      P('adv', 'חיפוש מתקדם', [G('מילה חדשה מתחילה עם', [], { note: 'בחלון החיפוש המתקדם, מילה שמוסיפים מתחילה עם מה שמופעל כאן.' })]),   // 95-search-adv.ts
+      P('index', 'אינדקס החיפוש', [G('', [
+        htm('מצב האינדקס', 'התוכנה בונה ומעדכנת אותו מעצמה. ממנו החיפוש בספרייה, ו"מצוטט ב…" שליד כל פסוק.', () => {
           const s = FAST.st; if (!s || !s.books) return '<span class="setmuted">ממתין לספרייה</span>';
           return `<span class="setmuted">${s.pending ? `בבנייה · ${s.ok.toLocaleString()} מתוך ${(s.books - s.skip.length).toLocaleString()} ספרים` : `מוכן · ${s.ok.toLocaleString()} ספרים`}</span>`;
         }),
-      ] },
+      ])]),
     ] },
-    // the program's own look (not the books'): the theme, and how the window works (52-frame-settings.js adds its rows)
-    { id: 'app', name: 'כללי', icon: 'palette', groups: [
-      { name: 'ערכת נושא', rows: [{ kind: 'themes', t: 'ערכת נושא', d: 'צבעי החלון, הדף והטקסט' }] },
+    { id: 'copy', name: 'העתקה וסימון', icon: 'copy', subs: [
+      P('what', 'הטקסט המועתק', [G('ברירת המחדל של העתקה', [], { note: 'כך מועתק טקסט. בלחיצה ימנית יש תמיד גם האפשרות ההפוכה, למשל "העתקה בלי ניקוד".' })]),   // 58-copy-format.js
+      P('cite', 'ציון המקור', []),                                // 58-copy-format.js
+      P('ctx', 'תפריט לחיצה ימנית', [
+        G('', [
+          Object.assign(sw('ctxmenu', 'נפתח בלחיצה ימנית', ''), { on: () => S.ctxmenu !== false }),
+          Object.assign(sw('selMenu', 'נפתח כשמסמנים טקסט', ''), { on: () => S.selMenu !== false }),
+          // 60-ctx-settings.js: the menu's layout
+        ]),
+        G('עוד', [
+          sw('dictClick', 'מילון בלחיצה כפולה על מילה', ''),
+          { kind: 'html', t: 'צבעי ההזרחה', d: 'לחיצה על צבע מסתירה אותו מהתפריט, או מחזירה אותו.', html: () => `<div class="hlpick">${HL_COLORS.map(([c, n], i) => `<button data-hl="${i}" class="${(S.hlHide || []).includes(i) ? 'off' : ''}" title="${n}"><i style="background:${c}"></i></button>`).join('')}</div>`, wire: box => $$('[data-hl]', box).forEach(b => b.onclick = () => { const i = +b.dataset.hl; S.hlHide = (S.hlHide || []).includes(i) ? S.hlHide.filter(x => x !== i) : (S.hlHide || []).concat([i]); save(); setRedraw(); }) },
+        ]),
+      ], { kw: 'תפריט ההקשר' }),
     ] },
-    { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: [], make: () => keysGroups() },   // 80-shortcuts.js: every action and its keys, chosen by the user
-    bkSection(),
-    { id: 'about', name: 'עזרה ואודות', icon: 'info', groups: [
-      { name: '', rows: [{ kind: 'about', t: 'אודות @@APP_NAME@@', d: '' }] },
-      { name: 'עזרה', rows: [
-        act('מדריך לתוכנה', 'הסבר על כל חלקי התוכנה, עם תמונות', 'פתיחה', () => { close(); openInNewTab({ guide: 1 }); }),
-      ] },
-      { name: 'עדכוני התוכנה', rows: app ? [
-        act('בדיקת עדכונים', 'גרסה מותקנת: @@APP_VERSION@@', 'בדיקה', () => openUpdatePanel(), { pri: true }),
-        Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'בדיקה אם יצאה גרסה חדשה'), { on: () => S.updAuto !== false, after: () => updCloseChanged(), sub: () => [
-          Object.assign(sw('updClose', 'התקנה בסגירת התוכנה', 'גרסה חדשה יורדת ברקע ומותקנת כשסוגרים את התוכנה, בלי לחיצה. כשזה כבוי מופיעה הודעה, ומעדכנים בלחיצה'),
-            { on: () => S.updClose !== false, after: () => updCloseChanged() }),
-        ] }),
-      ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')] },
-    ] },
+    { id: 'tools', name: 'כלים', icon: 'tools', flat: true, note: 'כלי כבוי לא מופיע ברשימה של הכפתור "כלים". ההגדרות של כל כלי נפתחות מהשורה שלו.', subs: [P('list', 'כלים', [G('', [])])] },   // 70-tools.js
+    { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', subs: [] },   // 80-shortcuts.js: every action and its keys, chosen by the user
+    { id: 'help', name: 'עזרה', icon: 'help', end: true, flat: true, subs: [P('help', 'עזרה', [G('', [
+      act('מדריך לתוכנה', 'הסבר על כל חלקי התוכנה, עם תמונות.', 'פתיחה', () => { setClose(); openInNewTab({ guide: 1 }); }),
+      // 87-tour.js, 90-whatsnew.ts
+    ])])] },
+    { id: 'about', name: 'אודות', icon: 'info', end: true, flat: true, subs: [P('about', 'אודות', [G('', [{ kind: 'about', t: 'אודות @@APP_NAME@@', d: '' }])])] },
   ];
-  for (const more of SET_MORE) more(secs);
-  return secs;
+  // a part that fails leaves only its own rows out (and says so), never the whole of the settings
+  for (const more of SET_MORE) { try { more(secs); } catch(e) { console.warn('settings: a part could not add its rows', e); } }
+  // rows that asked for the end of their group (written here, before the parts added theirs)
+  for (const s of secs) for (const p of s.subs) for (const g of p.groups) { const last = g.rows.filter(r => r.at === 'last'); if (last.length) g.rows = g.rows.filter(r => r.at !== 'last').concat(last); }
+  for (const s of secs) { for (const p of s.subs) p.groups = p.groups.filter(g => g.rows.length); s.subs = s.subs.filter(p => p.groups.length); }
+  return secs.filter(s => s.subs.length);
+}
+// the sample of a book's text at the top of כתב and of ניקוד: the letters as they will be in the books
+/** @returns {Reader.Row} */
+function setPrevRow(){ return { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="setprev">${setPrevHtml()}</div>` }; }
+function setPrevHtml(){
+  return `<div class="pvb">${render('<b>בְּרֵאשִׁ֖ית</b> בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃ וְהָאָ֗רֶץ הָיְתָ֥ה תֹ֙הוּ֙ וָבֹ֔הוּ, וְחֹ֖שֶׁךְ עַל־פְּנֵ֣י תְה֑וֹם.')}</div>`
+    + `<div class="pvc">${render('<b>בראשית.</b> אמר רבי יצחק: לא היה צריך להתחיל את התורה אלא מ"החודש הזה לכם", שהיא מצוה ראשונה שנצטוו בה ישראל.')}</div>`;
 }
 
 /* ---------- drawing ---------- */
-const SETW = { cur: 'sys', q: '', path: [], anim: '', fold: new Set(), opening: '' };
+// cur = the category shown, sub = the part last shown of each category, path = the sub-pages inside the part
+const SETW = { cur: 'gen', sub: {}, path: [], q: '', anim: '', fold: new Set(), opening: '', tips: [] };
 // rows with sub-settings: their key, whether the sub-settings apply (a switch: when it is on), and a short summary of them for a folded row
 const setSubKey = r => r.k || r.t;
 const setSubOn = r => r.subOn ? r.subOn() : (r.on ? r.on() : !!setVal(r));
@@ -237,8 +295,9 @@ function setSubChanged(r, body){
   else if (!on && shown) { g.classList.remove('open'); setTimeout(() => setRedraw(), 240); }
   else if (on && shown) setRedraw();
 }
-// sections that were merged into others: an old way in still finds its place
-const SET_MOVED = { look: ['text'], read: ['text'], mg: ['text', 'mg'], app: ['sys'], backup: ['sys'], about: ['sys'] };
+// places that were once elsewhere (a section that was merged, a page that became a part): an old way in still finds them
+const SET_MOVED = { sys: ['gen'], app: ['gen', 'look'], backup: ['gen', 'backup'], look: ['text'], read: ['text'], files: ['lib', 'ocr'], ctx: ['copy', 'ctx'] };
+const SET_WAS = { hashem: 'nusach' };
 // "כתב רש״י למפרשים" was one switch too many: Noto Rashi Hebrew is a font of the commentaries' list
 if (S.rashi) { if (!S.cfont) S.cfont = 'Noto Rashi Hebrew'; S.rashi = false; save(); }
 // Keter YG became Tanakh Eshkolot (the same letters, with marks of our own; Dec 2026): a choice kept by an older version follows it
@@ -249,19 +308,26 @@ if (S.rashi) { if (!S.cfont) S.cfont = 'Noto Rashi Hebrew'; S.rashi = false; sav
   S.font = ren(S.font); S.cfont = ren(S.cfont); S.tfont = ren(S.tfont); S.ykFont = ren(S.ykFont); S.ykHFont = ren(S.ykHFont); S.ykNFont = ren(S.ykNFont);
   if ([S.font, S.cfont, S.tfont, S.ykFont, S.ykHFont, S.ykNFont].join('\n') !== was) save();
 }
+// the small (i) beside a name: what it explains is shown when the mouse is on it, or by a click
+function setTip(text){
+  if (!text) return '';
+  SETW.tips.push(text);
+  return `<button type="button" class="seti" data-tip="${SETW.tips.length - 1}" aria-label="הסבר">${ICON('info')}</button>`;
+}
 function setRowHtml(r, i){
-  const head = `<div class="sett"><b>${r.t}</b>${r.d ? `<small>${r.d}</small>` : ''}</div>`;
+  const head = r.t ? `<div class="sett"><b>${r.t}</b>${setTip(r.d)}</div>` : '';
+  const val = r.val && r.kind !== 'page' ? `<span class="setval">${esc(r.val() || '')}</span>` : '';
   const on = r.on ? r.on() : !!setVal(r);
   let ctl = '';
   if (r.kind === 'toggle') ctl = `<button class="setsw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(r.t)}" data-i="${i}"><i></i></button>`;
-  else if (r.kind === 'page') { const v = r.val ? r.val() : ''; return `<button class="setrow setpage" data-i="${i}">${head}${v ? `<span class="setval">${esc(v)}</span>` : ''}<span class="setgo">${ICON('next')}</span></button>`; }
+  else if (r.kind === 'page') { const v = r.val ? r.val() : ''; return `<div class="setrow setpage" role="button" tabindex="0" data-i="${i}">${head}${v ? `<span class="setval">${esc(v)}</span>` : ''}<span class="setgo">${ICON('next')}</span></div>`; }
   else if (r.kind === 'select') { const v = String(setVal(r) ?? r.opts[0][0]); ctl = `<select class="setsel" data-i="${i}" aria-label="${esc(r.t)}">${r.opts.map(([x, n]) => `<option value="${esc(String(x))}" ${v === String(x) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`; }
   else if (r.kind === 'num') ctl = `<input type="number" class="setnum" min="${r.min}" max="${r.max}" value="${esc(String(setVal(r) ?? r.min))}" data-i="${i}" aria-label="${esc(r.t)}">`;
   else if (r.kind === 'text') ctl = `<input type="text" class="settxt${r.wide ? ' wide' : ''}" value="${esc(String(setVal(r) ?? ''))}" data-i="${i}" dir="${r.dir || 'rtl'}" aria-label="${esc(r.t)}"${r.ph ? ` placeholder="${esc(r.ph)}"` : ''}>`;
   else if (r.kind === 'seg') { const v = String(setVal(r) ?? r.opts[0][0]); ctl = `<div class="setseg" data-i="${i}">${r.opts.map(([x, n]) => `<button data-v="${esc(String(x))}" class="${v === String(x) ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
   else if (r.kind === 'range') ctl = `<div class="setrng"><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${setVal(r)}" data-i="${i}" aria-label="${esc(r.t)}"><output>${setVal(r)}</output></div>`;
   else if (r.kind === 'action') ctl = `<button class="setbtn ${r.pri ? 'pri' : ''} ${r.danger ? 'danger' : ''}" data-i="${i}">${r.btn}</button>`;
-  else if (r.kind === 'html' && r.wideRow) return `<div class="setrow wide">${r.t ? head : ''}<div class="setctl wide" data-i="${i}">${r.html()}</div></div>`;
+  else if (r.kind === 'html' && r.wideRow) return `<div class="setrow wide">${head}<div class="setctl wide" data-i="${i}">${r.html()}</div></div>`;
   else if (r.kind === 'html') ctl = `<div class="setctl" data-i="${i}">${r.html()}</div>`;
   else if (r.kind === 'fontsz') { ctl = `<div class="setfont"><select class="setsel" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select><button class="setbold ${S[r.bk] ? 'on' : ''}" data-bold aria-pressed="${!!S[r.bk]}" title="מודגש" aria-label="${esc(r.t)} מודגש">B</button><div class="setrng"><input type="range" min="${r.min}" max="${r.max}" step="1" value="${S[r.sk]}" aria-label="${esc(r.t.replace('גופן', 'גודל'))}"><output>${S[r.sk]}</output></div></div>`; setFontsLoad(); return `<div class="setrow setrow-font" data-i="${i}">${head}${ctl}</div>`; }
   else if (r.kind === 'swfont') { ctl = `<div class="setfont"><select class="setsel" data-font="${r.fk}" aria-label="${esc(r.t)}" ${on ? '' : 'disabled'}>${setFontOpts(r.fk)}</select><button class="setsw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(r.t)}"><i></i></button></div>`; setFontsLoad(); return `<div class="setrow" data-i="${i}">${head}${ctl}</div>`; }
@@ -269,46 +335,71 @@ function setRowHtml(r, i){
   else if (r.kind === 'themes') return `<div class="setrow wide" data-i="${i}">${head}<div class="setthemes">${SET_THEMES.map(([id, n, fr, pg, ink, ac]) =>
     `<button data-theme="${id}" class="${(S.theme || 'clear') === id ? 'on' : ''}"><span class="prev" style="background:${fr}"><span style="background:${pg};color:${ink}"><b style="background:${ac}"></b><i style="background:${ink}"></i><i style="background:${ink}"></i></span></span>${n}</button>`).join('')}</div></div>`;
   else if (r.kind === 'about') return `<div class="setrow wide setabout">${aboutCard()}</div>`;
-  return `<div class="setrow">${head}${ctl}</div>`;
+  return `<div class="setrow">${head}${val}${ctl}</div>`;
 }
-/** the groups of a section or of a sub-page
-    @param {Reader.Section | Reader.Row} pg
+/** the groups of a part or of a sub-page
+    @param {Reader.Part | Reader.Row} pg
     @returns {Reader.Group[]} */
-const setGroups = pg => ('make' in pg && pg.make ? pg.make() : typeof pg.groups === 'function' ? pg.groups() : pg.groups) || [];
-// the section and the sub-pages of SETW.path: [{ name, node, path }] (a path that no longer exists is cut where it stops)
+const setGroups = pg => (typeof pg.groups === 'function' ? pg.groups() : pg.groups) || [];
+// the sub-page `id` among rows (a sub-page may also be a derived setting of a row: its sub)
+function setPageIn(rows, id){
+  for (const r of rows) { if (r.kind === 'page' && r.id === id) return r; if (r.sub) { const x = setPageIn(r.sub() || [], id); if (x) return x; } }
+  return null;
+}
+const setPageOf = (node, id) => { for (const g of setGroups(node)) { const pg = setPageIn(g.rows, id); if (pg) return pg; } return null; };
+/** Where a way into the settings leads: a category (or the old name of one, or of a part or a page), then ids of
+    its part and of the sub-pages inside it → `{ sec, part (null = the one shown last), path }`. */
+function setPlace(secs, id, path){
+  path = (path || []).slice();
+  if (SET_MOVED[id]) { path = SET_MOVED[id].slice(1).concat(path); id = SET_MOVED[id][0]; }
+  let sec = secs.find(s => s.id === id);
+  // not a category: a part or a sub-page of one
+  if (!sec && id) { id = SET_WAS[id] || id; sec = secs.find(s => s.subs.some(p => p.id === id || setPageOf(p, id))); if (sec) path.unshift(id); }
+  if (!sec) return { sec: secs.find(s => s.id === SETW.cur) || secs[0], part: null, path: [] };
+  let part = null;
+  if (path.length) {
+    const first = SET_WAS[path[0]] || path[0];
+    part = sec.subs.find(p => p.id === first) || null;
+    if (part) path.shift(); else part = sec.subs.find(p => setPageOf(p, first)) || null;
+  }
+  return { sec, part, path };
+}
+// the category, its part and the sub-pages of SETW.path: [{ name, node, path }] (a path that no longer exists is cut where it stops)
 function setTrail(secs){
   const s = secs.find(x => x.id === SETW.cur) || secs[0]; SETW.cur = s.id;
-  const trail = [{ name: s.name, node: s, path: [] }];
+  let part = s.subs.find(p => p.id === SETW.sub[s.id]);
+  // a sub-page of a category shown as one page may be in any of its parts
+  if (SETW.path.length && !(part && setPageOf(part, SETW.path[0]))) part = s.subs.find(p => setPageOf(p, SETW.path[0])) || part;
+  part = part || s.subs[0]; SETW.sub[s.id] = part.id;
+  const trail = [{ name: s.name, node: s, path: [] }, { name: part.name, node: part, path: [] }];
   for (let k = 0; k < SETW.path.length; k++) {
-    const id = SETW.path[k], cur = trail[trail.length - 1].node;
-    let pg = null;
-    // a sub-page may also be a derived setting of a row (its sub)
-    const find = rows => { for (const r of rows) { if (r.kind === 'page' && r.id === id) return r; if (r.sub) { const x = find(r.sub() || []); if (x) return x; } } return null; };
-    for (const g of setGroups(cur)) { pg = find(g.rows); if (pg) break; }
+    const pg = setPageOf(trail[trail.length - 1].node, SETW.path[k]);
     if (!pg) { SETW.path = SETW.path.slice(0, k); break; }
     trail.push({ name: pg.t, node: pg, path: SETW.path.slice(0, k + 1) });
   }
   return trail;
 }
-// every row of a section and of its sub-pages, for the search: [{ where, row, path }]
+// every row of a category and of its sub-pages, for the search: [{ where, row, part, path }]
 function setAllRows(sec){
   const out = [];
-  const walk = (node, where, path) => { for (const g of setGroups(node)) for (const r of g.rows) {
-    out.push({ where: where + (g.name ? ' · ' + g.name : ''), row: r, path });
-    if (r.sub) for (const c of r.sub()) out.push({ where: where + (g.name ? ' · ' + g.name : '') + ' › ' + r.t, row: c, path });
-    if (r.kind === 'page') walk(r, where + ' › ' + r.t, path.concat([r.id]));
+  const walk = (node, where, part, path) => { for (const g of setGroups(node)) for (const r of g.rows) {
+    out.push({ where: where + (g.name ? ' · ' + g.name : ''), row: r, part, path });
+    if (r.sub) for (const c of r.sub()) { out.push({ where: where + (g.name ? ' · ' + g.name : '') + ' › ' + r.t, row: c, part, path }); if (c.kind === 'page') walk(c, where + ' › ' + c.t, part, path.concat([c.id])); }
+    if (r.kind === 'page') walk(r, where + ' › ' + r.t, part, path.concat([r.id]));
   } };
-  walk(sec, sec.name, []);
+  for (const p of sec.subs) walk(p, sec.name + (sec.subs.length > 1 ? ' › ' + p.name : ''), p.id, []);
   return out;
 }
-/** Shows a section (`id`), or keeps the one shown; `path` = the sub-pages inside it (left as it is when not given). */
+/** Shows a category (`id`; also the old name of a place), or keeps the one shown; `path` = the part and the sub-pages
+    inside it (left as they are when not given, and the category is the one shown). */
 function setShow(id, path){
   if (!$('#okSet')) return;
-  if (id && SET_MOVED[id]) { path = SET_MOVED[id].slice(1).concat(path || []); id = SET_MOVED[id][0]; }
-  if (id && id !== SETW.cur) SETW.path = [];
-  SETW.cur = id || SETW.cur;
-  if (path) SETW.path = path.slice();
-  const secs = setSections(), rows = [];
+  const secs = setSections();
+  if (path || (id && id !== SETW.cur)) {
+    const at = setPlace(secs, id || SETW.cur, path);
+    SETW.cur = at.sec.id; SETW.path = at.path; if (at.part) SETW.sub[at.sec.id] = at.part.id;
+  }
+  const rows = []; SETW.tips = []; setTipHide();
   const q = SETW.q.trim();
   let html = '';
   // a row with settings that follow from it (sub): they are drawn inside it, as in Windows, and fold away when it is off
@@ -317,44 +408,67 @@ function setShow(id, path){
     if (!r.sub || q) return h;
     const key = setSubKey(r), on = setSubOn(r), kids = on ? r.sub() : [];
     if (!kids.length) return `<div class="setgrp" data-g="${esc(key)}">${h}</div>`;
+    // all that follows from it is ONE page (a tool's own settings): a small button to it in the row itself, nothing to fold
+    if (kids.length === 1 && kids[0].kind === 'page') {
+      rows.push(kids[0]);
+      const more = `<button class="setmore" data-i="${rows.length - 1}" aria-label="${esc(kids[0].t)}">הגדרות${ICON('next')}</button>`;
+      return `<div class="setgrp has inl" data-g="${esc(key)}">${h.replace('<button class="setsw', more + '<button class="setsw')}</div>`;
+    }
     const open = !SETW.fold.has(key) && SETW.opening !== key;
     const exp = `<button class="setexp" data-exp="${esc(key)}" aria-expanded="${open}" title="${open ? 'הסתרת ההגדרות שבתוכה' : 'הצגת ההגדרות שבתוכה'}">${setSubSum(kids) ? `<span class="setsum">${esc(setSubSum(kids))}</span>` : ''}${ICON('chev')}</button>`;
     return `<div class="setgrp has ${open ? 'open' : ''}" data-g="${esc(key)}">${h.replace(/<\/(div|button)>$/, exp + '</$1>')}<div class="setsubw"><div class="setsub">${kids.map(rowHtml).join('')}</div></div></div>`;
   };
-  const groupHtml = (g) => `${g.name ? `<h4>${g.name}</h4>` : ''}${g.note ? `<div class="setnote">${g.note}</div>` : ''}<div class="setcard">${g.rows.map(rowHtml).join('')}</div>`;
-  const goes = [];   // where a search result's row is: [section, path]
+  // a group: its small heading (with what it explains behind an (i)), a line that must always be seen (lead), its rows
+  const groupHtml = g => `${g.name ? `<h4>${g.name}${setTip(g.note)}</h4>` : g.note ? `<div class="setnote">${g.note}</div>` : ''}${g.lead ? `<div class="setnote">${g.lead}</div>` : ''}<div class="setcard">${g.rows.map(rowHtml).join('')}</div>`;
+  const goes = [];   // where a search result's row is: [category, part, path]
   let trail = null;
   if (q) {
-    const m = r => r.kind !== 'about' && (r.t + ' ' + (r.d || '') + ' ' + (r.kw || '')).includes(q);
+    const m = r => r.kind !== 'about' && ((r.t || '') + ' ' + (r.d || '') + ' ' + (r.kw || '')).includes(q);
     for (const s of secs) {
-      const found = setAllRows(s).filter(x => m(x.row));
+      const all = setAllRows(s);
+      // a part found by its own name (or its other words) shows its rows
+      const parts = new Set(s.subs.filter(p => (p.name + ' ' + (p.kw || '')).includes(q)).map(p => p.id));
+      const found = all.filter(x => m(x.row) || (parts.has(x.part) && !x.path.length && x.row.t));
       const by = new Map(); for (const x of found) { const k = x.where; if (!by.has(k)) by.set(k, { x, rs: [] }); by.get(k).rs.push(x.row); }
       for (const [where, { x, rs }] of by) {
-        goes.push([s.id, x.path]);
+        goes.push([s.id, x.part, x.path]);
         html += `<h4><button class="setwhere" data-go="${goes.length - 1}">${esc(where)}</button></h4><div class="setcard">${rs.map(r => { rows.push(Object.assign({}, r, { _go: goes.length - 1 })); return setRowHtml(rows[rows.length - 1], rows.length - 1); }).join('')}</div>`;
       }
     }
-    html = `<h2>חיפוש: ${esc(q)}</h2>` + (html || '<div class="setmuted" style="padding:20px 0">לא נמצאה הגדרה מתאימה</div>');
+    html = `<div class="sethd"><h2>חיפוש: ${esc(q)}</h2></div>` + (html || '<div class="setmuted" style="padding:20px 0">לא נמצאה הגדרה מתאימה</div>');
   } else {
     trail = setTrail(secs);
-    const node = trail[trail.length - 1].node;
-    const head = trail.length > 1
-      ? `<div class="setcrumb"><button class="setback" title="חזרה" aria-label="חזרה">${ICON('prev')}</button>${trail.map((t, k) => k < trail.length - 1 ? `<button data-crumb="${k}">${esc(t.name)}</button>${k < trail.length - 2 ? `<span class="sep">${ICON('next')}</span>` : ''}` : '').join('')}</div><h2>${esc(node.t)}${node.reset ? `<button class="setbtn setreset">שחזור ברירת המחדל</button>` : ''}</h2>${node.d && node.dd !== false ? `<div class="setlead">${node.d}</div>` : ''}`
-      : `<h2>${node.name}</h2>`;
-    html = head + setGroups(node).map(groupHtml).join('');
+    const sec = trail[0].node, part = trail[1].node, node = trail[trail.length - 1].node;
+    const reset = n => n.reset ? `<button class="setbtn setreset">${n.resetName || 'שחזור ברירת המחדל'}</button>` : '';
+    if (trail.length > 2) {
+      // inside a sub-page: the way back, and the page's own name
+      const steps = trail.slice(0, -1).filter((t, k) => k !== 1 || (sec.subs.length > 1 && !sec.flat));
+      html = `<div class="sethd"><div class="setcrumb"><button class="setback" title="חזרה" aria-label="חזרה">${ICON('prev')}</button>${steps.map((t, k) => `<button data-crumb="${trail.indexOf(t)}">${esc(t.name)}</button>${k < steps.length - 1 ? `<span class="sep">${ICON('next')}</span>` : ''}`).join('')}</div><h2>${esc(node.t)}${setTip(node.d)}${reset(node)}</h2></div>`
+        + setGroups(node).map(groupHtml).join('');
+    } else {
+      const tabs = sec.subs.length > 1 && !sec.flat;
+      html = `<div class="sethd"><h2>${sec.name}${setTip(sec.note)}${reset(sec)}</h2>${tabs ? `<div class="settabs" role="tablist">${sec.subs.map(p => `<button role="tab" data-part="${p.id}" class="${p === part ? 'on' : ''}" aria-selected="${p === part}">${p.name}</button>`).join('')}${reset(part)}</div>` : ''}</div>`
+        + (tabs ? setGroups(part).map(groupHtml).join('')
+          : sec.subs.map(p => (sec.subs.length > 1 ? `<h3 class="setpart">${p.name}${setTip(p.note)}</h3>` : '') + setGroups(p).map(groupHtml).join('')).join(''));
+    }
   }
-  $$('#okSet .setnav button').forEach(b => b.classList.toggle('on', !q && b.dataset.sec === SETW.cur));
+  $$('#okSet .setnav button[data-sec]').forEach(b => b.classList.toggle('on', !q && b.dataset.sec === SETW.cur));
   const body = $('#okSet .setbody'); body.innerHTML = html; body.scrollTop = 0;
-  if (!q && SETW.anim) { body.classList.remove('slide-in', 'slide-back'); void body.offsetWidth; body.classList.add(SETW.anim); }
+  if (!q && SETW.anim) { body.classList.remove('slide-in', 'slide-back', 'fade-in'); void body.offsetWidth; body.classList.add(SETW.anim); }
   SETW.anim = '';
-  if (trail && trail.length > 1) {
-    $('.setback', body).onclick = () => { SETW.anim = 'slide-back'; setShow(null, SETW.path.slice(0, -1)); };
-    $$('[data-crumb]', body).forEach(b => b.onclick = () => { SETW.anim = 'slide-back'; setShow(null, trail[+b.dataset.crumb].path); });
-    const node = trail[trail.length - 1].node;
-    if (node.reset) $('.setreset', body).onclick = () => { node.reset(); save(); applySettings(); rerender(); setShow(); toast('ברירת המחדל הוחזרה'); };
+  if (trail) {
+    const node = trail[trail.length - 1].node, sec = trail[0].node, part = trail[1].node;
+    if (trail.length > 2) {
+      $('.setback', body).onclick = () => { SETW.anim = 'slide-back'; SETW.path = SETW.path.slice(0, -1); setShow(); };
+      $$('[data-crumb]', body).forEach(b => b.onclick = () => { SETW.anim = 'slide-back'; SETW.path = trail[+b.dataset.crumb].path; setShow(); });
+    }
+    $$('[data-part]', body).forEach(b => b.onclick = () => { SETW.sub[SETW.cur] = b.dataset.part; SETW.path = []; SETW.anim = 'fade-in'; setShow(); });
+    // "back to the usual" of the page shown: the sub-page's, or the part's, or the whole category's (a reset that answers false did nothing)
+    const rs = trail.length > 2 ? [node] : (sec.subs.length > 1 && !sec.flat ? [sec, part] : [sec]).filter(n => n.reset);
+    $$('.setreset', body).forEach((b, k) => { const n = rs[k]; if (n && n.reset) b.onclick = async () => { if (await n.reset() === false) return; save(); applySettings(); rerender(); setShow(); toast('ברירת המחדל הוחזרה'); }; });
   }
-  $$('[data-go]', body).forEach(b => b.onclick = () => { const [sid, path] = goes[+b.dataset.go]; SETW.q = ''; $('#okSet .setq input').value = ''; SETW.cur = sid; SETW.anim = 'slide-in'; setShow(null, path); });
-  const after = r => { applySettings(); save(); if (SET_REDRAW.has(r.k) || r.redraw) rerender(); if (r.after) r.after(); if (r.sub && !q) setSubChanged(r, body); };
+  $$('[data-go]', body).forEach(b => b.onclick = () => setGoTo(goes[+b.dataset.go], []));
+  const after = r => { applySettings(); save(); if (SET_REDRAW.has(r.k) || r.redraw) rerender(); if (r.after) r.after(); setPrevDraw(); if (r.sub && !q) setSubChanged(r, body); };
   // the arrow of a row with sub-settings folds them away or shows them
   $$('[data-exp]', body).forEach(b => b.onclick = e => {
     e.stopPropagation();
@@ -371,10 +485,11 @@ function setShow(id, path){
     else if (r.kind === 'num') el.onchange = () => { const v = Math.max(r.min, Math.min(r.max, Math.round(+el.value || 0))); el.value = v; setPut(r, v); after(r); };
     else if (r.kind === 'text') { el.oninput = () => { setPut(r, el.value); save(); if (r.live) r.live(el); }; el.onchange = () => after(r); }
     else if (r.kind === 'range') { el.oninput = () => { setPut(r, +el.value); el.nextElementSibling.textContent = el.value; applySettings(); save(); }; el.onchange = () => after(r); }
-    else if (r.kind === 'page') el.onclick = () => {
-      if (r._go != null) { const [sid, path] = goes[r._go]; SETW.q = ''; $('#okSet .setq input').value = ''; SETW.cur = sid; SETW.anim = 'slide-in'; setShow(null, path.concat([r.id])); return; }
-      SETW.anim = 'slide-in'; setShow(null, SETW.path.concat([r.id]));
-    };
+    else if (r.kind === 'page') {
+      const go = () => { if (r._go != null) setGoTo(goes[r._go], [r.id]); else { SETW.anim = 'slide-in'; SETW.path = SETW.path.concat([r.id]); setShow(); } };
+      el.onclick = e => { if (!e.target.closest('.seti,.setexp')) go(); };
+      el.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); go(); } };
+    }
     else if (r.kind === 'action') el.onclick = () => r.run();
     else if (r.kind === 'html' && r.wire) r.wire(el);
     else if (r.kind === 'font') el.onchange = () => { S[r.k] = el.value; after(r); };
@@ -391,28 +506,64 @@ function setShow(id, path){
     else if (r.kind === 'themes') $$('[data-theme]', el).forEach(b => b.onclick = () => { S.theme = b.dataset.theme; $$('[data-theme]', el).forEach(x => x.classList.toggle('on', x === b)); applySettings(); save(); });
   });
 }
+// from a search result to its place: [category, part, path] and the sub-pages inside it
+function setGoTo(at, more){
+  SETW.q = ''; $('#okSet .setq input').value = '';
+  SETW.cur = at[0]; SETW.sub[at[0]] = at[1]; SETW.path = at[2].concat(more); SETW.anim = 'slide-in'; setShow();
+}
+// the sample text follows every change (niqqud, teamim, the punctuation; the fonts and sizes are the page's own variables)
+function setPrevDraw(){ $$('#okSet .setprev').forEach(el => { el.innerHTML = setPrevHtml(); }); }
 /** Draws the page shown again, keeping where it is scrolled (after a change that alters other rows). */
 function setRedraw(){ const b = $('#okSet .setbody'), y = b ? b.scrollTop : 0; setShow(); if (b) b.scrollTop = y; }
+/* the explanation behind an (i): one small card, shown under the icon the mouse is on (or that was clicked: then it
+   stays until a click elsewhere) */
+const SETTIP = { pin: null, t: 0 };
+function setTipShow(b){
+  let el = $('#setTip'); if (!el) { el = document.createElement('div'); el.id = 'setTip'; el.setAttribute('role', 'tooltip'); $('#okSet').appendChild(el); }
+  el.innerHTML = SETW.tips[+b.dataset.tip] || ''; el.classList.add('on'); el.style.left = '0px'; el.style.top = '0px';
+  const r = b.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, host = $('#okSet').getBoundingClientRect();
+  const x = Math.max(host.left + 8, Math.min(r.left + r.width / 2 - w / 2, host.right - w - 8));
+  const y = r.bottom + 8 + h > host.bottom - 8 ? r.top - h - 8 : r.bottom + 8;
+  el.style.left = (x - host.left) + 'px'; el.style.top = (y - host.top) + 'px';
+  $$('#okSet .seti.on').forEach(x => x.classList.remove('on')); b.classList.add('on');
+}
+function setTipHide(){ clearTimeout(SETTIP.t); SETTIP.pin = null; const el = $('#setTip'); if (el) el.classList.remove('on'); $$('#okSet .seti.on').forEach(x => x.classList.remove('on')); }
+function setTipWire(w){
+  w.addEventListener('mouseover', e => { const b = e.target.closest('.seti'); if (!b || SETTIP.pin) return; clearTimeout(SETTIP.t); SETTIP.t = setTimeout(() => setTipShow(b), 140); });
+  w.addEventListener('mouseout', e => { const b = e.target.closest('.seti'); if (!b || SETTIP.pin || b.contains(e.relatedTarget)) return; setTipHide(); });
+  w.addEventListener('focusin', e => { const b = e.target.closest('.seti'); if (b && !SETTIP.pin && b.matches(':focus-visible')) setTipShow(b); });
+  w.addEventListener('focusout', e => { if (e.target.closest('.seti') && !SETTIP.pin) setTipHide(); });
+  w.addEventListener('click', e => {
+    const b = e.target.closest('.seti');
+    if (!b) { if (SETTIP.pin && !e.target.closest('#setTip')) setTipHide(); return; }
+    e.preventDefault(); e.stopPropagation();
+    if (SETTIP.pin === b) setTipHide(); else { setTipHide(); setTipShow(b); SETTIP.pin = b; }
+  }, true);
+  $('.setbody', w).addEventListener('scroll', () => { if ($('#setTip.on')) setTipHide(); }, { passive: true });
+}
 function openSettings(sec){
   closePanel();
   let w = $('#okSet');
   if (!w) {
     w = document.createElement('div'); w.id = 'okSet';
+    const secs = setSections(), nav = s => `<button data-sec="${s.id}">${ICON(s.icon)}<span>${s.name}</span></button>`;
     w.innerHTML = `<div class="setwin" role="dialog" aria-label="הגדרות">
-      <nav class="setnav"><h1>הגדרות</h1>${setSections().map(s => `<button data-sec="${s.id}">${ICON(s.icon)}<span>${s.name}</span></button>`).join('')}</nav>
-      <div class="setmain"><div class="settop"><label class="setq">${ICON('search')}<input type="search" placeholder="חיפוש בהגדרות" aria-label="חיפוש בהגדרות"></label><button class="setx" title="סגירה (Esc)" aria-label="סגירה">${ICON('close')}</button></div><div class="setbody"></div></div>
+      <nav class="setnav"><h1>הגדרות</h1><label class="setq">${ICON('search')}<input type="search" placeholder="חיפוש הגדרה" aria-label="חיפוש בהגדרות"></label>
+        ${secs.filter(s => !s.end).map(nav).join('')}<div class="setnavsep"></div>${secs.filter(s => s.end).map(nav).join('')}</nav>
+      <div class="setmain"><button class="setx" title="סגירה (Esc)" aria-label="סגירה">${ICON('close')}</button><div class="setbody"></div></div>
     </div>`;
     document.body.appendChild(w);
     w.onclick = e => { if (e.target === w) setClose(); };
     $('.setx', w).onclick = setClose;
-    $$('.setnav button', w).forEach(b => b.onclick = () => { SETW.q = ''; $('.setq input', w).value = ''; SETW.path = []; setShow(b.dataset.sec); });
+    $$('.setnav button', w).forEach(b => b.onclick = () => { SETW.q = ''; $('.setq input', w).value = ''; SETW.path = []; SETW.cur = b.dataset.sec; SETW.anim = 'fade-in'; setShow(); });
     $('.setq input', w).oninput = e => { SETW.q = e.target.value; setShow(); };
+    setTipWire(w);
   }
   SETW.q = ''; $('.setq input', w).value = '';
   document.body.classList.add('set-open');
-  if (Array.isArray(sec)) setShow(sec[0], sec.slice(1)); else { if (sec) SETW.path = []; setShow(sec || SETW.cur); }
+  if (Array.isArray(sec)) setShow(sec[0], sec.slice(1)); else if (sec) setShow(sec, []); else setShow();
 }
-function setClose(){ document.body.classList.remove('set-open'); }
+function setClose(){ setTipHide(); document.body.classList.remove('set-open'); }
 // Esc closes the settings from anywhere in them, however deep (the owner's wish: never a step back); a window
 // opened above them closes first, and the settings stay. So the settings hear Esc LAST (the document, on the
 // key's way back up): a dialog, the update window, "מה חדש", "כתבו לנו" take the key on its way down and stop
@@ -423,62 +574,4 @@ document.addEventListener('keydown', e => {
   e.stopPropagation();
   setClose();
 });
-
-// every way into the settings opens this window
-
-/* ---------- the look of the sub-pages and of the new kinds of rows ---------- */
-{
-  const st = document.createElement('style');
-  st.textContent = `
-.setpage{width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
-.setfont{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
-.setfont .setsel:disabled{opacity:.5}
-/* a row and the settings that follow from it: one block, the sub-settings inside it under a thin line of the brand's colour */
-.setcard > * + .setgrp,.setgrp + .setrow,.setgrp + .setgrp{border-top:1px solid var(--line)}
-.setgrp > .setrow{position:relative}
-.setexp{flex:none;display:flex;align-items:center;gap:8px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;padding:6px;border-radius:7px;cursor:pointer;order:9}
-.setexp:hover{background:var(--hov);color:var(--ink)}
-.setexp .ic{width:16px;height:16px;transition:transform .22s}
-.setgrp.open .setexp .ic{transform:rotate(180deg)}
-.setgrp.open .setsum{display:none}
-.setsum{max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.setsubw{display:grid;grid-template-rows:0fr;transition:grid-template-rows .22s ease}
-.setgrp.open .setsubw{grid-template-rows:1fr}
-.setsub{min-height:0;overflow:hidden;margin-inline-start:30px;border-inline-start:2px solid var(--brand,var(--accent));background:var(--box)}
-.setgrp.open .setsub{margin-bottom:12px;margin-inline-end:18px;border-radius:0 8px 8px 0}
-.setsub > .setrow,.setsub > .setgrp > .setrow{min-height:48px;padding:9px 16px}
-.setsub .sett b{font-weight:500}
-.setsub > * + *{border-top:1px solid var(--line)}
-.setfont .setsel{min-width:190px;max-width:240px}
-.setfont .setrng input{width:150px}
-.setbold{flex:none;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);font:bold 15px/1 Georgia,serif;cursor:pointer}
-.setbold:hover{background:var(--hov)}
-.setbold.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
-.setpage:hover{background:var(--hov)}
-.setval{flex:none;max-width:45%;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.setgo{flex:none;color:var(--muted);display:flex}
-.setgo .ic{width:16px;height:16px}
-.setcrumb{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin:6px 0 2px;font-size:13px;color:var(--muted)}
-.setcrumb button{border:0;background:transparent;color:var(--muted);font:inherit;padding:3px 6px;border-radius:6px;cursor:pointer}
-.setcrumb button:hover{background:var(--hov);color:var(--ink)}
-.setcrumb .setback{display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin-inline-end:6px;border:1px solid var(--line);border-radius:50%}
-.setcrumb .setback .ic,.setcrumb .sep .ic{width:14px;height:14px}
-.setcrumb .sep{display:flex;opacity:.6}
-.setbody h2{display:flex;align-items:center;gap:12px}
-.setbody h2 .setreset{margin-inline-start:auto;font-weight:400}
-.setlead{color:var(--muted);font-size:13.5px;margin:-10px 2px 14px;line-height:1.6}
-.setnote{color:var(--muted);font-size:12.5px;margin:-2px 4px 8px;line-height:1.6}
-.setwhere{border:0;background:transparent;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:start}
-.setwhere:hover{text-decoration:underline}
-.setctl.wide{max-width:none}
-.setnum{flex:none;width:70px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);font-size:13px;text-align:center}
-.settxt{flex:none;width:120px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);font-size:13px}
-.settxt.wide{width:min(360px,50vw)}
-.setbody.slide-in{animation:setIn .18s ease-out}
-.setbody.slide-back{animation:setBack .18s ease-out}
-@keyframes setIn{from{opacity:.3;transform:translateX(-24px)}to{opacity:1;transform:none}}
-@keyframes setBack{from{opacity:.3;transform:translateX(24px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.setbody.slide-in,.setbody.slide-back{animation:none}}
-`;
-  document.head.appendChild(st);
-}
+// every way into the settings opens this window; its look is reader/settings.css

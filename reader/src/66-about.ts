@@ -1,4 +1,4 @@
-/* the About card (settings ← הגדרות מערכת, at the top): "תוכנת אשכולות מבית מכון אהלי קדם" with the institute's
+/* the About card (settings ← אודות, the last category): "תוכנת אשכולות מבית מכון אהלי קדם" with the institute's
    logo, and the credit of a library whose makers asked for one (the Otzaria library: shown only when
    such a pack is installed; its full credits, the pack meta `credits`, open in the central window). */
 // in one row, as the owner drew it: "תוכנת" the program's full logo "מבית" the institute's logo (the words in

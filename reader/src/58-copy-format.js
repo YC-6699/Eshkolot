@@ -250,16 +250,16 @@ function citeCorpPage(c){
   const fld = ([k, t, opts, L]) => Object.assign(sel(k, t, '', opts.map(([v, n]) => [v, n.replace(/%L/g, L || '')])), { get: () => o()[k], set: v => { o()[k] = v; o().custom = false; }, after: () => setKeep() });
   const pre = () => `<div class="citepre">${F.presets.map((x, i) => { const cur = Object.assign({}, F.def, x); const on = !o().custom && Object.keys(F.def).every(k => o()[k] === cur[k]); const was = S.citeF[c]; S.citeF[c] = Object.assign({}, cur, { custom: false }); const ex = citeExamples(c)[0]; S.citeF[c] = was; return `<button data-pre="${i}" class="${on ? 'on' : ''}">${esc(ex)}</button>`; }).join('')}</div>`;
   return page(c, CF_NAMES[c], '', () => [
-    { name: 'כך זה ייראה', rows: [{ kind: 'html', t: 'דוגמאות', d: 'מתעדכן עם כל שינוי', html: prev, wideRow: true }] },
-    { name: 'צורות מוכנות', note: 'לחיצה על צורה בוחרת אותה. אפשר לשנות אחר כך כל חלק שלה למטה.', rows: [
+    { name: 'כך זה ייראה', rows: [{ kind: 'html', t: '', d: '', html: prev, wideRow: true }] },
+    { name: 'צורות מוכנות', note: 'לחיצה על צורה בוחרת אותה. אחר כך אפשר לשנות כל חלק שלה, למטה.', rows: [
       { kind: 'html', t: '', d: '', html: pre, wideRow: true, wire: box => $$('[data-pre]', box).forEach(b => b.onclick = () => { S.citeF[c] = Object.assign({}, F.def, F.presets[+b.dataset.pre], { custom: false, tpl: o().tpl || '' }); save(); setKeep(); }) },
     ] },
     { name: 'מבנה המקור', rows: F.fields.map(fld) },
-    { name: 'תבנית חופשית', note: `כמו "אחר" בבר אילן: כותבים את המקור כרצונכם, והקודים מתחלפים במקום.<div class="citecodes">${F.codes.map(([k, d]) => `<span><b>%${k}</b> ${d}</span>`).join('')}</div>`, rows: [
-      Object.assign(sw('custom', 'שימוש בתבנית החופשית', 'במקום המבנה שלמעלה'), { get: () => !!o().custom, set: v => { o().custom = v; if (v && !o().tpl) o().tpl = citeTplOf(c); }, after: () => setKeep() }),
+    { name: 'תבנית חופשית', note: 'כותבים את המקור כרצונכם, וכל קוד מתחלף בחלק שלו (כמו "אחר" בבר אילן).', lead: `<div class="citecodes">${F.codes.map(([k, d]) => `<span><b>%${k}</b> ${d}</span>`).join('')}</div>`, rows: [
+      Object.assign(sw('custom', 'שימוש בתבנית החופשית', 'במקום המבנה שלמעלה.'), { get: () => !!o().custom, set: v => { o().custom = v; if (v && !o().tpl) o().tpl = citeTplOf(c); }, after: () => setKeep() }),
       Object.assign(txt('tpl', 'התבנית', '', { wide: true, ph: citeTplOf(c) }), { get: () => o().tpl || '', set: v => { o().tpl = v; if (v) o().custom = true; }, after: () => setKeep(), live: el => { const p = el.closest('.setbody').querySelector('.citeprev'); if (p) p.innerHTML = citeExamples(c).map(x => `<div>${esc(x)}</div>`).join(''); } }),
     ] },
-  ], { val: () => citeExamples(c)[0], kw: 'מבנה כותרות כותרת מקור בר אילן', reset: () => { S.citeF[c] = Object.assign({}, F.def, { custom: false, tpl: '' }); } });
+  ], { val: () => citeExamples(c)[0], kw: 'מבנה כותרות כותרת מקור בר אילן מבנה המקור לכל ספר יסוד', reset: () => { S.citeF[c] = Object.assign({}, F.def, { custom: false, tpl: '' }); } });
 }
 // the free form that gives what the fields give now (the starting point when switching to it)
 function citeTplOf(c){
@@ -281,31 +281,25 @@ SET_MORE.push(secs => {
     const all = CF_ORDER.map(c => citeExamples(c)[0]);
     return `<div class="citeprev">${all.map(x => `<div>${esc(citeJoin('…', x).replace(/\n/g, ' ⏎ '))}</div>`).join('')}</div>`;
   };
-  // the Rambam's rambam also stands for the Tosefta etc. in the order of Bar-Ilan's tabs
-  const forms = page('cite', 'מבנה המקור לכל ספר יסוד', 'כמו "מבנה כותרות" בבר אילן: לכל מאגר צורה משלו', () => [
-    { name: '', rows: CF_ORDER.map(citeCorpPage) },
-  ], { val: () => '', kw: 'מבנה כותרות כותרת בר אילן' });
-  const copy = { id: 'copy', name: 'העתקה', icon: 'copy', groups: [
-    { name: 'העתקה עם מקור', rows: [
-      { kind: 'html', t: 'כך זה ייראה', d: 'דוגמה מכל ספר יסוד, בצורה שנבחרה לו', html: sample, wideRow: true },
-      forms,
-      Object.assign(ci(seg('pos', 'מקום המקור', 'בבר אילן: כותרת בראש הטקסט, בסוף הטקסט, או בלי כותרת', [['after', 'אחרי הטקסט'], ['before', 'לפני הטקסט'], ['none', 'בלי']]), 'pos'), {
-        subOn: () => S.cite.pos !== 'none', sub: () => [
-          ci(num('lines', 'שורות בין המקור לטקסט', '0 = באותה שורה', 0, 5), 'lines'),
-          ci(txt('open', 'סימן הפתיחה של המקור', 'למשל ( או [ או ריק', { dir: 'ltr' }), 'open'),
-          ci(txt('close', 'סימן הסגירה של המקור', 'למשל ) או ] או ריק', { dir: 'ltr' }), 'close'),
-        ] }),
-      ci(seg('q', 'צורת הגרשיים', 'ש״א ט׳ או ש"א ט\'', [['heb', '״ ׳ (עבריים)'], ['ascii', '" \' (מהמקלדת)']]), 'q'),
-    ] },
-    { name: 'הטקסט המועתק', note: 'ההגדרות כאן הן ברירת המחדל של כל העתקה. בתפריט ההקשר מופיעה גם האפשרות ההפוכה (למשל "העתקה בלי ניקוד" כשברירת המחדל היא עם ניקוד).', rows: [
-      co('nik', 'עם ניקוד', 'ברירת המחדל בהעתקה'), co('tea', 'עם טעמים', ''),
-      co('letters', 'עם אותיות הציון לפרשנים', 'כמו (א) בתוך הטקסט'),
-      co('tpunct', 'בלי סימני פיסוק בתלמוד', ''),
-      co('join', 'פסוקי תנ״ך ברצף', 'כמה פסוקים בפסקה אחת, ולא כל אחד בשורה'),
-      co('vnum', 'עם מספרי הפסוקים', 'כשמעתיקים כמה פסוקים'),
-    ] },
-  ] };
-  const at = secs.findIndex(s => s.id === 'text'); secs.splice(at >= 0 ? at + 1 : secs.length, 0, copy);
+  setAt(secs, 'copy/what').push(
+    co('nik', 'עם ניקוד', ''), co('tea', 'עם טעמים', ''),
+    co('letters', 'עם אותיות הציון למפרשים', 'כמו (א) בתוך הטקסט.'),
+    co('tpunct', 'בלי סימני פיסוק בתלמוד', ''),
+    co('join', 'פסוקי תנ״ך ברצף', 'כמה פסוקים בפסקה אחת, ולא כל אחד בשורה.'),
+    co('vnum', 'עם מספרי הפסוקים', 'כשמעתיקים כמה פסוקים.'),
+  );
+  setAt(secs, 'copy/cite/כך זה ייראה').push({ kind: 'html', t: '', d: '', html: sample, wideRow: true });
+  setAt(secs, 'copy/cite/המקור').push(
+    Object.assign(ci(seg('pos', 'מקום המקור', '', [['after', 'אחרי הטקסט'], ['before', 'לפני הטקסט'], ['none', 'בלי מקור']]), 'pos'), {
+      subOn: () => S.cite.pos !== 'none', sub: () => [
+        ci(num('lines', 'שורות בין המקור לטקסט', '0 = באותה שורה.', 0, 5), 'lines'),
+        ci(txt('open', 'סימן לפני המקור', 'למשל ( או [, או ריק.', { dir: 'ltr' }), 'open'),
+        ci(txt('close', 'סימן אחרי המקור', 'למשל ) או ], או ריק.', { dir: 'ltr' }), 'close'),
+      ] }),
+    ci(seg('q', 'גרשיים', '', [['heb', 'ש״א ט׳'], ['ascii', 'ש"א ט\'']]), 'q'),
+  );
+  // every base text has a form of its own (like "מבנה כותרות" in Bar-Ilan's program)
+  setAt(secs, 'copy/cite/צורת המקור לכל ספר יסוד').push(...CF_ORDER.map(citeCorpPage));
 });
 {
   const st = document.createElement('style');

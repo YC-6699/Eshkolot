@@ -224,10 +224,6 @@ async function eshNmPop(anchor: { getBoundingClientRect(): DOMRect }, name: stri
 }
 
 SET_MORE.push(secs => {
-  const text = secs.find(s => s.id === 'text');
-  if (!text || !Array.isArray(text.groups)) return;
-  const g = text.groups.find(x => x.name === 'נוסח');
-  if (!g) return;
-  g.rows.push(sel('shasNames', 'שמות החכמים בתלמוד בבלי', 'שמות התנאים והאמוראים בצבע אחר. לחיצה על שם מראה את ערכו בספרי העזר ואת מקומותיו במסכת',
+  setAt(secs, 'text/bavli').push(sel('shasNames', 'שמות החכמים', 'שמות התנאים והאמוראים בצבע אחר. לחיצה על שם מראה את ערכו בספרי העזר ואת מקומותיו במסכת.',
     [['mark', 'מסומנים'], ['click', 'בלחיצה בלבד'], ['off', 'ללא']], { get: () => eshNmMode(), kw: 'חכמים תנאים אמוראים שמות גמרא' }));
 });

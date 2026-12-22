@@ -1,5 +1,5 @@
 /* =====================================================================
-   הגדרות ← תפריט ההקשר ← סידור התפריט: מה בתפריט הראשי ובאיזה סדר, מה בתוך
+   הגדרות ← העתקה וסימון ← תפריט לחיצה ימנית ← סידור התפריט: מה בתפריט הראשי ובאיזה סדר, מה בתוך
    תפריט משנה (קבוצה עם חץ), מה מוסתר, קבוצות חדשות, קווים מפרידים.
    הסידור נשמר ב־S.ctxLayout (ו־S.ctxHidden למוסתרים), בצורה שתפריט ההקשר
    עצמו (56-context.js, ctxLayout) קורא.
@@ -78,14 +78,12 @@ function ctxEditorWire(box){
   };
 }
 SET_MORE.push(secs => {
-  const ctx = secs.find(s => s.id === 'ctx');
-  if (ctx) ctx.groups.unshift({ name: 'התפריט', rows: [
-    page('layout', 'סידור התפריט', 'מה בתפריט הראשי ובאיזה סדר, מה בתוך תפריט משנה, מה מוסתר, וקבוצות חדשות', () => [
-      { name: '', note: 'כל שורה: מתג להצגה או הסתרה, ובחירה אם הפריט בתפריט הראשי או בתוך קבוצה (תפריט משנה עם חץ). החצים משנים את הסדר. שם של קבוצה אפשר לשנות במקום.', rows: [
+  setAt(secs, 'copy/ctx').push(
+    page('layout', 'סידור התפריט', 'מה בתפריט ובאיזה סדר, מה בתוך תפריט משנה, ומה מוסתר.', () => [
+      { name: 'הפריטים', note: 'לכל פריט: מתג להצגה, ובחירה אם הוא בתפריט הראשי או בקבוצה. החצים משנים את הסדר.', rows: [
         { kind: 'html', t: '', d: '', wideRow: true, html: ctxEditorHtml, wire: ctxEditorWire },
       ] },
-    ], { val: () => { const n = Object.keys(CTX_ITEMS).length - ctxHid().size; return n + ' פריטים מוצגים'; }, kw: 'תפריט משנה קבוצה סדר הסתרה', reset: () => { S.ctxLayout = null; S.ctxHidden = []; } }),
-  ] });
+    ], { val: () => { const n = Object.keys(CTX_ITEMS).length - ctxHid().size; return n + ' פריטים מוצגים'; }, kw: 'תפריט משנה קבוצה סדר הסתרה', reset: () => { S.ctxLayout = null; S.ctxHidden = []; } }));
 });
 {
   const st = document.createElement('style');
