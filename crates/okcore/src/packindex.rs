@@ -125,6 +125,8 @@ pub struct Status {
     /// a ready index of the pack is in use, and its version
     index: bool,
     version: Option<String>,
+    /// the index's format is the one before this program's: it is searched more slowly until a new one comes
+    old: bool,
     path: String,
     /// the pack gets its index by download, with its updates: it is never built here
     manifest: bool,
@@ -161,7 +163,9 @@ pub fn ensure(data_dir: &Path, a: &OfPacks) -> Result<Ensured> {
             continue;
         }
         let Some(cov) = c.pack_cover(p) else { continue };
-        if cov.books == 0 || cov.covered as f64 >= REBUILD_BELOW * cov.books as f64 {
+        // (an index of the format before is built anew: it is searched meanwhile, more slowly)
+        let old = cov.format.is_some_and(|f| f < corpus::VERSION);
+        if cov.books == 0 || (!old && cov.covered as f64 >= REBUILD_BELOW * cov.books as f64) {
             continue;
         }
         start(data_dir, p)?;
@@ -178,7 +182,20 @@ pub fn status(data_dir: &Path, a: &OfPacks) -> Result<Vec<Status>> {
     for p in &a.packs {
         let Some(cov) = c.pack_cover(p) else { continue };
         let manifest = okpack::version_info(Path::new(p)).map(|i| from_manifest(&i)).unwrap_or(false);
-        let mut v = Status { id: cov.id, books: cov.books, covered: cov.covered, index: cov.index, version: cov.version, path: p.clone(), manifest, state: None, error: None, done: None, total: None };
+        let mut v = Status {
+            id: cov.id,
+            books: cov.books,
+            covered: cov.covered,
+            index: cov.index,
+            version: cov.version,
+            old: cov.format.is_some_and(|f| f < corpus::VERSION),
+            path: p.clone(),
+            manifest,
+            state: None,
+            error: None,
+            done: None,
+            total: None,
+        };
         if let Some(b) = builds().lock().get(p) {
             let st = b.state.lock().clone();
             if st.0 != "ok" && st.0 != "stopped" {

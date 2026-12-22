@@ -38,7 +38,7 @@ pub struct WhoCitesArgs {
     #[serde(default, deserialize_with = "lenient::texts")]
     #[cfg_attr(test, ts(optional = nullable))]
     skip: Option<Vec<String>>,
-    /// Where the last answer stopped (its `next`): the form, and the candidate in it.
+    /// Where the last answer stopped (its `next`).
     #[serde(default, deserialize_with = "lenient::uints")]
     #[cfg_attr(test, ts(optional = nullable))]
     from: Option<Vec<u64>>,
@@ -66,7 +66,7 @@ pub struct WhoCites {
     pub hits: Vec<WhoCitesHit>,
     /// Every form was searched to its end (else the time ran out first, and `next` goes on).
     pub done: bool,
-    /// Where to go on from: the form, and the candidate in it.
+    /// Where to go on from (sent back as `from`).
     pub next: Vec<u64>,
     /// The forms searched, as written (for the window's note).
     pub forms: Vec<String>,
@@ -238,16 +238,48 @@ pub(crate) fn who_cites(data_dir: &Path, a: WhoCitesArgs) -> Result<WhoCites> {
     let c = crate::corpus::get(data_dir)?;
     let skip = a.skip.unwrap_or_default();
     let mut seen: HashSet<(String, u64)> = HashSet::new();
-    // a call searches for about `ms` and says where it stopped: the window asks again from there (the lines of a
-    // short number, "א", are very many, and the index cannot tell the words' places in a line)
+    // a call searches for about `ms` and says where it stopped: the window asks again from there. The index finds
+    // the lines in which the name and the numbers stand as the form asks; they are read, some books at a time, to
+    // see that they cite the place in a citation's form. (The books of a pack whose index is of the format before
+    // are then searched by their candidate lines, which are very many for a short number, "א".)
+    let book0 = start.get(2).copied().unwrap_or(0) as usize;
+    let mut take = |k: &str, l: u64, snip: &str, name: &[String], full: bool, out: &mut WhoCites| {
+        // only a line that cites the place in a citation's form (the search lets words stand between), and for
+        // a daf the side asked, when one is written
+        match cited_in(&unescape(&strip_tags(snip)), name, &nums, full) {
+            None => return,
+            Some(Some(s)) if side.is_some_and(|w| w != s) => return,
+            _ => {}
+        }
+        if seen.insert((k.to_string(), l)) {
+            out.hits.push(WhoCitesHit { k: k.to_string(), l, snip: snip.to_string() });
+        }
+    };
     'forms: for (fi, (name, full)) in names.iter().enumerate().skip(form0) {
         let q = query(name, &nums, *full);
-        let mut from = if fi == form0 { from0 } else { 0 };
+        let qin: crate::rsearch::QueryIn = serde_json::from_value(q.clone())?;
+        let (mut from, mut book) = if fi == form0 { (from0, book0) } else { (0, 0) };
+        if let Ok((f, books)) = c.found_books(&qin, &skip) {
+            while book < books.len() {
+                if t0.elapsed() >= budget {
+                    out.done = false;
+                    out.next = vec![fi as u64, from, book as u64];
+                    break 'forms;
+                }
+                let part = &books[book..(book + 16).min(books.len())];
+                let want: Vec<crate::corpus::RowsWant> = part.iter().map(|k| crate::corpus::RowsWant::all(k, 2000)).collect();
+                let r = c.rows(&f, &want)?;
+                for h in &r.rows {
+                    take(&h.k, h.l, &h.snip, name, *full, &mut out);
+                }
+                book += part.len();
+            }
+        }
         loop {
             let left = budget.saturating_sub(t0.elapsed());
             if left.is_zero() {
                 out.done = false;
-                out.next = vec![fi as u64, from];
+                out.next = vec![fi as u64, from, book as u64];
                 break 'forms;
             }
             let r = c.find(serde_json::from_value(json!({ "q": q, "from": from, "limit": 2000, "ms": left.as_millis() as u64, "skip": skip }))?)?;
@@ -256,16 +288,7 @@ pub(crate) fn who_cites(data_dir: &Path, a: WhoCitesArgs) -> Result<WhoCites> {
             }
             for h in r["results"].as_array().into_iter().flatten() {
                 let (Some(k), Some(l), Some(snip)) = (h["k"].as_str(), h["l"].as_u64(), h["snip"].as_str()) else { continue };
-                // only a line that cites the place in a citation's form (the index's search lets words stand
-                // between), and for a daf the side asked, when one is written
-                match cited_in(&unescape(&strip_tags(snip)), name, &nums, *full) {
-                    None => continue,
-                    Some(Some(s)) if side.is_some_and(|w| w != s) => continue,
-                    _ => {}
-                }
-                if seen.insert((k.to_string(), l)) {
-                    out.hits.push(WhoCitesHit { k: k.to_string(), l, snip: snip.to_string() });
-                }
+                take(k, l, snip, name, *full, &mut out);
             }
             if r["done"].as_bool().unwrap_or(true) {
                 break;

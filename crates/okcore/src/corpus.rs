@@ -1,12 +1,16 @@
 //! Fast search in the reader's library ("חיפוש בספרייה").
 //!
-//! One Tantivy document per line of text, in a separate index (`<data>/corpus`). The reader keeps its
-//! own exact rules (prefixes, full/defective spelling, suffixes, distance between the words, order):
-//! this index only finds the CANDIDATE lines, quickly, and must never miss a line that the reader's
-//! rules would accept. So every word is indexed in a loose "skeleton" form (see `skel`) together with
-//! the forms without each prefix the reader knows, and a query asks for the skeleton of each word
-//! (or for words that begin with it, when suffixes are allowed). The reader then checks each candidate
-//! line with its own matcher, exactly as it did when it read every book.
+//! One Tantivy document per line of text, in a separate index (`<data>/corpus`), and the packs' ready indexes
+//! beside it (`<data>/corpus-packs`). Since version 5 the index answers a search BY ITSELF: every word of a line
+//! is kept as the search reads it (`rsearch::words_of`, `rsearch::norm_w`) at its place in the line, so the lines
+//! that have the words — with their prefixes, spellings and endings, at their distance and in their order — are
+//! found from the index alone, with no book opened (ixfind.rs); a book's text is read only for the few results
+//! shown, for their words around. A search no index can answer exactly (parallels) takes its candidate lines from
+//! the index and reads those.
+//!
+//! A pack index of the format before (version 4: each line's set of loose "skeleton" forms, no places) is still
+//! read while the pack's new one is not here yet: it gives candidate lines, and each is read and checked
+//! (`find`, as every search once was).
 //!
 //! A book is a key chosen by the reader (its path in the library) and a source: a file on the disk, a book
 //! in an Otzaria .db, or a book of a book pack. Every book is indexed in the reader's own format, so line
@@ -17,7 +21,7 @@
 use crate::contract::{lenient, Nothing, Untyped};
 #[cfg(test)]
 use crate::okpack;
-use crate::{booktext, platform, rsearch};
+use crate::{booktext, ixfind, platform, rsearch};
 use anyhow::{anyhow, bail, Result};
 use parking_lot::{Condvar, Mutex, RwLock};
 use rayon::prelude::*;
@@ -34,25 +38,23 @@ use tantivy::columnar::Column;
 use tantivy::indexer::NoMergePolicy;
 use tantivy::query::{BooleanQuery, Occur, Query, RegexQuery, TermQuery};
 use tantivy::schema::{Field, IndexRecordOption, Schema, TextFieldIndexing, TextOptions, Value as _, FAST, INDEXED, STORED};
-use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
+use tantivy::tokenizer::{PreTokenizedString, TextAnalyzer, Token, WhitespaceTokenizer};
 use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, Searcher, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
 
 /// Raise when the way lines are indexed changes: every book is indexed again.
-/// The index's format: an index made by another version is not used (a pack's ready index is then built here)
-pub const VERSION: u32 = 4;
+/// The index's format: an index made for a later version is not used; a pack's ready index of the version before
+/// (`LEGACY`) is used as it was until the pack's new one comes.
+pub const VERSION: u32 = 5;
+/// The format before: a line's loose forms, with no places (a pack index downloaded by an earlier version).
+pub const LEGACY: u32 = 4;
 const TOKENIZER: &str = "ok_ws";
+/// Marks kept among a line's words (no word begins with this character): a sentence begins at this place; the
+/// line is a heading; the line has notes (the field `n` then holds its words with the notes').
+pub const T_SENT: &str = "\u{1}s";
+pub const T_HEAD: &str = "\u{1}h";
+pub const T_NOTES: &str = "\u{1}n";
 
 // ---------------------------------------------------------------- words, as the reader sees them
-
-/// The reader's PREFIXES (reader/src/13-search-engine.js): one of them may be taken off the start of a word.
-const PREFIXES: &[&str] = &["ו", "ה", "ב", "כ", "ל", "מ", "ש", "וה", "וב", "וכ", "ול", "ומ", "וש", "שה", "שב", "שכ", "של", "שמ", "מה", "לה", "כה", "בה", "ושה", "ושב", "ושל", "ומה", "וכש", "כש", "לכש", "ולכש", "דה", "ד", "וד", "ודה", "א"];
-
-/// A character the reader keeps inside a word (`/[^֐-׿a-zA-Z0-9"'׳״]+/` splits between words).
-/// The maqaf also splits here: the reader joins "a־b" and then turns the maqaf into a space, so such a
-/// word can never match a single search word there anyway.
-fn word_char(c: char) -> bool {
-    (('\u{0590}'..='\u{05FF}').contains(&c) && c != '\u{05BE}') || c.is_ascii_alphanumeric() || matches!(c, '"' | '\'')
-}
 
 /// The reader's normW: no niqqud or cantillation, no quote marks, final letters as ordinary letters.
 pub fn norm_w(w: &str) -> String {
@@ -82,17 +84,6 @@ pub fn skel(w: &str) -> String {
     s
 }
 
-/// The indexed forms of one normalised word: its skeleton, and the skeletons without each prefix.
-fn forms(w: &str, out: &mut Vec<String>) {
-    let n = w.chars().count();
-    out.push(skel(w));
-    for p in PREFIXES {
-        if n > p.chars().count() + 1 && w.starts_with(p) {
-            out.push(skel(&w[p.len()..]));
-        }
-    }
-}
-
 fn strip_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut in_tag = false;
@@ -107,29 +98,26 @@ fn strip_tags(s: &str) -> String {
     out
 }
 
-/// The space-separated forms of every word of a line (the text of footnotes included).
-fn line_terms(plain: &str) -> String {
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut buf = Vec::new();
-    for raw in plain.split(|c: char| !word_char(c)) {
-        if raw.is_empty() {
-            continue;
+/// The words of a text as the index keeps them: each word as the search reads it (`rsearch::norm_w`) at its
+/// place among the text's words (`rsearch::words_of`: the very places the matcher counts by), and a mark where a
+/// new sentence begins. A word of no letters, or longer than any word, keeps its place and is not kept.
+fn tokens_of(plain: &str, out: &mut Vec<Token>) {
+    let (words, sent) = rsearch::words_of(plain);
+    for (k, w) in words.iter().enumerate() {
+        if k > 0 && sent[k] != sent[k - 1] {
+            out.push(token(T_SENT.to_string(), k));
         }
-        let w = norm_w(raw);
-        if w.is_empty() || w.chars().count() > 60 {
-            continue;
-        }
-        buf.clear();
-        forms(&w, &mut buf);
-        for f in buf.drain(..) {
-            if !f.is_empty() {
-                seen.insert(f);
-            }
+        let n = rsearch::norm_w(w);
+        if !n.is_empty() && n.len() <= 120 {
+            out.push(token(n, k));
         }
     }
-    let mut v: Vec<String> = seen.into_iter().collect();
-    v.sort_unstable();
-    v.join(" ")
+}
+fn token(text: String, position: usize) -> Token {
+    Token { offset_from: 0, offset_to: 0, position, text, position_length: 1 }
+}
+fn pre(tokens: Vec<Token>) -> PreTokenizedString {
+    PreTokenizedString { text: String::new(), tokens }
 }
 
 /// `<hN …>text</hN>` at the start of a line (the reader's heading pattern): the level and the text.
@@ -205,6 +193,8 @@ fn refs_of_line(i: u64, line: &str, out: &mut Vec<Ref>) {
 
 /// Adds the lines of one book to the index (book number `ord`), and gives the references written in it.
 /// The one place that decides what the index holds: the user's library and the packs' ready indexes both use it.
+/// A line is a document: its words without its notes (`w`), and, when it has notes, its words with them (`n`); a
+/// heading is a document too, marked (`T_HEAD`), so a search may ask for the headings as well.
 fn index_text(w: &IndexWriter, f: &F, ord: u64, text: &str, base: u64) -> Vec<Ref> {
     let mut refs = vec![];
     let mut head: [String; 7] = Default::default();
@@ -214,23 +204,47 @@ fn index_text(w: &IndexWriter, f: &F, ord: u64, text: &str, base: u64) -> Vec<Re
         pos += raw.len() as u64 + 1;
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         refs_of_line(i as u64, line, &mut refs);
+        let mut words = vec![];
+        let mut d = TantivyDocument::default();
         if let Some((lv, t)) = heading(line) {
+            // the heading's own place: the headings above it
+            let reference = head[2..lv.max(2)].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+            words.push(token(T_HEAD.to_string(), 0));
+            tokens_of(&t, &mut words);
             head[lv] = t;
             for h in head.iter_mut().skip(lv + 1) {
                 h.clear();
             }
-            continue;
+            if words.len() < 2 {
+                continue;
+            }
+            d.add_text(f.reference, reference);
+        } else {
+            let plain = rsearch::plain_of(line, false);
+            tokens_of(&plain, &mut words);
+            // its notes: the line's words with theirs, as a search that asks for the notes reads it
+            let mut noted = vec![];
+            if line.contains("<sup") || line.contains("footnote") {
+                let full = rsearch::plain_of(line, true);
+                if full != plain {
+                    noted.push(token(T_NOTES.to_string(), 0));
+                    tokens_of(&full, &mut noted);
+                }
+            }
+            if words.is_empty() && noted.len() < 2 {
+                continue;
+            }
+            if noted.len() > 1 {
+                d.add_pre_tokenized_text(f.n, pre(noted));
+            }
+            d.add_text(f.reference, head[2..=5].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · "));
         }
-        let plain = strip_tags(line);
-        if plain.trim().is_empty() {
-            continue;
-        }
-        let terms = line_terms(&plain);
-        if terms.is_empty() {
-            continue;
-        }
-        let reference = head[2..=5].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
-        let _ = w.add_document(doc!(f.book => ord, f.line => i as u64, f.words => terms, f.off => off, f.len => line.len() as u64, f.reference => reference));
+        d.add_u64(f.book, ord);
+        d.add_u64(f.line, i as u64);
+        d.add_u64(f.off, off);
+        d.add_u64(f.len, line.len() as u64);
+        d.add_pre_tokenized_text(f.w, pre(words));
+        let _ = w.add_document(d);
     }
     refs
 }
@@ -360,7 +374,11 @@ pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usiz
         w.merge(&ids).wait()?;
     }
     w.wait_merging_threads()?;
-    let lines = index.reader()?.searcher().num_docs();
+    // (a heading is a document too)
+    let lines = {
+        let s = index.reader()?.searcher();
+        s.num_docs().saturating_sub(s.doc_freq(&Term::from_field_text(f.w, T_HEAD)).unwrap_or(0))
+    };
     let count = |st: &str| db.query_row("SELECT count(*) FROM books WHERE state = ?1", params![st], |r| r.get::<_, i64>(0)).unwrap_or(0);
     Ok(json!({ "books": count("ok"), "skipped": count("skip"), "lines": lines, "resumed": from, "ms": t0.elapsed().as_millis() as u64 }))
 }
@@ -580,6 +598,8 @@ struct PackIx {
     version: String,
     books_hash: String,
     dir: PathBuf,
+    /// the index's format: `VERSION`, or `LEGACY` (the lines' loose forms: candidates only, `find`)
+    ver: u32,
     _index: Index,
     reader: IndexReader,
     db: Mutex<Connection>,
@@ -587,6 +607,45 @@ struct PackIx {
     /// index, or None for a book with no text to index (one map: these names are long, and there are tens of
     /// thousands of them)
     by_wh: HashMap<(String, String), Option<u64>>,
+    /// where each book's lines are among the documents of each part of the index (`runs`), found once
+    runs: OnceLock<Vec<Vec<Run>>>,
+}
+
+/// Documents `from`..`to` of a part of an index are lines of the book `book`.
+#[derive(Clone, Copy)]
+struct Run {
+    from: u32,
+    to: u32,
+    book: u64,
+}
+
+/// The books of a part of an index, by its documents (a book's lines stand together, in a few stretches).
+fn runs_of(seg: &SegmentReader) -> Vec<Run> {
+    let mut out: Vec<Run> = vec![];
+    let Ok(col) = seg.fast_fields().u64("book") else { return out };
+    let n = seg.max_doc();
+    let full = col.get_cardinality() == tantivy::columnar::Cardinality::Full;
+    let mut buf = vec![0u64; 4096];
+    let mut d = 0u32;
+    while d < n {
+        let len = ((n - d) as usize).min(buf.len());
+        if full {
+            col.values.get_range(d as u64, &mut buf[..len]);
+        } else {
+            for (i, b) in buf[..len].iter_mut().enumerate() {
+                *b = col.first(d + i as u32).unwrap_or(u64::MAX);
+            }
+        }
+        for (i, &b) in buf[..len].iter().enumerate() {
+            let doc = d + i as u32;
+            match out.last_mut() {
+                Some(r) if r.book == b && r.to == doc => r.to = doc + 1,
+                _ => out.push(Run { from: doc, to: doc + 1, book: b }),
+            }
+        }
+        d += len as u32;
+    }
+    out
 }
 
 impl PackIx {
@@ -598,13 +657,18 @@ impl PackIx {
     fn books(&self) -> usize {
         self.by_wh.values().filter(|v| v.is_some()).count()
     }
+    /// the books' places in each part of the index
+    fn runs(&self) -> &Vec<Vec<Run>> {
+        self.runs.get_or_init(|| self.reader.searcher().segment_readers().iter().map(runs_of).collect())
+    }
 }
 
 impl PackIx {
     fn open(dir: &Path) -> Result<PackIx> {
         let db = Connection::open_with_flags(dir.join("pack.sqlite"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let meta = |k: &str| db.query_row("SELECT value FROM meta WHERE key = ?1", params![k], |r| r.get::<_, String>(0));
-        if meta("corpus_version")? != VERSION.to_string() {
+        let ver: u32 = meta("corpus_version")?.parse().unwrap_or(0);
+        if ver != VERSION && ver != LEGACY {
             return Err(anyhow!("a pack index of another version"));
         }
         let (id, version, books_hash) = (meta("id")?, meta("version").unwrap_or_default(), meta("books_hash").unwrap_or_default());
@@ -621,12 +685,12 @@ impl PackIx {
             }
         }
         let index = Index::open_in_dir(dir.join("index"))?;
-        if index.schema() != schema().0 {
+        if index.schema() != if ver == VERSION { schema().0 } else { schema4().0 } {
             return Err(anyhow!("a pack index of another format"));
         }
         index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
         let reader = index.reader_builder().reload_policy(ReloadPolicy::Manual).try_into()?;
-        Ok(PackIx { id, version, books_hash, dir: dir.to_path_buf(), _index: index, reader, db: Mutex::new(db), by_wh })
+        Ok(PackIx { id, version, books_hash, dir: dir.to_path_buf(), ver, _index: index, reader, db: Mutex::new(db), by_wh, runs: OnceLock::new() })
     }
 }
 
@@ -664,7 +728,13 @@ fn load_pack_indexes(data_dir: &Path) -> Vec<Arc<PackIx>> {
         }
         match PackIx::open(&p) {
             Ok(ix) => {
-                // the dirs are numbered in the order they came: a later one replaces an earlier one
+                // the dirs are numbered in the order they came: a later one replaces an earlier one, but never an
+                // index of the format before one of this format
+                if by_id.get(&ix.id).is_some_and(|old| old.ver > ix.ver) {
+                    drop(ix);
+                    let _ = std::fs::remove_dir_all(&p);
+                    continue;
+                }
                 if let Some(old) = by_id.insert(ix.id.clone(), Arc::new(ix)) {
                     let dir = old.dir.clone();
                     drop(old);
@@ -740,6 +810,12 @@ fn put_in_place(data_dir: &Path, root: &Path, n: u128) -> Result<Value> {
     let d = packs_dir(data_dir);
     let ix = PackIx::open(root).map_err(|e| anyhow!("קובץ האינדקס אינו מתאים לגרסה הזו של התוכנה ({e})"))?;
     let id: String = ix.id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    // an index of the format before never takes the place of one of this format
+    if get(data_dir)?.packs.read().iter().any(|x| x.id == ix.id && x.ver > ix.ver) {
+        drop(ix);
+        let _ = std::fs::remove_dir_all(root);
+        return Err(anyhow!("האינדקס שבשימוש חדש יותר"));
+    }
     drop(ix);
     let fin = d.join(format!("{id}-{n}"));
     std::fs::rename(root, &fin)?;
@@ -807,6 +883,8 @@ pub struct PackCover {
     pub index: bool,
     /// that index's version
     pub version: Option<String>,
+    /// that index's format (`VERSION`; one of the format before, `LEGACY`, is still searched, more slowly)
+    pub format: Option<u32>,
 }
 
 /// A pack's books by id: its id (the pack's own), and each book's (work, hash)
@@ -816,22 +894,32 @@ struct PackCat {
 }
 
 #[derive(Clone, Copy)]
-struct F {
-    book: Field,
-    line: Field,
+pub(crate) struct F {
+    pub book: Field,
+    pub line: Field,
+    /// the line's words, each at its place (without the notes)
+    pub w: Field,
+    /// a line with notes: its words with theirs
+    pub n: Field,
+    pub off: Field,
+    pub len: Field,
+    pub reference: Field,
+}
+/// The fields of the format before (`LEGACY`): `words` = the line's loose forms.
+#[derive(Clone, Copy)]
+struct F4 {
     words: Field,
-    off: Field,
-    len: Field,
     reference: Field,
 }
 
 struct Cached {
     key: String,
     hits: Vec<Hit>,
-    /// the searchers the hits came from (their documents are read from the same ones)
-    searchers: Vec<Searcher>,
-    /// parallels: the runs of the passage's words that begin a match (`par_seed_runs`)
-    seeds: Vec<(usize, usize)>,
+    /// the searchers the hits came from (their documents are read from the same ones), each with its field of
+    /// the line's place
+    searchers: Vec<(Searcher, Field)>,
+    /// a matcher for each thread of the search (parallels: with the passage's seeds, `par_seed_runs`)
+    each: Vec<Arc<Mutex<rsearch::Search>>>,
 }
 
 /// a matching line: book, line number, where its bytes are in the book, and its document
@@ -862,6 +950,8 @@ pub struct Corpus {
     busy: AtomicBool,
     done: AtomicUsize,
     last: Mutex<Option<Cached>>,
+    /// the last search the index answered by itself (`found`)
+    fast: Mutex<Vec<Arc<Found>>>,
     /// changes with every commit (new references may have come)
     gen: std::sync::atomic::AtomicU64,
     /// which names written in references mean which book: (library's names, gen, book key → names)
@@ -879,16 +969,30 @@ pub struct Corpus {
 
 fn schema() -> (Schema, F) {
     let mut b = Schema::builder();
-    let words = TextOptions::default().set_indexing_options(TextFieldIndexing::default().set_tokenizer(TOKENIZER).set_index_option(IndexRecordOption::Basic));
+    // every word at its place; no norms (nothing is scored by a line's length)
+    let words = || TextOptions::default().set_indexing_options(TextFieldIndexing::default().set_tokenizer(TOKENIZER).set_index_option(IndexRecordOption::WithFreqsAndPositions).set_fieldnorms(false));
     let f = F {
         book: b.add_u64_field("book", INDEXED | FAST),
         line: b.add_u64_field("line", FAST),
-        words: b.add_text_field("words", words),
+        w: b.add_text_field("w", words()),
+        n: b.add_text_field("n", words()),
         off: b.add_u64_field("off", FAST),
         len: b.add_u64_field("len", FAST),
         reference: b.add_text_field("ref", STORED),
     };
     (b.build(), f)
+}
+/// The schema of the format before (`LEGACY`), to read a pack index made with it.
+fn schema4() -> (Schema, F4) {
+    let mut b = Schema::builder();
+    let words = TextOptions::default().set_indexing_options(TextFieldIndexing::default().set_tokenizer(TOKENIZER).set_index_option(IndexRecordOption::Basic));
+    b.add_u64_field("book", INDEXED | FAST);
+    b.add_u64_field("line", FAST);
+    let words = b.add_text_field("words", words);
+    b.add_u64_field("off", FAST);
+    b.add_u64_field("len", FAST);
+    let reference = b.add_text_field("ref", STORED);
+    (b.build(), F4 { words, reference })
 }
 
 static OPEN: OnceLock<Mutex<HashMap<PathBuf, Arc<Corpus>>>> = OnceLock::new();
@@ -984,6 +1088,7 @@ impl Corpus {
             busy: AtomicBool::new(false),
             done: AtomicUsize::new(0),
             last: Mutex::new(None),
+            fast: Mutex::new(vec![]),
             gen: std::sync::atomic::AtomicU64::new(0),
             ref_names: Mutex::new(None),
             packs: RwLock::new(packs),
@@ -999,6 +1104,7 @@ impl Corpus {
     /// The reader's list of books: new and changed ones are indexed in the background, removed ones are dropped.
     pub fn sync(&self, a: SyncArgs) -> Result<Value> {
         *self.last_sync.lock() = Some(Arc::new(crate::libscan::Packed::of(&a)));
+        self.fast.lock().clear();
         let list = a.books;
         let mut want: HashMap<String, (Source, Option<String>)> = HashMap::with_capacity(list.len());
         let mut seen = HashMap::new();
@@ -1130,6 +1236,7 @@ impl Corpus {
                 let _ = self.reader.reload();
             }
             *self.last.lock() = None;
+            self.fast.lock().clear();
         }
         if !gone.is_empty() {
             let w = self.writer.lock();
@@ -1194,10 +1301,10 @@ impl Corpus {
                         _ => false,
                     })
                     .count();
-                json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.books(), "covered": covered, "total": total })
+                json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.books(), "covered": covered, "total": total, "format": ix.ver })
             })
             .collect();
-        json!({ "books": bs.by_key.len(), "ok": ok, "pending": pending, "skip": skip, "ready": pending == 0 && !bs.by_key.is_empty(), "corpus_version": VERSION, "packs": packs })
+        json!({ "books": bs.by_key.len(), "ok": ok, "pending": pending, "skip": skip, "ready": pending == 0 && !bs.by_key.is_empty(), "corpus_version": VERSION, "corpus_legacy": LEGACY, "legacy": self.packs.read().iter().any(|x| x.ver != VERSION), "packs": packs })
     }
 
     fn work(self: Arc<Self>) {
@@ -1258,6 +1365,7 @@ impl Corpus {
         }
         let _ = self.reader.reload();
         *self.last.lock() = None;
+        self.fast.lock().clear();
         let mut bs = self.books.write();
         let db = self.db.lock();
         let Ok(tx) = db.unchecked_transaction() else { return };
@@ -1409,117 +1517,91 @@ impl Corpus {
         }
         Ok(json!({ "results": results, "next": i, "done": i >= books.len(), "ms": t0.elapsed().as_millis() as u64 }))
     }
-
-    /// Candidate lines for the reader's search words. `terms`: [{ alts: [normalised word, …], suf }];
-    /// a word with * or ? is not narrowed here. Answers one page: { total, items: [{ k, l, r, t }] }.
-    pub fn search(&self, a: &Value) -> Result<Value> {
-        #[derive(Deserialize)]
-        struct TermIn {
-            alts: Vec<String>,
-            #[serde(default)]
-            suf: bool,
-        }
-        let terms: Vec<TermIn> = serde_json::from_value(a.get("terms").cloned().unwrap_or_default())?;
-        let offset = a.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        let limit = a.get("limit").and_then(|v| v.as_u64()).unwrap_or(2000).clamp(1, 20000) as usize;
-        let t0 = Instant::now();
-        let mut musts: Vec<(Occur, Box<dyn Query>)> = vec![];
-        for t in &terms {
-            if t.alts.is_empty() || t.alts.iter().any(|x| x.contains('*') || x.contains('?')) {
-                continue;
-            }
-            let mut shoulds: Vec<(Occur, Box<dyn Query>)> = vec![];
-            for alt in &t.alts {
-                let alt = norm_w(alt);
-                let s = skel(&alt);
-                if s.is_empty() {
-                    continue;
-                }
-                let mut stems = vec![s];
-                // the reader also accepts the word without a final ה/ת, when suffixes are allowed
-                if t.suf && (alt.ends_with('ה') || alt.ends_with('ת')) && alt.chars().count() > 1 {
-                    let mut cut = alt.clone();
-                    cut.pop();
-                    stems = vec![skel(&cut)];
-                }
-                for st in stems {
-                    let q: Box<dyn Query> =
-                        if t.suf { Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), self.f.words)?) } else { Box::new(TermQuery::new(Term::from_field_text(self.f.words, &st), IndexRecordOption::Basic)) };
-                    shoulds.push((Occur::Should, q));
-                }
-            }
-            if !shoulds.is_empty() {
-                musts.push((Occur::Must, Box::new(BooleanQuery::new(shoulds))));
-            }
-        }
-        if musts.is_empty() {
-            return Err(anyhow!("no word to look for"));
-        }
-        let key = serde_json::to_string(&terms.iter().map(|t| (&t.alts, t.suf)).collect::<Vec<_>>())?;
-        let mut last = self.last.lock();
-        if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
-            let q = BooleanQuery::new(musts);
-            let (hits, searchers) = self.candidates(&q)?;
-            *last = Some(Cached { key, hits, searchers, seeds: vec![] });
-        }
-        let cached = last.as_ref().unwrap();
-        let total = cached.hits.len();
-        let page: Vec<Hit> = cached.hits.iter().skip(offset).take(limit).copied().collect();
-        let searchers = cached.searchers.clone();
-        drop(last);
-        let jobs: Vec<(u64, Option<(String, Source, String, State)>)> = {
-            let bs = self.books.read();
-            let mut seen = HashSet::new();
-            page.iter().filter(|h| seen.insert(h.book)).map(|h| (h.book, bs.keys.get(&h.book).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state))))).collect()
-        };
-        let mut items = Vec::with_capacity(page.len());
-        let mut stale = vec![];
-        for (ord, job) in jobs {
-            let Some((k, src, sig, st)) = job else { continue };
-            // changed since it was indexed: the reader reads this book itself
-            let mine: Vec<Hit> = page.iter().filter(|h| h.book == ord).copied().collect();
-            let Some(text) = (if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st, &mine).ok() } else { None }) else {
-                stale.push(k);
-                continue;
-            };
-            let mut text = text;
-            for h in &mine {
-                let Ok(line) = text.line(h) else { continue };
-                let d: TantivyDocument = searchers[h.ix as usize].doc(h.addr)?;
-                let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                items.push(json!({ "k": k, "l": h.line, "r": r, "t": line }));
-            }
-        }
-        Ok(json!({ "total": total, "items": items, "stale": stale, "ms": t0.elapsed().as_millis() as u64 }))
-    }
 }
 
 impl Corpus {
-    /// The candidate lines of a query, from the library's own index and from the packs' ready indexes (only books
-    /// of the library whose text is there), in the order of the books and their lines; and the searchers they came from.
-    fn candidates(&self, q: &dyn Query) -> Result<(Vec<Hit>, Vec<Searcher>)> {
-        let main = self.reader.searcher();
-        let mut hits = main.search(q, &LinesCollector)?;
-        let mut searchers = vec![main];
-        let packs = self.packs.read().clone();
-        if !packs.is_empty() {
-            let bs = self.books.read();
-            for ix in packs.iter() {
-                let Some(map) = bs.cov.get(&ix.id) else { continue };
-                let s = ix.reader.searcher();
-                let n = searchers.len() as u32;
-                for mut h in s.search(q, &LinesCollector)? {
-                    if let Some(ord) = map.get(&h.book) {
-                        h.book = *ord;
-                        h.ix = n;
-                        hits.push(h);
-                    }
+    /// The parts of the index of this format: the library's own, and the packs' ready indexes of this format.
+    fn fresh(&self) -> Vec<(Searcher, Option<Arc<PackIx>>)> {
+        let mut v = vec![(self.reader.searcher(), None)];
+        v.extend(self.packs.read().iter().filter(|x| x.ver == VERSION).map(|x| (x.reader.searcher(), Some(x.clone()))));
+        v
+    }
+    /// The packs' ready indexes of the format before (candidates only).
+    fn legacy(&self) -> Vec<Arc<PackIx>> {
+        self.packs.read().iter().filter(|x| x.ver == LEGACY).cloned().collect()
+    }
+
+    /// The candidate lines of a query in the packs' indexes of the format before (only books of the library whose
+    /// text is there), in the order of the books and their lines; the searchers they came from are added to `searchers`.
+    fn candidates4(&self, q: &dyn Query, searchers: &mut Vec<(Searcher, Field)>) -> Result<Vec<Hit>> {
+        let mut hits = vec![];
+        let bs = self.books.read();
+        for ix in self.legacy() {
+            let Some(map) = bs.cov.get(&ix.id) else { continue };
+            let s = ix.reader.searcher();
+            let n = searchers.len() as u32;
+            for mut h in s.search(q, &LinesCollector)? {
+                if let Some(ord) = map.get(&h.book) {
+                    h.book = *ord;
+                    h.ix = n;
+                    hits.push(h);
                 }
-                searchers.push(s);
             }
+            searchers.push((s, schema4().1.reference));
         }
-        hits.sort_unstable_by_key(|h| (h.book, h.line));
-        Ok((hits, searchers))
+        Ok(hits)
+    }
+
+    /// The words of this format's indexes that are a word of a passage, loosely (`rsearch::loose_w`: ו and י past
+    /// its first letter do not count), in one part of the index.
+    fn loose_forms(&self, seg: &SegmentReader, w: &str) -> Vec<String> {
+        let l = rsearch::loose_w(w);
+        let mut pat = String::new();
+        for (i, c) in l.chars().enumerate() {
+            if i > 0 {
+                pat.push_str("[וי]*");
+            }
+            pat.push_str(&regex_escape(&c.to_string()));
+        }
+        pat.push_str("[וי]*");
+        ixfind::dict_words(seg, &self.f, &pat, &|v| rsearch::loose_w(v) == l).unwrap_or_default()
+    }
+
+    /// Parallels in this format's indexes: the lines in which a seed's words stand one after the other.
+    fn par_candidates(&self, words: &[String], seeds: &[(usize, usize)], searchers: &mut Vec<(Searcher, Field)>) -> Result<Vec<Hit>> {
+        let mut hits = vec![];
+        let mut runs: Vec<&[String]> = seeds.iter().map(|&(i, n)| &words[i..i + n]).collect();
+        runs.sort();
+        runs.dedup();
+        for (s, pack) in self.fresh() {
+            let n = searchers.len() as u32;
+            let map = pack.as_ref().map(|ix| self.books.read().cov.get(&ix.id).cloned().unwrap_or_default());
+            for (so, seg) in s.segment_readers().iter().enumerate() {
+                let mut forms: HashMap<&str, Vec<String>> = HashMap::new();
+                let mut docs: Vec<u32> = vec![];
+                for r in &runs {
+                    let run: Vec<Vec<String>> = r.iter().map(|w| forms.entry(w.as_str()).or_insert_with(|| self.loose_forms(seg, w)).clone()).collect();
+                    docs.extend(ixfind::phrase_docs(seg, &self.f, &run, None)?);
+                }
+                docs.sort_unstable();
+                docs.dedup();
+                let ff = seg.fast_fields();
+                let (book, line, off, len) = (ff.u64("book")?, ff.u64("line")?, ff.u64("off")?, ff.u64("len")?);
+                for d in docs {
+                    let (Some(b), Some(l), Some(o), Some(ln)) = (book.first(d), line.first(d), off.first(d), len.first(d)) else { continue };
+                    let ord = match &map {
+                        Some(m) => match m.get(&b) {
+                            Some(o) => *o,
+                            None => continue,
+                        },
+                        None => b,
+                    };
+                    hits.push(Hit { book: ord, line: l, off: o, len: ln, addr: DocAddress::new(so as u32, d), ix: n });
+                }
+            }
+            searchers.push((s, self.f.reference));
+        }
+        Ok(hits)
     }
 
     /// A pack file's catalog (its id and each book's work and hash), read once for each version of the file.
@@ -1550,6 +1632,7 @@ impl Corpus {
         ps.push(ix);
         drop(ps);
         *self.last.lock() = None;
+        self.fast.lock().clear();
         self.gen.fetch_add(1, Ordering::SeqCst);
         // the earlier one's folder is deleted when nothing reads it any more (else at the next start)
         for o in old {
@@ -1597,7 +1680,7 @@ impl Corpus {
         let cat = self.pack_cat(pack)?;
         let ix = self.packs.read().iter().find(|x| x.id == cat.id).cloned();
         let covered = ix.as_ref().map(|ix| cat.books.values().filter(|wh| ix.by_wh.contains_key(*wh)).count()).unwrap_or(0);
-        Some(PackCover { id: cat.id.clone(), books: cat.books.len(), covered, index: ix.is_some(), version: ix.as_ref().map(|x| x.version.clone()) })
+        Some(PackCover { id: cat.id.clone(), books: cat.books.len(), covered, index: ix.is_some(), version: ix.as_ref().map(|x| x.version.clone()), format: ix.as_ref().map(|x| x.ver) })
     }
 
     /// The pack was removed from the program: its ready index goes too (a big library's index takes much room).
@@ -1607,6 +1690,7 @@ impl Corpus {
         ps.retain(|x| x.id != pack_id);
         drop(ps);
         *self.last.lock() = None;
+        self.fast.lock().clear();
         self.gen.fetch_add(1, Ordering::SeqCst);
         for o in old {
             let dir = o.dir.clone();
@@ -1627,6 +1711,7 @@ impl Corpus {
         if alts.is_empty() || alts.iter().any(|x| x.contains(['*', '?', '~', '('])) {
             return Ok(None);
         }
+        let words = schema4().1.words;
         let mut shoulds: Vec<(Occur, Box<dyn Query>)> = vec![];
         for alt in alts {
             let alt = norm_w(alt);
@@ -1640,19 +1725,21 @@ impl Corpus {
                 cut.pop();
                 st = skel(&cut);
             }
-            let q: Box<dyn Query> = if suf { Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), self.f.words)?) } else { Box::new(TermQuery::new(Term::from_field_text(self.f.words, &st), IndexRecordOption::Basic)) };
+            let q: Box<dyn Query> = if suf { Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), words)?) } else { Box::new(TermQuery::new(Term::from_field_text(words, &st), IndexRecordOption::Basic)) };
             shoulds.push((Occur::Should, q));
         }
         Ok(if shoulds.is_empty() { None } else { Some(Box::new(BooleanQuery::new(shoulds))) })
     }
 
-    /// The whole library search (rsearch.rs). Answers the matching lines found from candidate `from` on, at most
-    /// `limit` of them and for about a quarter of a second:
+    /// The search that READS its candidate lines (rsearch.rs): the parallels, and any search in the books of a pack
+    /// whose ready index is still of the format before (`LEGACY`) — a search of words in this format's indexes is
+    /// answered by the index itself (`found`, `rows`). Answers the matching lines found from candidate `from` on, at
+    /// most `limit` of them and for about a quarter of a second:
     /// { results: [{k, l, r, snip, score, words}], next, done, candidates, stale, ms }.
     pub fn find(&self, a: FindArgs) -> Result<Value> {
         let t0 = Instant::now();
         // the candidates of a search are kept for its next pages: known by the search itself
-        let key = format!("find|{}", serde_json::to_string(&a.q).unwrap_or_default());
+        let key = format!("find|{}|{}", self.gen.load(Ordering::SeqCst), serde_json::to_string(&a.q).unwrap_or_default());
         let qin = a.q.clone();
         let s = match rsearch::Search::new(a.q) {
             Ok(s) => s,
@@ -1666,15 +1753,22 @@ impl Corpus {
         {
             let mut last = self.last.lock();
             if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
+                let mut searchers = vec![];
+                let mut hits;
                 // parallels: the runs of the passage that may begin a match (not the very common ones)
                 let seeds = if s.is_par() { self.par_seed_runs(&s.par_words) } else { vec![] };
-                let q: Box<dyn Query> = if s.is_par() {
-                    // a parallel begins with a run of the passage's words (a seed): the line holds them all
-                    let mut runs: Vec<Vec<String>> = seeds.iter().map(|&(i, n)| s.par_words[i..i + n].iter().map(|w| skel(w)).collect::<Vec<_>>()).filter(|r| r.iter().all(|w| !w.is_empty())).collect();
-                    runs.sort();
-                    runs.dedup();
-                    let shoulds: Vec<(Occur, Box<dyn Query>)> = runs.iter().map(|r| (Occur::Should, self.all_of(r))).collect();
-                    Box::new(BooleanQuery::new(shoulds))
+                if s.is_par() {
+                    hits = self.par_candidates(&s.par_words, &seeds, &mut searchers)?;
+                    // in an index of the format before: a line that holds all the words of a seed
+                    if !self.legacy().is_empty() {
+                        let mut runs: Vec<Vec<String>> = seeds.iter().map(|&(i, n)| s.par_words[i..i + n].iter().map(|w| skel(w)).collect::<Vec<_>>()).filter(|r| r.iter().all(|w| !w.is_empty())).collect();
+                        runs.sort();
+                        runs.dedup();
+                        let shoulds: Vec<(Occur, Box<dyn Query>)> = runs.iter().map(|r| (Occur::Should, self.all_of(r))).collect();
+                        hits.extend(self.candidates4(&BooleanQuery::new(shoulds), &mut searchers)?);
+                    }
+                } else if self.legacy().is_empty() {
+                    hits = vec![];
                 } else {
                     let mut musts: Vec<(Occur, Box<dyn Query>)> = vec![];
                     for t in s.terms.iter().filter(|t| t.indexable()) {
@@ -1683,20 +1777,25 @@ impl Corpus {
                         }
                     }
                     // only patterns or approximate words: every line is a candidate
-                    if musts.is_empty() {
-                        Box::new(tantivy::query::AllQuery)
-                    } else {
-                        Box::new(BooleanQuery::new(musts))
-                    }
-                };
-                let (hits, searchers) = self.candidates(&*q)?;
-                *last = Some(Cached { key: key.clone(), hits, searchers, seeds });
+                    let q: Box<dyn Query> = if musts.is_empty() { Box::new(tantivy::query::AllQuery) } else { Box::new(BooleanQuery::new(musts)) };
+                    hits = self.candidates4(&*q, &mut searchers)?;
+                }
+                hits.sort_unstable_by_key(|h| (h.book, h.line));
+                // a matcher for each thread, kept with the candidates: it remembers the words it tested, and the
+                // pages of one search test the same words again and again
+                let mut each = vec![];
+                for _ in 0..search_pool().current_num_threads() {
+                    let mut t = rsearch::Search::new(qin.clone()).map_err(|e| anyhow!(e))?;
+                    t.par_seeds(&seeds);
+                    each.push(Arc::new(Mutex::new(t)));
+                }
+                *last = Some(Cached { key: key.clone(), hits, searchers, each });
             }
         }
-        let (hits, searchers, seeds): (Vec<Hit>, Vec<Searcher>, Vec<(usize, usize)>) = {
+        let (hits, searchers, each): (Vec<Hit>, Vec<(Searcher, Field)>, Vec<Arc<Mutex<rsearch::Search>>>) = {
             let last = self.last.lock();
             let c = last.as_ref().unwrap();
-            (c.hits.get(from..).unwrap_or(&[]).to_vec(), c.searchers.clone(), c.seeds.clone())
+            (c.hits.get(from..).unwrap_or(&[]).to_vec(), c.searchers.clone(), c.each.clone())
         };
         let candidates = from + hits.len();
         let mut results = vec![];
@@ -1713,15 +1812,6 @@ impl Corpus {
         }
         let pool = search_pool();
         let round = pool.current_num_threads() * 2;
-        // a matcher for each thread: it remembers the words it tested (not shared between threads)
-        let mut each = vec![];
-        if !groups.is_empty() {
-            for _ in 0..pool.current_num_threads() {
-                let mut t = rsearch::Search::new(qin.clone()).map_err(|e| anyhow!(e))?;
-                t.par_seeds(&seeds);
-                each.push(parking_lot::Mutex::new(t));
-            }
-        }
         let mut i = 0;
         let mut g = 0;
         while g < groups.len() {
@@ -1748,14 +1838,15 @@ impl Corpus {
         Ok(json!({ "results": results, "next": from + i, "done": i >= hits.len(), "candidates": candidates, "stale": stale, "ms": t0.elapsed().as_millis() as u64 }))
     }
 
-    /// A line holding every one of these index words.
+    /// A line holding every one of these index words (an index of the format before).
     fn all_of(&self, words: &[String]) -> Box<dyn Query> {
-        Box::new(BooleanQuery::new(words.iter().map(|w| (Occur::Must, Box::new(TermQuery::new(Term::from_field_text(self.f.words, w), IndexRecordOption::Basic)) as Box<dyn Query>)).collect()))
+        let f = schema4().1.words;
+        Box::new(BooleanQuery::new(words.iter().map(|w| (Occur::Must, Box::new(TermQuery::new(Term::from_field_text(f, w), IndexRecordOption::Basic)) as Box<dyn Query>)).collect()))
     }
 
     /// Parallels: the runs of the passage's words (`words`, normalised) that may begin a match, as (first word,
-    /// number of words). From each word, the shortest run of two to four words that the library has together
-    /// in at most `PAR_COMMON` lines; a word whose runs are all more common begins none (אמר רבי, את השמים
+    /// number of words). From each word, the shortest run of two to four words that the library has one after the
+    /// other in at most `PAR_COMMON` lines; a word whose runs are all more common begins none (אמר רבי, את השמים
     /// alone make no parallel). When no run is so rare, the rarest one.
     fn par_seed_runs(&self, words: &[String]) -> Vec<(usize, usize)> {
         // the pages of one search ask again: the last passage's answer is kept while the index is the same
@@ -1772,19 +1863,32 @@ impl Corpus {
     }
 
     fn par_seed_runs_now(&self, words: &[String]) -> Vec<(usize, usize)> {
-        let mut searchers = vec![self.reader.searcher()];
-        searchers.extend(self.packs.read().iter().map(|ix| ix.reader.searcher()));
+        let fresh = self.fresh();
+        let old: Vec<Searcher> = self.legacy().iter().map(|ix| ix.reader.searcher()).collect();
         let sk: Vec<String> = words.iter().map(|w| skel(w)).collect();
-        let df = |w: &str| -> u64 { searchers.iter().map(|s| s.doc_freq(&Term::from_field_text(self.f.words, w)).unwrap_or(0)).sum() };
-        let mut counted: HashMap<Vec<String>, u64> = HashMap::new();
+        // the passage's words as each part of this format's indexes writes them
+        let segs: Vec<&SegmentReader> = fresh.iter().flat_map(|(s, _)| s.segment_readers().iter()).collect();
+        let forms: Vec<Vec<Vec<String>>> = segs.iter().map(|seg| words.iter().map(|w| self.loose_forms(seg, w)).collect()).collect();
+        // in how many lines a run of the words stands (at most a little over `PAR_COMMON` is counted)
+        let count = |i: usize, n: usize| -> u64 {
+            let mut c = 0u64;
+            for (si, seg) in segs.iter().enumerate() {
+                c += ixfind::phrase_docs(seg, &self.f, &forms[si][i..i + n], Some(PAR_COMMON as usize)).map(|d| d.len() as u64).unwrap_or(0);
+                if c > PAR_COMMON {
+                    return c;
+                }
+            }
+            if !old.is_empty() {
+                let q = self.all_of(&sk[i..i + n]);
+                c += old.iter().map(|s| s.search(&*q, &tantivy::collector::Count).unwrap_or(0) as u64).sum::<u64>();
+            }
+            c
+        };
+        let mut counted: HashMap<(usize, usize), u64> = HashMap::new();
         let mut runs = vec![];
         let mut rarest: Option<(u64, usize, usize)> = None;
         for i in 0..sk.len().saturating_sub(1) {
             if sk[i].is_empty() || sk[i + 1].is_empty() {
-                continue;
-            }
-            if df(&sk[i]).min(df(&sk[i + 1])) <= PAR_COMMON {
-                runs.push((i, 2));
                 continue;
             }
             // counting lines of common words takes time: a long passage has enough rarer runs
@@ -1792,12 +1896,10 @@ impl Corpus {
                 continue;
             }
             for n in 2..=4.min(sk.len() - i) {
-                let r = sk[i..i + n].to_vec();
-                if r.iter().any(|w| w.is_empty()) {
+                if sk[i..i + n].iter().any(|w| w.is_empty()) {
                     break;
                 }
-                let q = self.all_of(&r);
-                let c = *counted.entry(r).or_insert_with(|| searchers.iter().map(|s| s.search(&*q, &tantivy::collector::Count).unwrap_or(0) as u64).sum());
+                let c = *counted.entry((i, n)).or_insert_with(|| count(i, n));
                 if c <= PAR_COMMON {
                     runs.push((i, n));
                     break;
@@ -1815,7 +1917,7 @@ impl Corpus {
 
     /// The matching lines of one book's candidates (all of one book), and the book's key when it changed since
     /// it was indexed (the reader then reads it itself).
-    fn find_in_book(&self, s: &rsearch::Search, hits: &[Hit], searchers: &[Searcher], skip: &HashSet<String>, only: Option<&HashSet<String>>) -> Result<(Vec<Value>, Option<String>)> {
+    fn find_in_book(&self, s: &rsearch::Search, hits: &[Hit], searchers: &[(Searcher, Field)], skip: &HashSet<String>, only: Option<&HashSet<String>>) -> Result<(Vec<Value>, Option<String>)> {
         let Some(first) = hits.first() else { return Ok((vec![], None)) };
         let job = {
             let bs = self.books.read();
@@ -1832,12 +1934,422 @@ impl Corpus {
         for h in hits {
             let Ok(line) = text.line(h) else { continue };
             if let Some(hit) = s.test_line(&line) {
-                let d: TantivyDocument = searchers[h.ix as usize].doc(h.addr)?;
-                let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("");
+                let (sr, rf) = &searchers[h.ix as usize];
+                let d: TantivyDocument = sr.doc(h.addr)?;
+                let r = d.get_first(*rf).and_then(|v| v.as_str()).unwrap_or("");
                 out.push(rsearch::hit_json(&k, h.line, r, &hit));
             }
         }
         Ok((out, None))
+    }
+}
+
+// ---------------------------------------------------------------- the search the index answers by itself
+
+/// `corpus_hits`: a search of words in the whole library, answered by the index alone.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusHitsArgs"))]
+pub struct HitsArgs {
+    q: rsearch::QueryIn,
+    /// Books (their keys) to leave out.
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    skip: Option<Vec<String>>,
+    /// When given, only these books are searched: the window sends whichever of the two lists is shorter.
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    only: Option<Vec<String>>,
+}
+/// A book in which a search found lines.
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusHitsBook"))]
+pub struct HitsBook {
+    /// the book's key
+    pub k: String,
+    /// how many of its lines were found
+    pub n: u32,
+    /// the best of them (`rsearch::Search::relevance`)
+    pub best: u8,
+}
+/// A form a word of the search was found in.
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusHitsForm"))]
+pub struct HitsForm {
+    pub w: String,
+    /// in how many of the lines found
+    pub n: u32,
+}
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusHits"))]
+pub struct Hits {
+    /// The answer's name, for asking for its results (`corpus_rows`).
+    pub id: String,
+    /// Every line found.
+    pub total: u64,
+    /// The books they are in, in no order (the window orders them).
+    pub books: Vec<HitsBook>,
+    /// For each word of the search, the forms it was found in, most lines first.
+    pub forms: Vec<Vec<HitsForm>>,
+    /// Packs whose ready index is still of the format before are in use: their books are searched by `corpus_find`.
+    pub legacy: bool,
+    pub ms: u64,
+    /// The search cannot be made (no words were typed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub error: Option<String>,
+}
+
+/// `corpus_rows`: the results to show, of the books and in the order the window asks.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusRowsArgs"))]
+pub struct RowsArgs {
+    /// The answer of `corpus_hits` they are of.
+    id: String,
+    /// The results wanted, book by book.
+    want: Vec<RowsWant>,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusRowsWant"))]
+pub struct RowsWant {
+    /// the book
+    k: String,
+    /// from which of its results, and how many
+    #[serde(default)]
+    from: u32,
+    n: u32,
+    /// their order: 'rel' = the best first, else as they stand in the book
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
+    by: String,
+}
+impl RowsWant {
+    /// All of a book's results (at most `n`), as they stand in the book.
+    pub(crate) fn all(k: &str, n: u32) -> RowsWant {
+        RowsWant { k: k.to_string(), from: 0, n, by: String::new() }
+    }
+}
+/// A result: a line found, with its words around.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusRow"))]
+pub struct Row {
+    pub k: String,
+    /// its number among the book's results in the order asked
+    pub i: u32,
+    /// the line
+    pub l: u64,
+    /// the line's place in the book (its headings)
+    pub r: String,
+    /// the words around, the words found marked
+    pub snip: String,
+    /// the words found, as they are written
+    pub words: Vec<String>,
+    pub rel: u8,
+}
+#[derive(Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusRows"))]
+pub struct Rows {
+    pub rows: Vec<Row>,
+    /// Books that changed since they were indexed: the window searches them again when they are indexed anew.
+    pub stale: Vec<String>,
+    /// The answer asked of is no longer kept (several searches were made since, or the library changed): the
+    /// window searches again.
+    pub gone: bool,
+}
+
+/// `corpus_hits`
+pub(crate) fn corpus_hits(data_dir: &Path, a: HitsArgs) -> Result<Hits> {
+    let t0 = Instant::now();
+    let c = get(data_dir)?;
+    let legacy = !c.legacy().is_empty();
+    Ok(match c.found(&a.q, a.skip, a.only) {
+        Ok(f) => Hits { id: f.id.clone(), total: f.total, books: f.books.iter().map(|b| HitsBook { k: b.k.clone(), n: b.n, best: b.best }).collect(), forms: f.forms.clone(), legacy, ms: t0.elapsed().as_millis() as u64, error: None },
+        Err(e) => Hits { id: String::new(), total: 0, books: vec![], forms: vec![], legacy, ms: 0, error: Some(e.to_string()) },
+    })
+}
+/// `corpus_rows`
+pub(crate) fn corpus_rows(data_dir: &Path, a: RowsArgs) -> Result<Rows> {
+    let c = get(data_dir)?;
+    let f = c.fast.lock().iter().find(|f| f.id == a.id).cloned();
+    match f {
+        Some(f) => c.rows(&f, &a.want),
+        None => Ok(Rows { gone: true, ..Default::default() }),
+    }
+}
+
+/// a line found: its document (the searcher, the part of the index, the document) and how well it answers
+#[derive(Clone, Copy)]
+struct FHit {
+    doc: u32,
+    seg: u16,
+    ix: u8,
+    rel: u8,
+}
+struct FoundBook {
+    ord: u64,
+    k: String,
+    n: u32,
+    best: u8,
+    /// its lines among `Found::hits`
+    from: usize,
+    kept: usize,
+}
+/// What a search found in the index: kept while its results are shown.
+pub(crate) struct Found {
+    key: String,
+    pub(crate) id: String,
+    q: rsearch::QueryIn,
+    total: u64,
+    books: Vec<FoundBook>,
+    by_key: HashMap<String, usize>,
+    hits: Vec<FHit>,
+    searchers: Vec<Searcher>,
+    /// each part's columns of the line's number and its place in the book's text
+    cols: Vec<Vec<(Column<u64>, Column<u64>, Column<u64>)>>,
+    forms: Vec<Vec<HitsForm>>,
+}
+/// More lines than this are counted, book by book, but not kept (a word found in millions of lines).
+const KEEP_HITS: usize = 2_000_000;
+/// The answers kept: the search shown, and one or two asked beside it (a suggestion's count, "מי מביא").
+const KEEP_FOUND: usize = 3;
+
+impl Corpus {
+    /// Every line of the library that answers a search of words, from the index alone (ixfind.rs): the library's
+    /// own index and the packs' ready indexes of this format. The last search's answer is kept for its rows.
+    pub(crate) fn found(&self, q: &rsearch::QueryIn, skip: Option<Vec<String>>, only: Option<Vec<String>>) -> Result<Arc<Found>> {
+        let skip = skip.filter(|v| !v.is_empty());
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            skip.hash(&mut h);
+            only.hash(&mut h);
+            format!("{}|{}|{:x}", self.gen.load(Ordering::SeqCst), serde_json::to_string(q).unwrap_or_default(), h.finish())
+        };
+        {
+            let mut kept = self.fast.lock();
+            if let Some(i) = kept.iter().position(|f| f.key == key) {
+                let f = kept.remove(i);
+                kept.push(f.clone());
+                return Ok(f);
+            }
+        }
+        let s = rsearch::Search::new(q.clone()).map_err(|e| anyhow!(e))?;
+        if s.is_par() {
+            bail!("parallels are searched by their candidates");
+        }
+        let skip: HashSet<String> = skip.unwrap_or_default().into_iter().collect();
+        let only: Option<HashSet<String>> = only.map(|v| v.into_iter().collect());
+        let narrowed = !skip.is_empty() || only.is_some();
+        let pool = search_pool();
+        let mut searchers = vec![];
+        let mut cols = vec![];
+        // (the book's place among `books`, the line)
+        let mut all: Vec<(u32, FHit)> = vec![];
+        let mut books: Vec<FoundBook> = vec![];
+        let mut slot: HashMap<u64, u32> = HashMap::new();
+        let mut forms: Vec<HashMap<String, u32>> = vec![HashMap::new(); s.terms.len()];
+        let mut total = 0u64;
+        for (sr, pack) in self.fresh() {
+            let ix = searchers.len() as u8;
+            // which of this index's books are searched: a book of the library, not left out
+            let wanted = |bs: &Books, ord: u64| -> bool {
+                match bs.keys.get(&ord) {
+                    Some(k) => !skip.contains(k) && only.as_ref().is_none_or(|o| o.contains(k)),
+                    None => false,
+                }
+            };
+            for (so, seg) in sr.segment_readers().iter().enumerate() {
+                // the documents of the books searched, and each stretch's book
+                let own_runs;
+                let runs: &Vec<Run> = match &pack {
+                    Some(p) => match p.runs().get(so) {
+                        Some(r) => r,
+                        None => continue,
+                    },
+                    None => {
+                        own_runs = runs_of(seg);
+                        &own_runs
+                    }
+                };
+                let mut ords: Vec<Option<u64>> = Vec::with_capacity(runs.len());
+                let mut every = true;
+                {
+                    let bs = self.books.read();
+                    let cov = pack.as_ref().and_then(|p| bs.cov.get(&p.id));
+                    for r in runs {
+                        let ord = match &pack {
+                            Some(_) => cov.and_then(|m| m.get(&r.book)).copied(),
+                            None => Some(r.book),
+                        }
+                        .filter(|o| wanted(&bs, *o));
+                        every &= ord.is_some();
+                        ords.push(ord);
+                    }
+                }
+                let allowed = if every && !narrowed {
+                    None
+                } else {
+                    let mut b = ixfind::Bits::new(seg.max_doc());
+                    for (r, o) in runs.iter().zip(&ords) {
+                        if o.is_some() {
+                            b.set_range(r.from, r.to);
+                        }
+                    }
+                    Some(b)
+                };
+                if allowed.as_ref().is_some_and(|b| b.is_empty()) {
+                    continue;
+                }
+                let f = ixfind::seg_found(seg, &self.f, &s, allowed.as_ref(), pool)?;
+                for (i, m) in f.found.into_iter().enumerate() {
+                    for (w, n) in m {
+                        *forms[i].entry(w).or_insert(0) += n;
+                    }
+                }
+                total += f.docs.len() as u64;
+                // each line's book: the lines come in the documents' order, and so do the books' stretches
+                let mut ri = 0;
+                let bs = self.books.read();
+                for (d, rel) in f.docs.iter().zip(&f.rel) {
+                    while ri < runs.len() && runs[ri].to <= *d {
+                        ri += 1;
+                    }
+                    let Some(Some(ord)) = ords.get(ri) else { continue };
+                    let sl = *slot.entry(*ord).or_insert_with(|| {
+                        books.push(FoundBook { ord: *ord, k: bs.keys.get(ord).cloned().unwrap_or_default(), n: 0, best: 0, from: 0, kept: 0 });
+                        (books.len() - 1) as u32
+                    });
+                    let b = &mut books[sl as usize];
+                    b.n += 1;
+                    b.best = b.best.max(*rel);
+                    if all.len() < KEEP_HITS {
+                        all.push((sl, FHit { doc: *d, seg: so as u16, ix, rel: *rel }));
+                    }
+                }
+            }
+            let mut cs = vec![];
+            for seg in sr.segment_readers() {
+                let ff = seg.fast_fields();
+                cs.push((ff.u64("line")?, ff.u64("off")?, ff.u64("len")?));
+            }
+            cols.push(cs);
+            searchers.push(sr);
+        }
+        // the lines by book
+        let mut at = 0;
+        for b in books.iter_mut() {
+            b.from = at;
+            at += b.n as usize;
+        }
+        let mut hits = vec![FHit { doc: 0, seg: 0, ix: 0, rel: 0 }; all.len()];
+        if all.len() < at {
+            // not all were kept: each book's place by what was kept of it
+            let mut kept = vec![0usize; books.len()];
+            for (sl, _) in &all {
+                kept[*sl as usize] += 1;
+            }
+            let mut at = 0;
+            for (b, k) in books.iter_mut().zip(&kept) {
+                b.from = at;
+                at += k;
+            }
+        }
+        for (sl, h) in all {
+            let b = &mut books[sl as usize];
+            hits[b.from + b.kept] = h;
+            b.kept += 1;
+        }
+        let forms: Vec<Vec<HitsForm>> = forms
+            .into_iter()
+            .map(|m| {
+                let mut v: Vec<HitsForm> = m.into_iter().map(|(w, n)| HitsForm { w, n }).collect();
+                v.sort_by(|a, b| b.n.cmp(&a.n).then_with(|| a.w.cmp(&b.w)));
+                v
+            })
+            .collect();
+        let by_key = books.iter().enumerate().map(|(i, b)| (b.k.clone(), i)).collect();
+        let id = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            key.hash(&mut h);
+            format!("{:x}", h.finish())
+        };
+        let f = Arc::new(Found { key, id, q: q.clone(), total, books, by_key, hits, searchers, cols, forms });
+        let mut kept = self.fast.lock();
+        if kept.len() >= KEEP_FOUND {
+            kept.remove(0);
+        }
+        kept.push(f.clone());
+        Ok(f)
+    }
+
+    /// The books a search of words found lines in (their keys), in the library's order of books.
+    pub(crate) fn found_books(&self, q: &rsearch::QueryIn, skip: &[String]) -> Result<(Arc<Found>, Vec<String>)> {
+        let f = self.found(q, if skip.is_empty() { None } else { Some(skip.to_vec()) }, None)?;
+        let mut v: Vec<(u64, String)> = f.books.iter().map(|b| (b.ord, b.k.clone())).collect();
+        v.sort();
+        Ok((f, v.into_iter().map(|x| x.1).collect()))
+    }
+
+    /// The results to show: for each book asked, its lines `from`.. in the order asked, each read from the book
+    /// with its words around (the books side by side).
+    pub(crate) fn rows(&self, f: &Found, want: &[RowsWant]) -> Result<Rows> {
+        let pool = search_pool();
+        let q = &f.q;
+        // a matcher for each book read at once (it marks the words found in the line shown)
+        let each: Vec<Mutex<rsearch::Search>> = (0..want.len().clamp(1, pool.current_num_threads().max(1))).filter_map(|_| rsearch::Search::new(q.clone()).ok().map(Mutex::new)).collect();
+        if each.is_empty() {
+            return Ok(Rows::default());
+        }
+        let one = |w: &RowsWant| -> Result<(Vec<Row>, Option<String>)> {
+            let Some(b) = f.by_key.get(&w.k).map(|&i| &f.books[i]) else { return Ok((vec![], None)) };
+            // the book's lines found are kept as they stand in the book; by relevance the best come first
+            let all = &f.hits[b.from..b.from + b.kept];
+            let (from, n) = (w.from as usize, w.n.min(2000) as usize);
+            let page: Vec<(usize, FHit)> = if w.by == "rel" {
+                let mut ix: Vec<u32> = (0..all.len() as u32).collect();
+                ix.sort_by_key(|&i| std::cmp::Reverse(all[i as usize].rel));
+                ix.into_iter().enumerate().skip(from).take(n).map(|(at, i)| (at, all[i as usize])).collect()
+            } else {
+                all.iter().copied().enumerate().skip(from).take(n).collect()
+            };
+            let mut hits = Vec::with_capacity(page.len());
+            for (_, h) in &page {
+                let c = &f.cols[h.ix as usize][h.seg as usize];
+                hits.push(Hit { book: b.ord, line: c.0.first(h.doc).unwrap_or(0), off: c.1.first(h.doc).unwrap_or(0), len: c.2.first(h.doc).unwrap_or(0), addr: DocAddress::new(h.seg as u32, h.doc), ix: h.ix as u32 });
+            }
+            let job = {
+                let bs = self.books.read();
+                bs.by_key.get(&w.k).map(|x| (x.src.clone(), x.sig.clone(), x.state))
+            };
+            let Some((src, sig, st)) = job else { return Ok((vec![], None)) };
+            // changed since it was indexed: its lines are no longer where the index says
+            let Some(mut text) = (if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st, &hits).ok() } else { None }) else {
+                return Ok((vec![], Some(w.k.clone())));
+            };
+            let s = each[rayon::current_thread_index().unwrap_or(0) % each.len()].lock();
+            let mut out = Vec::with_capacity(hits.len());
+            for (h, (i, fh)) in hits.iter().zip(&page) {
+                let Ok(line) = text.line(h) else { continue };
+                let d: TantivyDocument = f.searchers[h.ix as usize].doc(h.addr)?;
+                let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let (snip, words) = match s.test_line(&line) {
+                    Some(x) => (x.snip, x.words),
+                    // (the index found it and the matcher does not: never, as both read a line alike; the line is
+                    // still shown, by its beginning)
+                    None => (rsearch::esc(&rsearch::plain_of(&line, false).chars().take(160).collect::<String>()), vec![]),
+                };
+                out.push(Row { k: w.k.clone(), i: *i as u32, l: h.line, r, snip, words, rel: fh.rel });
+            }
+            Ok((out, None))
+        };
+        let done: Vec<Result<(Vec<Row>, Option<String>)>> = if want.len() > 1 { pool.install(|| want.par_iter().map(one).collect()) } else { want.iter().map(one).collect() };
+        let mut out = Rows::default();
+        for r in done {
+            let (rows, stale) = r?;
+            out.rows.extend(rows);
+            out.stale.extend(stale);
+        }
+        Ok(out)
     }
 }
 
@@ -1879,7 +2391,7 @@ const PAR_COUNTS: usize = 40;
 
 /// The threads that read the candidates' books of a search side by side: the user waits for them, so they run
 /// at normal priority, and one core is left for the window.
-fn search_pool() -> &'static rayon::ThreadPool {
+pub(crate) fn search_pool() -> &'static rayon::ThreadPool {
     static P: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     P.get_or_init(|| {
         let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).saturating_sub(1).clamp(1, 8);
@@ -1977,10 +2489,152 @@ mod tests {
         assert_eq!(norm_w("שָׁלוֹם"), "שלומ");
         assert_eq!(skel("שלומ"), "שלמ");
         assert_eq!(skel("בי"), "ב");
+        // a line's words as the index keeps them: each at its place, a mark where a new sentence begins, and
+        // words joined by a maqaf apart
         let mut v = vec![];
-        forms("והשמימ", &mut v);
-        assert!(v.contains(&skel("שמימ")), "{v:?}");
-        assert!(v.contains(&skel("השמימ")));
+        tokens_of("וַיְהִי־אוֹר. וירא", &mut v);
+        let got: Vec<(String, usize)> = v.iter().map(|t| (t.text.clone(), t.position)).collect();
+        assert_eq!(got, vec![("ויהי".to_string(), 0), ("אור".to_string(), 1), (T_SENT.to_string(), 2), ("וירא".to_string(), 2)]);
+    }
+
+    /// A search of words with the additions, as the window sends it: the lines found, in the books' order.
+    fn seek(c: &Corpus, terms: Value, extra: Value) -> (Vec<(String, u64, String, String)>, Vec<String>) {
+        let mut q = json!({ "mode": "basic", "terms": terms });
+        let mut skip = None;
+        let mut only = None;
+        for (k, v) in extra.as_object().unwrap() {
+            match k.as_str() {
+                "skip" => skip = serde_json::from_value(v.clone()).unwrap(),
+                "only" => only = serde_json::from_value(v.clone()).unwrap(),
+                _ => q[k] = v.clone(),
+            }
+        }
+        let qin: rsearch::QueryIn = serde_json::from_value(q).unwrap();
+        let f = c.found(&qin, skip.clone(), only.clone()).unwrap();
+        let want: Vec<RowsWant> = f.books.iter().map(|b| RowsWant::all(&b.k, 100)).collect();
+        assert_eq!(f.total, f.books.iter().map(|b| b.n as u64).sum::<u64>());
+        let r = c.rows(&f, &want).unwrap();
+        let mut v: Vec<(String, u64, String, String)> = r.rows.into_iter().map(|x| (x.k, x.l, x.r, x.snip.replace("<mark>", "").replace("</mark>", ""))).collect();
+        v.sort();
+        (v, r.stale)
+    }
+    fn word(w: &str) -> Value {
+        json!([{ "text": w, "pre": true, "plene": true, "suf": false }])
+    }
+
+    /// The index answers a search by itself (ixfind.rs), and its answer must be the matcher's own (rsearch.rs),
+    /// which reads the line: for many searches, the lines found and how well each answers are compared.
+    #[test]
+    fn the_index_answers_as_the_matcher_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lines: Vec<String> = [
+            "<h1>ספר הבדיקה</h1>",
+            "<h2>פרק א</h2>",
+            "בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ׃",
+            "וְהָאָרֶץ הָיְתָה תֹהוּ וָבֹהוּ וְחֹשֶׁךְ עַל־פְּנֵי תְהוֹם וְרוּחַ אֱלֹהִים מְרַחֶפֶת עַל־פְּנֵי הַמָּיִם׃",
+            "וַיֹּאמֶר אֱלֹהִים יְהִי אוֹר וַיְהִי־אוֹר׃",
+            "וירא אלהים את האור כי טוב. ויבדל אלהים בין האור ובין החשך: ויקרא אלהים לאור יום.",
+            "<h2>פרק ב</h2>",
+            "אמר רבי יוחנן משום רבי שמעון בן יוחי, כל האומר דבר בשם אומרו מביא גאולה לעולם.",
+            "נר חנוכה מצוה להניחה על פתח ביתו מבחוץ, ובשעת הסכנה מניחה על שולחנו ודיו.",
+            "מצות נר חנוכה<sup>א</sup> נר איש וביתו. <i class=\"footnote\">הערה על נרות חנוכה והמהדרין</i> והמהדרין נר לכל אחד ואחד.",
+            "ספרים רבים נכתבו בענין זה, וספריהם של הראשונים קודמים לספרי האחרונים; עיין בספרו.",
+            "הוועד התכנס בשבועות. ועת לכל חפץ, והועד חזר ונתכנס.",
+            "שלום רב לאוהבי תורתך ואין למו מכשול! השלום והברכה? שלומות.",
+            "אור חדש על ציון תאיר ונזכה כולנו מהרה לאורו",
+            "דבר אחר: האור הזה, אורה של תורה. אורות מאופל אמר ויהי.",
+            "<h3>סימן תרע</h3>",
+            "דברים האסורים והמותרים בימי חנוכה, ובו ג' סעיפים. אין להדליק נרות בשמן שריפה",
+            "כתיב \"ויהי ערב ויהי בקר\" (בראשית א, ה) ר\"ת וכו'",
+            "",
+            "abc def 123 אבג",
+        ]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+        let book = tmp.path().join("b.txt");
+        std::fs::write(&book, lines.join("\n")).unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let c = Corpus::open(&data).unwrap();
+        c.sync(crate::contract::args(json!({ "books": [{ "k": "b", "p": book.to_string_lossy() }] }))).unwrap();
+        let t0 = Instant::now();
+        while !c.status()["ready"].as_bool().unwrap() {
+            assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let t = |text: &str, pre: bool, plene: bool, suf: bool| json!({ "text": text, "pre": pre, "plene": plene, "suf": suf });
+        let all = |text: &str| t(text, true, true, true);
+        let exact = |text: &str| t(text, false, false, false);
+        let mut qs: Vec<Value> = vec![];
+        for w in ["אור", "אלהים", "נר", "חנוכה", "ספר", "שלום", "ועד", "ועת", "האור", "ויהי", "פני", "ארץ", "תורה", "אמר", "הערה", "מהדרין", "abc", "123", "רת", "ג"] {
+            for (pre, plene, suf) in [(false, false, false), (true, false, false), (false, true, false), (false, false, true), (true, true, false), (true, true, true)] {
+                qs.push(json!({ "terms": [t(w, pre, plene, suf)] }));
+                qs.push(json!({ "terms": [t(w, pre, plene, suf)], "notes": true }));
+            }
+        }
+        for (a, b) in [("נר", "חנוכה"), ("ויהי", "אור"), ("אלהים", "אור"), ("אור", "אור"), ("רבי", "רבי"), ("אמר", "ויהי"), ("ספר", "ראשונים"), ("על", "פני"), ("חנוכה", "מהדרין"), ("שלום", "ברכה")]
+        {
+            for extra in [
+                json!({}),
+                json!({ "dist": 1 }),
+                json!({ "dist": 1, "order": true }),
+                json!({ "dist": 5 }),
+                json!({ "dist": 30, "order": true }),
+                json!({ "range": "sent" }),
+                json!({ "range": "line" }),
+                json!({ "gaps": [{ "lo": 1, "hi": 3 }] }),
+                json!({ "gaps": [{ "lo": -2, "hi": 2 }] }),
+                json!({ "notes": true }),
+                json!({ "notes": true, "range": "line" }),
+            ] {
+                for (ta, tb) in [(exact(a), exact(b)), (all(a), all(b)), (all(a), exact(b))] {
+                    let mut q = json!({ "terms": [ta, tb] });
+                    for (k, v) in extra.as_object().unwrap() {
+                        q[k] = v.clone();
+                    }
+                    qs.push(q);
+                }
+            }
+        }
+        // three words, a word that must not be there, patterns and a word sought approximately
+        qs.push(json!({ "terms": [all("אלהים"), all("אור"), all("טוב")], "dist": 10 }));
+        qs.push(json!({ "terms": [all("נר"), all("חנוכה"), all("ביתו")], "range": "line" }));
+        qs.push(json!({ "terms": [all("אור")], "not": "אלהים" }));
+        qs.push(json!({ "terms": [all("נר")], "nots": [exact("סכנה")] }));
+        qs.push(json!({ "terms": [all("נר")], "nots": [all("סכנה")] }));
+        for w in ["או*", "*ור", "ח?וכה", "ספר*", "(אור/נר)", "של~ם", "א*ר"] {
+            qs.push(json!({ "terms": [exact(w)] }));
+            qs.push(json!({ "terms": [all(w), all("אלהים")], "range": "line" }));
+        }
+        for w in ["חנוכא", "אלוהים", "שולחן", "גאולא"] {
+            qs.push(json!({ "terms": [{ "text": w, "approx": true }] }));
+            qs.push(json!({ "terms": [{ "text": w, "approx": true, "pre": true, "suf": true }, all("על")], "range": "line" }));
+        }
+        qs.push(json!({ "terms": [all("פרק")], "heads": true }));
+        qs.push(json!({ "terms": [all("סימן"), all("תרע")], "heads": true }));
+        let mut found_any = 0;
+        for mut q in qs {
+            q["mode"] = json!("basic");
+            let qin: rsearch::QueryIn = serde_json::from_value(q.clone()).unwrap();
+            let Ok(s) = rsearch::Search::new(qin.clone()) else { continue };
+            let want: Vec<(u64, u8)> = lines.iter().enumerate().filter(|(_, l)| qin.heads || heading(l).is_none()).filter_map(|(i, l)| s.test_line(l).map(|h| (i as u64, h.rel.min(255) as u8))).collect();
+            c.fast.lock().clear();
+            let f = c.found(&qin, None, None).unwrap();
+            let r = c.rows(&f, &[RowsWant::all("b", 1000)]).unwrap();
+            let got: Vec<(u64, u8)> = r.rows.iter().map(|x| (x.l, x.rel)).collect();
+            assert_eq!(got, want, "{q}");
+            assert_eq!(f.total as usize, want.len(), "{q}");
+            // the forms counted are the words found
+            if !want.is_empty() {
+                found_any += 1;
+                assert_eq!(f.forms.len(), s.terms.len());
+                for fs in &f.forms {
+                    assert!(fs.iter().map(|x| x.n as usize).sum::<usize>() >= want.len(), "{q}: {:?}", fs.iter().map(|x| (&x.w, x.n)).collect::<Vec<_>>());
+                }
+            }
+        }
+        assert!(found_any > 200, "{found_any}");
     }
 
     #[test]
@@ -2002,10 +2656,8 @@ mod tests {
             assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
             std::thread::sleep(Duration::from_millis(50));
         }
-        let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"] }] })).unwrap();
-        assert_eq!(r["items"][0]["l"], 2);
-        assert_eq!(r["items"][0]["r"], "פרק א");
-        assert_eq!(r["items"][0]["t"], "וְהָאָרֶץ הָיְתָה תֹהוּ");
+        let (r, _) = seek(&c, word("ארץ"), json!({}));
+        assert_eq!(r, vec![("pack/ספר.txt".to_string(), 2, "פרק א".to_string(), "וְהָאָרֶץ הָיְתָה תֹהוּ".to_string())]);
     }
 
     #[test]
@@ -2088,8 +2740,8 @@ mod tests {
             let (_, f) = schema();
             let s = idx.reader().unwrap().searcher();
             let mut v = vec![];
-            for w in ["ארצ", "שמימ", "יכלו"] {
-                let q = TermQuery::new(Term::from_field_text(f.words, &skel(w)), IndexRecordOption::Basic);
+            for w in ["והארצ", "השמימ", "ויכלו"] {
+                let q = TermQuery::new(Term::from_field_text(f.w, w), IndexRecordOption::Basic);
                 for h in s.search(&q, &LinesCollector).unwrap() {
                     let d: TantivyDocument = s.doc(h.addr).unwrap();
                     v.push((w, ord_of(h.book), h.line, h.off, h.len, d.get_first(f.reference).and_then(|x| x.as_str()).unwrap_or("").to_string()));
@@ -2151,8 +2803,8 @@ mod tests {
             let (_, f) = schema();
             let s = ix.reader.searcher();
             let mut v = vec![];
-            for w in ["ארצ", "שמימ"] {
-                let q = TermQuery::new(Term::from_field_text(f.words, &skel(w)), IndexRecordOption::Basic);
+            for w in ["והארצ", "השמימ"] {
+                let q = TermQuery::new(Term::from_field_text(f.w, w), IndexRecordOption::Basic);
                 for h in s.search(&q, &LinesCollector).unwrap() {
                     v.push((w, h.book, h.line, h.off, h.len));
                 }
@@ -2207,10 +2859,8 @@ mod tests {
         };
         books(&c);
         let found = |c: &Corpus| {
-            let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"] }] })).unwrap();
-            let mut v: Vec<String> = r["items"].as_array().unwrap().iter().map(|i| format!("{} {} {} {}", i["k"].as_str().unwrap(), i["l"], i["r"].as_str().unwrap(), i["t"].as_str().unwrap())).collect();
-            v.sort();
-            v
+            let (r, _) = seek(c, word("ארץ"), json!({}));
+            r.into_iter().map(|(k, l, r, t)| format!("{k} {l} {r} {t}")).collect::<Vec<String>>()
         };
         let local = found(&c);
         assert_eq!(local.len(), 2, "{local:?}");
@@ -2232,7 +2882,8 @@ mod tests {
         let now = found(&c);
         assert_eq!(now.len(), 2, "{now:?}");
         assert!(now.iter().any(|x| x.ends_with("והארץ היתה שממה")), "{now:?}");
-        assert_eq!(c.reader.searcher().num_docs(), 1);
+        // (its two headings and its line)
+        assert_eq!(c.reader.searcher().num_docs(), 3);
         // and after a restart the ready index is found again, with the books it holds
         let ps = load_pack_indexes(&data);
         assert_eq!(ps.len(), 1);
@@ -2269,32 +2920,22 @@ mod tests {
         }
         // a text without headings is indexed as the reader shows it (converted: a title line, then its lines)
         assert_eq!(c.status()["skip"], json!([]));
-        let r = c.search(&json!({ "terms": [{ "alts": ["כותרות"], "suf": false }] })).unwrap();
-        assert_eq!(r["items"][0]["k"], "lib/plain.txt");
-        assert_eq!(r["items"][0]["l"], 1);
-        assert_eq!(r["items"][0]["t"], "שורה בלי כותרות, הארץ");
+        let (r, _) = seek(&c, word("כותרות"), json!({}));
+        assert_eq!(r, vec![("lib/plain.txt".to_string(), 1, String::new(), "שורה בלי כותרות, הארץ".to_string())]);
         // "והארץ" with prefixes and full spelling; line numbers as the reader counts them (the file's lines)
-        let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"], "suf": false }] })).unwrap();
-        assert_eq!(r["total"], 2);
-        // the order of books in the index is the order they were added (a HashMap's order here)
-        let b = r["items"].as_array().unwrap().iter().find(|i| i["k"] == "lib/b.txt").unwrap().clone();
-        assert_eq!(b["l"], 3);
-        assert_eq!(b["r"], "פרק א");
-        assert_eq!(b["t"], "וְהָאָרֶץ הָיְתָה תֹהוּ");
+        let (r, _) = seek(&c, word("ארץ"), json!({}));
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0], ("lib/b.txt".to_string(), 3, "פרק א".to_string(), "וְהָאָרֶץ הָיְתָה תֹהוּ".to_string()));
         // a suffix: "שמ" finds "השמים"
-        let r = c.search(&json!({ "terms": [{ "alts": ["שמ"], "suf": true }] })).unwrap();
-        assert_eq!(r["items"][0]["l"], 5);
-        assert_eq!(r["items"][0]["t"], "וַיְכֻלּוּ הַשָּׁמַיִם");
-        assert_eq!(r["items"][0]["r"], "פרק ב");
-        // the whole search (find) over chosen books only, or without some books
+        let (r, _) = seek(&c, json!([{ "text": "שמ", "pre": true, "plene": true, "suf": true }]), json!({}));
+        assert_eq!(r, vec![("lib/b.txt".to_string(), 5, "פרק ב".to_string(), "וַיְכֻלּוּ הַשָּׁמַיִם".to_string())]);
+        // a heading is found only when headings are searched
+        assert!(seek(&c, word("פרק"), json!({})).0.is_empty());
+        let (r, _) = seek(&c, word("פרק"), json!({ "heads": true }));
+        assert_eq!(r.iter().map(|x| x.1).collect::<Vec<_>>(), vec![1, 4]);
+        // over chosen books only, or without some books
         let fq = |extra: Value| {
-            let mut a = json!({ "q": { "mode": "basic", "terms": [{ "text": "הארץ", "pre": true, "plene": true, "suf": false }] } });
-            for (k, v) in extra.as_object().unwrap() {
-                a[k] = v.clone();
-            }
-            let r = c.find(crate::contract::args(a.clone())).unwrap();
-            let mut ks: Vec<String> = r["results"].as_array().unwrap().iter().map(|x| x["k"].as_str().unwrap().to_string()).collect();
-            ks.sort();
+            let mut ks: Vec<String> = seek(&c, word("הארץ"), extra).0.into_iter().map(|x| x.0).collect();
             ks.dedup();
             ks
         };
@@ -2303,22 +2944,20 @@ mod tests {
         assert_eq!(fq(json!({ "skip": ["lib/plain.txt"] })), vec!["lib/b.txt"]);
         assert!(fq(json!({ "only": [] })).is_empty());
         // two words that are not on the same line
-        let r = c.search(&json!({ "terms": [{ "alts": ["בראשית"] }, { "alts": ["תהו"] }] })).unwrap();
-        assert_eq!(r["total"], 0);
-        // the book changed after it was indexed: the reader is told to read it itself
+        assert!(seek(&c, json!([{ "text": "בראשית" }, { "text": "תהו" }]), json!({})).0.is_empty());
+        // the book changed after it was indexed: the window is told, and searches it again when it is indexed anew
         std::thread::sleep(Duration::from_millis(1100));
         std::fs::write(&book, "<h1>ספר</h1>\nוְהָאָרֶץ\n").unwrap();
-        *c.last.lock() = None;
-        let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"], "suf": false }] })).unwrap();
-        assert_eq!(r["stale"], json!(["lib/b.txt"]));
-        assert_eq!(r["items"].as_array().unwrap().iter().map(|i| i["k"].clone()).collect::<Vec<_>>(), vec![json!("lib/plain.txt")]);
+        c.fast.lock().clear();
+        let (r, stale) = seek(&c, word("ארץ"), json!({}));
+        assert_eq!(stale, vec!["lib/b.txt"]);
+        assert_eq!(r.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), vec!["lib/plain.txt"]);
         // the book is removed from the library
         c.sync(crate::contract::args(json!({ "books": [] }))).unwrap();
         c.writer.lock().commit().unwrap();
         c.reader.reload().unwrap();
-        *c.last.lock() = None;
-        let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"] }] })).unwrap();
-        assert_eq!(r["total"], 0);
+        c.fast.lock().clear();
+        assert!(seek(&c, word("ארץ"), json!({})).0.is_empty());
     }
 }
 
