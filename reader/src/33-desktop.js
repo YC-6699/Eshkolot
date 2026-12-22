@@ -109,7 +109,7 @@ async function fxSave(){
 async function fxPickDir(){ const p = await DESK.pick(true, 'בחירת תיקיית ספרים'); return p ? deskHandle(p) : null; }
 /** the library was opened (at the start, or by the button of the first screen) */
 function fxOpened(){
-  if (FX.gone && FX.gone.length) toast(`לא נמצאו: ${FX.gone.map(DESK.baseName).join(', ')} (הגדרות ← תיקיות הספרייה)`, 7000);
+  if (FX.gone && FX.gone.length) toast(`לא נמצאו: ${FX.gone.map(DESK.baseName).join(', ')} (הגדרות ← ספרייה)`, 7000);
   if (isMainWin()) { deskSyncSearchRoots(); deskCrashNotice(); }
   // the packs' updates and their search indexes, a little later (43-pack-setup.js)
   setTimeout(pksAutoUpdate, 15000); setTimeout(pksIxEnsure, 5000);

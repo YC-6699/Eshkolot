@@ -201,7 +201,7 @@ test('מאגרים: the user orders and hides categories at every level, and mak
   expect(nSearched).toBeGreaterThan(0);
   expect(label).toBe('איפה לחפש: כל הספרייה');
   // a new מאגר of his own: named in the program's own dialog, books and categories found by typing
-  await page.locator('.setrow', { hasText: 'מאגר אישי חדש' }).locator('button').click();
+  await page.locator('.setrow', { hasText: 'מאגר אישי חדש' }).locator('.setbtn').click();
   await page.locator('.okdlg-in').fill('לימוד הבוקר');
   await page.locator('.okdlg-ok').click();
   await expect(page.locator('.setbody h2')).toContainText('לימוד הבוקר');

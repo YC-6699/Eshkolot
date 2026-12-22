@@ -100,7 +100,7 @@ async function openUpdatePanel(startNow){
     if (startNow) updInstall();
   }
   const al = $('#updAll'); if (al) al.onclick = () => { updClose(); openWhatsNew(); };
-  const sl = $('#updSet'); if (sl) sl.onclick = () => { updClose(); openSettings('about'); };
+  const sl = $('#updSet'); if (sl) sl.onclick = () => { updClose(); openSettings(['gen', 'upd']); };
 }
 
 window.__okUpdateProgress = function(done, total){

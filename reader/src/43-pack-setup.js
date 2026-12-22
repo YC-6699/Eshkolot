@@ -505,7 +505,7 @@ async function fxSetup(){
       await pksIxBeforeExport(h, J => tick(J));
       const r = await DESK.call('pack_export', { path: h.path, dest });
       await pksWatch(key, r.job, 0, J => tick(J), 'הייצוא');
-      toast(`המאגר "${v.name || h.name}" יוצא לקובץ${r.index ? ', עם אינדקס החיפוש שלו' : ''}. במחשב האחר מוסיפים אותו בהגדרות ← מקומות הספרייה ← קובץ ספרייה${r.index ? ', ואפשר לחפש בו מיד' : ''}.`, 8000);
+      toast(`המאגר "${v.name || h.name}" יוצא לקובץ${r.index ? ', עם אינדקס החיפוש שלו' : ''}. במחשב האחר מוסיפים אותו בהגדרות ← ספרייה ← קובץ ספרייה${r.index ? ', ואפשר לחפש בו מיד' : ''}.`, 8000);
     } catch(e) { toast('הייצוא נכשל: ' + (e.message || e), 8000); }
     fxRedraw();
   });

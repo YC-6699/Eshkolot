@@ -1,6 +1,6 @@
 /* =====================================================================
    תוצאות החיפוש בספרים (תוכנית החיפוש, שלב 2): בחלונית הצד (ברירת
-   המחדל, הגדרות ← ספרייה ← חיפוש בספרים) או בלשונית משלהן, וכפתור
+   המחדל, הגדרות ← חיפוש) או בלשונית משלהן, וכפתור
    שמעביר ביניהן. רשימת הספרים לפי קטגוריה עם ספירות מכל התוצאות,
    מיון (רלוונטיות, סדר הספרייה, סדר הדורות, מספר תוצאות), ותצוגה
    מקדימה של התוצאה עם מה שלפניה ואחריה (המנוע: book_around).
@@ -541,12 +541,10 @@ async function srPvShow(d: HTMLElement | null): Promise<void> {
 
 /* the setting: where the results start (the button above them moves the results of now) */
 SET_MORE.push(secs => {
-  const lib = secs.find(s => s.id === 'lib'); if (!lib) return;
-  const g = lib.groups.find(x => x.name === 'חיפוש בספרים'); if (!g) return;
-  g.rows.unshift(
-    Object.assign(sel('srchWhere', 'מקום התוצאות', 'בחלונית הצד הספרים נשארים בלשוניות והתוצאות לידם. אפשר להעביר גם בכפתור שמעל התוצאות', [['side', 'בחלונית הצד'], ['tab', 'בלשונית משלהן']]), { get: () => S.srchWhere === 'tab' ? 'tab' : 'side', after: () => { SR.where = ''; } }),
-    Object.assign(sel('srchSort', 'סדר התוצאות', 'אפשר לשנות גם ברשימה שמעל התוצאות', SR_SORTS), { get: () => S.srchSort || 'rel', after: () => { void srRedraw(); } }),
-    Object.assign(sw('srchLive', 'חיפוש תוך כדי הקלדה', 'התוצאות מתעדכנות רגע אחרי כל אות שמוקלדת, בלי Enter. כשהאפשרות כבויה מחפשים ב־Enter או בכפתור החיפוש'), { get: () => S.srchLive !== false }),
-    Object.assign(sel('srchPer', 'תוצאות לכל ספר', 'כמה תוצאות מוצגות מכל ספר לפני "עוד". כשנמצאו רק מעט תוצאות, כולן מוצגות', [['3', '3'], ['5', '5'], ['10', '10'], ['50', 'כולן (עד 50)']]), { get: () => String(S.srchPer == null ? 3 : S.srchPer || 50), set: (v: string) => { S.srchPer = +v >= 50 ? 0 : +v; }, after: () => { void srRedraw(); } }),
+  setAt(secs, 'search/res').unshift(
+    Object.assign(sel('srchWhere', 'מקום התוצאות', 'בחלונית הצד, הספרים נשארים בלשוניות והתוצאות לידם. אפשר להעביר גם בכפתור שמעל התוצאות.', [['side', 'בחלונית הצד'], ['tab', 'בלשונית משלהן']]), { get: () => S.srchWhere === 'tab' ? 'tab' : 'side', after: () => { SR.where = ''; } }),
+    Object.assign(sel('srchSort', 'סדר התוצאות', 'אפשר לשנות גם ברשימה שמעל התוצאות.', SR_SORTS), { get: () => S.srchSort || 'rel', after: () => { void srRedraw(); } }),
+    Object.assign(sw('srchLive', 'חיפוש תוך כדי הקלדה', 'התוצאות מתעדכנות רגע אחרי כל אות שמוקלדת, בלי Enter. כשהאפשרות כבויה מחפשים ב־Enter או בכפתור החיפוש.'), { get: () => S.srchLive !== false }),
+    Object.assign(sel('srchPer', 'תוצאות לכל ספר', 'כמה תוצאות מוצגות מכל ספר לפני "עוד". כשנמצאו רק מעט תוצאות, כולן מוצגות.', [['3', '3'], ['5', '5'], ['10', '10'], ['50', 'כולן (עד 50)']]), { get: () => String(S.srchPer == null ? 3 : S.srchPer || 50), set: (v: string) => { S.srchPer = +v >= 50 ? 0 : +v; }, after: () => { void srRedraw(); } }),
   );
 });

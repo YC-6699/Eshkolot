@@ -82,72 +82,7 @@ button .ic,a .ic{pointer-events:none}
 .big .ic,.pbtn .ic{width:16px;height:16px;vertical-align:-3px}
 #libCats{display:inline-flex;align-items:center}
 
-/* ---------- חלון ההגדרות ---------- */
-#okSet{position:fixed;inset:0;z-index:880;background:rgba(15,15,20,.38);display:none;align-items:center;justify-content:center}
-body.set-open #okSet{display:flex}
-.setwin{width:min(1120px,95vw);height:min(780px,92vh);display:flex;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.35);overflow:hidden;font-family:var(--ui)}
-.setnav{width:230px;flex:none;background:var(--top);border-left:1px solid var(--line);padding:22px 12px;display:flex;flex-direction:column;gap:2px;overflow:auto}
-.setnav h1{font-size:22px;margin:0 10px 16px;color:var(--topink)}
-.setnav button{display:flex;align-items:center;gap:10px;border:0;background:transparent;color:var(--topink);padding:9px 12px;border-radius:8px;font-size:14px;text-align:start;cursor:pointer}
-.setnav button:hover{background:var(--hov)}
-.setnav button.on{background:var(--on);font-weight:600}
-.setmain{flex:1;display:flex;flex-direction:column;min-width:0}
-.settop{display:flex;align-items:center;gap:8px;padding:16px 28px 0}
-.setq{flex:0 1 320px;display:flex;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:0 10px;color:var(--muted);margin-inline-start:auto}
-.setq input{flex:1;border:0;background:transparent;color:var(--ink);padding:8px 0;font-size:14px;outline:none}
-.setq:focus-within{outline:2px solid var(--accent2);outline-offset:-1px}
-.setx{border:0;background:transparent;color:var(--muted);width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer}
-.setx:hover{background:var(--hov);color:var(--ink)}
-.setbody{flex:1;overflow:auto;padding:4px 28px 40px}
-.setbody h2{font-size:26px;margin:4px 0 18px}
-.setbody h4{font-size:14px;margin:22px 4px 8px;color:var(--ink)}
-.setcard{background:var(--paper);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.setrow{display:flex;align-items:center;gap:16px;padding:12px 18px;min-height:58px}
-.setrow + .setrow{border-top:1px solid var(--line)}
-.setrow.wide{flex-direction:column;align-items:stretch}
-.sett{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.sett b{font-size:14.5px;font-weight:500}
-.sett small{font-size:12.5px;color:var(--muted)}
-.setmuted{color:var(--muted);font-size:13px}
-/* switch */
-.setsw{flex:none;width:42px;height:24px;border-radius:12px;border:1.5px solid var(--muted);background:transparent;position:relative;cursor:pointer;padding:0;transition:background .15s,border-color .15s}
-.setsw i{position:absolute;top:3px;right:3px;width:15px;height:15px;border-radius:50%;background:var(--muted);transition:right .15s,background .15s}
-.setsw.on{background:var(--accent2);border-color:var(--accent2)}
-.setsw.on i{right:21px;background:#fff}
-/* segmented */
-.setseg{flex:none;display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--box)}
-.setseg button{border:0;border-inline-start:1px solid var(--line);background:transparent;color:var(--ink);padding:6px 14px;font-size:13px;cursor:pointer;white-space:nowrap}
-.setseg button:first-child{border-inline-start:0}
-.setseg button.on{background:var(--on);font-weight:600}
-/* range, select, buttons */
-.setrng{flex:none;display:flex;align-items:center;gap:10px}
-.setrng input{width:200px;accent-color:var(--accent2)}
-.setrng output{min-width:34px;text-align:center;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
-.setsel{flex:none;min-width:200px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);font-size:13px}
-.setbtn{flex:none;border:1px solid var(--line);background:var(--box);color:var(--ink);padding:6px 16px;border-radius:8px;font-size:13px;cursor:pointer;white-space:nowrap}
-.setbtn:hover{border-color:var(--muted)}
-.setbtn.pri{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.setbtn.danger{color:#c62828;border-color:rgba(198,40,40,.4)}
-.setbtn.danger:hover{background:#c62828;color:#fff}
-.setctl{flex:none;max-width:60%}
-.setchips{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.setchip{border:1px solid var(--line);background:var(--box);color:var(--ink);border-radius:14px;padding:3px 12px;font-size:13px;cursor:pointer}
-.setchip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
-/* themes */
-.setthemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin-top:10px}
-.setthemes button{display:flex;flex-direction:column;align-items:center;gap:6px;border:2px solid transparent;background:transparent;color:var(--ink);border-radius:10px;padding:6px;font-size:13px;cursor:pointer}
-.setthemes button:hover{background:var(--hov)}
-.setthemes button.on{border-color:var(--accent2);font-weight:600}
-.setthemes .prev{display:block;width:100%;height:62px;border-radius:7px;padding:10px 0 0 0;box-shadow:inset 0 0 0 1px rgba(127,127,127,.25);overflow:hidden}
-.setthemes .prev > span{display:flex;flex-direction:column;gap:5px;height:100%;margin:0 14px;border-radius:5px 5px 0 0;padding:8px 10px}
-.setthemes .prev b{width:40%;height:5px;border-radius:3px}
-.setthemes .prev i{height:3px;border-radius:2px;opacity:.45}
-.setthemes .prev i + i{width:70%}
-/* keys, about */
-.setabout{flex-direction:row!important;align-items:center;gap:20px;padding:22px 24px}
-.setabout h3{margin:0;font-size:22px}
-.setabout p{margin:8px 0 0;font-size:14px}
-@media (max-width:760px){.setnav{width:64px;padding:14px 6px}.setnav h1,.setnav span{display:none}.setrng input{width:120px}}
+/* חלון ההגדרות: המראה שלו כולו ב-reader/settings.css */
 
 /* ---------- מסך הפתיחה / הספרייה שלי ---------- */
 #welcome.lb{max-width:680px;margin:48px auto;padding:32px 36px;border-radius:16px;line-height:1.5;font-family:var(--ui)}
@@ -200,7 +135,6 @@ body.set-open #okSet{display:flex}
 #welcome.lb .pkbar{height:6px;margin-top:6px;border:0;border-radius:3px;font-size:0}
 #welcome.lb .pkfill{opacity:1;background:var(--accent2)}
 @media (max-width:640px){#welcome.lb .lbtiles{grid-template-columns:1fr}}
-.setabout .logo img{height:64px!important;width:auto!important;border-radius:0!important}
 .aboutmaker{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:14px;line-height:1.5}
 .aboutmaker img{height:52px;width:auto}
 .aboutcredit{font-size:13px;color:var(--muted,#777)}

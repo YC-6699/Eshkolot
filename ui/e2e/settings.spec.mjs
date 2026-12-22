@@ -32,19 +32,33 @@ test.describe.configure({ mode: 'serial' });
 test('sub-pages: a row goes into its own page, with a path back; the search finds rows inside sub-pages', async ({ page }) => {
   await ready(page);
   await page.evaluate(() => openSettings('copy'));
-  await expect(page.locator('#okSet .setbody h2')).toHaveText('העתקה');
-  await page.locator('#okSet .setpage', { hasText: 'מבנה המקור לכל ספר יסוד' }).click();
-  await expect(page.locator('#okSet .setcrumb')).toContainText('העתקה');
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('העתקה וסימון');
+  // a category's parts are tabs at its top; a row of a part goes into its own page
+  await expect(page.locator('#okSet .settabs [role=tab]')).toHaveText(['הטקסט המועתק', 'ציון המקור', 'תפריט לחיצה ימנית']);
+  await page.locator('#okSet .settabs [role=tab]', { hasText: 'ציון המקור' }).click();
+  await expect(page.locator('#okSet .settabs [role=tab].on')).toHaveText('ציון המקור');
   await page.locator('#okSet .setpage', { hasText: 'תלמוד בבלי' }).click();
   await expect(page.locator('#okSet .setbody h2')).toContainText('תלמוד בבלי');
+  await expect(page.locator('#okSet .setcrumb')).toContainText('העתקה וסימון');
   await expect(page.locator('#okSet .setcrumb button[data-crumb]')).toHaveCount(2);
-  // the arrow goes back one step; Esc closes the settings from anywhere, however deep (the owner's wish)
+  // the arrow goes back one step, to the part the page is in; Esc closes the settings from anywhere, however deep (the owner's wish)
   await page.locator('#okSet .setback').click();
-  await expect(page.locator('#okSet .setbody h2')).toContainText('מבנה המקור');
+  await expect(page.locator('#okSet .settabs [role=tab].on')).toHaveText('ציון המקור');
   await page.keyboard.press('Escape');
   await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  // what a row explains is behind its (i): shown while the mouse is on it, and by a click
+  await page.evaluate(() => openSettings(['copy', 'what']));
+  const tip = page.locator('#okSet .setrow', { hasText: 'פסוקי תנ״ך ברצף' }).locator('.seti');
+  await expect(page.locator('#okSet .setbody')).not.toContainText('כמה פסוקים בפסקה אחת');
+  await tip.click();
+  await expect(page.locator('#setTip.on')).toContainText('כמה פסוקים בפסקה אחת');
+  await tip.click();
+  await expect(page.locator('#setTip.on')).toHaveCount(0);
+  await page.mouse.move(5, 300);
+  await tip.hover();
+  await expect(page.locator('#setTip.on')).toContainText('כמה פסוקים בפסקה אחת');
   await page.evaluate(() => openSettings('copy'));
-  await expect(page.locator('#okSet .setbody h2')).toHaveText('העתקה');
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('העתקה וסימון');
   // the search reaches the rows of the sub-pages, and its heading leads there
   await page.locator('#okSet .setq input').fill('בין דף לעמוד');
   await expect(page.locator('#okSet .setrow')).toContainText(['בין דף לעמוד']);
@@ -105,12 +119,13 @@ test('the divine name: as written, ה׳, יקוק, ידוד or יי, and אלק�
   expect(await show(['yy', false])).toBe('וַיֹּאמֶר יי אֱלֹהִים');
   expect(await page.evaluate(() => { S.hashemV = ''; S.elokim = false; S.hashem = true; return [S.hashemV, S.elokim, S.hashem]; })).toEqual(['h', true, true]);
   expect(await page.evaluate(() => { S.hashem = false; return [S.hashemV, S.elokim, 'hashem' in JSON.parse(JSON.stringify(S))]; })).toEqual(['', false, false]);
-  // in the settings: a sub-page of the text section
+  // in the settings: the part נוסח of the books' display (the old way in, a sub-page of its own, still leads there)
   await page.evaluate(() => openSettings(['text', 'hashem']));
-  await expect(page.locator('#okSet .setbody h2')).toContainText('שמות ה׳');
+  await expect(page.locator('#okSet .settabs [role=tab].on')).toHaveText('נוסח');
+  await expect(page.locator('#okSet .setbody h4')).toContainText(['שמות ה׳']);
   await page.locator('#okSet .setseg button', { hasText: 'יקוק' }).click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ohalei-kedem')).hashemV)).toBe('ykvk');
-  await page.locator('#okSet .setreset').click();
+  await page.locator('#okSet .setseg button', { hasText: 'כמו שכתוב' }).click();
   expect(await page.evaluate(() => S.hashemV)).toBe('');
 });
 
@@ -181,7 +196,7 @@ test("the user's data is kept by the engine: changes reach it, a load reaches it
   await page.evaluate(async () => { S.bookmarks = []; S.fs = 22; save(); await USTORE.flush(); });
 });
 
-test('the settings are in order: no duplicates, footnotes in one switch, base texts as a sub-page of the library', async ({ page }) => {
+test('the settings are in order: no duplicates, footnotes in one switch, base texts as a part of the library', async ({ page }) => {
   await ready(page);
   const r = await page.evaluate(() => {
     const titles = [];
@@ -191,12 +206,24 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   });
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
-  expect(r.secs).toEqual(['הגדרות מערכת', 'תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'כלים', 'קבצים סרוקים', 'קיצורי מקשים']);
-  // the system section holds the theme, the backups, the updates, the help and About
+  // the categories, as the side bar lists them: help and About last, apart (the owner's order, Dec 2026)
+  expect(r.secs).toEqual(['כללי', 'תצוגת הספרים', 'ספרייה', 'חיפוש', 'העתקה וסימון', 'כלים', 'קיצורי מקשים', 'עזרה', 'אודות']);
+  // every part of every category has rows, and no row's explanation is a scroll (the owner's rule: a line or two behind the (i))
+  expect(await page.evaluate(() => setSections().flatMap(s => s.subs.filter(p => !setAllRows(s).some(x => x.part === p.id)).map(p => s.id + '/' + p.id)))).toEqual([]);
+  expect(await page.evaluate(() => setSections().flatMap(s => setAllRows(s).filter(x => String(x.row.d || '').replace(/<[^>]*>/g, '').length > 130).map(x => x.where + '|' + x.row.t)))).toEqual([]);
+  // the general category: the look, the updates, the backups (the old ways in still lead there)
+  await page.evaluate(() => openSettings('sys'));
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('כללי');
+  await expect(page.locator('#okSet .setnav > *').last()).toHaveText('אודות');
+  await expect(page.locator('#okSet .setnav .setnavsep + button')).toHaveText('עזרה');
+  await expect(page.locator('#okSet .settabs [role=tab]')).toHaveText(['מראה ולשוניות', 'עדכונים', 'גיבוי ואיפוס']);
+  await expect(page.locator('#okSet .setbody h4')).toContainText(['ערכת נושא', 'חלון ולשוניות']);
+  await page.evaluate(() => openSettings('backup'));
+  await expect(page.locator('#okSet .settabs [role=tab].on')).toHaveText('גיבוי ואיפוס');
+  await expect(page.locator('#okSet .setbody h4')).toContainText(['העברה בין מחשבים', 'איפוס']);
+  // About, a category of its own: "תוכנת" the logo "מבית" the institute's logo, and the way to the institute's site (only there)
   await page.evaluate(() => openSettings('about'));
-  await expect(page.locator('#okSet .setbody h2')).toHaveText('הגדרות מערכת');
-  await expect(page.locator('#okSet .setbody h4')).toContainText(['ערכת נושא', 'חלון ולשוניות', 'העברה בין מחשבים', 'איפוס', 'עזרה']);
-  // About at the top: "תוכנת" the logo "מבית" the institute's logo, and the way to the institute's site (only there)
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('אודות');
   await expect(page.locator('#okSet .setbody .setcard').first().locator('.abcard .abmain')).toBeVisible();
   await expect(page.locator('#okSet .abcard [data-absite]')).toContainText('מכון אהלי קדם');
   await expect(page.locator('#okSet .setbody').getByText('אתר אשכולות')).toHaveCount(0);
@@ -204,22 +231,22 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   expect(await page.evaluate(() => setSections().some(s => setAllRows(s).some(x => x.row.k === 'rashi')))).toBe(false);
   // the four sections of the books' look are one now: an old way in still finds its place
   await page.evaluate(() => openSettings('mg'));
-  await expect(page.locator('#okSet .setbody h2')).toContainText('טקסטים מרובים');
+  await expect(page.locator('#okSet .settabs [role=tab].on')).toHaveText('מפרשים ותרגומים');
   await page.evaluate(() => openSettings('look'));
   await expect(page.locator('#okSet .setbody h2')).toHaveText('תצוגת הספרים');
   // one switch for the footnotes: the marks and the commentaries' popup together
-  await page.evaluate(() => openSettings('text'));
+  await page.evaluate(() => openSettings(['text', 'signs']));
   await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
   expect(await page.evaluate(() => [S.fn, S.fnHide])).toEqual([false, true]);
-  await expect(page.locator('#okSet .setseg', { hasText: 'בתוך הטקסט' })).toHaveCount(0);
+  await expect(page.locator('#okSet select[aria-label="מקום ההערות"]')).toHaveCount(0);
   await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
-  await page.locator('#okSet .setseg button', { hasText: 'בתוך הטקסט' }).click();
+  await page.locator('#okSet select[aria-label="מקום ההערות"]').selectOption('inline');
   expect(await page.evaluate(() => [S.fn, S.fnHide, S.fninline])).toEqual([true, false, true]);
-  await page.locator('#okSet .setseg button', { hasText: 'בתחתית הפסקה' }).click();
+  await page.locator('#okSet select[aria-label="מקום ההערות"]').selectOption('pane');
   expect(await page.evaluate(() => [S.fninline, S.fnMode])).toEqual([false, 'pane']);
-  // ספרי יסוד: a sub-page of the library
+  // ספרי יסוד: a part of the library
   await page.evaluate(() => openSettings(['lib', 'base']));
-  await expect(page.locator('#okSet .setbody h2')).toContainText('ספרי יסוד');
+  await expect(page.locator('#okSet .settabs [role=tab].on')).toHaveText('ספרי יסוד');
   await expect(page.locator('#okSet .borow')).toHaveCount(8);
 });
 
@@ -261,7 +288,7 @@ test('the context menu: its order, what is in a sub-menu, what is hidden, and ne
 
 test('every setting is in the settings: a settings button elsewhere only opens its place there', async ({ page }) => {
   await ready(page);
-  const at = () => page.evaluate(() => [document.body.classList.contains('set-open'), SETW.cur, SETW.path.join('/')]);
+  const at = () => page.evaluate(() => [document.body.classList.contains('set-open'), SETW.cur, [SETW.sub[SETW.cur]].concat(SETW.path).join('/')]);
   const shut = () => page.evaluate(() => setClose());
   // the gear of the library panel: the categories
   await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
@@ -313,13 +340,12 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   await page.keyboard.press('Escape');
   // the keyboard shortcuts (the key ?)
   await page.evaluate(() => openHelp());
-  expect(await at()).toEqual([true, 'keys', '']);
+  expect(await at()).toEqual([true, 'keys', 'k-app']);
   await shut();
-  // the files search was joined to the one search: only its OCR of scanned files is left, in its own section
+  // the files search was joined to the one search: only its OCR of scanned files is left, a part of the library (the old way in leads there)
   await page.evaluate(() => openSettings(['files']));
-  expect(await at()).toEqual([true, 'files', '']);
+  expect(await at()).toEqual([true, 'lib', 'ocr']);
   await expect(page.locator('#okSet .setbody')).toContainText('זיהוי טקסט בקבצים סרוקים');
-  await expect(page.locator('#okSet .setbody')).toContainText('קבצים סרוקים בתיקיות הספרייה');
   await shut();
   await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
 });
@@ -360,7 +386,7 @@ test('כלים: every tool has a switch in the settings (off = not in the menu) 
   // a tool another part of the program registers, with its own settings: a sub-page here
   await page.evaluate(() => TOOLS.add({ id: 'test', icon: 'tools', name: 'כלי ניסיון', about: 'לבדיקה', open: () => { window.__opened = 1; }, settings: () => [{ kind: 'toggle', k: '', t: 'מתג ניסיון', d: '', get: () => false, set: () => {} }] }));
   await expect(page.locator('.setrow .sett b', { hasText: /^כלי ניסיון$/ })).toHaveCount(1);
-  await row('כלי ניסיון').locator('.setsub .setpage').click();
+  await row('כלי ניסיון').locator('.setmore').click();
   await expect(page.locator('.setbody')).toContainText('מתג ניסיון');
   await page.evaluate(() => setClose());
   await page.locator('#tbTools').click();
@@ -461,7 +487,7 @@ test('קיצורי מקשים: every action has keys the user may choose, one ke
   await expect(row('הפרק \\(הדף\\) הבא').locator('kbd')).toHaveText(['←']);
   await row('הספרייה, עם הסינון לפי שם').locator('.keyrst').click();
   await expect(row('הספרייה, עם הסינון לפי שם').locator('.keynone')).toBeVisible();
-  await page.locator('#okSet .setrow', { hasText: 'איפוס כל הקיצורים' }).locator('.setbtn').click();
+  await page.locator('#okSet .setreset', { hasText: 'איפוס כל הקיצורים' }).click();
   await page.locator('.okdlg-ok').click();
   expect(await page.evaluate(() => S.keys)).toEqual({});
   await expect(row('הספרייה, עם הסינון לפי שם').locator('kbd')).toHaveText(['L']);
@@ -484,9 +510,9 @@ test('תצוגת הספרים: a size for each book apart, punctuation hidden, h
   expect(await fs()).toEqual([24, '24px']);
   await page.keyboard.press('Minus');
   // with it, + inside a book is kept for that book only
-  await page.evaluate(() => openSettings('text'));
+  await page.evaluate(() => openSettings(['text', 'font']));
   await page.locator('#okSet .setsw[aria-label="גודל כתב נפרד לכל ספר"]').click();
-  await expect(page.locator('#okSet .setbody')).toContainText('עדיין לא נשמר גודל לאף ספר');
+  await expect(page.locator('#okSet .setbody')).toContainText('לא נשמר לאף ספר');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Equal'); await page.keyboard.press('Equal');
   expect(await fs()).toEqual([22, '26px']);
@@ -497,9 +523,9 @@ test('תצוגת הספרים: a size for each book apart, punctuation hidden, h
   await expect.poll(async () => (await fs())[1]).toBe('26px');
   expect(await page.evaluate(() => Object.values(S.bookFs))).toEqual([4]);
   // the sizes kept are forgotten from the settings
-  await page.evaluate(() => openSettings('text'));
-  await expect(page.locator('#okSet .setbody')).toContainText('נשמר גודל משלו ל־1 ספרים');
-  await page.locator('#okSet .setrow', { hasText: 'איפוס הגדלים שנשמרו לספרים' }).locator('.setbtn').click();
+  await page.evaluate(() => openSettings(['text', 'font']));
+  await expect(page.locator('#okSet .setbody')).toContainText('נשמר ל־1 ספרים');
+  await page.locator('#okSet .setrow', { hasText: 'איפוס הגדלים שנשמרו' }).locator('.setbtn').click();
   await page.locator('.okdlg-ok').click();
   expect(await fs()).toEqual([22, '22px']);
   await page.locator('#okSet .setsw[aria-label="גודל כתב נפרד לכל ספר"]').click();
@@ -515,7 +541,7 @@ test('תצוגת הספרים: a size for each book apart, punctuation hidden, h
   expect(await shown('<h2>פרק א. ראשון</h2>')).toBe('<h2>פרק א. ראשון</h2>');
   await page.evaluate(() => { S.punct = true; });
   // a switch of the settings, and the open book is drawn again
-  await page.evaluate(() => openSettings('text'));
+  await page.evaluate(() => openSettings(['text', 'marks']));
   await page.locator('#okSet .setsw[aria-label="סימני פיסוק"]').click();
   expect(await page.evaluate(() => S.punct)).toBe(false);
   await expect.poll(() => page.evaluate(() => /[,.:]/.test(document.querySelector('#content [data-i]').textContent))).toBe(false);

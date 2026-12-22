@@ -198,32 +198,41 @@ function keysWire(el, a){
 }
 /** The groups of the settings section קיצורי מקשים (39-settings.js).
     @returns {Reader.Group[]} */
-function keysGroups(){
+/** the parts of the category קיצורי מקשים: a part for each group of actions, and the keys that cannot be chosen
+    @returns {Reader.Part[]} */
+function keysParts(){
   const all = KEYS.all();
   const row = a => Object.assign(htm(a.name, a.d || '', () => keysCtlHtml(a), el => keysWire(el, a)), { kw: 'קיצור מקש מקלדת ' + keyLabels(a).join(' ') });
-  /** @type {Reader.Group[]} */
-  const out = [{ name: '', note: 'לוחצים על הקיצור של פעולה, ומקישים את המקש או את צירוף המקשים הרצוי. גם מקש אחד לבדו יכול להיות קיצור, בלי Ctrl ובלי Alt; בזמן הקלדה בתיבת טקסט פועלים רק קיצורים עם Ctrl או Alt. הקיצורים פועלים באותה צורה כשהמקלדת בעברית ובאנגלית. בזמן הבחירה: Esc מבטל, ו-Delete משאיר את הפעולה בלי קיצור.', rows: [
-    act('איפוס כל הקיצורים', 'כל הפעולות חוזרות לקיצורים הרגילים שלהן', 'איפוס', async () => {
-      if (!Object.keys(S.keys || {}).length) { toast('הקיצורים כבר כמו בהתחלה'); return; }
-      if (!await okConfirm('להחזיר את כל קיצורי המקשים לקיצורים הרגילים?', { ok: 'איפוס' })) return;
-      S.keys = {}; KEYS.map = null; save(); setRedraw();
-    }),
-  ] }];
-  for (const [g, name] of KEYS.groups) { const rows = all.filter(a => a.g === g).map(row); if (rows.length) out.push({ name, rows }); }
-  out.push({ name: 'קבועים', note: 'אלה אינם ניתנים לשינוי.', rows: [Object.assign(htm('', '', () => `<table class="keyfix">
+  /** @type {Reader.Part[]} */
+  const out = [];
+  for (const [g, name] of KEYS.groups) { const rows = all.filter(a => a.g === g).map(row); if (rows.length) out.push({ id: 'k-' + g, name, groups: [{ name: '', rows }] }); }
+  out.push({ id: 'fixed', name: 'קבועים', groups: [{ name: '', note: 'אלה אינם ניתנים לשינוי.', rows: [Object.assign(htm('', '', () => `<table class="keyfix">
     <tr><td><kbd dir="ltr">Esc</kbd></td><td>סגירת חלון, חלונית או ההגדרות</td></tr>
-    <tr><td><kbd dir="ltr">Ctrl + C</kbd></td><td>העתקת הטקסט המסומן (כפי שנקבע בהגדרות ← העתקה)</td></tr>
+    <tr><td><kbd dir="ltr">Ctrl + C</kbd></td><td>העתקת הטקסט המסומן (כפי שנקבע בהגדרות ← העתקה וסימון)</td></tr>
     <tr><td><kbd dir="ltr">Ctrl</kbd> + לחיצה</td><td>על ספר ברשימה או על הפניה: פתיחה בלשונית חדשה</td></tr>
     <tr><td>לחצן האמצע של העכבר</td><td>על לשונית: סגירה</td></tr>
     <tr><td>לחצני "אחורה" ו"קדימה" של העכבר</td><td>חזרה למקום הקודם, וקדימה</td></tr>
-    <tr><td>סימון מילים, או לחיצה ימנית</td><td>תפריט ההקשר: העתקה עם מקור, סימניה, הזרחה, חיפוש, מילון</td></tr>
-    <tr><td>לחיצה כפולה על מילה</td><td>מילון (אם הופעל בהגדרות ← תפריט ההקשר)</td></tr>
+    <tr><td>סימון מילים, או לחיצה ימנית</td><td>התפריט: העתקה עם מקור, סימניה, הזרחה, חיפוש, מילון</td></tr>
+    <tr><td>לחיצה כפולה על מילה</td><td>מילון (אם הופעל בהגדרות ← העתקה וסימון)</td></tr>
     <tr><td>בספר PDF: <kbd dir="ltr">Ctrl + 0</kbd> <kbd dir="ltr">Ctrl + 1</kbd> <kbd dir="ltr">Ctrl + 2</kbd></td><td>עמוד שלם, הגודל האמיתי, רוחב העמוד</td></tr>
     <tr><td>בספר PDF: <kbd dir="ltr">Ctrl + =</kbd> <kbd dir="ltr">Ctrl + −</kbd></td><td>הגדלה והקטנה (עם Shift: סיבוב הדף)</td></tr>
     <tr><td>בספר PDF: <kbd dir="ltr">Home</kbd> <kbd dir="ltr">End</kbd> <kbd dir="ltr">F11</kbd></td><td>העמוד הראשון, העמוד האחרון, מסך מלא</td></tr>
-  </table>`), { wideRow: true })] });
+  </table>`), { wideRow: true })] }] });
   return out;
 }
+// "back to the usual" of the whole category (false = nothing was done)
+async function keysResetAll(){
+  if (!Object.keys(S.keys || {}).length) { toast('הקיצורים כבר כמו בהתחלה'); return false; }
+  if (!await okConfirm('להחזיר את כל קיצורי המקשים לקיצורים הרגילים?', { ok: 'איפוס' })) return false;
+  S.keys = {}; KEYS.map = null;
+}
+SET_MORE.push(secs => {
+  const sec = secs.find(s => s.id === 'keys'); if (!sec) return;
+  sec.subs = keysParts();
+  sec.flat = true;   // one list under the groups' names: a key taken from another action is seen moving
+  sec.note = 'לוחצים על קיצור ומקישים את המקש החדש. גם מקש אחד לבדו יכול להיות קיצור. Esc מבטל, ו־Delete משאיר את הפעולה בלי קיצור.';
+  sec.reset = keysResetAll; sec.resetName = 'איפוס כל הקיצורים';
+});
 {
   const st = document.createElement('style');
   st.textContent = `

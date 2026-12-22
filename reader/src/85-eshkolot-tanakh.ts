@@ -34,10 +34,10 @@ function eshTanakhApply(): void {
 /** The settings' rows: the one switch of the marks, with the note on its font, and the poetic lines.
     @returns the row of the marks */
 function eshSdsRow(): Reader.Row {
-  return Object.assign(sw('sds', 'שווא נע ודגש חזק', 'סימן קטן בתוך האות, בתנ״ך של אשכולות בלבד. כשהאפשרות פועלת, התנ״ך הזה מוצג תמיד בגופן Tanakh Eshkolot (הגופן שיש בו הסימנים), גם אם נבחר גופן אחר לספרים'), { on: () => S.sds !== false, kw: 'שווא נע דגש חזק סימון גופן Tanakh Eshkolot' });
+  return Object.assign(sw('sds', 'שווא נע ודגש חזק', 'סימן קטן בתוך האות, בתנ״ך של אשכולות. התנ״ך הזה מוצג אז בגופן Tanakh Eshkolot, שבו הסימנים.'), { on: () => S.sds !== false, kw: 'שווא נע דגש חזק סימון גופן Tanakh Eshkolot' });
 }
 function eshPoetryRow(): Reader.Row {
-  return Object.assign(sw('poetry', 'שורות השירה', 'בתנ״ך של אשכולות: תהלים, משלי, איוב והשירות – כל צלע בשורה משלה, כמו במהדורת מקרא על פי המסורה'), { on: () => S.poetry !== false, kw: 'שירה צלעות שורות תהלים' });
+  return Object.assign(sw('poetry', 'שורות השירה', 'בתנ״ך של אשכולות: בתהלים, משלי, איוב והשירות כל צלע בשורה משלה.'), { on: () => S.poetry !== false, kw: 'שירה צלעות שורות תהלים' });
 }
 
 /** A portion and its Shabbat readings, as the path lists them. */
