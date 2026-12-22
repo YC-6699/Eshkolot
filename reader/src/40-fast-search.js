@@ -41,7 +41,8 @@ function fastNote(){
 /** The whole search runs in the engine (crates/okcore/src/rsearch.rs): it answers the matching lines with their
  *  snippets. Returns null when the engine cannot answer, else { total, rest }: `rest` = books nobody could read. */
 // pick: the chosen books (a Set of paths), or null for the whole library
-async function fastSearch(q, list, pick, MAX, progress, fresh, mine){
+// keys: the words are being typed now — a search the index cannot answer by itself is left for Enter (`wait`)
+async function fastSearch(q, list, pick, MAX, progress, fresh, mine, keys){
   const s = FAST.st; const useIndex = !!(s && s.ready && s.ok);
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
   // a search in the syntax runs as the engine read it (q.eq, 95-search-adv.ts)
@@ -59,6 +60,9 @@ async function fastSearch(q, list, pick, MAX, progress, fresh, mine){
       if (!L) return null;
       if (!mine()) return { total: 0, rest: [], gone: true };
       if ('error' in L) { begin(); if ($('#sStat')) srStatNote(L.error); return { total: 0, rest: [], error: L.error }; }
+      // packs whose ready index is still of the format before are read line by line, tens of seconds on every core:
+      // never for words still being typed. What is on the screen stays, and the search waits for Enter.
+      if (keys && L.legacy) return { total: 0, rest: [], wait: true };
       for (const k of [...L.books.keys()]) { const f = byPath.get(k); if (!f || !f.supported) { L.total -= L.books.get(k).n; L.books.delete(k); } }
       begin();
       SRCH.live = L; total = L.total; old = L.legacy;
