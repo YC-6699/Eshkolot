@@ -60,7 +60,10 @@ function otzLinksFor(f, b, e){
   const L = b.otzLines; if (!L || L.key !== otzKey()) return [];
   const out = [];
   const N = L.by.n || [], nm = i => N[i] != null ? N[i] : i; // books by their number in the answer's list
-  for (const x of (L.by.by || L.by)[entryIndex(b, e)] || []) {
+  // a line's links are kept as the engine's text and read when the line is asked for: a book of the Torah has some
+  // 300,000 of them, which as arrays stayed in memory for as long as the book was kept
+  const text = L.by.by[entryIndex(b, e)]; if (!text) return out;
+  for (const x of JSON.parse(text)) {
     if (x[0] === 't') { const src = otzFilesNamed(norm(nm(x[1])))[0]; if (src) out.push({ id: src.id, raw: x[2], type: OTZ_TYPES[x[3]] }); }
     else {
       // the base text of a commentary: by the pair's own choice, or (the packs' summary keeps only commentaries) by its name

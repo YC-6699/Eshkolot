@@ -61,7 +61,7 @@ test('a PDF that was left is closed in the engine half a minute later, the secon
 test('the window keeps the citations of the last few books only, and asks again for a book shown again', async ({ page }) => {
   await openLibrary(page, folder('ציטוטים'));
   // the engine's answer: every book is cited once, by itself
-  await page.evaluate(`window.__asked = []; { const call = DESK.call; DESK.call = (cmd, a) => { if (cmd !== 'refs_to') return call.call(DESK, cmd, a); __asked.push(a.path); return Promise.resolve({ '1|1': [[a.path, 3]] }); }; }`);
+  await page.evaluate(`window.__asked = []; { const call = DESK.call; DESK.call = (cmd, a) => { if (cmd !== 'refs_to') return call.call(DESK, cmd, a); __asked.push(a.path); return Promise.resolve({ n: [a.path], by: { '1|1': '0,3' } }); }; }`);
   const state = () => page.evaluate<{ books: number; refs: string[]; asked: number }>(`({ books: CITED.size, refs: [...INDEX.refs.keys()].map(k => LIB.byPath.get(k.split('|')[0]).title).sort(), asked: __asked.length })`);
   await page.evaluate(`(async () => { for (let i = 1; i <= ${BOOKS}; i++) await citedLoad(LIB.files.find(f => f.title === 'ספר ' + i)); })()`);
   const all = await state();

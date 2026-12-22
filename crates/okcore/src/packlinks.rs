@@ -42,7 +42,7 @@ pub fn class(kind: &str) -> u8 {
     }
 }
 
-/// Half a million of these stay in memory for Otzaria's pack: small, with no allocation of their own.
+/// Half a million of these stay in memory for Otzaria's pack: small (32 bytes), with no allocation of their own.
 struct Pair {
     /// titles, by their number in `Index::titles`
     src: u32,
@@ -50,9 +50,10 @@ struct Pair {
     pack: u32,
     /// its parts in `Index::parts`: (start, count)
     parts: (u32, u32),
-    n: i64,
-    comm: i64,
-    targ: i64,
+    /// its links, and how many of them are a commentary's and a translation's
+    n: u32,
+    comm: u32,
+    targ: u32,
 }
 
 struct Index {
@@ -176,11 +177,13 @@ fn index(dir: &str) -> Result<Arc<Index>> {
                 all.len() - 1
             });
             let p = &mut all[i];
-            p.n += n;
+            // a pair's links are counted in 32 bits (all of Otzaria's are 7 million)
+            let n = n.clamp(0, u32::MAX as i64) as u32;
+            p.n = p.n.saturating_add(n);
             if c == 0 {
-                p.comm += n;
+                p.comm = p.comm.saturating_add(n);
             } else if c == 1 {
-                p.targ += n;
+                p.targ = p.targ.saturating_add(n);
             }
             part_rows.push((i as u32, from as u32, to as u32, turn));
         }
@@ -205,11 +208,13 @@ fn index(dir: &str) -> Result<Arc<Index>> {
                 all.len() - 1
             });
             let p = &mut all[i];
-            p.n += n;
+            // a pair's links are counted in 32 bits (all of Otzaria's are 7 million)
+            let n = n.clamp(0, u32::MAX as i64) as u32;
+            p.n = p.n.saturating_add(n);
             if c == 0 {
-                p.comm += n;
+                p.comm = p.comm.saturating_add(n);
             } else if c == 1 {
-                p.targ += n;
+                p.targ = p.targ.saturating_add(n);
             }
             let out = out_rows.entry(i).or_default();
             if !out.iter().any(|(f, t, d)| *f == from && t == name && *d == inward) {
@@ -248,7 +253,10 @@ fn index(dir: &str) -> Result<Arc<Index>> {
         pairs[i as usize].parts = (at as u32, n as u32);
         at += n;
     }
-    let parts: Vec<(u32, u32, bool)> = parts.into_iter().map(|(_, f, t, turn)| (f, t, turn)).collect();
+    let mut parts: Vec<(u32, u32, bool)> = parts.into_iter().map(|(_, f, t, turn)| (f, t, turn)).collect();
+    // these stay for as long as the program runs: no room left from the lists they were made from
+    parts.shrink_to_fit();
+    pairs.shrink_to_fit();
     let outs: HashMap<u32, Vec<Out>> = out_rows.into_iter().filter(|(i, _)| new_of[*i] != u32::MAX).map(|(i, v)| (new_of[i], v)).collect();
     let mut by_src: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
     let mut by_tgt: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -257,7 +265,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
         by_src.entry(ns).or_default().push((nt, i as u32));
         by_tgt.entry(nt).or_default().push(i as u32);
     }
-    let links = pairs.iter().map(|p| p.n).sum();
+    let links = pairs.iter().map(|p| p.n as i64).sum();
     let built = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();

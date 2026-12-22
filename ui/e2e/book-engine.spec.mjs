@@ -305,7 +305,8 @@ test('"cited in" comes from the engine\'s index, the same places the reader\'s o
   const r = await page.evaluate(async () => {
     const F = LIB.files.filter(f => f.supported);
     const eng = {};
-    for (const f of F) { const m = await DESK.call('refs_to', { path: f.path }); for (const [place, list] of Object.entries(m)) eng[f.path + '|' + place] = list; }
+    // the engine names each citing book once and gives a place's citations as "book no.,line,…": here as [[book, line], …]
+    for (const f of F) { const m = await DESK.call('refs_to', { path: f.path }); for (const [place, t] of Object.entries(m.by)) { const a = t.split(','); const list = []; for (let i = 0; i < a.length; i += 2) list.push([m.n[+a[i]], +a[i + 1]]); eng[f.path + '|' + place] = list; } }
     const sorted = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));
     // and the reader shows it next to the verse
     const g = F.find(f => f.name === 'בראשית'); const b = await loadBook(g.id); await BOOKENG.citedLoad(g); // the book is shown at once, its citations come after it

@@ -203,7 +203,7 @@ function pdfTeardown(){
   $('#main').classList.remove('pdfxh'); $('#view').classList.remove('pdfbotv');
   const hs = $('#pdfHs'); if (hs) hs.remove();
   if (PDFV.onResize) { window.removeEventListener('resize', PDFV.onResize); PDFV.onResize = null; }
-  for (const rec of PDFV.rendered.values()) pdfCancel(rec);
+  for (const rec of PDFV.rendered.values()) { pdfCancel(rec); pdfPageFree(rec); }
   pdfFreeAll();
   PDFV.rendered.clear(); PDFV.vis.clear(); PDFV.pages = []; PDFV.thumbs.clear(); PDFV.thumbWant.clear(); PDFV.small.clear(); PDFV.smallBusy.clear(); PDFV.find = null; PDFV.sv = null; PDFV.q.ms = 0;
   // no PDF shown for a while: the book's small pictures (PDFN.tiny, up to 64 MB) and the pictures' worker, with all
@@ -211,7 +211,9 @@ function pdfTeardown(){
   clearTimeout(PDFN.idleT); const tok = PDFV.token;
   PDFN.idleT = setTimeout(() => { if (PDFV.token !== tok || PDFV.pages.length || document.querySelector('.pdfv')) return; PDFN.tiny = null; if (PDFN.w && !PDFN.wait.size) { PDFN.w.terminate(); PDFN.w = undefined; }
     // and the engine closes the books in every drawing thread (they would stay open five minutes)
-    for (const path of PDFN.open) DESK.call('pdf_close', { path }).catch(() => {}); PDFN.open.clear(); }, 30000);
+    for (const path of PDFN.open) DESK.call('pdf_close', { path }).catch(() => {}); PDFN.open.clear();
+    // and a document pdf.js had open is closed with its worker (it stayed open, with all it had read, until another PDF was opened)
+    if (PDFV.doc) { PDFV.doc.loadingTask.destroy().catch(() => {}); PDFV.doc = null; PDFV.key = null; PDFV.outline = null; } }, 30000);
 }
 /** a picture's pixels given back now: WebView2 keeps a canvas's pixels (on the graphics card) until the canvas is
     collected, and with the page's own memory small that may take long — 1.4 GB was seen in its graphics process */
@@ -709,8 +711,11 @@ function pdfTrim(){ // keep memory low: pages far off screen give back their pic
   const far = [...PDFV.rendered.keys()].filter(n => !PDFV.vis.has(n)).sort((a, b) => Math.abs(b - PDFV.cur) - Math.abs(a - PDFV.cur));
   for (const n of far) { if (PDFV.rendered.size <= max - 4) break; pdfUnrender(n); }
 }
+/** a page pdf.js drew gives back what it decoded for it: pdf.js keeps a page's pictures until told so, and a scanned
+    page at 600 dpi is ~100 MB decoded (a scanned book read for a minute was seen holding 9 GB, also after it was left) */
+function pdfPageFree(rec){ if (rec && rec.page) { try { rec.page.cleanup(); } catch(e) {} rec.page = null; } }
 function pdfUnrender(n){
-  const rec = PDFV.rendered.get(n); if (rec) pdfCancel(rec);
+  const rec = PDFV.rendered.get(n); if (rec) { pdfCancel(rec); pdfPageFree(rec); }
   PDFV.rendered.delete(n);
   const d = PDFV.pages[n - 1]; if (d) d.querySelectorAll('canvas,.textLayer,.pdflinks').forEach(x => { if (x.tagName === 'CANVAS') { x.width = 0; x.height = 0; } x.remove(); });
 }
@@ -1081,6 +1086,7 @@ async function pdfThumbRender(n, el){
     await page.render({ canvas: null, canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp, transform: k !== 1 ? [k, 0, 0, k, 0, 0] : null }).promise;
     if (tok !== PDFV.token) return;
     const box = $('.pdfthbox', el); if (box) { box.replaceChildren(cv); box.style.height = Math.round(vp.height) + 'px'; }
+    if (!PDFV.rendered.has(n)) try { page.cleanup(); } catch(e) {} // only its small picture was wanted (a page being drawn large keeps what it has)
   } catch(e) { PDFV.thumbs.delete(n); }
 }
 function pdfThumbCur(scroll){

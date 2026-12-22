@@ -557,7 +557,18 @@ pub fn finish_pending(dir: &Path) {
     }
 }
 
+/// Nothing read the packs for a while (`rest.rs`): the spare connections are closed, and their page caches go
+/// with them. Each pack stays known, with its dictionary; the next reading opens a connection again.
+pub(crate) fn rest() {
+    let all: Vec<std::sync::Arc<Pack>> = packs().lock().values().cloned().collect();
+    for p in all {
+        let spare = std::mem::take(&mut *p.idle.lock());
+        drop(spare);
+    }
+}
+
 pub(crate) fn with_pack<T>(path: &str, f: impl FnOnce(&PackConn) -> Result<T>) -> Result<T> {
+    crate::rest::used();
     let sig = sig_of(path);
     let (pk, conn) = {
         let mut g = packs().lock();

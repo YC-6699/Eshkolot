@@ -32,8 +32,22 @@ fn key_of(src: &crate::booktext::Src, title: &str) -> String {
     format!("{}\u{1}{title}", src.key())
 }
 
+/// Nothing was asked of the books for a while (`rest.rs`): the parsed ones are given back. The next request
+/// reads and parses what it needs again.
+pub(crate) fn rest() {
+    let old = std::mem::take(&mut *OPENED.lock());
+    drop(old);
+}
+
+/// whether the parsed book of this file is kept (the tests)
+#[cfg(test)]
+pub(crate) fn keeps(path: &str) -> bool {
+    OPENED.lock().iter().any(|(k, _)| k.split('\u{1}').next() == Some(path))
+}
+
 /// A book the reader opened (book_open): kept for mapOnto.
 pub fn remember(src: &crate::booktext::Src, title: &str, p: Arc<Parsed>) {
+    crate::rest::used();
     let k = key_of(src, title);
     let mut o = OPENED.lock();
     o.retain(|(x, _)| *x != k);
@@ -48,6 +62,7 @@ fn book(data_dir: &Path, a: &BookIn) -> Result<Arc<Parsed>> {
     let src = a.src.src()?;
     let title = a.title();
     let k = key_of(&src, title);
+    crate::rest::used();
     {
         // the one used last goes to the end: the base text, used for every commentary, is never the first thrown away
         let mut o = OPENED.lock();
@@ -700,9 +715,11 @@ pub(crate) fn book_lines_many(data_dir: &Path, a: ManyArgs) -> Result<Untyped> {
 }
 
 /// `otz_lines`: { b: a book (source + title), names: [name, title], otz: the links folder } → the reader's
-/// otzLinksFor for every line of the book at once: { n: [names], by: { entry: [["t", commentary, its line, type] |
-/// ["s", commentary, base text, line there, type, heRef], …] } } — books as their numbers in `n` (a book like
-/// בראשית has some 300,000 links: its names once each, not in every link); the window finds the books by name.
+/// otzLinksFor for every line of the book at once: { n: [names], by: { entry: the JSON text of [["t", commentary,
+/// its line, type] | ["s", commentary, base text, line there, type, heRef], …] } } — books as their numbers in `n`,
+/// and each line's links as text the window reads when it needs that line: a book like בראשית has some 300,000
+/// links, which as a tree of values were ~200 MB here for a moment (memory the system does not take back on
+/// Windows) and a quarter of a million small arrays kept in the window; as text they are a few MB in both.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "OtzLinesArgs"))]
 pub(crate) struct OtzLinesArgs {
@@ -717,11 +734,18 @@ pub(crate) struct OtzLinesArgs {
     otz: Option<String>,
 }
 
-pub(crate) fn otz_lines(data_dir: &Path, a: OtzLinesArgs) -> Result<Untyped> {
-    otz_lines_of(data_dir, &a).map(Untyped)
+/// `otz_lines`' answer.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OtzLines {
+    /// the books the links name, each once
+    n: Vec<String>,
+    /// by the entry's number in the book: the JSON text of its links
+    by: std::collections::BTreeMap<String, String>,
 }
 
-fn otz_lines_of(data_dir: &Path, a: &OtzLinesArgs) -> Result<Value> {
+pub(crate) fn otz_lines(data_dir: &Path, a: OtzLinesArgs) -> Result<OtzLines> {
+    use std::fmt::Write;
     let b = book(data_dir, &a.b)?;
     let dir = a.otz.as_deref().unwrap_or("");
     let names: Vec<&str> = a.names.iter().flatten().map(|s| s.as_str()).collect();
@@ -730,7 +754,15 @@ fn otz_lines_of(data_dir: &Path, a: &OtzLinesArgs) -> Result<Value> {
     for (i, e) in b.e.iter().enumerate() {
         of_raw.entry(e.raw as i64).or_default().push(i);
     }
-    let mut out: std::collections::BTreeMap<usize, Vec<Value>> = Default::default();
+    // each entry's links, written as they come: "[…],[…]" (the brackets around them are added at the end)
+    let mut out: std::collections::BTreeMap<usize, String> = Default::default();
+    let add = |out: &mut std::collections::BTreeMap<usize, String>, i: usize, item: &str| {
+        let s = out.entry(i).or_default();
+        if !s.is_empty() {
+            s.push(',');
+        }
+        s.push_str(item);
+    };
     let mut names_of: HashMap<String, usize> = HashMap::new();
     let mut nlist: Vec<String> = vec![];
     let mut nid = |s: &str| -> usize {
@@ -742,30 +774,36 @@ fn otz_lines_of(data_dir: &Path, a: &OtzLinesArgs) -> Result<Value> {
         nlist.len() - 1
     };
     let mut t = Target { b: &b, r2i: raw_to_idx(&b), he_cache: HashMap::new() };
+    let mut item = String::new();
     for (src, _, (l1, l2, ty, he)) in &as_tgt {
         let Some(mode) = t.mode(l2, he) else { continue };
         let si = nid(src);
         for j in 0..l2.len() {
-            let item = json!(["t", si, l1[j] - 1, ty.get(j).copied().unwrap_or(5)]);
+            item.clear();
+            let _ = write!(item, "[\"t\",{si},{},{}]", l1[j] - 1, ty.get(j).copied().unwrap_or(5));
             if mode == "line" {
                 for &i in of_raw.get(&(l2[j] as i64 - 1)).into_iter().flatten() {
-                    out.entry(i).or_default().push(item.clone());
+                    add(&mut out, i, &item);
                 }
             } else if let Some(i) = t.he_idx(he.get(j).map(|s| s.as_str()).unwrap_or("")) {
-                out.entry(i).or_default().push(item);
+                add(&mut out, i, &item);
             }
         }
     }
     for (src, tgt, (l1, l2, ty, he)) in &as_src {
         let (si, ti) = (nid(src), nid(tgt));
         for j in 0..l1.len() {
-            for &i in of_raw.get(&(l1[j] as i64 - 1)).into_iter().flatten() {
-                out.entry(i).or_default().push(json!(["s", si, ti, l2[j] - 1, ty.get(j).copied().unwrap_or(5), he.get(j).cloned().unwrap_or_default()]));
+            let Some(at) = of_raw.get(&(l1[j] as i64 - 1)) else { continue };
+            item.clear();
+            let he = serde_json::to_string(he.get(j).map(|s| s.as_str()).unwrap_or("")).unwrap_or_else(|_| "\"\"".into());
+            let _ = write!(item, "[\"s\",{si},{ti},{},{},{he}]", l2[j] - 1, ty.get(j).copied().unwrap_or(5));
+            for &i in at {
+                add(&mut out, i, &item);
             }
         }
     }
-    let by = out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect::<serde_json::Map<_, _>>();
-    Ok(json!({ "n": nlist, "by": by }))
+    let by = out.into_iter().map(|(k, v)| (k.to_string(), format!("[{v}]"))).collect();
+    Ok(OtzLines { n: nlist, by })
 }
 
 #[cfg(test)]

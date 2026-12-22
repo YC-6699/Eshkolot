@@ -524,8 +524,8 @@ pub(crate) fn xlsx_read(_: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
 }
 
 /// The places that cite a book ("מצוטט ב…"), by the place cited.
-pub(crate) fn refs_to(e: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
-    Ok(Untyped(crate::corpus::get(&e.data_dir)?.refs_to(&a.path)?))
+pub(crate) fn refs_to(e: &Arc<Engine>, a: OfPath) -> Result<crate::corpus::RefsTo> {
+    crate::corpus::get(&e.data_dir)?.refs_to(&a.path)
 }
 
 // the book packs: what a pack file says of itself, downloads and updates (crate::packget), the ready search
