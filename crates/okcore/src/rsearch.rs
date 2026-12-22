@@ -858,6 +858,14 @@ impl Search {
         between(&mut snip, &plain[cur..end]);
         let kept = snip.trim_end().len();
         snip.truncate(kept);
+        // a character the book itself writes as an entity (&amp; &quot;) stays one, not escaped a second time
+        if snip.contains("&amp;") {
+            static E: OnceLock<Regex> = OnceLock::new();
+            let e = E.get_or_init(|| Regex::new(r"&amp;(amp|quot|lt|gt|nbsp|apos|#[0-9]{1,6}|#x[0-9a-fA-F]{1,5});").unwrap());
+            if e.is_match(&snip) {
+                snip = e.replace_all(&snip, "&$1;").into_owned();
+            }
+        }
         if hi < words.len() {
             snip.push_str(" …");
         }
@@ -986,6 +994,8 @@ mod tests {
         let h = s.test_line("בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ<i class=\"footnote\">ארץ</i>").unwrap();
         assert_eq!(h.snip, "בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת <mark>הָאָרֶץ</mark>");
         assert!(s.test_line("<i class=\"footnote\">ארץ</i>").is_none());
+        // what the book writes as an entity is not escaped again
+        assert_eq!(s.test_line("שמים &amp; ארץ &quot;טובה&quot;").unwrap().snip, "שמים &amp; <mark>ארץ</mark> &quot;טובה&quot;");
         let p = Search::new(QueryIn { mode: "par".into(), par: "בראשית ברא אלהים את השמים".into(), ..Default::default() }).unwrap();
         // the score is the number of the line's words in the parallel
         assert_eq!(p.test_line("ובו ציטוט: בראשית ברא אלהים את").unwrap().score, 4);

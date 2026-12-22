@@ -12,6 +12,8 @@
    - on text selected elsewhere: copying it;
    - anywhere else: back and forward in the tab, a new tab, the tab closed last, and in a book its
      bookmark and search;
+   - on a result of the search: open (here, in a new tab, with the commentaries), copy it with its
+     source, and show only its book's results;
    - in the pages shown inside the program (the files search, ירוץ קורא): the boxes' menu, and copying
      what is selected.
    A place with a menu of its own cancels the event first, and this one only answers an event no one
@@ -196,6 +198,8 @@ window.addEventListener('contextmenu', ev => {
   const sel = window.getSelection(), text = sel ? sel.toString().trim() : '';
   if (text) { cpShow(x, y, [cpCopyRow(text), '-', ...cpTabRows()]); return; }   // a book's selected text was the menu of 56-context.js
   if (S.ctxmenu !== false && cpLine(ev)) return;
+  const sr = t && t.closest<HTMLElement>('#sResBox .sr');
+  if (sr) { cpShow(x, y, srCtxRows(sr)); return; }   // a result of the search (93-search-results.ts)
   const tn = t && t.closest<HTMLElement>('#tree [data-dir], #tree [data-file]');
   if (tn) { cpShow(x, y, cpTreeRows(tn)); return; }
   const tab = t && t.closest<HTMLElement>('#tabs [data-t]');

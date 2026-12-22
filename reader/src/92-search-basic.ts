@@ -6,7 +6,7 @@
    תיקון מקלדת אנגלית ושאלה חופשית לפני החיפוש (המנוע: squery.rs),
    והצעות עם מספר תוצאות כשלא נמצא דבר.
    ===================================================================== */
-const SB = { formsT: 0, formsKey: '', hist: false, rerunT: 0 };
+const SB = { formsT: 0, formsKey: '', hist: false, rerunT: 0, typeT: 0 };
 
 /** the additions a word that is not exact gets (the options under the box) */
 function sbAdd(q: Reader.Search): { pre: boolean; plene: boolean; suf: boolean } {
@@ -29,7 +29,8 @@ function sbReadBasic(q: Reader.Search): void {
   q.terms = words.length ? words.map(w => sbPlain(q, w) ? { text: w, pre: false, plene: false, suf: false } : { text: w, pre: add.pre, plene: add.plene, suf: add.suf }) : [{ text: '', pre: add.pre, plene: add.plene, suf: add.suf }];
 }
 
-/** the basic form (searchViewHtml, 57-search-pane.js) */
+/** the basic form's words (spFormHtml, 57-search-pane.js): the box, the words as tags beside the switch, the
+    additions, and the line of the forms that will be found — four rows, each always there at its own height */
 function sbFormHtml(q: Reader.Search): string {
   const text = (q.terms || []).map(t => t.text).join(' ');
   const saved = sbSavedOf(q) >= 0;
@@ -41,23 +42,24 @@ function sbFormHtml(q: Reader.Search): string {
       <label class="sbsw" title="מדויק: כל מילה בדיוק כפי שהוקלדה. עם תוספות: גם עם אותיות שימוש, בכתיב מלא וחסר ועם סיומות">
         <span>מדויק</span><input type="checkbox" role="switch" id="sExact" ${q.exact ? '' : 'checked'}><span>עם תוספות</span></label></div>
     ${sbAddHtml(q)}
-    <div class="sbex" id="sEx"></div>
-    ${sbScopeHtml(q)}`;
+    <div class="sbex" id="sEx"></div>`;
 }
-/** which additions "עם תוספות" means, right under its switch and only while it is on (the owner's wish: the
-    switch opens them, together; in "מדויק" they do nothing, so they are not shown) */
+/** which additions "עם תוספות" means, right under its switch (the owner's wish: together with it). The row is always
+    there; while every word is exact the additions do nothing, so they rest, dimmed (`sbTags`). */
 function sbAddHtml(q: Reader.Search): string {
   const a = q.add || { pre: true, plene: true, suf: true };
   const chk = (id: string, on: boolean, t: string, tip: string) => `<label class="spchk" title="${esc(tip)}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${esc(t)}</label>`;
-  return `<div class="sbadd" id="sAdd"${q.exact ? ' hidden' : ''}>${chk('sPre', a.pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', a.plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', a.suf !== false, 'סיומות', 'גם עם סיומות')}</div>`;
+  return `<div class="sbadd${q.exact ? ' off' : ''}" id="sAdd">${chk('sPre', a.pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', a.plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', a.suf !== false, 'סיומות', 'גם עם סיומות')}</div>`;
 }
-/** the scope row: where to search (67-search-pick.js) and the ready buttons */
+/** the scope row: where to search (67-search-pick.js) and the ready buttons — always the same three, the two that are
+    about the open book resting while no book is open */
 function sbScopeHtml(q: Reader.Search): string {
   const f = sbBook();
-  const btn = (k: string, name: string, tip: string) => `<button class="sbscope ${q.scope === k ? 'on' : ''}" data-scope="${k}" title="${esc(tip)}">${esc(name)}</button>`;
   const dir = f ? f.dirs[f.dirs.length - 1] : '';
-  return `<div class="spline sppick"><button class="spsmall" id="sCats" title="בחירת הספרים והמאגרים לחיפוש">${ICON('library')}${esc(q.scope ? 'איפה לחפש: ' + (q.scopeName || '') : searchPickLabel(q))}</button>
-    ${f ? btn('book', 'הספר ומפרשיו', `רק ב"${f.title}" ובמפרשים שלו`) : ''}${f && dir ? btn('folder', 'התיקייה', `רק בתיקייה "${dir}"`) : ''}${btn('tanakh', 'תנ"ך', 'רק בתנ"ך, והתוצאות כרשימת פסוקים (קונקורדנציה)')}</div>`;
+  const btn = (k: string, name: string, tip: string, off: boolean) => `<button class="sbscope ${q.scope === k ? 'on' : ''}" data-scope="${k}" title="${esc(tip)}" ${off ? 'disabled' : ''}>${esc(name)}</button>`;
+  const label = q.scope ? 'איפה לחפש: ' + (q.scopeName || '') : searchPickLabel(q);
+  return `<div class="spline sppick"><button class="spsmall" id="sCats" title="${esc(label)}. לחיצה: בחירת הספרים והמאגרים לחיפוש">${ICON('library')}<span>${esc(label.replace(/^איפה לחפש: /, ''))}</span>${ICON('chev')}</button>
+    ${btn('book', 'הספר', f ? `רק ב"${f.title}" ובמפרשים שלו` : 'רק בספר הפתוח ובמפרשים שלו (כשספר פתוח)', !f)}${btn('folder', 'התיקייה', f && dir ? `רק בתיקייה "${dir}"` : 'רק בתיקייה של הספר הפתוח (כשספר פתוח)', !f || !dir)}${btn('tanakh', 'תנ"ך', 'רק בתנ"ך, והתוצאות כרשימת פסוקים (קונקורדנציה)', false)}</div>`;
 }
 /** the book the scope buttons are about: the one open in the tab shown */
 function sbBook(): Reader.Book | null {
@@ -79,23 +81,40 @@ function sbScope(q: Reader.Search, k: string): void {
   q.pick = { inc: [...new Set(list.map(b => b.path))] };
 }
 
-/** a change of how the words are searched (the switch, a tag, the additions) while results are shown runs the search
-    again, so the results never belong to the form as it was before (a search still running is stopped first) */
+/** a change of how the words are searched (the switch, a tag, the additions, an option) searches again at once, so
+    the results never belong to the form as it was before (the search before gives way, 13-search-engine.js) */
 function sbRerun(): void {
-  if (!SRCH.running && !SRCH.stat) return;
-  clearTimeout(SB.rerunT);
-  SB.rerunT = window.setTimeout(() => {
-    if (SRCH.running) SRCH.stop = true;
-    const go = () => { if (SRCH.running) SB.rerunT = window.setTimeout(go, 60); else void runCorpusSearch(); };
-    go();
-  }, 250);
+  const q = SRCH.q; if (!q || q.mode === 'par') return;
+  if (S.srchLive === false && !SRCH.running && !SRCH.stat) return;   // (without the search while typing: only when results are shown)
+  if (srWhere() === 'tab' && !parseHash().sres) return;   // (the results' tab is opened only by a search the user asked for)
+  clearTimeout(SB.rerunT); clearTimeout(SB.typeT);
+  SB.rerunT = window.setTimeout(() => { void runCorpusSearch({ typing: true }); }, 0);
+}
+/** a search the user asked for (Enter, the button) is the one that runs: the search of the typing, still waiting
+    its moment, is dropped (13-search-engine.js) */
+function sbTypedStop(): void { clearTimeout(SB.typeT); clearTimeout(SB.rerunT); }
+/** the words are searched while they are typed (the setting, on by default): a moment after the last key, from two
+    letters on. The results on the screen stay until the new ones are whole. */
+function sbTyped(): void {
+  if (S.srchLive === false) return;
+  // results in a tab of their own: typing never takes the user from the book before them to that tab — while the
+  // tab is the one shown its results follow the typing, else the search waits for Enter
+  if (srWhere() === 'tab' && !parseHash().sres) return;
+  clearTimeout(SB.typeT);
+  SB.typeT = window.setTimeout(() => {
+    readSearchFormSafe();
+    const q = SRCH.q; if (!q) return;
+    const text = q.mode === 'adv' ? (q.adv || '') : (q.terms || []).map(t => t.text).join('');
+    if (text.replace(/[^\u05D0-\u05EAa-zA-Z0-9]/g, '').length < 2) return;
+    void runCorpusSearch({ typing: true });
+  }, 110);
 }
 function sbWire(box: HTMLElement): void {
   const inp = $<HTMLInputElement>('#sBasic', box); if (!inp) return;
   // the form is drawn for a search not made yet: it is this one
   const q: Reader.Search = SRCH.q || (SRCH.q = { mode: 'basic', terms: [], dist: 5 });
   sbReadBasic(q);
-  inp.addEventListener('input', () => { sbReadBasic(q); sbTags(); sbHistClose(); });
+  inp.addEventListener('input', () => { sbReadBasic(q); sbTags(); sbHistClose(); sbTyped(); });
   inp.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' && !$('#sbHistPop')) { e.preventDefault(); sbHistOpen(); }
     else if (e.key === 'Escape' && $('#sbHistPop')) { e.stopPropagation(); sbHistClose(); }
@@ -106,11 +125,12 @@ function sbWire(box: HTMLElement): void {
   const st = $<HTMLButtonElement>('#sStar', box); if (st) st.onclick = () => sbStar();
   const hi = $<HTMLButtonElement>('#sHist', box); if (hi) hi.onclick = () => { $('#sbHistPop') ? sbHistClose() : sbHistOpen(); };
   sbScopeWire(box);
+  SB.formsKey = '';   // (the form was drawn anew: its line of forms is empty)
   sbTags();
 }
 /** the scope row's buttons */
 function sbScopeWire(box: HTMLElement): void {
-  $$<HTMLButtonElement>('[data-scope]', box).forEach(b => b.onclick = () => { readSearchForm(); const k = b.dataset.scope; if (k && SRCH.q) sbScope(SRCH.q, k); renderSearchPage(); });
+  $$<HTMLButtonElement>('[data-scope]', box).forEach(b => b.onclick = () => { readSearchForm(); const k = b.dataset.scope; if (k && SRCH.q) sbScope(SRCH.q, k); sbScopeRefresh(); sbRerun(); });
 }
 /** the scope row drawn again for the book shown now (the panel stays drawn while the user moves between books) */
 function sbScopeRefresh(): void {
@@ -123,6 +143,12 @@ function sbScopeRefresh(): void {
 }
 window.addEventListener('hashchange', () => sbScopeRefresh());
 
+/** the additions rest (dimmed, not to be clicked) while no word is searched with them */
+function sbAddRest(rest: boolean): void {
+  const ad = $('#sAdd'); if (!ad) return;
+  ad.classList.toggle('off', rest);
+  $$<HTMLInputElement>('input', ad).forEach(i => { i.disabled = rest; });
+}
 /** the words as tags under the box (a click turns that word the other way), and the forms they find */
 function sbTags(): void {
   const host = $('#sTags'), exl = $('#sEx'); const q = SRCH.q;
@@ -132,14 +158,17 @@ function sbTags(): void {
   const sx = terms.map(t => t.text).join(' ');
   if (advIsSyntax(sx)) {
     host.innerHTML = ''; SB.formsKey = ''; clearTimeout(SB.formsT);
-    const adx = $('#sAdd'); if (adx) adx.hidden = true;
-    exl.innerHTML = `<span class="sbexh">בתחביר: כל מילה כפי שהסימנים שלה אומרים.</span> <a id="sAdvFull">פתיחה בחלון המתקדם</a>`;
+    sbAddRest(true);
+    exl.title = 'נכתב בתחביר החיפוש: כל מילה נמצאת כפי שהסימנים שלה אומרים';
+    exl.innerHTML = `<span class="sbexh">בתחביר, לפי הסימנים.</span> <a id="sAdvFull">החלון המתקדם</a>`;
     const a = $('#sAdvFull', exl); if (a) a.onclick = () => advOpen(sx);
     return;
   }
-  // the additions are shown while some word is searched with them (the switch on, or a word flipped to them)
-  const ad = $('#sAdd'); if (ad) ad.hidden = !terms.some(t => !sbPlain(q, t.text)) && !!q.exact;
-  host.innerHTML = terms.map(t => { const plain = sbPlain(q, t.text); return `<button class="sbtag ${plain ? 'plain' : ''}" data-w="${esc(t.text)}" title="${plain ? 'בדיוק כפי שהוקלדה. לחיצה: גם עם תוספות' : 'עם תוספות. לחיצה: בדיוק כפי שהוקלדה'}">${esc(t.text)}</button>`; }).join('');
+  // the additions count while some word is searched with them (the switch on, or a word flipped to them)
+  sbAddRest(!terms.some(t => !sbPlain(q, t.text)) && !!q.exact);
+  host.innerHTML = terms.map(t => { const plain = sbPlain(q, t.text); return `<button class="sbtag ${plain ? 'exact' : ''}" data-w="${esc(t.text)}" title="${plain ? 'בדיוק כפי שהוקלדה. לחיצה: גם עם תוספות' : 'עם תוספות. לחיצה: בדיוק כפי שהוקלדה'}">${esc(t.text)}</button>`; }).join('');
+  // (a click on a tag leaves the cursor in the box, and never scrolls the row of tags)
+  $$<HTMLButtonElement>('.sbtag', host).forEach(b => { b.onmousedown = e => e.preventDefault(); });
   $$<HTMLButtonElement>('.sbtag', host).forEach(b => b.onclick = () => {
     const w = b.dataset.w || ''; const fl = new Set(q.flip || []);
     fl.has(w) ? fl.delete(w) : fl.add(w); q.flip = [...fl];
@@ -150,13 +179,14 @@ function sbTags(): void {
   if (key === SB.formsKey) return;
   SB.formsKey = key;
   clearTimeout(SB.formsT);
-  if (!terms.length) { exl.innerHTML = ''; return; }
+  if (!terms.length) { exl.innerHTML = ''; exl.title = ''; return; }
   SB.formsT = window.setTimeout(async () => {
     let forms: string[][] = [];
     try { forms = await DESK.call('search_forms', { terms }); } catch(e) { forms = []; }
     if (SB.formsKey !== key) return;
     const parts = terms.map((t, i) => ({ w: t.text, f: forms[i] || [] })).filter(x => x.f.length);
     exl.innerHTML = parts.length ? `<span class="sbexh">ימצא גם:</span> ${parts.map(x => `<span class="sbexw">${x.f.map(esc).join(', ')}</span>`).join('<span class="sbexsep">·</span>')}` : (terms.length ? '<span class="sbexh">רק המילים כפי שהוקלדו</span>' : '');
+    exl.title = parts.length ? 'ימצא גם: ' + parts.map(x => x.f.join(', ')).join(' · ') : '';
   }, 180);
 }
 
@@ -262,8 +292,14 @@ async function sbSuggest(q: Reader.Search, skip: string[], only: string[] | null
   for (const t of tries.slice(0, 6)) {
     let n = 0, more = false;
     try {
-      const page = await DESK.call('corpus_find', Object.assign({ q: t.q, from: 0, limit: 1000, ms: 900, skip }, only ? { only } : {}));
-      n = page.results ? page.results.length : 0; more = !page.done || n >= 1000;
+      // the index counts a search of words by itself, at once; parallels (and packs whose index is of the format
+      // before) are tried for a moment
+      let old = t.q.mode === 'par';
+      if (!old) { const h = await DESK.call('corpus_hits', Object.assign({ q: t.q, skip }, only ? { only } : {})); n = h.error ? 0 : h.total; old = h.legacy; }
+      if (old) {
+        const page = await DESK.call('corpus_find', Object.assign({ q: t.q, from: 0, limit: 1000, ms: 900, skip }, only ? { only } : {}));
+        const k = page.results ? page.results.length : 0; n += k; more = !page.done || k >= 1000;
+      }
     } catch(e) { n = 0; }
     if (SRCH.q !== q || SRCH.running) return;
     if (n) found.push({ t, n, more });

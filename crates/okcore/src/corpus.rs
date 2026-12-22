@@ -810,18 +810,21 @@ fn put_in_place(data_dir: &Path, root: &Path, n: u128) -> Result<Value> {
     let d = packs_dir(data_dir);
     let ix = PackIx::open(root).map_err(|e| anyhow!("קובץ האינדקס אינו מתאים לגרסה הזו של התוכנה ({e})"))?;
     let id: String = ix.id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    // an index of the format before never takes the place of one of this format
-    if get(data_dir)?.packs.read().iter().any(|x| x.id == ix.id && x.ver > ix.ver) {
-        drop(ix);
-        let _ = std::fs::remove_dir_all(root);
-        return Err(anyhow!("האינדקס שבשימוש חדש יותר"));
-    }
+    let ver = ix.ver;
+    let of = ix.id.clone();
     drop(ix);
     let fin = d.join(format!("{id}-{n}"));
     std::fs::rename(root, &fin)?;
+    // (only after the move: the first opening of the corpus here clears what was left half unpacked, the `.tmp`)
+    let c = get(data_dir)?;
+    // an index of the format before never takes the place of one of this format
+    if c.packs.read().iter().any(|x| x.id == of && x.ver > ver) {
+        let _ = std::fs::remove_dir_all(&fin);
+        return Err(anyhow!("האינדקס שבשימוש חדש יותר"));
+    }
     let ix = Arc::new(PackIx::open(&fin)?);
     let out = json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.books() });
-    get(data_dir)?.add_pack_index(ix);
+    c.add_pack_index(ix);
     Ok(out)
 }
 

@@ -41,47 +41,66 @@ function fastNote(){
 /** The whole search runs in the engine (crates/okcore/src/rsearch.rs): it answers the matching lines with their
  *  snippets. Returns null when the engine cannot answer, else { total, rest }: `rest` = books nobody could read. */
 // pick: the chosen books (a Set of paths), or null for the whole library
-async function fastSearch(q, list, pick, MAX, progress){
+async function fastSearch(q, list, pick, MAX, progress, fresh, mine){
   const s = FAST.st; const useIndex = !!(s && s.ready && s.ok);
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
   // a search in the syntax runs as the engine read it (q.eq, 95-search-adv.ts)
-  const qq = q.eq ? Object.assign({}, q.eq, { notes: !!q.notes }) : { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, par: q.par || '' };
+  const qq = q.eq ? Object.assign({}, q.eq, { notes: !!q.notes, heads: !!q.heads }) : { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, heads: !!q.heads, par: q.par || '' };
   const stale = new Set();
-  let total = 0, from = 0, last = performance.now();
+  let total = 0, read = 0, from = 0, last = performance.now(), begun = false;
+  const begin = () => { if (!begun) { begun = true; fresh(); } };
   if (useIndex) {
     const { skip, only } = fastScope(pick);
-    for (;;) {
+    let old = qq.mode === 'par';
+    if (!old) {
+      // words: the index answers by itself — every book and its count at once, the lines as they are shown
+      // (93-search-rows.ts). What was on the screen stays there until this answer is whole.
+      const L = await liveFind(qq, skip, only);
+      if (!L) return null;
+      if (!mine()) return { total: 0, rest: [], gone: true };
+      if ('error' in L) { begin(); if ($('#sStat')) srStatNote(L.error); return { total: 0, rest: [], error: L.error }; }
+      for (const k of [...L.books.keys()]) { const f = byPath.get(k); if (!f || !f.supported) { L.total -= L.books.get(k).n; L.books.delete(k); } }
+      begin();
+      SRCH.live = L; total = L.total; old = L.legacy;
+      await srPrefetch();
+      if (!mine()) return { total: 0, rest: [], gone: true };
+      progress(total);
+    } else begin();
+    // parallels, and the packs whose ready index is still of the format before: the engine's candidates, line by line
+    if (old) for (;;) {
       let page;
-      try { page = await DESK.call('corpus_find', Object.assign({ q: qq, from, limit: Math.min(2000, MAX - total), skip }, only ? { only } : {})); } catch(e) { console.warn('corpus_find', e); return null; }
-      if (page.error) { if ($('#sStat')) $('#sStat').textContent = page.error; return { total: 0, rest: [], error: page.error }; }
+      try { page = await DESK.call('corpus_find', Object.assign({ q: qq, from, limit: Math.min(2000, MAX - read), skip }, only ? { only } : {})); } catch(e) { console.warn('corpus_find', e); return null; }
+      if (!mine()) return { total: 0, rest: [], gone: true };
+      if (page.error) { srStatNote(page.error); return { total: 0, rest: [], error: page.error }; }
       for (const k of page.stale || []) stale.add(k);
       for (const r of page.results) {
         const f = byPath.get(r.k); if (!f || !f.supported) continue;
-        fastAddHit(f, r); total++;
-        if (total >= MAX) break;
+        fastAddHit(f, r); total++; read++;
+        if (read >= MAX) break;
       }
       from = page.next;
       if (page.candidates) srProgress(Math.min(1, page.next / page.candidates));
-      if (SRCH.stop || total >= MAX || page.done) break;
+      if (SRCH.stop || read >= MAX || page.done) break;
       if (performance.now() - last > 400) { last = performance.now(); progress(total); }
       await maybeYield();
     }
     if (stale.size) setTimeout(fastSync, 500); // changed books: index them again
-  }
+  } else begin();
   const inIndex = f => useIndex && FAST.sent.has(f.path) && !FAST.skip.has(f.path) && !stale.has(f.path);
   let rest = list.filter(f => !inIndex(f));
   // the books the index does not hold (yet) are read by the engine too, line by line (corpus_scan)
-  if (rest.length && total < MAX && !SRCH.stop) {
+  if (rest.length && read < MAX && !SRCH.stop) {
     const src = new Map(fastBooks().map(b => [b.k, b]));
     const books = rest.map(f => src.get(f.path)).filter(Boolean);
     const done = new Set();
-    for (let at = 0; at < books.length && total < MAX && !SRCH.stop;) {
+    for (let at = 0; at < books.length && read < MAX && !SRCH.stop;) {
       const part = books.slice(at, at + 300); let i = 0;
-      while (i < part.length && total < MAX && !SRCH.stop) {
+      while (i < part.length && read < MAX && !SRCH.stop) {
         let page;
-        try { page = await DESK.call('corpus_scan', { q: qq, books: part, from: i, limit: MAX - total }); } catch(e) { console.warn('corpus_scan', e); break; }
-        if (page.error) { if ($('#sStat')) $('#sStat').textContent = page.error; return { total: 0, rest: [], error: page.error }; }
-        for (const r of page.results) { const f = byPath.get(r.k); if (!f || !f.supported) continue; fastAddHit(f, r); total++; }
+        try { page = await DESK.call('corpus_scan', { q: qq, books: part, from: i, limit: MAX - read }); } catch(e) { console.warn('corpus_scan', e); break; }
+        if (!mine()) return { total: 0, rest: [], gone: true };
+        if (page.error) { srStatNote(page.error); return { total: 0, rest: [], error: page.error }; }
+        for (const r of page.results) { const f = byPath.get(r.k); if (!f || !f.supported) continue; fastAddHit(f, r); total++; read++; }
         for (let j = i; j < page.next; j++) done.add(part[j].k);
         if (page.next <= i) break;
         i = page.next;
@@ -94,7 +113,7 @@ async function fastSearch(q, list, pick, MAX, progress){
     }
     rest = rest.filter(f => !done.has(f.path));
   }
-  return { total, rest };
+  return { total, rest, read };
 }
 /** the index is told which books to leave out, or which only to search: whichever list is shorter
     @param {Set<string> | null} pick
@@ -112,4 +131,5 @@ function fastAddHit(f, r){
   if (!SRCH.groups.has(cat)) SRCH.groups.set(cat, new Map());
   const g = SRCH.groups.get(cat); if (!g.has(f.id)) g.set(f.id, []);
   g.get(f.id).push({ i: r.l, ref: r.r, snip: r.snip, score: r.score, words: r.words, rel: r.rel || 0 });
+  SRCH.gen = (SRCH.gen || 0) + 1;
 }

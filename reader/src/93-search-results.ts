@@ -7,14 +7,23 @@
    בחלונית הצד לחיצה על תוצאה פותחת את הספר מיד; בלשונית היא מציגה
    את התוצאה בחלונית התצוגה המקדימה, ולחיצה כפולה פותחת.
    ===================================================================== */
-const SR: { where: string; books: boolean; sel: string; pvT: number } = { where: '', books: false, sel: '', pvT: 0 };
+const SR: { where: string; books: boolean; sel: string; pvT: number; drawn: number; parts: SrBook[][]; memo: { key: string; val: SrGroup[] } | null } = { where: '', books: false, sel: '', pvT: 0, drawn: -1, parts: [], memo: null };
+/** The heights of the results' parts, px (frame.css reads them as --bt, --srh, --mh, --pad). Each part has ONE height,
+    whatever its words, so the page lays every book out before its lines come and nothing moves when they do. */
+const SR_H = { side: { bt: 30, row: 74, more: 22, pad: 8 }, tab: { bt: 34, row: 80, more: 22, pad: 4 } };
+/** the books are drawn in parts of so many: a part far from the screen is only its height */
+const SR_PART = 20;
+/** the books whose lines come before the first drawing (a screen and more) */
+const SR_FIRST = 12;
+/** the name of the results that were read line by line beside the index's own (books the index does not hold yet) */
+const SR_EXTRA = 'ספרים שעוד לא נכנסו לאינדקס';
 const SR_SORTS: [string, string][] = [['rel', 'רלוונטיות'], ['lib', 'סדר הספרייה'], ['date', 'סדר הדורות'], ['count', 'מספר תוצאות']];
 
 /** where the results are now: the side panel or their tab (the setting is where they start) */
 function srWhere(): string { if (!SR.where) SR.where = S.srchWhere === 'tab' ? 'tab' : 'side'; return SR.where; }
 /** the results' frame: the line of their state and tools, and the results */
 function srBoxHtml(): string {
-  return `<div class="sphead2"><div id="sStat" class="sstat"></div></div><div class="srbar" id="srBar" hidden><i></i></div><div id="sPrep"></div><div class="sres"><div class="sside" id="sSide"></div><div class="smain" id="sMain"></div><div class="spv" id="sPv"></div></div>`;
+  return `<div class="sphead2"><div id="sStat" class="sstat"></div><div class="srbar" id="srBar"><i></i></div></div><div id="sPrep"></div><div class="sres"><div class="sside" id="sSide"></div><div class="smain" id="sMain"></div><div class="spv" id="sPv"></div></div>`;
 }
 /** the side panel's part under the form: the results, or a line saying they are in their tab */
 function srPaneHtml(): string {
@@ -82,57 +91,107 @@ function srStatShort(): string {
     null = the search ended */
 function srProgress(frac: number | null): void {
   const bar = $('#srBar'); if (!bar) return;
-  bar.hidden = frac == null;
+  bar.classList.toggle('on', frac != null);
   const i = bar.firstElementChild; if (i instanceof HTMLElement && frac != null) i.style.width = `${Math.max(3, Math.round(frac * 100))}%`;
 }
-/** the line over the results: how many, the order, the place, and the export */
+/** the line over the results: how many, the order, the place, and the export. It is always there, at its full
+    height, so the results under it never move when a search begins or ends; with nothing found its tools rest. */
 function srStat(): void {
   const st = $('#sStat'); if (!st) return;
   const prep = $('#sPrep'); if (prep) { prep.innerHTML = sbPrepNote(); sbPrepWire(); }
-  if (SRCH.running || !SRCH.stat) { if (SRCH.stat === '' && !SRCH.running) st.textContent = ''; return; }
   const sort = S.srchSort || 'rel';
   const tab = srWhere() === 'tab';
-  if (!SRCH.total) { st.innerHTML = `<span class="srn1" title="${esc(SRCH.stat)}">לא נמצאו תוצאות</span>`; return; }
-  st.innerHTML = `<span class="srn1" title="${esc(SRCH.stat)}">${esc(srStatShort())}</span>
-    <span class="srtools"><label class="srsort" title="סדר התוצאות">${ICON('list')}<select id="srSort" aria-label="סדר התוצאות">${SR_SORTS.map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <button class="spsmall" id="sKwicT" title="תצוגת שורות (קונקורדנציה)">${S.kwic ? 'קטעים' : 'שורות'}</button>
-    <button class="spsmall" id="srMove" title="${tab ? 'הצגת התוצאות בחלונית הצד' : 'הצגת התוצאות בלשונית משלהן'}">${ICON(tab ? 'sidebar' : 'tab')}${tab ? 'לחלונית' : 'ללשונית'}</button>
-    ${mineResultsBtns()}
-    <button class="spsmall" id="sExpW" title="ייצוא התוצאות לקובץ Word">Word</button><button class="spsmall" id="sExpC" title="ייצוא התוצאות לקובץ Excel (CSV)">Excel</button></span>`;
-  const so = $<HTMLSelectElement>('#srSort'); if (so) so.onchange = () => { S.srchSort = so.value; save(); srDraw(false); };
-  const kw = $<HTMLButtonElement>('#sKwicT'); if (kw) kw.onclick = () => { S.kwic = !S.kwic; save(); srStat(); srDraw(false); };
+  const have = !!SRCH.total && !!SRCH.stat;
+  const text = SRCH.running && !have ? 'מחפש…' : !SRCH.stat ? '' : SRCH.total ? srStatShort() : 'לא נמצאו תוצאות';
+  const nb = have ? srGroups().reduce((a, g) => a + g.books.length, 0) : 0;
+  const off = have ? '' : 'disabled';
+  // two rows, each at its own height: the count with the view's buttons, then the books, the order and the forms
+  st.innerHTML = `<div class="srl1"><span class="srn1" title="${esc(SRCH.stat || '')}">${esc(text)}</span>
+      <button class="srico ${S.kwic ? 'on' : ''}" id="sKwicT" ${off} title="${S.kwic ? 'התוצאות כקטעים, לפי ספר' : 'התוצאות כשורות, המילה שנמצאה באמצע (קונקורדנציה)'}">${ICON('list')}</button>
+      <button class="srico" id="srExp" ${off} title="ייצוא התוצאות לקובץ Word או Excel">${ICON('download')}</button>
+      <button class="srico" id="srMove" title="${tab ? 'הצגת התוצאות בחלונית הצד' : 'הצגת התוצאות בלשונית משלהן, עם רשימת הספרים ותצוגה מקדימה'}">${ICON(tab ? 'sidebar' : 'tab')}</button></div>
+    <div class="srtools">${tab ? '' : `<button class="spsmall ${SR.books ? 'on' : ''}" id="srBooksB" ${off} title="הספרים שנמצאו בהם תוצאות, לפי מדור: לחיצה על ספר מציגה רק את התוצאות שלו">${ICON('book')}ספרים${nb ? ` (${nb.toLocaleString()})` : ''}</button>`}<label class="srsort" title="סדר התוצאות">סדר:<select id="srSort" aria-label="סדר התוצאות" ${off}>${SR_SORTS.map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${mineResultsBtns(!have)}</div>`;
+  const so = $<HTMLSelectElement>('#srSort'); if (so) so.onchange = () => { S.srchSort = so.value; save(); void srRedraw(); };
+  const kw = $<HTMLButtonElement>('#sKwicT'); if (kw) kw.onclick = () => { S.kwic = !S.kwic; save(); srStat(); void srRedraw(); };
   const mv = $<HTMLButtonElement>('#srMove'); if (mv) mv.onclick = () => srMove(tab ? 'side' : 'tab');
-  const w = $<HTMLButtonElement>('#sExpW'); if (w) w.onclick = () => exportResults('doc');
-  const c = $<HTMLButtonElement>('#sExpC'); if (c) c.onclick = () => exportResults('csv');
+  const ex = $<HTMLButtonElement>('#srExp'); if (ex) ex.onclick = () => srExportPop();
+  const bb = $<HTMLButtonElement>('#srBooksB'); if (bb) bb.onclick = () => srBooksPop(!SR.books);
   mineResultsWire();
 }
+/** the export's two kinds, in a small list under its button */
+function srExportPop(): void {
+  const old = $('#srExpPop'); if (old) { old.remove(); return; }
+  const head = $('#sResBox .sphead2'); if (!head) return;
+  const p = document.createElement('div'); p.id = 'srExpPop'; p.className = 'sbpop srexp';
+  p.innerHTML = `<button class="sbhit" id="sExpW">${ICON('file')}<span>קובץ Word</span></button><button class="sbhit" id="sExpC">${ICON('file')}<span>קובץ Excel (CSV)</span></button>`;
+  head.appendChild(p);
+  const w = $<HTMLButtonElement>('#sExpW', p), c = $<HTMLButtonElement>('#sExpC', p);
+  if (w) w.onclick = () => { p.remove(); void exportResults('doc'); };
+  if (c) c.onclick = () => { p.remove(); void exportResults('csv'); };
+  const close = (ev: MouseEvent) => { const t = ev.target instanceof Node ? ev.target : null; if (t && p.contains(t)) return; p.remove(); document.removeEventListener('mousedown', close, true); };
+  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
+}
+/** a word to the user in the results' line, in place of the count (no words were typed, the engine's refusal) */
+function srStatNote(text: string): void { srStat(); const n = $('.srn1'); if (n) { n.textContent = text; n.title = text; } }
+/** the panel: the list of the books found opens over the results (it never pushes them down) */
+function srBooksPop(open: boolean): void {
+  SR.books = open;
+  const side = $('#sSide'); if (!side || srWhere() === 'tab') return;
+  const b = $('#srBooksB'); if (b) b.classList.toggle('on', open);
+  if (!open) { side.classList.remove('open'); return; }
+  const old = $<HTMLInputElement>('#srBkQ', side); if (old) old.value = '';
+  srBooksDraw();
+  const f = $<HTMLInputElement>('#srBkQ', side); if (f) f.focus({ preventScroll: true });
+  const close = (ev: MouseEvent) => {
+    const t = ev.target instanceof Node ? ev.target : null;
+    if (t && (side.contains(t) || (t instanceof Element && t.closest('#srBooksB')))) return;
+    document.removeEventListener('mousedown', close, true);
+    if (SR.books) srBooksPop(false);
+  };
+  setTimeout(() => document.addEventListener('mousedown', close, true), 0);
+}
 
-type SrBook = { id: number; f: Reader.Book; hits: Reader.SearchHit[]; best: number };
-/** the results by category, each category's books in the order chosen */
-function srGroups(): { cat: string; n: number; books: SrBook[] }[] {
-  const order = searchCats().cats; const sort = S.srchSort || 'rel';
+type SrBook = { id: number; f: Reader.Book; n: number; best: number; hits: Reader.SearchHit[]; live: boolean };
+type SrGroup = { cat: string; n: number; books: SrBook[] };
+/** the results by category, each category's books in the order chosen: the books the index found lines in (their
+    lines come as they are shown, 93-search-rows.ts) and the books that were read line by line (their lines are
+    here). When both are there, the read ones are one last group of their own: they come later, and what is already
+    on the screen does not move for them. */
+function srGroups(): SrGroup[] {
+  const sort = S.srchSort || 'rel';
+  // (asked several times for one drawing, and a search may find thousands of books: made once for what it is made of)
+  const key = [SRCH.run || 0, SRCH.gen || 0, sort, SRCH.live ? SRCH.live.id : '', LIB.scanN || 0].join('|');
+  if (SR.memo && SR.memo.key === key) return SR.memo.val;
+  const order = searchCats().cats;
   const par = !!(SRCH.q && SRCH.q.mode === 'par');
   const base = par ? bfBaseIds() : new Set<number>();
-  const out: { cat: string; n: number; books: SrBook[] }[] = [];
+  const L = SRCH.live && SRCH.live.books.size ? SRCH.live : null;
+  const cats = new Map<string, SrBook[]>();
+  const put = (cat: string, b: SrBook) => { const g = cats.get(cat); if (g) g.push(b); else cats.set(cat, [b]); };
+  if (L) for (const [k, b] of L.books) { const f = LIB.byPath.get(k); if (f && f.supported && f.id != null) put(categoryOf(f), { id: f.id, f, n: b.n, best: b.best, hits: [], live: true }); }
+  const extra: SrBook[] = [];
   for (const [cat, g] of SRCH.groups || new Map<string, Map<number, Reader.SearchHit[]>>()) {
-    const books: SrBook[] = [];
-    let n = 0;
     for (const [id, hits] of g) {
-      const f = LIB.files[id]; if (!f) continue;
-      n += hits.length;
-      books.push({ id, f, hits, best: hits.reduce((a, h) => Math.max(a, h.rel || 0, h.score || 0), 0) });
+      const f = LIB.files[id]; if (!f || (L && L.books.has(f.path))) continue;
+      const b: SrBook = { id, f, n: hits.length, best: hits.reduce((a, h) => Math.max(a, h.rel || 0, h.score || 0), 0), hits, live: false };
+      if (L) extra.push(b); else put(cat, b);
     }
+  }
+  const sortBooks = (books: SrBook[]) => {
     // parallels: the source itself first — a base text (ספרי יסוד) before the books that cite it
-    if (par) books.sort((a, b) => Number(base.has(b.id)) - Number(base.has(a.id)) || b.best - a.best || b.hits.length - a.hits.length || a.id - b.id);
-    else if (sort === 'rel') books.sort((a, b) => b.best - a.best || b.hits.length - a.hits.length || a.id - b.id);
-    else if (sort === 'count') books.sort((a, b) => b.hits.length - a.hits.length || a.id - b.id);
+    if (par) books.sort((a, b) => Number(base.has(b.id)) - Number(base.has(a.id)) || b.best - a.best || b.n - a.n || a.id - b.id);
+    else if (sort === 'rel') books.sort((a, b) => b.best - a.best || b.n - a.n || a.id - b.id);
+    else if (sort === 'count') books.sort((a, b) => b.n - a.n || a.id - b.id);
     else if (sort === 'date') books.sort((a, b) => chronoKey(a.f) - chronoKey(b.f) || a.id - b.id);
     else books.sort((a, b) => a.id - b.id);
-    out.push({ cat, n, books });
-  }
+  };
+  const out: SrGroup[] = [];
+  for (const [cat, books] of cats) { sortBooks(books); out.push({ cat, n: books.reduce((a, b) => a + b.n, 0), books }); }
   if (par) out.sort((a, b) => srLayer(a.cat) - srLayer(b.cat) || order.indexOf(a.cat) - order.indexOf(b.cat));
   else if (sort === 'count') out.sort((a, b) => b.n - a.n);
   else out.sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
+  if (extra.length) { sortBooks(extra); out.push({ cat: SR_EXTRA, n: extra.reduce((a, b) => a + b.n, 0), books: extra }); }
+  SR.memo = { key, val: out };
   return out;
 }
 /** the layer of a section of the library, for the parallels (the owner's order, Dec 2026): the verse, the Mishna,
@@ -146,12 +205,135 @@ function srLayer(cat: string): number {
   if (/^(הלכה|רמבם|משנה תורה|שולחן ערוך|שלחן ערוך|טור)/.test(c)) return 4;
   return 9;
 }
-/** a book's lines in the order chosen: by relevance the best first, else as they stand in the book */
+/** a book's lines in the order chosen: by relevance the best first, else as they stand in the book (a book the
+    index answered for: the lines that came, which were asked for in that order) */
 function srHitsOf(b: SrBook): Reader.SearchHit[] {
+  if (b.live) {
+    const lb = SRCH.live ? SRCH.live.books.get(b.f.path) : null; const out: Reader.SearchHit[] = [];
+    for (const r of lb ? lb.rows : []) { if (!r) break; out.push(r); }
+    return out;
+  }
   const par = !!(SRCH.q && SRCH.q.mode === 'par');
   if (par) return b.hits.slice().sort((x, y) => y.score - x.score || x.i - y.i);
   if ((S.srchSort || 'rel') === 'rel') return b.hits.slice().sort((x, y) => (y.rel || 0) - (x.rel || 0) || x.i - y.i);
   return b.hits.slice().sort((x, y) => x.i - y.i);
+}
+/** the groups shown: all, or of the category / the book chosen in the list of books */
+function srShown(groups: SrGroup[]): SrGroup[] {
+  const only = SRCH.only;
+  return groups.filter(g => !only || only.cat == null || g.cat === only.cat || only.book != null)
+    .map(g => ({ cat: g.cat, n: g.n, books: g.books.filter(b => !only || only.book == null || b.id === only.book) })).filter(g => g.books.length);
+}
+/** one result */
+function srHitRow(f: Reader.Book, r: Reader.SearchHit): string {
+  const tab = srWhere() === 'tab' && !!$('.srwide');
+  const snip = tab ? r.snip : srSnipNear(r.snip, 28);
+  return `<div class="sr" data-p="${esc(f.path)}" data-l="${r.i}" tabindex="0"><div class="srh"><a class="srref">${esc(r.ref || f.title)}</a>${r.score ? ` <small>(${r.score} מילים משותפות)</small>` : ''}${tab ? '' : `<button class="srpv" title="תצוגה מקדימה: מה שלפני התוצאה ואחריה">${ICON('chev')}</button>`}</div><div class="srs">${snip}</div></div>`;
+}
+/** a result's words as the narrow panel shows them: two lines, so what stands before the first word found is cut to
+    its last words — the word found is then always in sight */
+function srSnipNear(snip: string, max: number): string {
+  const at = snip.indexOf('<mark'); if (at <= max) return snip;
+  const head = snip.slice(0, at);
+  if (head.replace(/&[a-z#0-9]+;/g, '"').length <= max) return snip;
+  let cut = head.length - max;
+  const sp = head.indexOf(' ', cut); if (sp < 0 || sp >= head.length - 1) return snip;
+  cut = sp + 1;
+  return '… ' + head.slice(cut) + snip.slice(at);
+}
+/** the rows of a book's block: its first results, and the link to the rest */
+function srBookRows(b: SrBook, per: number): string {
+  const hs = srHitsOf(b); const show = Math.min(hs.length, per);
+  return `<div class="sbt">${esc(b.f.title)} <small>(${b.n.toLocaleString()})</small></div>${hs.slice(0, show).map(r => srHitRow(b.f, r)).join('')}${b.n > show ? `<a class="smore" data-at="${show}">עוד ${(b.n - show).toLocaleString()} תוצאות בספר זה…</a>` : ''}`;
+}
+/** a book's block: with its first results when they are here, else at its height, waiting for them */
+function srBookHtml(b: SrBook, per: number): string {
+  const have = !b.live || srHitsOf(b).length >= Math.min(b.n, per);
+  if (have) return `<div class="sbook" id="sb${b.id}" data-k="${esc(b.f.path)}">${srBookRows(b, per)}</div>`;
+  const rows = Math.min(b.n, per);
+  return `<div class="sbook wait" id="sb${b.id}" data-k="${esc(b.f.path)}" style="--n:${rows};--m:${b.n > rows ? 1 : 0}"><div class="sbt">${esc(b.f.title)} <small>(${b.n.toLocaleString()})</small></div></div>`;
+}
+function srH(): { bt: number; row: number; more: number; pad: number } { return srWhere() === 'tab' && !!$('.srwide') ? SR_H.tab : SR_H.side; }
+/** the height of a book's block */
+function srBookH(b: SrBook, per: number): number { const h = srH(); const rows = Math.min(b.n, per); return h.bt + rows * h.row + (b.n > rows ? h.more : 0) + h.pad; }
+/** a category's books, in parts: the first ones drawn (their lines are here), the others only their height until
+    they come near the screen (`liveWatch`, 93-search-rows.ts) */
+function srGroupHtml(g: SrGroup, per: number, seen: { n: number }): string {
+  let html = '';
+  for (let at = 0; at < g.books.length; at += SR_PART) {
+    const part = g.books.slice(at, at + SR_PART); const i = SR.parts.push(part) - 1;
+    html += seen.n < SR_FIRST ? `<div class="srpart" data-i="${i}" data-on="1">${part.map(b => srBookHtml(b, per)).join('')}</div>` : `<div class="srpart" data-i="${i}" style="height:${part.reduce((a, b) => a + srBookH(b, per), 0)}px"></div>`;
+    seen.n += part.length;
+  }
+  return `<section class="sgrp" data-g="${esc(g.cat)}"><h4 class="sgh">${esc(g.cat)} <small>(${g.n.toLocaleString()} תוצאות)</small></h4>${html}</section>`;
+}
+/** a part comes near the screen: its books are drawn, each waiting for its lines; the books that wait are returned */
+function srPartShow(el: HTMLElement): string[] {
+  const part = SR.parts[+(el.dataset.i || -1)]; if (!part || el.dataset.on) return [];
+  el.dataset.on = '1';
+  const per = livePer();
+  el.innerHTML = part.map(b => srBookHtml(b, per)).join('');
+  el.style.height = '';
+  return part.filter(b => b.live).map(b => b.f.path);
+}
+/** the lines of a waiting block came (93-search-rows.ts) */
+function srBookFill(el: HTMLElement): void {
+  const f = LIB.byPath.get(el.dataset.k || ''); const lb = SRCH.live ? SRCH.live.books.get(el.dataset.k || '') : null; if (!f || !lb || f.id == null) return;
+  el.innerHTML = srBookRows({ id: f.id, f, n: lb.n, best: lb.best, hits: [], live: true }, livePer());
+  el.classList.remove('wait');
+}
+/** the first books' lines come before they are drawn, so the results appear whole, at once (the same books
+    `srGroupHtml` draws: the leading parts, until there are enough) */
+async function srPrefetch(): Promise<void> {
+  const L = SRCH.live; if (!L || !L.books.size) return;
+  liveResort();
+  const per = livePer();
+  const first: SrBook[] = [];
+  for (const g of srShown(srGroups())) for (let at = 0; at < g.books.length && first.length < SR_FIRST; at += SR_PART) first.push(...g.books.slice(at, at + SR_PART));
+  await liveRows(L, first.filter(b => b.live).map(b => ({ k: b.f.path, from: 0, n: per })));
+}
+/** the results drawn anew after a choice of the user's (the order, the books shown, the view) */
+async function srRedraw(): Promise<void> {
+  await srPrefetch();
+  SR.drawn = -1;
+  srDraw(false);
+}
+
+/** the list of the books found, by category, with their counts (the tab's side column; in the panel, the list that
+    opens over the results): of each category the first books by the order chosen, or the ones whose name holds what
+    was typed in the list's box */
+function srBooksList(filter: string): string {
+  const only = SRCH.only; const w = normW(filter.trim());
+  const CAP = w ? 60 : 120;
+  return srGroups().map(g => {
+    const books = w ? g.books.filter(b => normW(b.f.title).includes(w)) : g.books;
+    if (!books.length) return '';
+    return `<div class="srcat"><a class="srcn ${only && only.cat === g.cat && only.book == null ? 'on' : ''}" data-cat="${esc(g.cat)}"><span>${esc(g.cat)}</span><small>${g.n.toLocaleString()}</small></a>${books.slice(0, CAP).map(b => `<a class="srbk ${only && only.book === b.id ? 'on' : ''}" data-book="${b.id}" title="${esc(b.f.title)}"><span>${esc(b.f.title)}</span><small>${b.n.toLocaleString()}</small></a>`).join('')}${books.length > CAP ? `<div class="setmuted srbkmore">ועוד ${(books.length - CAP).toLocaleString()} ספרים: אפשר לצמצם בתיבה שלמעלה</div>` : ''}</div>`;
+  }).join('') || '<div class="setmuted">אין ספר בשם הזה בתוצאות</div>';
+}
+/** the books' list drawn (again: for another search, or for what was typed in its box) */
+function srBooksDraw(): void {
+  const side = $('#sSide'); if (!side) return;
+  const tab = srWhere() === 'tab' && !!$('.srwide');
+  const groups = srGroups();
+  side.classList.toggle('pop', !tab);
+  if (!groups.length) { side.innerHTML = ''; side.classList.remove('open'); SR.books = false; return; }
+  if (!tab && !SR.books) { side.classList.remove('open'); return; }   // (the panel's list is made when it is opened)
+  side.classList.toggle('open', !tab);
+  const nb = groups.reduce((a, g) => a + g.books.length, 0);
+  let q = $<HTMLInputElement>('#srBkQ', side);
+  if (!q) {
+    side.innerHTML = `<div class="srsh"><input id="srBkQ" placeholder="${tab ? `סינון ${nb.toLocaleString()} ספרים…` : 'שם ספר…'}" autocomplete="off" spellcheck="false" aria-label="סינון רשימת הספרים">${mineBooksBtn()}</div><div id="srBkList"></div>`;
+    q = $<HTMLInputElement>('#srBkQ', side);
+    const box = q; if (box) box.oninput = () => srBooksDraw();
+    mineResultsWire();
+  } else if (tab) q.placeholder = `סינון ${nb.toLocaleString()} ספרים…`;
+  const list = $('#srBkList', side); if (!list) return;
+  list.innerHTML = srBooksList(q ? q.value : '');
+  const only = SRCH.only;
+  const pick = (o: { cat?: string; book?: number } | null) => { SRCH.only = o; if (!tab) srBooksPop(false); void srRedraw(); };
+  $$<HTMLElement>('[data-book]', list).forEach(a => a.onclick = () => { const id = +(a.dataset.book || 0); pick(only && only.book === id ? null : { book: id }); });
+  $$<HTMLElement>('[data-cat]', list).forEach(a => a.onclick = () => { const c = a.dataset.cat || ''; pick(only && only.cat === c && only.book == null ? null : { cat: c }); });
 }
 
 /** the results (drawSearchResults, 13-search-engine.js); partial = while the search still runs */
@@ -159,30 +341,53 @@ function srDraw(partial: boolean): void {
   const side = $('#sSide'), main = $('#sMain'); if (!side || !main) return;
   const groups = srGroups();
   const tab = srWhere() === 'tab' && !!$('.srwide');
-  // the books with their counts, by category: in the tab beside the results, in the panel folded above them
-  const nb = groups.reduce((a, g) => a + g.books.length, 0);
   const only = SRCH.only;
-  const bookRow = (b: SrBook) => `<a class="srbk ${only && only.book === b.id ? 'on' : ''}" data-book="${b.id}" title="${esc(b.f.title)}"><span>${esc(b.f.title)}</span><small>${b.hits.length.toLocaleString()}</small></a>`;
-  const list = groups.map(g => `<div class="srcat"><a class="srcn ${only && only.cat === g.cat && only.book == null ? 'on' : ''}" data-cat="${esc(g.cat)}"><span>${esc(g.cat)}</span><small>${g.n.toLocaleString()}</small></a>${g.books.slice(0, 400).map(bookRow).join('')}${g.books.length > 400 ? `<div class="setmuted">ועוד ${(g.books.length - 400).toLocaleString()} ספרים</div>` : ''}</div>`).join('');
-  side.innerHTML = groups.length ? (tab ? `<div class="srsh">ספרים (${nb.toLocaleString()})</div>${list}` : `<details class="srbooks" ${SR.books ? 'open' : ''}><summary>הספרים שנמצאו (${nb.toLocaleString()})</summary>${list}</details>`) : '';
-  const det = $<HTMLDetailsElement>('.srbooks', side); if (det) det.ontoggle = () => { SR.books = det.open; };
-  $$<HTMLElement>('[data-book]', side).forEach(a => a.onclick = () => { const id = +(a.dataset.book || 0); SRCH.only = only && only.book === id ? null : { book: id }; srDraw(false); });
-  $$<HTMLElement>('[data-cat]', side).forEach(a => a.onclick = () => { const c = a.dataset.cat || ''; SRCH.only = only && only.cat === c && only.book == null ? null : { cat: c }; srDraw(false); });
-  if (S.kwic && !partial || (SRCH.q && SRCH.q.scope === 'tanakh' && !partial)) { drawKwic(); return; }
-  if (partial && main.childElementCount > 0) return;
-  // the results shown: all, or of the category / the book chosen in the list
-  const shown = groups.filter(g => !only || only.cat == null || g.cat === only.cat || only.book != null)
-    .map(g => ({ cat: g.cat, n: g.n, books: g.books.filter(b => !only || only.book == null || b.id === only.book) })).filter(g => g.books.length);
+  srBooksDraw();
+  if (S.kwic && !partial || (SRCH.q && SRCH.q.scope === 'tanakh' && !partial)) { void drawKwic(); return; }
+  const run = SRCH.run || 0;
+  if (partial && SR.drawn === run && main.childElementCount > 0 && !(SRCH.live && SRCH.live.books.size)) return;
+  const shown = srShown(groups);
+  const per = livePer();
+  const h = srH();
+  main.style.cssText = `--bt:${h.bt}px;--srh:${h.row}px;--mh:${h.more}px;--pad:${h.pad}px`;
+  // the index's results are on the screen already: only what was read since is added after them, nothing else moves
+  if (SR.drawn === run && SRCH.live && SRCH.live.books.size && main.childElementCount > 0) {
+    const ex = shown.find(g => g.cat === SR_EXTRA);
+    const old = $<HTMLElement>(`.sgrp[data-g="${SR_EXTRA}"]`, main);
+    if (ex) { const t = document.createElement('div'); t.innerHTML = srGroupHtml(ex, per, { n: SR_FIRST }); const n = t.firstElementChild; if (n) { if (old) old.replaceWith(n); else main.appendChild(n); liveWatch(main); } }
+    return;
+  }
+  SR.drawn = run;
   const chip = only ? `<div class="sronly">מוצג רק: <b>${esc(only.book != null ? (LIB.files[only.book] || { title: '' }).title : only.cat || '')}</b> <button class="spsmall" id="srAll">${ICON('close')}כל התוצאות</button></div>` : '';
-  const hitRow = (b: SrBook, r: Reader.SearchHit) => `<div class="sr" data-p="${esc(b.f.path)}" data-l="${r.i}" tabindex="0"><div class="srh"><a class="srref">${esc(r.ref || b.f.title)}</a>${r.score ? ` <small>(${r.score} מילים משותפות)</small>` : ''}${tab ? '' : `<button class="srpv" title="תצוגה מקדימה: מה שלפני התוצאה ואחריה">${ICON('chev')}</button>`}</div><div class="srs">${r.snip}</div></div>`;
-  main.innerHTML = chip + (shown.map(g => `<details class="sgrp" open><summary>${esc(g.cat)} <small>(${g.n.toLocaleString()} תוצאות)</small></summary>${g.books.map(b => { const hs = srHitsOf(b); return `<div class="sbook" id="sb${b.id}"><div class="sbt">${esc(b.f.title)} <small>(${b.hits.length.toLocaleString()})</small></div>${hs.slice(0, 50).map(r => hitRow(b, r)).join('')}${hs.length > 50 ? `<a class="smore" data-more="${b.id}">עוד ${(hs.length - 50).toLocaleString()} תוצאות בספר זה…</a>` : ''}</div>`; }).join('')}</details>`).join('') || (SRCH.running ? '' : '<div class="empty">לא נמצאו תוצאות</div>'));
-  const all = $('#srAll', main); if (all) all.onclick = () => { SRCH.only = null; srDraw(false); };
-  $$<HTMLElement>('[data-more]', main).forEach(a => a.onclick = () => {
-    const id = +(a.dataset.more || 0); const g = groups.flatMap(x => x.books).find(x => x.id === id); if (!g) return;
-    const box = document.createElement('div'); box.innerHTML = srHitsOf(g).slice(50).map(r => hitRow(g, r)).join(''); a.replaceWith(...Array.from(box.children));
-  });
-  if (tab) srPvShow(null);
+  srPeekClose();
+  SR.parts = [];
+  const seen = { n: 0 };
+  main.innerHTML = chip + (shown.map(g => srGroupHtml(g, per, seen)).join('') || (SRCH.running || !SRCH.stat ? '' : '<div class="empty">לא נמצאו תוצאות</div>'));
+  main.scrollTop = 0;
+  const all = $('#srAll', main); if (all) all.onclick = () => { SRCH.only = null; void srRedraw(); };
+  liveWatch(main);
+  if (tab) void srPvShow(null);
 }
+/** "עוד … תוצאות בספר זה": the next results of the book come under the ones shown */
+document.addEventListener('click', ev => {
+  const a = ev.target instanceof Element ? ev.target.closest<HTMLElement>('#sMain .smore') : null; if (!a) return;
+  ev.preventDefault(); ev.stopPropagation();
+  const el = a.closest<HTMLElement>('.sbook'); const f = el ? LIB.byPath.get(el.dataset.k || '') : null; if (!el || !f) return;
+  const at = +(a.dataset.at || 0);
+  const add = (hs: Reader.SearchHit[], n: number) => {
+    const box = document.createElement('div'); box.innerHTML = hs.map(r => srHitRow(f, r)).join('');
+    a.before(...Array.from(box.children));
+    const now = at + hs.length;
+    if (now >= n || !hs.length) a.remove(); else { a.dataset.at = String(now); a.textContent = `עוד ${(n - now).toLocaleString()} תוצאות בספר זה…`; }
+  };
+  const L = SRCH.live; const lb = L ? L.books.get(f.path) : null;
+  if (L && lb) {
+    void liveRows(L, [{ k: f.path, from: at, n: LIVE_MORE }]).then(ok => { if (!ok || !a.isConnected) return; const hs: Reader.SearchHit[] = []; for (let i = at; i < at + LIVE_MORE; i++) { const r = lb.rows[i]; if (!r) break; hs.push(r); } add(hs, lb.n); });
+    return;
+  }
+  const g = srGroups().flatMap(x => x.books).find(x => x.id === f.id); if (!g) return;
+  add(srHitsOf(g).slice(at, at + LIVE_MORE), g.n);
+}, true);
 
 /* ---- the click on a result ---- */
 /** the panel opens the book at once (57-search-pane.js does it); the tab shows the result in the preview, a double click opens */
@@ -214,6 +419,22 @@ function srOpen(d: HTMLElement, newTab: boolean, mode?: string): void {
   if (mode) prm.m = mode;
   const hl = srHl(d);
   if (newTab || srWhere() === 'tab') openInNewTab(prm, hl); else { ST.hl = hl; go(prm); }
+}
+/** the right click on a result (91-ctx-plain.ts): opening it each way, copying it with its source, and its book alone */
+function srCtxRows(d: HTMLElement): CtxRow[] {
+  const f = LIB.byPath.get(d.dataset.p || '');
+  const ref = (d.querySelector('.srref')?.textContent || '').trim();
+  const text = (d.querySelector('.srs')?.textContent || '').replace(/\s+/g, ' ').trim();
+  const src = f ? (ref && !ref.includes(f.title) ? `${f.title}, ${ref}` : ref || f.title) : ref;
+  const rows: CtxRow[] = [
+    { t: 'פתיחה', ic: 'book', run: () => srOpen(d, false) },
+    { t: 'פתיחה בלשונית חדשה', ic: 'tab', run: () => srOpen(d, true) },
+    { t: 'פתיחה עם המפרשים', ic: 'library', run: () => srOpen(d, false, 'mg') },
+    '-',
+    { t: 'העתקה עם המקור', ic: 'copy', run: () => clipWrite(`${text} (${src})`, 'הועתק') },
+  ];
+  if (f && f.id != null && !(SRCH.only && SRCH.only.book === f.id)) { const id = f.id; rows.push({ t: 'רק התוצאות של הספר הזה', ic: 'find', run: () => { SRCH.only = { book: id }; void srRedraw(); } }); }
+  return rows;
 }
 /** the words a result found, to be marked in its book (each of them, not the whole passage: the owner's wish) */
 function srHl(d: HTMLElement): Reader.View['hl'] {
@@ -259,15 +480,39 @@ function srAroundHtml(a: Engine.BookAround, d: HTMLElement, max: number): string
   const at = a.lines.findIndex(l => l.hit);
   return `${a.heads.length ? `<div class="pvhead">${a.heads.map(h => esc(h.replace(/<[^>]+>/g, ''))).join(' › ')}</div>` : ''}<div class="pvtext">${a.lines.map((l, i) => `<p class="${l.hit ? 'hit' : ''}">${l.hit ? srMarkIn(clean(l.html), words) : srCut(l.html, i < at, max)}</p>`).join('')}</div>`;
 }
-/** the panel: the lines around the result, folded under it */
+/** the panel: the lines around the result, in a card that opens over the results under it (it pushes nothing) */
 async function srInline(d: HTMLElement): Promise<void> {
-  const old = d.querySelector('.srctx'); if (old) { old.remove(); d.classList.remove('open'); return; }
+  const key = (d.dataset.p || '') + '#' + (d.dataset.l || '');
+  const was = $('#srPeek'); const same = !!was && was.dataset.key === key;
+  srPeekClose(); if (same) return;
+  const host = d.closest<HTMLElement>('#sResBox'); if (!host) return;
   d.classList.add('open');
-  const box = document.createElement('div'); box.className = 'srctx'; box.innerHTML = '<span class="setmuted">טוען…</span>'; d.appendChild(box);
+  const box = document.createElement('div'); box.id = 'srPeek'; box.className = 'srctx'; box.dataset.key = key;
+  box.innerHTML = '<span class="setmuted">טוען…</span>'; host.appendChild(box);
+  const place = () => {
+    const hr = host.getBoundingClientRect(), r = d.getBoundingClientRect();
+    const below = hr.bottom - r.bottom, h = box.offsetHeight;
+    box.style.top = `${Math.max(0, below >= h + 6 || r.top - hr.top < h + 6 ? r.bottom - hr.top + 2 : r.top - hr.top - h - 2)}px`;
+  };
+  place();
   const a = await srAround(d, 2);
+  if (!box.isConnected) return;
   box.innerHTML = a && a.lines.length ? srAroundHtml(a, d, 160) + srPvBtns() : '<span class="setmuted">אין תצוגה מקדימה לספר הזה</span>';
   srPvBtnsWire(box, d);
+  place();
 }
+function srPeekClose(): void {
+  const p = $('#srPeek'); if (p) p.remove();
+  $$('#sResBox .sr.open').forEach(x => x.classList.remove('open'));
+}
+document.addEventListener('mousedown', ev => {
+  const p = $('#srPeek'); if (!p) return;
+  const t = ev.target instanceof Element ? ev.target : null;
+  if (t && (p.contains(t) || t.closest('.srpv'))) return;
+  srPeekClose();
+}, true);
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#srPeek')) { ev.stopPropagation(); srPeekClose(); } }, true);
+document.addEventListener('scroll', ev => { if (ev.target instanceof Element && ev.target.id === 'sMain') srPeekClose(); }, true);
 function srPvBtns(): string {
   return `<div class="pvbtns"><button class="pbtn pri" data-pv="open">פתיחה</button><button class="pbtn" data-pv="tab">בלשונית חדשה</button><button class="pbtn" data-pv="mg">עם המפרשים</button></div>`;
 }
@@ -300,6 +545,8 @@ SET_MORE.push(secs => {
   const g = lib.groups.find(x => x.name === 'חיפוש בספרים'); if (!g) return;
   g.rows.unshift(
     Object.assign(sel('srchWhere', 'מקום התוצאות', 'בחלונית הצד הספרים נשארים בלשוניות והתוצאות לידם. אפשר להעביר גם בכפתור שמעל התוצאות', [['side', 'בחלונית הצד'], ['tab', 'בלשונית משלהן']]), { get: () => S.srchWhere === 'tab' ? 'tab' : 'side', after: () => { SR.where = ''; } }),
-    Object.assign(sel('srchSort', 'סדר התוצאות', 'אפשר לשנות גם ברשימה שמעל התוצאות', SR_SORTS), { get: () => S.srchSort || 'rel', after: () => { try { srDraw(false); } catch(e) {} } }),
+    Object.assign(sel('srchSort', 'סדר התוצאות', 'אפשר לשנות גם ברשימה שמעל התוצאות', SR_SORTS), { get: () => S.srchSort || 'rel', after: () => { void srRedraw(); } }),
+    Object.assign(sw('srchLive', 'חיפוש תוך כדי הקלדה', 'התוצאות מתעדכנות רגע אחרי כל אות שמוקלדת, בלי Enter. כשהאפשרות כבויה מחפשים ב־Enter או בכפתור החיפוש'), { get: () => S.srchLive !== false }),
+    Object.assign(sel('srchPer', 'תוצאות לכל ספר', 'כמה תוצאות מוצגות מכל ספר לפני "עוד". כשנמצאו רק מעט תוצאות, כולן מוצגות', [['3', '3'], ['5', '5'], ['10', '10'], ['50', 'כולן (עד 50)']]), { get: () => String(S.srchPer == null ? 3 : S.srchPer || 50), set: (v: string) => { S.srchPer = +v >= 50 ? 0 : +v; }, after: () => { void srRedraw(); } }),
   );
 });

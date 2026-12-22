@@ -404,8 +404,11 @@ mod tests {
         let s = c2.sync(crate::contract::args(list(&out).clone())).unwrap();
         assert_eq!(s["pending"], 0, "{s}");
         assert_eq!(s["ok"], 2, "{s}");
-        let r = c2.find(crate::contract::args(json!({ "q": { "mode": "basic", "terms": [{ "text": "הארץ", "pre": true, "plene": true, "suf": false }] } }))).unwrap();
-        assert_eq!(r["results"].as_array().unwrap().len(), 2, "{r}");
+        let q: crate::rsearch::QueryIn = crate::contract::args(json!({ "mode": "basic", "terms": [{ "text": "הארץ", "pre": true, "plene": true, "suf": false }] }));
+        let (found, books) = c2.found_books(&q, &[]).unwrap();
+        assert_eq!(books.len(), 2, "{books:?}");
+        let want: Vec<corpus::RowsWant> = books.iter().map(|k| corpus::RowsWant::all(k, 10)).collect();
+        assert_eq!(c2.rows(&found, &want).unwrap().rows.len(), 2);
 
         // a library removed from the program takes its index with it
         let dirs = |d: &Path| std::fs::read_dir(d.join("corpus-packs")).unwrap().flatten().filter(|e| e.path().is_dir()).count();

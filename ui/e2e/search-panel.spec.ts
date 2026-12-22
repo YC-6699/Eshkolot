@@ -42,18 +42,20 @@ test('the box: words as tags, the switch, the forms found, and a tag turned to e
   await expect(page.locator('#sEx')).toContainText('חנוכת');
   // the word clicked is searched exactly
   await page.locator('#sTags .sbtag', { hasText: 'חנוכה' }).click();
-  await expect(page.locator('#sTags .sbtag.plain')).toHaveText('חנוכה');
+  await expect(page.locator('#sTags .sbtag.exact')).toHaveText('חנוכה');
   await expect(page.locator('#sEx')).not.toContainText('חנוכת');
   expect(await page.evaluate(() => (SRCH.q?.terms ?? []).map(t => [t.text, !!t.pre]))).toEqual([['נר', true], ['חנוכה', false]]);
   // the switch: every word exact
   await page.locator('#sExact').uncheck();
-  await expect(page.locator('#sTags .sbtag.plain')).toHaveCount(2);
-  // the additions belong to the switch: hidden while every word is exact, back when a word is searched with them
-  await expect(page.locator('#sAdd')).toBeHidden();
+  await expect(page.locator('#sTags .sbtag.exact')).toHaveCount(2);
+  // the additions belong to the switch: they rest (dimmed, in their place) while every word is exact, and count
+  // again when a word is searched with them
+  await expect(page.locator('#sAdd')).toHaveClass(/off/);
+  await expect(page.locator('#sPre')).toBeDisabled();
   await page.locator('#sTags .sbtag', { hasText: 'נר' }).click();
-  await expect(page.locator('#sAdd')).toBeVisible();
+  await expect(page.locator('#sAdd')).not.toHaveClass(/off/);
   await page.locator('#sExact').check();
-  await expect(page.locator('#sTags .sbtag.plain')).toHaveCount(0);
+  await expect(page.locator('#sTags .sbtag.exact')).toHaveCount(0);
   await page.locator('#sAdd input#sPre').uncheck();
   expect(await page.evaluate(() => (SRCH.q?.terms ?? []).map(t => [t.text, !!t.pre, !!t.plene]))).toEqual([['נר', false, true], ['חנוכה', false, true]]);
 });
@@ -99,7 +101,7 @@ test('the results: their books with counts, the order, a preview, a book alone, 
   await openLibrary(page, folder());
   await search(page, 'נר');
   // the books, by category, with counts of all the results
-  await page.locator('.srbooks > summary').click();
+  await page.locator('#srBooksB').click();
   await expect(page.locator('.srbk')).toHaveCount(2);
   await expect(page.locator('.srbk', { hasText: 'הלכות חנוכה' }).locator('small')).toHaveText('3');
   // by relevance the line with the word as typed comes before its other forms
@@ -110,11 +112,12 @@ test('the results: their books with counts, the order, a preview, a book alone, 
   await expect(page.locator('#sMain .sbook')).toHaveCount(1);
   await page.locator('#srAll').click();
   await expect(page.locator('#sMain .sbook')).toHaveCount(2);
-  // the preview folded under a result: the lines around it
+  // the lines around a result, in a card over the results
   await page.locator('#sMain .sr').first().hover();
   await page.locator('#sMain .sr .srpv').first().click();
-  await expect(page.locator('#sMain .srctx .pvtext p.hit')).toBeVisible();
-  await expect(page.locator('#sMain .srctx .pvhead')).toContainText('סימן א');
+  await expect(page.locator('#srPeek .pvtext p.hit')).toBeVisible();
+  await expect(page.locator('#srPeek .pvhead')).toContainText('סימן א');
+  await page.keyboard.press('Escape');
   // their own tab: books, results and the preview side by side
   await page.locator('#srMove').click();
   await page.waitForFunction(() => !!parseHash().sres);

@@ -12,8 +12,8 @@ function readSearchForm(){
   if (mode === 'basic') sbReadBasic(q);   // the box, its tags and its switch (92-search-basic.ts)
   else if (mode === 'adv') advReadForm(q);   // the line in the syntax (95-search-adv.ts)
   else q.par = $('#sPar').value;
-  if ($('#sDist')) { q.dist = Math.max(0, +$('#sDist').value || 0); q.order = $('#sOrd').checked; }
-  q.notes = $('#sNotes').checked; q.mode = mode;
+  if (mode === 'basic' && $('#sDist')) { q.dist = Math.max(0, +$('#sDist').value || 0); q.order = $('#sOrd').checked; }
+  q.notes = $('#sNotes').checked; q.heads = !!($('#sHeads') && $('#sHeads').checked); q.mode = mode;
   SRCH.q = q; S.lastSearch = q; save();
   return q;
 }
@@ -31,34 +31,50 @@ function searchCats(){
   for (const c of Object.keys(counts)) if (!out.includes(c)) out.push(c);
   return { cats: out, counts };
 }
-async function runCorpusSearch(){
+/** The search of what the form says now. `how.typing`: the words are still being typed — nothing is asked of the
+    user, the words are not made into others, and the search is not put in the history.
+    @param {{typing?: boolean}} [how] */
+async function runCorpusSearch(how){
+  const typing = !!(how && how.typing);
+  if (!typing) sbTypedStop();
   const q = SRCH.q; if (!q) { srchGoIcon(); return; }   // (srchGoIcon, 57-search-pane.js: the run's button of the narrow form is an icon)
+  // a search begun after this one takes its place: this one's answers are then dropped
+  const run = (SRCH.run || 0) + 1; SRCH.run = run;
+  const mine = () => SRCH.run === run;
   SRCH.stat = '';   // the last search's line is not this one's (a test waiting for the line waits for this search)
-  await sbPrep(q);   // Hebrew typed with the English keyboard, a question written freely (92-search-basic.ts)
-  if (!(await advPrepare(q))) { srchGoIcon(); return; }   // a search in the syntax: the engine reads it (95-search-adv.ts)
-  if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; srchGoIcon(); return; } }
-  else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; srchGoIcon(); return; }
+  if (!typing) await sbPrep(q);   // Hebrew typed with the English keyboard, a question written freely (92-search-basic.ts)
+  if (!mine()) return;
+  if (!(await advPrepare(q))) { if (mine()) { SRCH.running = false; srStat(); srchGoIcon(); } return; }   // a search in the syntax: the engine reads it (95-search-adv.ts)
+  if (!mine()) return;
+  const none = q.mode === 'par' ? ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4 ? 'יש להדביק לפחות 4 מילים' : '')
+    : (q.terms || []).some(t => t.text.trim()) ? '' : 'לא הוקלדו מילים';
+  if (none) { SRCH.running = false; srProgress(null); if (!typing) srStatNote(none); srchGoIcon(); return; }
   // the chosen books (67-search-pick.js; an older choice of sections, q.cats, is read as the books of those sections)
   const pick = searchPickSet(q);
   const list = LIB.files.filter(f => f.supported && (!pick || pick.has(f.path)));
-  SRCH.running = true; SRCH.stop = false; $('#sGo').textContent = 'עצור';
-  SRCH.results = []; SRCH.groups = new Map(); SRCH.only = null; SRCH.total = 0; $('#sMain').innerHTML = ''; if ($('#sSide')) $('#sSide').innerHTML = '';
-  sbHistAdd(q);
+  SRCH.running = true; SRCH.stop = false;
+  setTimeout(() => { if (mine() && SRCH.running) srchGoIcon(); }, 300);   // (a search answered at once never shows the stop)
+  if (!typing) sbHistAdd(q);
   srShow();   // the results' place: the side panel or their tab (93-search-results.ts)
   srProgress(0);
+  // the results of the search before stay on the screen until this one's first results are whole: nothing blinks
+  const fresh = () => { SRCH.results = []; SRCH.groups = new Map(); SRCH.live = null; SRCH.only = null; SRCH.total = 0; };
   const t0 = performance.now(); const MAX = 20000;
   // the engine searches its index, and reads by itself the books the index does not hold yet
-  const fast = await fastSearch(q, list, pick, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
-  SRCH.running = false; srProgress(null); if ($('#sGo')) $('#sGo').textContent = 'חפש!';
-  if (fast && fast.error) { srchGoIcon(); return; }
+  const fast = await fastSearch(q, list, pick, MAX, n => { SRCH.total = n; srStat(); drawSearchResults(true); }, fresh, mine);
+  if (!mine() || (fast && fast.gone)) return;
+  SRCH.running = false; srProgress(null); srchGoIcon();
+  if (fast && fast.error) return;
+  if (!fast) fresh();
   const total = fast ? fast.total : 0;
-  SRCH.total = total; SRCH.max = total >= MAX;
+  SRCH.total = total; SRCH.max = !!fast && fast.read >= MAX;
   const missed = fast ? fast.rest.length : list.length;
-  SRCH.stat = `${total.toLocaleString()}${total >= MAX ? '+' : ''} תוצאות ב־${[...SRCH.groups.values()].reduce((a, g) => a + g.size, 0).toLocaleString()} חיבורים ב־${SRCH.groups.size} מאגרים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ׳${fast ? ' · אינדקס מהיר' : ''}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && total < MAX ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
+  const groups = srGroups();
+  const ms = performance.now() - t0;
+  SRCH.stat = `${total.toLocaleString()}${SRCH.max ? '+' : ''} תוצאות ב־${groups.reduce((a, g) => a + g.books.length, 0).toLocaleString()} חיבורים ב־${groups.length} מאגרים · ${ms < 950 ? Math.max(1, Math.round(ms)) + ' אלפיות שנייה' : (ms / 1000).toFixed(1) + ' שנ׳'}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && !SRCH.max ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
   srStat();
   drawSearchResults();
-  srchGoIcon();
-  if (!total && !SRCH.stop) { const sc = fastScope(pick); sbSuggest(q, sc.skip, sc.only); }
+  if (!total && !SRCH.stop && !typing) { const sc = fastScope(pick); sbSuggest(q, sc.skip, sc.only); }
 }
 /** the results, drawn by 93-search-results.ts (the side panel or their tab) */
 function drawSearchResults(partial){ srDraw(!!partial); }
@@ -72,10 +88,15 @@ function srchRenumber(to){
   }
 }
 /** and the results on the screen, which are drawn with the numbers in them, are drawn again */
-function srchShowAgain(){ if ($('#sMain') && SRCH.groups && SRCH.groups.size && !SRCH.running) drawSearchResults(); }
-function exportResults(kind){
-  const rows = []; for (const [c, g] of SRCH.groups || []) for (const [id, arr] of g) for (const r of arr) rows.push({ cat: c, book: LIB.files[id].title, ref: r.ref, text: r.snip.replace(/<\/?mark>/g, m => m === '<mark>' ? '«' : '»').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'") });
-  if (kind === 'csv') { const csv = '﻿' + 'מאגר,ספר,מקום,טקסט\n' + rows.map(r => [r.cat, r.book, r.ref, r.text].map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\n'); downloadBlob(csv, 'תוצאות חיפוש.csv'); }
-  else { const html = `<html><head><meta charset="utf-8"></head><body dir="rtl" style="font-family:David;font-size:13pt"><h2>תוצאות חיפוש</h2><p>${esc(SRCH.stat || '')}</p>${rows.map(r => `<p><b>${esc(r.book)}</b> ${esc(r.ref)}<br>${esc(r.text)}</p>`).join('')}</body></html>`; downloadBlob(html, 'תוצאות חיפוש.doc'); }
+function srchShowAgain(){ if ($('#sMain') && !SRCH.running && ((SRCH.groups && SRCH.groups.size) || SRCH.live)) void srRedraw(); }
+/** the results as a file: all of them, up to 20,000 (the lines the index found come from the engine for it)
+    @param {string} kind */
+async function exportResults(kind){
+  const plain = t => t.replace(/<\/?mark>/g, m => m === '<mark>' ? '«' : '»').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  const MAX = 20000;
+  const rows = []; for (const x of await srAllHits(MAX)) for (const r of x.hits) rows.push({ cat: x.cat, book: x.f.title, ref: r.ref, text: plain(r.snip) });
+  const note = (SRCH.total || 0) > rows.length ? ` (בקובץ ${rows.length.toLocaleString()} הראשונות)` : '';
+  if (kind === 'csv') { const csv = '\ufeff' + 'מאגר,ספר,מקום,טקסט\n' + rows.map(r => [r.cat, r.book, r.ref, r.text].map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\n'); downloadBlob(csv, 'תוצאות חיפוש.csv'); }
+  else { const html = `<html><head><meta charset="utf-8"></head><body dir="rtl" style="font-family:David;font-size:13pt"><h2>תוצאות חיפוש</h2><p>${esc((SRCH.stat || '') + note)}</p>${rows.map(r => `<p><b>${esc(r.book)}</b> ${esc(r.ref)}<br>${esc(r.text)}</p>`).join('')}</body></html>`; downloadBlob(html, 'תוצאות חיפוש.doc'); }
 }
 

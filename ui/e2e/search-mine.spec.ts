@@ -41,7 +41,7 @@ test('the forms window: every form with its count, a search in some of them, a f
   await page.locator('#srForms').click();
   const form = (t: string) => page.locator('.mineform', { has: page.locator('span', { hasText: new RegExp('^' + t + '$') }) });
   await expect(form('נרות')).toContainText('1');
-  await expect(form('ונר')).toContainText('1');
+  await expect(form('ונר')).toContainText('2');   // (the lines that hold the form, also the one where נרות stands too)
   await expect(form('הנרות')).toBeVisible();
   // only נרות and הנרות
   await page.locator('[data-all="0"]').click();
@@ -93,6 +93,7 @@ test('the page "שלי": a saved search {name} and a family <name> put into the 
   await page.locator('#sAdvQ').fill('#נר#');
   await page.locator('#sAdvQ').press('Enter');
   await done(page);
+  await page.locator('#srBooksB').click();
   await page.locator('#srBooksSet').click();
   await answer(page, 'ספרי נרות');
   const sets = await page.evaluate(() => (S.libSets || []).map(s => [s.name, s.items.length]));
