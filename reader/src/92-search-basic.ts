@@ -106,7 +106,7 @@ function sbTyped(): void {
     const q = SRCH.q; if (!q) return;
     const text = q.mode === 'adv' ? (q.adv || '') : (q.terms || []).map(t => t.text).join('');
     if (text.replace(/[^\u05D0-\u05EAa-zA-Z0-9]/g, '').length < 2) return;
-    void runCorpusSearch({ typing: true });
+    void runCorpusSearch({ typing: true, keys: true });
   }, 110);
 }
 function sbWire(box: HTMLElement): void {

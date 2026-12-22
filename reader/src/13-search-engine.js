@@ -32,8 +32,11 @@ function searchCats(){
   return { cats: out, counts };
 }
 /** The search of what the form says now. `how.typing`: the words are still being typed — nothing is asked of the
-    user, the words are not made into others, and the search is not put in the history.
-    @param {{typing?: boolean}} [how] */
+    user, the words are not made into others, and the search is not put in the history. `how.keys`: it was a key
+    in the box that began it (not a click on the form): a search the index cannot answer at once waits for Enter.
+    @param {{typing?: boolean, keys?: boolean}} [how] */
+/** said over the results while typing does not search: a pack's ready index is still of the format before */
+const SRCH_WAIT = 'Enter לחיפוש · האינדקס עוד לא עודכן';
 async function runCorpusSearch(how){
   const typing = !!(how && how.typing);
   if (!typing) sbTypedStop();
@@ -41,6 +44,7 @@ async function runCorpusSearch(how){
   // a search begun after this one takes its place: this one's answers are then dropped
   const run = (SRCH.run || 0) + 1; SRCH.run = run;
   const mine = () => SRCH.run === run;
+  const was = SRCH.stat;
   SRCH.stat = '';   // the last search's line is not this one's (a test waiting for the line waits for this search)
   if (!typing) await sbPrep(q);   // Hebrew typed with the English keyboard, a question written freely (92-search-basic.ts)
   if (!mine()) return;
@@ -61,8 +65,10 @@ async function runCorpusSearch(how){
   const fresh = () => { SRCH.results = []; SRCH.groups = new Map(); SRCH.live = null; SRCH.only = null; SRCH.total = 0; };
   const t0 = performance.now(); const MAX = 20000;
   // the engine searches its index, and reads by itself the books the index does not hold yet
-  const fast = await fastSearch(q, list, pick, MAX, n => { SRCH.total = n; srStat(); drawSearchResults(true); }, fresh, mine);
+  const fast = await fastSearch(q, list, pick, MAX, n => { SRCH.total = n; srStat(); drawSearchResults(true); }, fresh, mine, !!(how && how.keys));
   if (!mine() || (fast && fast.gone)) return;
+  // (what is on the screen is still the search before, with its own line)
+  if (fast && fast.wait) { SRCH.running = false; SRCH.stat = was; srProgress(null); srchGoIcon(); srStatNote(SRCH_WAIT); return; }
   SRCH.running = false; srProgress(null); srchGoIcon();
   if (fast && fast.error) return;
   // the engine could not answer (a fault of its own, told in the console): that is said, never "nothing found"
