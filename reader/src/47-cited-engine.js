@@ -25,13 +25,21 @@ async function citedLoad(f){
     if (!CITED.has(f.path)) return;   // dropped meanwhile (other books were opened, or the library was scanned again: the numbers are other books' now)
     const pre = f.path + '|';
     for (const k of [...INDEX.refs.keys()]) if (k.startsWith(pre)) INDEX.refs.delete(k);
-    for (const [place, list] of Object.entries(r)) {
-      const L = []; for (const [p, line] of list) { const g = LIB.byPath.get(p); if (g) L.push([g.id, line]); }
-      if (L.length) INDEX.refs.set(pre + place, L);
-    }
+    // the citing books by their numbers of now, once for the whole answer; a place's citations stay the engine's text
+    // of numbers ("book,line,book,line…") and become a list when the place is asked for (citedList)
+    const ids = r.n.map(p => { const g = LIB.byPath.get(p); return g ? g.id : -1; });
+    if (ids.some(id => id >= 0)) for (const [place, t] of Object.entries(r.by)) INDEX.refs.set(pre + place, { ids, t });
   })();
   CITED.delete(f.path); CITED.set(f.path, { at, t: Date.now(), p });
   for (const old of [...CITED.keys()]) { if (CITED.size <= CITED_KEEP) break; citedDrop(old); }
   return p;
 }
 BOOKENG.citedLoad = citedLoad;
+/** a place's citations as kept (citedLoad) → [[book number, line], …]
+    @param {{ ids: number[], t: string } | undefined} kept */
+function citedList(kept){
+  const out = []; if (!kept) return out;
+  const a = kept.t.split(',');
+  for (let i = 0; i + 1 < a.length; i += 2) { const id = kept.ids[+a[i]]; if (id != null && id >= 0) out.push([id, +a[i + 1]]); }
+  return out;
+}

@@ -38,7 +38,11 @@ impl Packed {
     pub fn of<T: serde::Serialize>(v: &T) -> Packed {
         // written out whole and compressed at once: a word at a time into the compressor took several times longer
         let text = serde_json::to_vec(v).unwrap_or_default();
-        Packed(zstd::bulk::compress(&text, 1).unwrap_or_default())
+        // the compressor gives a buffer as large as the text could ever become, tens of MB for a library's list:
+        // only what it wrote is kept
+        let mut small = zstd::bulk::compress(&text, 1).unwrap_or_default();
+        small.shrink_to_fit();
+        Packed(small)
     }
     pub fn get(&self) -> Value {
         zstd::decode_all(&self.0[..]).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
@@ -65,10 +69,14 @@ pub struct Entry {
     pub edition: Option<bool>,
 }
 
+/// The books of a scan. Each is shared: a pack's books are made once for the pack (`PackRoot`) and every scan only
+/// names them (a library of 40,000 books was kept twice, ~12 MB).
+pub type Books = Arc<Vec<Arc<Entry>>>;
+
 struct Scans {
     next: u64,
     /// the last few scans (one per window, at most a few at a time)
-    list: Vec<(u64, Arc<Vec<Entry>>, u64)>,
+    list: Vec<(u64, Books, u64)>,
 }
 
 fn scans() -> &'static Mutex<Scans> {
@@ -77,7 +85,7 @@ fn scans() -> &'static Mutex<Scans> {
 }
 
 /// the books of a scan, by its number
-pub fn get(scan: u64) -> Option<Arc<Vec<Entry>>> {
+pub fn get(scan: u64) -> Option<Books> {
     scans().lock().list.iter().find(|(n, _, _)| *n == scan).map(|(_, v, _)| v.clone())
 }
 /// what a scan holds, as one number: two scans of an unchanged library have the same
@@ -85,7 +93,8 @@ fn content(scan: u64) -> Option<u64> {
     scans().lock().list.iter().find(|(n, _, _)| *n == scan).map(|(_, _, h)| *h)
 }
 
-fn keep(entries: Vec<Entry>) -> u64 {
+fn keep(mut entries: Vec<Arc<Entry>>) -> u64 {
+    entries.shrink_to_fit();
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for e in &entries {
@@ -223,7 +232,7 @@ pub struct PackAt {
 /// (rows are short arrays, see scan_dir and pack_root; a pack root also has the catalog's `packs`, `cats` and
 /// `errors`). The n-th row of a root is book number g0 + n of this scan, for `lib_links` and `lib_dates`.
 pub(crate) fn lib_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
-    let mut entries: Vec<Entry> = vec![];
+    let mut entries: Vec<Arc<Entry>> = vec![];
     let mut out_roots = vec![];
     let exact = a.exact.unwrap_or(true);
     EXACT.store(exact, std::sync::atomic::Ordering::Relaxed);
@@ -240,7 +249,7 @@ pub(crate) fn lib_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
     Ok(Untyped(json!({ "scan": n, "roots": out_roots })))
 }
 
-fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) -> Result<Value> {
+fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Arc<Entry>>) -> Result<Value> {
     let list = fsx::walk(dir)?;
     let sep = if dir.contains('\\') { "\\" } else { "/" };
     let base = dir.trim_end_matches(['\\', '/']);
@@ -264,7 +273,7 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
                     need.push((rows.len(), disk, key));
                 }
             }
-            entries.push(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None });
+            entries.push(Arc::new(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None }));
             rows.push(json!([rel, size, mtime, cloud as u8, title]));
         }
     }
@@ -273,7 +282,10 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
         let mut t = titles(data_dir).lock();
         for (k, (i, _, key)) in need.into_iter().enumerate() {
             let title = heads.get(k).and_then(|h| h.as_deref()).map(title_of_head).unwrap_or_default();
-            entries[g0 + i].title = title.clone();
+            // made a moment ago and named by no one else yet
+            if let Some(e) = Arc::get_mut(&mut entries[g0 + i]) {
+                e.title = title.clone();
+            }
             rows[i][4] = json!(title);
             if heads.get(k).is_some_and(|h| h.is_some()) {
                 t.map.insert(key, title);
@@ -287,7 +299,7 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
 /// a pack root's books, kept while the packs are unchanged: compact rows for the window, and the entries
 struct PackRoot {
     rows: Packed,
-    entries: Vec<Entry>,
+    entries: Vec<Arc<Entry>>,
     packs: Value,
     cats: Value,
     errors: Value,
@@ -363,14 +375,14 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>
     }
     // the entries are kept and the rows are not: made in a pass of their own they lie together in the memory,
     // not between the rows (where each would be left alone in the middle of freed memory)
-    let entries: Vec<Entry> = rows
+    let entries: Vec<Arc<Entry>> = rows
         .iter()
         .zip(&of)
         .map(|(row, b)| {
             let aliases: Vec<String> = b["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
             let s = |k: &str| b[k].as_str().unwrap_or("").to_string();
             let edition = b.get("edition").map(|e| e["first"].as_bool().unwrap_or(false));
-            Entry {
+            Arc::new(Entry {
                 path: row[0].as_str().unwrap_or("").to_string(),
                 title: row[1].as_str().unwrap_or("").to_string(),
                 aliases,
@@ -378,7 +390,7 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>
                 base: s("base"),
                 pack: b["pack"].as_u64().and_then(|n| cat["packs"][n as usize]["meta"]["id"].as_str()).unwrap_or("").to_string(),
                 edition,
-            }
+            })
         })
         .collect();
     let rows = Value::Array(rows);
@@ -387,7 +399,7 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>
     Ok((v, rows))
 }
 
-fn scan_packs(root: &str, paths: Vec<String>, exact: bool, entries: &mut Vec<Entry>) -> Result<Value> {
+fn scan_packs(root: &str, paths: Vec<String>, exact: bool, entries: &mut Vec<Arc<Entry>>) -> Result<Value> {
     let (pr, rows) = pack_root(root, &paths, exact)?;
     let g0 = entries.len();
     entries.extend(pr.entries.iter().cloned());
@@ -453,8 +465,8 @@ pub(crate) fn lib_links(data_dir: &Path, a: LinksArgs) -> Result<Untyped> {
 }
 
 /// The input of `lib_links` from a scan: the books numbered `gs`, each with the window's id of it.
-fn links_files(sc: &[Entry], gs: &[u64], ids: &[i64]) -> Vec<FileIn> {
-    let sel: Vec<(&Entry, i64)> = gs.iter().zip(ids).filter_map(|(g, id)| Some((sc.get(*g as usize)?, *id))).collect();
+fn links_files(sc: &[Arc<Entry>], gs: &[u64], ids: &[i64]) -> Vec<FileIn> {
+    let sel: Vec<(&Entry, i64)> = gs.iter().zip(ids).filter_map(|(g, id)| Some((&**sc.get(*g as usize)?, *id))).collect();
     // a book whose base the library's order names (okorder `base`) gets that book's id, when it is in the list
     let by_work: HashMap<&str, i64> = if sel.iter().any(|(e, _)| !e.base.is_empty()) { sel.iter().filter(|(e, _)| !e.work.is_empty()).map(|(e, id)| (e.work.as_str(), *id)).collect() } else { HashMap::new() };
     sel.iter()
@@ -572,6 +584,7 @@ mod tests {
                 Entry { path: format!("שורש/{last}.txt"), title: last.into(), aliases: vec!["שם ישן".into()], work: String::new(), base: String::new(), pack: String::new(), edition: None },
             ]
         };
+        let list = |last: &str| list(last).into_iter().map(Arc::new).collect::<Vec<_>>();
         let (a, b, c) = (keep(list("ב")), keep(list("ב")), keep(list("ג")));
         assert!(Arc::ptr_eq(&get(a).unwrap(), &get(b).unwrap()));
         assert!(!Arc::ptr_eq(&get(a).unwrap(), &get(c).unwrap()));
