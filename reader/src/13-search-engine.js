@@ -65,10 +65,11 @@ async function runCorpusSearch(how){
   if (!mine() || (fast && fast.gone)) return;
   SRCH.running = false; srProgress(null); srchGoIcon();
   if (fast && fast.error) return;
-  if (!fast) fresh();
-  const total = fast ? fast.total : 0;
-  SRCH.total = total; SRCH.max = !!fast && fast.read >= MAX;
-  const missed = fast ? fast.rest.length : list.length;
+  // the engine could not answer (a fault of its own, told in the console): that is said, never "nothing found"
+  if (!fast) { fresh(); drawSearchResults(); srStatNote('החיפוש נכשל. אפשר לנסות שוב'); return; }
+  const total = fast.total;
+  SRCH.total = total; SRCH.max = fast.read >= MAX;
+  const missed = fast.rest.length;
   const groups = srGroups();
   const ms = performance.now() - t0;
   SRCH.stat = `${total.toLocaleString()}${SRCH.max ? '+' : ''} תוצאות ב־${groups.reduce((a, g) => a + g.books.length, 0).toLocaleString()} חיבורים ב־${groups.length} מאגרים · ${ms < 950 ? Math.max(1, Math.round(ms)) + ' אלפיות שנייה' : (ms / 1000).toFixed(1) + ' שנ׳'}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && !SRCH.max ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
