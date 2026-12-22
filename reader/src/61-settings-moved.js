@@ -2,10 +2,10 @@
    כל ההגדרות של התוכנה נמצאות ב"הגדרות" (החלטה יסודית של בעל התוכנה).
    כפתור הגדרות במקום אחר בתוכנה רק פותח את המקום של אותה הגדרה כאן:
    - מאגרים (גלגל השיניים שבחלונית הספרייה)         → ספרייה ← מאגרים
-   - קישורים בין ספרים, קישורים ידניים (כלים)          → ספרייה ← קישורים בין ספרים
-   - מקומות הספרייה (כשהספרייה פתוחה)                 → ספרייה ← מקומות הספרייה
-   - הגדרות חיפוש הקבצים (גלגל השיניים שבחלונית)       → חיפוש בקבצים
-   - "בחירה גם לפי פסוק" של ספרי יסוד                   → ספרייה ← ספרי יסוד
+   - קישורים בין ספרים, קישורים ידניים (כלים)          → ספרייה ← קישורים
+   - מקומות הספרייה (כשהספרייה פתוחה)                 → ספרייה ← ספריות ותיקיות
+   - זיהוי טקסט בקבצים סרוקים                          → ספרייה ← קבצים סרוקים
+   - הלשוניות של ספרי יסוד                              → ספרייה ← ספרי יסוד
    - קיצורי המקלדת (המקש ?)                            → קיצורי מקשים
    ===================================================================== */
 
@@ -14,8 +14,11 @@ SET_REDRAW.add('parAlign'); SET_REDRAW.add('jaArabic');
 /** Shows a place in the settings: drawn again if it is the one shown now. */
 function setOpenAt(path){
   const p = Array.isArray(path) ? path : [path];
-  const same = document.body.classList.contains('set-open') && SETW.cur === p[0] && !SETW.q && SETW.path.join('/') === p.slice(1).join('/');
-  if (same) setRedraw(); else openSettings(p);
+  if (document.body.classList.contains('set-open') && !SETW.q) {
+    const at = setPlace(setSections(), p[0], p.slice(1));
+    if (at.sec.id === SETW.cur && (!at.part || at.part.id === SETW.sub[SETW.cur]) && at.path.join('/') === SETW.path.join('/')) { setRedraw(); return; }
+  }
+  openSettings(p);
 }
 
 /* ---------- the windows that held settings now open their place here ---------- */
@@ -276,99 +279,79 @@ async function fsetSave(redraw = true){
   FSET.st = await DESK.call('save_settings', { settings: FSET.st });
   if (redraw) setRedraw();
 }
-/** @returns {Reader.Section} */
-function filesSection(){
-  const need = () => { if (!FSET.st) { fsetLoad().then(() => { if (FSET.st && SETW.cur === 'files') setRedraw(); }); return true; } return false; };
+/** the groups of ספרייה ← קבצים סרוקים
+    @returns {Reader.Group[]} */
+function ocrGroups(){
+  const need = () => { if (!FSET.st) { fsetLoad().then(() => { if (FSET.st && SETW.cur === 'lib' && SETW.sub.lib === 'ocr') setRedraw(); }); return true; } return false; };
   const fs = () => FSET.st || {};
   const scanned = () => ((FSET.stats && FSET.stats.by_root) || []).filter(x => x.status === 'scanned').reduce((a, x) => a + x.n, 0);
   const eng = (k, t, d, opt = {}) => Object.assign(sw(`fs_${k}`, t, d), { get: () => !!fs()[k], set: v => { if (FSET.st) { FSET.st[k] = v; fsetSave(false); } } }, opt);
-  return { id: 'files', name: 'קבצים סרוקים', icon: 'folderSearch', groups: [
-    { name: 'זיהוי טקסט בקבצים סרוקים (OCR)', note: 'קובץ PDF סרוק (תמונה בלי טקסט) שבתיקיות הספרייה אפשר לקרוא אבל לא לחפש בו. זיהוי הטקסט נעשה ברכיב של Windows, לאט (כמה שניות לעמוד), ברקע. הטקסט שזוהה נכנס לחיפוש, וגם מוצג בכפתור "טקסט ה־OCR" של הספר. את התיקיות עצמן בוחרים במקומות הספרייה.', rows: [
-      eng('ocr', 'זיהוי טקסט בקבצים סרוקים', 'כבוי כברירת מחדל', { after: () => setRedraw() }),
+  return [
+    { name: 'זיהוי טקסט (OCR)', note: 'בקובץ PDF סרוק אי אפשר לחפש. הזיהוי קורא אותו ברקע (כמה שניות לעמוד), והטקסט נכנס לחיפוש.', rows: [
+      eng('ocr', 'זיהוי טקסט בקבצים סרוקים', '', { after: () => setRedraw(), kw: 'OCR סרוק' }),
       htm('מצב', '', () => {
         if (need()) return '<span class="setmuted">טוען…</span>';
         const o = FSET.ocr || {};
         return `<span class="setmuted">${o.engine ? (o.hebrew ? 'רכיב זיהוי הטקסט בעברית של Windows מותקן.' : 'צריך להוסיף ל־Windows את השפה עברית: הגדרות ← זמן ושפה ← שפה ← הוספת שפה ← עברית.') : 'זמין בגרסת Windows של התוכנה.'} ${scanned().toLocaleString()} קבצים סרוקים בתיקיות הספרייה.</span><div class="setmuted" id="ocrLine">${esc(ocrLine())}</div>`;
       }),
-      act('זיהוי טקסט בקבצים הסרוקים', 'ברקע; אפשר להמשיך לעבוד בינתיים', 'התחלה', () => {
+      act('התחלת הזיהוי', 'ברקע. אפשר להמשיך לעבוד בינתיים.', 'התחלה', () => {
         const o = FSET.ocr || {};
         if (!fs().ocr) { toast('יש להפעיל קודם את זיהוי הטקסט'); return; }
         if (!o.hebrew) { toast('רכיב זיהוי הטקסט בעברית אינו מותקן'); return; }
         ocrStart();
       }),
-      act('עצירה', 'הזיהוי נעצר אחרי העמוד שבעבודה', 'עצירה', () => ocrStop()),
+      act('עצירת הזיהוי', 'הזיהוי נעצר אחרי העמוד שבעבודה.', 'עצירה', () => ocrStop()),
     ] },
-  ] };
+  ];
 }
 
-/* ---------- the settings, with the places above ---------- */
+/* ---------- the parts of ספרייה that were once windows of their own ---------- */
 SET_MORE.push(secs => {
-  const lib = secs.find(s => s.id === 'lib');
-  if (lib) {
-    const books = lib.groups[0];
-    // מקומות הספרייה: the screen itself, inside the settings (on the first start it is the welcome screen)
-    const pi = books.rows.findIndex(r => r.t === 'מקומות הספרייה');
-    const places = page('places', 'מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם והתיקיות שלך', () => [
-      { name: '', rows: [{ kind: 'html', t: '', d: '', wideRow: true, html: () => '<div id="fxHost" class="fxhost"><span class="setmuted">טוען…</span></div>', wire: () => { fxSetup(); } }] },
-    ], { val: () => { const n = PACKS.list.length + FX.dirs.length; return n ? n + ' מקומות' : ''; }, kw: 'ספרייה הורדה חבילה תיקייה מפתח אוצריא' });
-    if (pi >= 0) books.rows[pi] = places; else books.rows.unshift(places);
-    // the base texts' page moves to the order of the library
-    const bi = books.rows.findIndex(r => r.kind === 'page' && r.id === 'base');
-    const base = bi >= 0 ? books.rows.splice(bi, 1)[0] : null;
-    // (the choice down to a verse is a button of its own in the panel itself, for each base text: the owner's wish)
-    const order = { name: 'סידור הספרייה', rows: [
-      page('cats', 'מאגרים', 'אילו מאגרים מוצגים, סדר המאגרים והקטגוריות שבתוכם, ומאגרים אישיים', () => [
-        { name: 'מאגרים מוצגים', note: 'מאגר כבוי לא מוצג ברשימת הספרייה ולא נכלל בחיפוש (וכך גם קטגוריה מוסתרת). מאגר אישי כבוי אפשר עדיין לסמן בחיפוש, ב״איפה לחפש״. אותה בחירה גם בכפתור המאגרים שבחלונית הספרייה.', rows: [
-          { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="ctxed lupools">${LIBPOOLS.list().map((p, i) => `<div class="ctxe ${p.on ? '' : 'off'}"><button class="setsw ${p.on ? 'on' : ''}" data-pool="${i}" role="switch" aria-checked="${p.on}" aria-label="הצגת ${esc(p.name)}"><i></i></button><span class="nm">${esc(p.name)}${p.personal ? ' <small>מאגר אישי</small>' : ''}</span></div>`).join('') || '<div class="setmuted">ממתין לספרייה</div>'}</div>`,
-            wire: box => { const ps = LIBPOOLS.list(); $$('[data-pool]', box).forEach(b => b.onclick = () => { const x = ps[+b.dataset.pool]; LIBPOOLS.set(x.id, !x.on); }); } },
-        ] },
-        { name: 'סדר והצגה', note: 'הסדר הרגיל הוא של הספרייה עצמה, והוא מתעדכן לבד כשהספרייה מתעדכנת. כאן משנים רק מה שרוצים אחרת: החץ שליד שם פותח את הקטגוריות שבתוכו. ספרים מהתיקיות שלך נכנסים לבד למאגר המתאים; שיוך של ספר או תיקייה למאגר אחר: בלחיצה ימנית עליהם ברשימת הספרייה. הקבצים במחשב לא זזים.', rows: [
-          { kind: 'html', t: '', d: '', wideRow: true, html: catEditorHtml, wire: catEditorWire },
-        ] },
-        { name: 'מאגרים אישיים', note: 'מאגר אישי אוסף ספרים וקטגוריות מכל המאגרים שברשותך, ומוצג כמאגר נפרד בראש רשימת הספרייה. הספרים נשארים גם במקומם הרגיל.', rows: [
-          ...(S.libSets || []).map(luSetPage),
-          act('מאגר אישי חדש', 'שם, ואחר כך בוחרים את הספרים והקטגוריות שבו', 'יצירה', () => luCreate(), { pri: true }),
-        ] },
-      ], { val: () => { if (!LIB.ready) return ''; const n = libKidsAll().length, h = (S.topSec.hide || []).length; return (n - Math.min(h, n)) + ' מתוך ' + n + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה אישי וירטואלי מוצגים סינון', reset: () => { S.topSec = { order: [], hide: [] }; S.libUser = { hide: [], order: {} }; S.libShow = { off: [] }; luCommit(false); window.dispatchEvent(new Event('libpools')); } }),
-      ...(base ? [base] : []),
-      page('links', 'קישורים בין ספרים', 'מפרשים, תרגומים ומהדורות: הקישורים של אוצריא, וקישורים שקבעתם בעצמכם', () => [
-        { name: 'הקישורים של אוצריא', note: 'הקישורים מחברים פירוש לשורה המדויקת שהוא מפרש, ומראים אילו ספרים מצטטים שורה ("מצוטט ב…"). בספרים של חבילות הספרים הם כבר מוכנים, ואין צורך לעשות דבר.', rows: [
-          htm('ספריית אוצריא שמותקנת במחשב', 'בוחרים את התיקייה links של אוצריא, או את התיקייה שמעליה, והתוכנה תמצא אותה בעצמה', () => {
-            const st = OTZ.stat;
-            return `<span class="setmuted">${st ? `${st.files.toLocaleString()} קבצים · ${st.links.toLocaleString()} קישורים · ${OTZ.pairs.length.toLocaleString()} זוגות ספרים` : 'לא נבחרה תיקייה'}</span>`;
-          }),
-          act('בחירת תיקיית הקישורים', '', 'בחירה', () => otzPick()),
-          ...(OTZ.stat ? [act('עדכון מהתיקייה', 'קריאה מחדש של הקישורים מהתיקייה שנבחרה', 'עדכון', () => otzRefresh())] : []),
-          Object.assign(sw('otzOff', 'השבתת הקישורים של אוצריא', 'הקישורים לא יוצגו ולא ישמשו לחיבור מפרשים'), { after: () => { otzApply(); } }),
-        ] },
-        { name: 'קישורים שקבעתם', rows: [
-          page('manual', 'קישורים ידניים', 'לקשר ספר לספר אחר, לבטל קישור, או לשנות את השם שמופיע בטור', () => [
-            { name: '', rows: [{ kind: 'html', t: '', d: '', wideRow: true, html: () => '<div id="lnkHost" class="sethost"></div>', wire: box => { if (LIB.ready) linksManager($('#lnkHost', box)); else $('#lnkHost', box).innerHTML = '<span class="setmuted">ממתין לספרייה</span>'; } }] },
-          ], { val: () => { const n = Object.keys(S.overrides || {}).length; return n ? n + ' קישורים' : ''; }, kw: 'קישור פירוש תרגום נוסח טור' }),
-        ] },
-      ], { kw: 'אוצריא קישורים השבתה תיקייה links' }),
-    ] };
-    lib.groups.splice(1, 0, order);
-    // the search in the books: its results' look (the button above the results changes the same setting)
-    const idx = lib.groups.find(g => g.name === 'אינדקס החיפוש');
-    if (idx) { idx.name = 'חיפוש בספרים'; idx.rows.unshift(Object.assign(sw('kwic', 'התוצאות בשורות (קונקורדנציה)', 'כל תוצאה בשורה אחת, המילה באמצע. אפשר להחליף גם בכפתור שמעל התוצאות'), { after: () => { try { drawSearchResults(); } catch(e) {} } })); }
-    const ai = secs.indexOf(lib);
-    secs.splice(ai + 1, 0, filesSection());
+  const lib = secs.find(s => s.id === 'lib'); if (!lib) return;
+  const part = id => lib.subs.find(p => p.id === id);
+  // ספריות ותיקיות: the places screen itself (on the first start it is the welcome screen)
+  setAt(secs, 'lib/places').push({ kind: 'html', t: '', d: '', wideRow: true, kw: 'מקומות הספרייה ספרייה הורדה חבילה תיקייה אוצריא קובץ ספרייה', html: () => '<div id="fxHost" class="fxhost"><span class="setmuted">טוען…</span></div>', wire: () => { fxSetup(); } });
+  // מאגרים: which are shown, their order (the user's exceptions over the library's own), and the user's own
+  const cats = part('cats');
+  if (cats) {
+    cats.kw = 'מאגר קטגוריה סדר הסתרה אישי וירטואלי מוצגים סינון';
+    cats.reset = () => { S.topSec = { order: [], hide: [] }; S.libUser = { hide: [], order: {} }; S.libShow = { off: [] }; luCommit(false); window.dispatchEvent(new Event('libpools')); };
+    cats.groups.push(
+      { name: 'מאגרים מוצגים', note: 'מאגר כבוי לא מוצג בספרייה ולא נכלל בחיפוש.', rows: [
+        { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="ctxed lupools">${LIBPOOLS.list().map((p, i) => `<div class="ctxe ${p.on ? '' : 'off'}"><button class="setsw ${p.on ? 'on' : ''}" data-pool="${i}" role="switch" aria-checked="${p.on}" aria-label="הצגת ${esc(p.name)}"><i></i></button><span class="nm">${esc(p.name)}${p.personal ? ' <small>מאגר אישי</small>' : ''}</span></div>`).join('') || '<div class="setmuted">ממתין לספרייה</div>'}</div>`,
+          wire: box => { const ps = LIBPOOLS.list(); $$('[data-pool]', box).forEach(b => b.onclick = () => { const x = ps[+b.dataset.pool]; LIBPOOLS.set(x.id, !x.on); }); } },
+      ] },
+      { name: 'סדר והצגה', note: 'כאן משנים רק את מה שרוצים אחרת מהסדר של הספרייה. שיוך ספר למאגר אחר: בלחיצה ימנית עליו ברשימת הספרייה.', rows: [
+        { kind: 'html', t: '', d: '', wideRow: true, html: catEditorHtml, wire: catEditorWire },
+      ] },
+      { name: 'מאגרים אישיים', note: 'אוסף של ספרים וקטגוריות מכל המאגרים, שמוצג כמאגר נפרד. הספרים נשארים גם במקומם.', rows: [
+        ...(S.libSets || []).map(luSetPage),
+        act('מאגר אישי חדש', 'נותנים לו שם, ואחר כך בוחרים את הספרים והקטגוריות שבו.', 'יצירה', () => luCreate(), { pri: true }),
+      ] },
+    );
   }
-  // the parallel view of a source and its translation (its row of buttons changes the same settings)
-  const read = secs.find(s => s.id === 'text');
-  if (read) read.groups.push({ name: 'מקור ותרגום', rows: [
-    Object.assign(sw('parAlign', 'יישור פסקה מול פסקה', 'בתצוגה המקבילה של מקור ותרגום'), { on: () => S.parAlign !== false, get: () => S.parAlign !== false }),
-    sw('jaArabic', 'ערבית־יהודית באותיות ערביות', 'בתצוגה המקבילה, ובכל מקום שמוצג בו טקסט בערבית־יהודית'),
-  ] });
-});
-
-/* ---------- the first section: the program's own settings, its backups, help and About (the owner's order) ---------- */
-SET_MORE.push(secs => {
-  const take = id => { const i = secs.findIndex(s => s.id === id); return i >= 0 ? secs.splice(i, 1)[0].groups : []; };
-  const app = take('app'), bk = take('backup'), about = take('about');
-  const card = about.filter(g => !g.name), upd = about.filter(g => g.name === 'עדכוני התוכנה'), help = about.filter(g => g.name && g.name !== 'עדכוני התוכנה');
-  secs.unshift({ id: 'sys', name: 'הגדרות מערכת', icon: 'settings', groups: [...card, ...app, ...upd, ...bk, ...help] });   // About first, at the top of the page
+  // קישורים: Otzaria's line links, and the user's own
+  const links = part('links');
+  if (links) {
+    links.kw = 'אוצריא קישורים השבתה תיקייה links מפרשים תרגומים מהדורות';
+    links.groups.push(
+      { name: 'הקישורים של אוצריא', note: 'מחברים כל פירוש לשורה שהוא מפרש. בספריות להורדה הם כבר מוכנים, ואין צורך לעשות דבר.', rows: [
+        htm('תיקיית הקישורים', 'לספריית אוצריא שמותקנת במחשב: בוחרים את התיקייה links שלה, או את התיקייה שמעליה.', () => {
+          const st = OTZ.stat;
+          return `<span class="setmuted">${st ? `${st.links.toLocaleString()} קישורים · ${OTZ.pairs.length.toLocaleString()} זוגות ספרים` : 'לא נבחרה'}</span> <button class="setbtn" data-otzpick>בחירה</button>${st ? ' <button class="setbtn" data-otzref title="קריאה מחדש של הקישורים מהתיקייה">עדכון</button>' : ''}`;
+        }, box => { $('[data-otzpick]', box).onclick = () => otzPick(); const r = $('[data-otzref]', box); if (r) r.onclick = () => otzRefresh(); }),
+        Object.assign(sw('otzOff', 'השבתת הקישורים של אוצריא', 'הקישורים לא יוצגו, ולא ישמשו לחיבור מפרשים לספריהם.'), { after: () => { otzApply(); } }),
+      ] },
+      { name: 'קישורים שקבעתם', rows: [
+        page('manual', 'קישורים ידניים', 'לקשר ספר לספר אחר, לבטל קישור, או לשנות את השם שמופיע בטור.', () => [
+          { name: '', rows: [{ kind: 'html', t: '', d: '', wideRow: true, html: () => '<div id="lnkHost" class="sethost"></div>', wire: box => { if (LIB.ready) linksManager($('#lnkHost', box)); else $('#lnkHost', box).innerHTML = '<span class="setmuted">ממתין לספרייה</span>'; } }] },
+        ], { val: () => { const n = Object.keys(S.overrides || {}).length; return n ? n + ' קישורים' : ''; }, kw: 'קישור פירוש תרגום נוסח טור' }),
+      ] },
+    );
+  }
+  const ocr = part('ocr'); if (ocr) { ocr.kw = 'OCR זיהוי טקסט סרוק'; ocr.groups.push(...ocrGroups()); }
+  // the search in the books: its results' look (the button above the results changes the same setting)
+  setAt(secs, 'search/res').push(Object.assign(sw('kwic', 'תוצאות בשורות (קונקורדנציה)', 'כל תוצאה בשורה אחת, והמילה באמצע. אפשר להחליף גם בכפתור שמעל התוצאות.'), { after: () => { try { drawSearchResults(); } catch(e) {} } }));
 });
 
 /* ---------- מקומות הספרייה inside the settings ---------- */
@@ -403,8 +386,6 @@ button.luexp:hover{background:var(--hover,rgba(0,0,0,.06));color:var(--ink)}
 /* מקומות הספרייה inside the settings: no card around the screen's own cards, and its labels like the settings' group names */
 .setcard:has(#fxHost){background:none;border:0;overflow:visible}
 .setrow.wide:has(#fxHost){padding:0}
-#fxHost #welcome.lb .lblabel{font-size:14px;font-weight:600;color:var(--ink);margin:22px 4px 8px}
-#fxHost #welcome.lb .lblabel:first-child{margin-top:4px}
 #fxHost #welcome.lb .lbtile{height:auto;min-height:72px;flex-direction:row;justify-content:flex-start;gap:14px;padding:14px 18px;text-align:start}
 #fxHost #welcome.lb .lbtile span{align-items:flex-start}
 #fxHost #welcome.lb .lbtile .ic{flex:none;box-sizing:border-box;width:40px;height:40px;padding:9px;border-radius:9px;background:var(--box);border:1px solid var(--line)}

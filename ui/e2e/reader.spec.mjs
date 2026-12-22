@@ -360,12 +360,13 @@ test('the settings: they slide over the page, a side bar of sections, switches t
   await page.locator('#tbSet').click();
   await expect(page.locator('body')).toHaveClass(/set-open/);
   await expect(page.locator('#okSet .setwin')).toBeVisible();
-  await expect(page.locator('#okSet .setbody h2')).toHaveText('הגדרות מערכת');
-  // a theme is chosen with one click (the program's own look: in הגדרות מערכת, the first section)
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('כללי');
+  // a theme is chosen with one click (the program's own look: in כללי, the first category)
   await page.locator('#okSet [data-theme="slate"]').click();
   expect(await page.evaluate(() => document.body.classList.contains('theme-slate'))).toBe(true);
   // a switch saves at once
   await page.locator('#okSet .setnav button[data-sec="text"]').click();
+  await page.locator('#okSet .settabs [role=tab]', { hasText: 'ניקוד ופיסוק' }).click();
   const before = await page.evaluate(() => S.nikud);
   await page.locator('#okSet .setsw[aria-label="ניקוד"]').click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ohalei-kedem')).nikud)).toBe(!before);
@@ -455,6 +456,7 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   expect(await page.evaluate(() => [S.fs, getComputedStyle(document.documentElement).getPropertyValue('--fs')])).toEqual([30, '30px']);
   await row.locator('input[type=range]').fill('22');
   // text with teamim has its own font (Tanakh Eshkolot), which can be changed or turned off
+  await page.locator('#okSet .settabs [role=tab]', { hasText: 'ניקוד ופיסוק' }).click();
   const tf = page.locator('#okSet select[data-font="tfont"]');
   await expect(tf).toBeVisible();
   const mark = await page.evaluate(() => { const d = document.createElement('div'); d.className = 'base'; d.innerHTML = render('בְּרֵאשִׁ֖ית בָּרָ֣א <b>אֱלֹהִ֑ים</b> ואמר'); document.body.appendChild(d); const r = [d.querySelectorAll('.tm').length, getComputedStyle(d.querySelector('.tm')).fontFamily]; d.remove(); return r; });
@@ -464,11 +466,11 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tfont'))).toMatch(/^"Tanakh Eshkolot Bold"/);
   await tf.selectOption('');
   // the switch and the font are one row, inside the row of the teamim (a sub-setting)
-  await expect(page.locator('#okSet .setgrp[data-g="teamim"] .setsub .setsw[aria-label="גופן מיוחד לטקסט עם טעמים"]')).toBeVisible();
-  await page.locator('#okSet .setsw[aria-label="גופן מיוחד לטקסט עם טעמים"]').click();
+  await expect(page.locator('#okSet .setgrp[data-g="teamim"] .setsub .setsw[aria-label="גופן נפרד לטקסט עם טעמים"]')).toBeVisible();
+  await page.locator('#okSet .setsw[aria-label="גופן נפרד לטקסט עם טעמים"]').click();
   await expect(tf).toBeDisabled();
   expect(await page.evaluate(() => document.body.classList.contains('tmfont'))).toBe(false);
-  await page.locator('#okSet .setsw[aria-label="גופן מיוחד לטקסט עם טעמים"]').click();
+  await page.locator('#okSet .setsw[aria-label="גופן נפרד לטקסט עם טעמים"]').click();
   await expect(tf).toBeEnabled();
   // with the teamim hidden, their font folds away; the arrow folds and opens it by hand too
   await page.locator('#okSet .setsw[aria-label="טעמי המקרא"]').click();
@@ -725,10 +727,10 @@ test('the inbox folder: a new book put in it joins the library by itself (the en
 test('the guide opens from the settings, with every chapter and every picture', async ({ page }) => {
   await openLibrary(page, [lib.lib]);
   await page.locator('#tbSet').click();
-  await page.locator('#okSet .setnav button[data-sec="sys"]').click();
+  await page.locator('#okSet .setnav button[data-sec="help"]').click();
   // the guide is offered once
   await expect(page.locator('#okSet').getByText('מדריך לתוכנה', { exact: true })).toHaveCount(1);
-  await page.locator('#okSet .setrow', { hasText: 'מדריך לתוכנה' }).getByRole('button').click();
+  await page.locator('#okSet .setrow', { hasText: 'מדריך לתוכנה' }).locator('.setbtn').click();
   await expect(page.locator('.guide h1')).toContainText('מדריך לתוכנת');
   const toc = await page.locator('.guide .gtoc a').count();
   expect(toc).toBeGreaterThan(10);
@@ -779,17 +781,17 @@ test('the guided tour: offered once when the library opens, the short tour of a 
   await expect(page.locator('#tourCard')).toHaveCount(0);
   // the settings: start it again, turn the short ones off, offer them all again
   await page.locator('#tbSet').click();
-  await page.locator('#okSet .setnav button[data-sec="sys"]').click();
-  await page.locator('#okSet .setrow', { hasText: 'סיור בתוכנה' }).getByRole('button').click();
+  await page.locator('#okSet .setnav button[data-sec="help"]').click();
+  await page.locator('#okSet .setrow', { hasText: 'סיור בתוכנה' }).locator('.setbtn').click();
   await expect(page.locator('body')).not.toHaveClass(/set-open/);
   await expect(page.locator('#tourCard h3')).toContainText('ברוכים הבאים');
   await page.locator('#tourCard .tourx').click();
   await expect(page.locator('#tourCard')).toHaveCount(0);
   await page.locator('#tbSet').click();
-  await page.locator('#okSet .setnav button[data-sec="sys"]').click();
+  await page.locator('#okSet .setnav button[data-sec="help"]').click();
   await page.locator('#okSet .setrow', { hasText: 'סיורים קצרים' }).locator('.setsw').click();
   expect(await page.evaluate(() => S.tourHints)).toBe(false);
-  await page.locator('#okSet .setrow', { hasText: 'הצגת הסיורים מחדש' }).getByRole('button').click();
+  await page.locator('#okSet .setrow', { hasText: 'הצגת הסיורים מחדש' }).locator('.setbtn').click();
   expect(await page.evaluate(() => JSON.stringify(S.tourSeen))).toBe('{}');
 });
 

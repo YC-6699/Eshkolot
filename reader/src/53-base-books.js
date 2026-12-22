@@ -276,15 +276,16 @@ function baseFind(){
 
 /* ---------- the settings: which base texts, and in what order ---------- */
 SET_MORE.push(secs => {
-  const lib = secs.find(s => s.id === 'lib');
-  if (lib) lib.groups[0].rows.push(page('base', 'ספרי יסוד', 'הלשוניות שבחלונית "ספרי יסוד": הסדר שלהן, ואילו מוצגות', () => [{ name: '', rows: [
-    htm('הלשוניות שבחלונית "ספרי יסוד"', 'הסדר שלהן, ואילו מוצגות', () => `<div class="baseord">${baseList().map(([c, n], i) => `<div class="borow"><button class="setsw ${S.baseHide.includes(c) ? '' : 'on'}" data-bh="${c}" role="switch" aria-checked="${!S.baseHide.includes(c)}"><i></i></button><span>${n}</span><button class="bomv" data-bu="${i}" title="למעלה" ${i ? '' : 'disabled'}>${ICON('chev', 'up')}</button><button class="bomv" data-bd="${i}" title="למטה" ${i < BASE_ALL.length - 1 ? '' : 'disabled'}>${ICON('chev')}</button></div>`).join('')}</div>`,
+  const part = secs.find(s => s.id === 'lib')?.subs.find(p => p.id === 'base');
+  if (!part) return;
+  part.reset = () => { S.baseOrder = BASE_ALL.map(x => x[0]); S.baseHide = []; };
+  setAt(secs, 'lib/base/הלשוניות של חלונית "ספרי יסוד"').push(
+    Object.assign(htm('', '', () => `<div class="baseord">${baseList().map(([c, n], i) => `<div class="borow"><button class="setsw ${S.baseHide.includes(c) ? '' : 'on'}" data-bh="${c}" role="switch" aria-checked="${!S.baseHide.includes(c)}"><i></i></button><span>${n}</span><button class="bomv" data-bu="${i}" title="למעלה" ${i ? '' : 'disabled'}>${ICON('chev', 'up')}</button><button class="bomv" data-bd="${i}" title="למטה" ${i < BASE_ALL.length - 1 ? '' : 'disabled'}>${ICON('chev')}</button></div>`).join('')}</div>`,
       box => {
         const redraw = () => setRedraw();
         $$('[data-bh]', box).forEach(x => x.onclick = () => { const c = x.dataset.bh; S.baseHide = S.baseHide.includes(c) ? S.baseHide.filter(y => y !== c) : S.baseHide.concat([c]); save(); redraw(); });
         const mv = (i, d) => { const o = baseList().map(x => x[0]); const j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; S.baseOrder = o; save(); redraw(); };
         $$('[data-bu]', box).forEach(x => x.onclick = () => mv(+x.dataset.bu, -1));
         $$('[data-bd]', box).forEach(x => x.onclick = () => mv(+x.dataset.bd, 1));
-      }),
-  ] }], { val: () => baseList().filter(([c]) => !S.baseHide.includes(c)).length + ' מתוך ' + BASE_ALL.length + ' מוצגות', reset: () => { S.baseOrder = BASE_ALL.map(x => x[0]); S.baseHide = []; } }));
+      }), { wideRow: true, kw: 'ספרי יסוד לשוניות סדר הצגה' }));
 });

@@ -43,6 +43,7 @@ const fill = {
   APP: app,
   DESIGN_CSS: read('design.css'),
   FRAME_CSS: read('frame.css'),
+  SETTINGS_CSS: read('settings.css'),
 };
 let html = read('shell.html');
 for (const [k, v] of Object.entries(fill)) {

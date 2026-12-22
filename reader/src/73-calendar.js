@@ -485,7 +485,7 @@ function calSettings(){
     { name: 'שורת המשימות', rows: [
       cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); לחיצה פותחת את לוח השנה', { get: () => calSet().tray !== false, after: () => { calAfter(); setRedraw(); } }),
       ...(calSet().tray !== false ? [
-        cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון, ומעבר בעכבר מראה את התאריך המלא, החג ופרשת השבוע. טקסט: שתי שורות ליד השעון – היום בשבוע עם החג או הפרשה, והתאריך המלא', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
+        cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון. טקסט: שתי שורות ליד השעון, עם החג או הפרשה.', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
         ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
           cv('seg', 'trayPos', 'צד הטקסט', 'בצד של השעון הטקסט עומד לידו, ובצד השני בפינת המסך. רק במקום פנוי: אם אין מקום בצד שנבחר הוא עובר לצד השני', { opts: [['left', 'שמאל'], ['right', 'ימין']], get: () => calTrayPos() }),
         ] : []),

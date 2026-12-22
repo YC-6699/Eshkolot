@@ -296,11 +296,10 @@ function advHelpHtml(): string {
 }
 
 SET_MORE.push(secs => {
-  const lib = secs.find(s => s.id === 'lib'); if (!lib) return;
-  const g = lib.groups.find(x => x.name === 'חיפוש בספרים'); if (!g) return;
-  g.rows.push(
-    sw('srchAdvPre', 'חיפוש מתקדם: מילה חדשה עם אותיות שימוש', 'מילה שנוספת ברשימה או בטבלה של החלון המתקדם מתחילה עם האפשרות הזאת'),
-    sw('srchAdvSuf', 'חיפוש מתקדם: מילה חדשה עם סיומות', ''),
-    sw('srchAdvPlene', 'חיפוש מתקדם: מילה חדשה בכתיב מלא וחסר', ''),
+  // a word added in the advanced window begins with what is on here
+  setAt(secs, 'search/adv/מילה חדשה מתחילה עם').push(
+    Object.assign(sw('srchAdvPre', 'אותיות שימוש', 'וכתב, שכתב, לכתוב…'), { kw: 'חיפוש מתקדם מילה חדשה' }),
+    Object.assign(sw('srchAdvSuf', 'סיומות', 'כתבו, כתבתי, כתבנו…'), { kw: 'חיפוש מתקדם מילה חדשה' }),
+    Object.assign(sw('srchAdvPlene', 'כתיב מלא וחסר', 'דוד = דויד'), { kw: 'חיפוש מתקדם מילה חדשה' }),
   );
 });
