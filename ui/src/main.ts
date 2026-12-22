@@ -44,7 +44,7 @@ const S = {
   types: new Set<string>(),
   roots: new Set<string>(),
   seq: 0,
-  ocr: { running: false, stop: false, file: '', n: 0, total: 0, page: '' },
+  ocr: { running: false, stop: false, file: '', n: 0, total: 0, page: '', note: '' },
   hasWord: false,
   wasRunning: false,
 };
@@ -335,12 +335,14 @@ async function drawSettings(body: HTMLElement) {
 // ---------------------------------------------------------------- OCR (optional, Windows only)
 // started from the reader's settings (הגדרות ← חיפוש בקבצים)
 window.__okRunOcr = () => { if (!S.ocr.running) runOcr(); };
-window.__okOcrState = () => ({ running: S.ocr.running, n: S.ocr.n, total: S.ocr.total, file: S.ocr.file, page: S.ocr.page });
+window.__okOcrState = () => ({ running: S.ocr.running, n: S.ocr.n, total: S.ocr.total, file: S.ocr.file, page: S.ocr.page, note: S.ocr.note });
 window.__okOcrStop = () => { S.ocr.stop = true; };
 async function runOcr() {
   const files = (await safe(call('scanned', {}))) || [];
-  if (!files.length) return toast('אין קבצים סרוקים');
-  S.ocr = { running: true, stop: false, file: '', n: 0, total: files.length, page: '' };
+  // (`note` is the run's last word: the reader tells it, as this page is not seen there, 61-files-ocr.ts)
+  if (!files.length) { S.ocr.note = 'אין קבצים סרוקים לזיהוי'; return toast(S.ocr.note); }
+  S.ocr = { running: true, stop: false, file: '', n: 0, total: files.length, page: '', note: '' };
+  let failed = 0;
   for (const path of files) {
     if (S.ocr.stop) break;
     S.ocr.file = baseName(path);
@@ -354,11 +356,13 @@ async function runOcr() {
       }, () => S.ocr.stop);
       if (!S.ocr.stop) await call('set_text', { path, text: pages.join('\n'), status: 'ocr' });
     } catch (e) {
+      failed++;
       toast('זיהוי טקסט נכשל ב-' + baseName(path) + ': ' + errText(e), 6000);
     }
   }
+  S.ocr.note = (S.ocr.stop ? 'זיהוי הטקסט נעצר' : 'זיהוי הטקסט הסתיים') + (failed ? ` (${failed.toLocaleString()} קבצים לא זוהו)` : '');
   S.ocr.running = false;
-  toast(S.ocr.stop ? 'זיהוי הטקסט נעצר' : 'זיהוי הטקסט הסתיים');
+  toast(S.ocr.note);
 }
 
 // ---------------------------------------------------------------- status bar

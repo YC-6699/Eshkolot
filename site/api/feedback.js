@@ -55,30 +55,40 @@ const okAt = (at) => Number.isSafeInteger(at) && at > 1.6e12 && at < Date.now() 
 const okN = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
 const okExt = (e) => e === 'png' || e === 'jpg';
 const shotName = (at, n, ext) => `shots/${at}-${n}.${ext}`;
+// the last answer of the check (GET), and the key it was asked with
+const CHECK_KEEP = 60000;
+let checked = { key: '', at: 0, ans: null };
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const out = (st, o) => { res.status(st).json(o); };
   const ready = !!process.env.FEEDBACK_TOKEN;
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'none';
+  const hour = Math.floor(Date.now() / 36e5);
+  const who = createHash('sha256').update(`${ip}|${hour}`).digest('hex').slice(0, 16);
   if (req.method === 'GET') {
     // the key may be set and yet refused (revoked, expired, its repository no longer in it):
     // ask GitHub for the repository itself, which the key can read
     if (!ready) return out(200, { ok: true, ready, works: false });
+    // GitHub gives a key a number of requests an hour, and this address is open to everyone: the answer is kept
+    // for a minute and an address may ask a few times an hour, so checks in a loop never use up what the reports need
+    const key = process.env.FEEDBACK_TOKEN;
+    if (checked.key === key && Date.now() - checked.at < CHECK_KEEP) return out(200, checked.ans);
+    if (await count(`fb:g:${who}`, 3600) > IP_HOUR) return out(429, { error: 'too many' });
+    let ans;
     try {
       const r = await gh('GET', '');
-      return out(200, { ok: true, ready, works: r.ok, ...(r.ok ? {} : { github: r.status }) });
+      ans = { ok: true, ready, works: r.ok, ...(r.ok ? {} : { github: r.status }) };
     } catch {
-      return out(200, { ok: true, ready, works: false, github: 'unreachable' });
+      ans = { ok: true, ready, works: false, github: 'unreachable' };
     }
+    checked = { key, at: Date.now(), ans };
+    return out(200, ans);
   }
   if (req.method !== 'POST') return out(405, { error: 'method' });
   if (!ready) return out(503, { error: 'not ready' });
   const b = req.body;
   if (!b || typeof b !== 'object' || Array.isArray(b)) return out(400, { error: 'body' });
-
-  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'none';
-  const hour = Math.floor(Date.now() / 36e5);
-  const who = createHash('sha256').update(`${ip}|${hour}`).digest('hex').slice(0, 16);
 
   try {
     if (b.op === 'shot') {

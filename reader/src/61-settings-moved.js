@@ -74,7 +74,7 @@ function libUserOrder(parentKey, items){
 const luFileByPath = p => { if (LU.byPathOf !== LIB.files) { LU.byPath = new Map(LIB.files.map(f => [f.path, f])); LU.byPathOf = LIB.files; } return LU.byPath.get(p); };
 // the books under one item of a מאגר: a category of the list ('cat:…', a pack's or a folder's path) or one book
 function luItemFiles(item){
-  if (item.startsWith('cat:')) { const [c, sb] = item.slice(4).split('/'); return LIB.files.filter(f => f.supported && !f.pack && categoryOf(f) === c && (sb === undefined || catSubOf(f, c) === sb)); }
+  if (item.startsWith('cat:')) { const [c, sb] = item.slice(4).split('/'); return ownBooks().filter(f => f.supported && categoryOf(f) === c && (sb === undefined || catSubOf(f, c) === sb)); }
   const f = luFileByPath(item); if (f) return f.supported ? [f] : [];
   const pre = item + '/'; return LIB.files.filter(f => f.supported && f.path.startsWith(pre));
 }
@@ -105,7 +105,7 @@ const LIBPOOLS = {
     const out = [], off = new Set((S.libShow && S.libShow.off) || []);
     const ps = [...poolOfPack().values()];
     for (const i of packOrder(ps, p => p.id.slice(5))) { const p = ps[i]; if (!out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, on: !off.has(p.id) }); }
-    if (LIB.files.some(f => f.supported && !f.pack)) out.push({ id: 'own', name: 'הספרים שבמחשב שלך', on: !off.has('own') });
+    if (ownBooks().some(f => f.supported)) out.push({ id: 'own', name: 'הספרים שבמחשב שלך', on: !off.has('own') });
     for (const x of S.libSets || []) out.push({ id: 'set:' + x.id, name: x.name, on: !off.has('set:' + x.id), personal: true });
     return out;
   },
@@ -167,17 +167,23 @@ function catTreeTopOrder(){
   const sorted = topSecSort(named);
   tree.replaceChildren(...lead.flatMap(g => g.els), ...sorted.flatMap(g => g.els));
 }
-// the count of books under a step, hidden categories too
-const luCount = key => { const k = libKidsU(key); return k.files.length + k.dirs.reduce((a, d) => a + luCount(d.key), 0); };
+// the count of books under a step, hidden categories too. `seen` keeps the counts of one draw: an open section's
+// rows are inside its own count, and without it every open level walked its part of the tree again
+const luCount = (key, seen) => {
+  let n = seen.get(key); if (n !== undefined) return n;
+  const k = libKidsU(key); n = k.files.length + k.dirs.reduce((a, d) => a + luCount(d.key, seen), 0);
+  seen.set(key, n); return n;
+};
 /* the editor: the whole tree of categories, each level in its order, with a switch and arrows on every row */
 function catEditorHtml(){
   if (!LIB.ready) return '<span class="setmuted">ממתין לספרייה</span>';
   const all = libKidsAll(), ord = S.topSec.order || [], hide = new Set(S.topSec.hide || []);
   const pos = l => { const i = ord.indexOf(l); return i < 0 ? ord.length + 1 : i; };
   const top = all.map((x, i) => ({ x, i })).sort((a, b) => pos(a.x.label) - pos(b.x.label) || a.i - b.i).map(({ x }) => x);
+  const seen = new Map();
   const row = (d, i, n, par, lvl, off) => {
     const kids = d.set ? [] : libKidsU(d.key).dirs, open = kids.length && LU.open.has(d.key);
-    let cnt = 0; try { cnt = luCount(d.key); } catch(e) {}
+    let cnt = 0; try { cnt = luCount(d.key, seen); } catch(e) {}
     const exp = kids.length ? `<button class="luexp ${open ? 'open' : ''}" data-lx="${esc(d.key)}" aria-expanded="${!!open}" title="${open ? 'סגירה' : 'הקטגוריות שבתוכו'}">${ICON('chev')}</button>` : '<span class="luexp"></span>';
     return `<div class="ctxe lurow ${off ? 'off' : ''}" style="--lvl:${lvl}" data-k="${esc(d.key)}" data-par="${esc(par)}" data-ix="${i}" data-lab="${esc(d.label)}">${exp}`
       + `<button class="setsw ${off ? '' : 'on'}" data-cv role="switch" aria-checked="${!off}" aria-label="הצגת ${esc(d.label)}"><i></i></button>`
