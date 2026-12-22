@@ -37,7 +37,7 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
 /// Commands whose answer is bytes, not JSON (the window gets them as they are): `contract::BIN`.
 pub fn call_bin(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Vec<u8>> {
     match crate::contract::find_bin(cmd) {
-        Some(c) => (c.run)(e, a),
+        Some(c) => no_panic(cmd, || (c.run)(e, a)),
         None => Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     }
 }
@@ -45,8 +45,21 @@ pub fn call_bin(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Vec<u8>> {
 /// Every command is a line of `contract::TABLE`, with a function of its own types.
 fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     match crate::contract::find(cmd) {
-        Some(c) => (c.run)(e, a),
+        Some(c) => no_panic(cmd, || (c.run)(e, a)),
         None => Err(anyhow!("פקודה לא מוכרת: {cmd}")),
+    }
+}
+
+/// A fault inside a command (a panic) is that command's error: the window hears of it and goes on. Left to
+/// itself it ends the thread that served the request, and the window waits for an answer that never comes — a
+/// search that stays "running", a place in the queue of background requests never given back.
+fn no_panic<T>(cmd: &str, run: impl FnOnce() -> Result<T>) -> Result<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
+        Ok(r) => r,
+        Err(p) => {
+            let why = p.downcast_ref::<String>().map(String::as_str).or_else(|| p.downcast_ref::<&str>().copied()).unwrap_or("");
+            Err(anyhow!("תקלה פנימית בפקודה {cmd}: {why}"))
+        }
     }
 }
 
@@ -783,4 +796,20 @@ pub(crate) fn clip_read(_: &Arc<Engine>, _: Nothing) -> Result<ClipText> {
 pub(crate) fn dictate(_: &Arc<Engine>, _: Nothing) -> Result<Done> {
     crate::feedback::dictate()?;
     Ok(Done { ok: true })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fault_inside_a_command_is_its_error() {
+        assert_eq!(no_panic("x", || Ok(7)).unwrap(), 7);
+        assert_eq!(no_panic("x", || -> Result<i32> { Err(anyhow!("לא")) }).unwrap_err().to_string(), "לא");
+        let line = "א\u{a0}ב";
+        // (a slice inside a character, as a snippet once began: the message names the command and the fault)
+        let at = line.find('\u{a0}').map(|p| p + 1).unwrap_or(0);
+        let e = no_panic("corpus_rows", || Ok(line[at..].len())).unwrap_err().to_string();
+        assert!(e.contains("corpus_rows") && e.contains("char boundary"), "{e}");
+    }
 }

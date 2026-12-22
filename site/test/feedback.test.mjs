@@ -66,6 +66,25 @@ else {
     seen.length = 0;
   });
 
+  test('the check is open to everyone, so it never asks GitHub in a loop', async () => {
+    // the same key within a minute: the kept answer, whoever asks
+    let r = await call(null, '2.2.2.2', 'GET');
+    assert.deepEqual(r.j, { ok: true, ready: true, works: true });
+    const asked = seen.length;
+    for (let i = 0; i < 5; i++) { r = await call(null, `2.2.2.${i}`, 'GET'); assert.deepEqual(r.j, { ok: true, ready: true, works: true }); }
+    assert.equal(seen.length, asked);
+    // and one address is answered by GitHub only a few times an hour (the key changes here, so nothing kept answers)
+    let last = 200;
+    for (let i = 0; i < 14 && last === 200; i++) {
+      process.env.FEEDBACK_TOKEN = i % 2 ? 'secret-key' : 'revoked-key';
+      last = (await call(null, '3.3.3.3', 'GET')).st;
+    }
+    process.env.FEEDBACK_TOKEN = 'secret-key';
+    assert.equal(last, 429);
+    assert.ok(seen.length - asked <= 12);
+    seen.length = 0;
+  });
+
   test('a picture, then the report: one issue with the picture in it, made with the server\'s key', async () => {
     let r = await call({ op: 'shot', at, n: 1, ext: 'png', data: PNG });
     assert.equal(r.st, 200); assert.equal(r.j.name, `shots/${at}-1.png`);

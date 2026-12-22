@@ -821,7 +821,8 @@ impl Search {
         // the words around as they are written, with what stands between them (punctuation, brackets)
         let at = |k: usize| words[k].as_ptr() as usize - plain.as_ptr() as usize;
         let space = |c: char| c.is_whitespace();
-        let start = if lo == 0 { 0 } else { plain[..at(lo)].rfind(space).map(|p| p + 1).unwrap_or(0) };
+        // (the space before may be wider than a byte: a non-breaking space, a thin one)
+        let start = if lo == 0 { 0 } else { plain[..at(lo)].char_indices().rev().find(|&(_, c)| space(c)).map(|(p, c)| p + c.len_utf8()).unwrap_or(0) };
         let last = at(hi - 1) + words[hi - 1].len();
         let end = if hi == words.len() { plain.len() } else { plain[last..].find(space).map(|p| last + p).unwrap_or(plain.len()) };
         let mut snip = String::new();
@@ -996,6 +997,13 @@ mod tests {
         assert!(s.test_line("<i class=\"footnote\">ארץ</i>").is_none());
         // what the book writes as an entity is not escaped again
         assert_eq!(s.test_line("שמים &amp; ארץ &quot;טובה&quot;").unwrap().snip, "שמים &amp; <mark>ארץ</mark> &quot;טובה&quot;");
+        // a snippet that begins in the middle of the line begins after a space, whatever space it is: a
+        // non-breaking one is two bytes, a thin one three
+        for sp in ['\u{a0}', '\u{2004}', '\u{2009}', ' '] {
+            let line = (1..=20).map(|i| format!("מילה{i}")).chain(["ארץ".to_string()]).collect::<Vec<_>>().join(&sp.to_string());
+            let h = s.test_line(&line).unwrap();
+            assert!(h.snip.starts_with("… מילה9 ") && h.snip.ends_with("מילה20 <mark>ארץ</mark>"), "{sp:?}: {}", h.snip);
+        }
         let p = Search::new(QueryIn { mode: "par".into(), par: "בראשית ברא אלהים את השמים".into(), ..Default::default() }).unwrap();
         // the score is the number of the line's words in the parallel
         assert_eq!(p.test_line("ובו ציטוט: בראשית ברא אלהים את").unwrap().score, 4);

@@ -38,7 +38,7 @@ const OWN = {
     return OWN.set;
   },
   // a section that holds both pack books and books of the user's folders
-  merged(c){ return OWN.tops().has(c) && LIB.files.some(f => f.supported && !f.pack && categoryOf(f) === c); },
+  merged(c){ return OWN.tops().has(c) && ownBooks().some(f => f.supported && categoryOf(f) === c); },
 };
 // the tree: the user's books of a section that the library has are drawn inside it, as one folder (drawCatTree, 32-al-hatorah-order.js)
 function catTreeOwn(){

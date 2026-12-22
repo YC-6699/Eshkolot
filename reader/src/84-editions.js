@@ -10,7 +10,7 @@
    הספר שלו כמהדורה של אותו ספר באותה תיקייה) מצטרף לקבוצה, בשם המאגר שלו,
    והוא המוצג כברירת מחדל: מאגר פרטי מסמן רק את ספריו שלו.
    ===================================================================== */
-const EDS = { n: '', groups: new Map() };
+const EDS = { n: '', groups: new Map(), in: /** @type {Set<Reader.Book>} */ (new Set()) };
 /** @param {Reader.Book} f */
 function edKey(f){ return (f.dirs || []).join('/') + '|' + norm(f.title || f.name); }
 function edIndex(){
@@ -26,6 +26,8 @@ function edIndex(){
     let g = EDS.groups.get(k); if (!g) EDS.groups.set(k, g = []); g.push(f);
   }
   for (const [k, g] of EDS.groups) if (g.length < 2) EDS.groups.delete(k);
+  // the books that have another edition: the lists ask about every book of the library, and nearly none has one
+  EDS.in = new Set([...EDS.groups.values()].flat());
   return EDS.groups;
 }
 /** the editions of a book that can be shown now (their pools are shown), the book itself among them; [] = none
@@ -44,6 +46,7 @@ function edShown(g){
     @param {Reader.Book} f */
 function edHidden(f){
   if (!f || !f.pack) return false;
+  edIndex(); if (!EDS.in.has(f)) return false;
   const g = edsOf(f); return g.length > 1 && edShown(g) !== f;
 }
 /** @param {Reader.Book} f */

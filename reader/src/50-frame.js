@@ -264,26 +264,37 @@ function libKids(key){
   if (!(S.libUser.hide || []).length) return r;
   return { dirs: r.dirs.filter(d => !libUserHidden(d.key)), files: r.files };
 }
+/* the books of the user's own places in the list of now. Beside the packs' tens of thousands they are few, and the
+   lists ask about them again and again (a section's own folder, the sections that have one): kept for the list
+   they were taken from, so no question about them walks the whole library */
+const OWNB = { of: /** @type {Reader.Book[] | null} */ (null), list: /** @type {Reader.Book[]} */ ([]) };
+/** @returns {Reader.Book[]} */
+function ownBooks(){
+  if (OWNB.of !== LIB.files) { OWNB.of = LIB.files; OWNB.list = LIB.files.filter(f => !f.pack); }
+  return OWNB.list;
+}
 function libKidsRaw(key){
   // libShown: the pools the user chose to show (הגדרות ← ספרייה ← מאגרים, 61-settings-moved.js)
   // edHidden: one row for the editions of a book (84-editions.js)
   const sup = f => f.supported && libShown(f) && !edHidden(f);
   const packRoot = PACKS.root;
   const node = p => { let n = LIB.tree; if (!n) return null; for (const d of p.split('/')) { n = n.dirs.get(d); if (!n) return null; } return n; };
-  const cnt = n => n.files.filter(sup).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
-  const dirKids = n => ({ dirs: [...n.dirs.values()].filter(d => cnt(d)).sort(treeDirCmp).map(d => ({ label: d.name, key: d.path })), files: n.files.filter(sup).sort(treeFileCmp) });
+  // a folder is listed when a book is shown somewhere in it: the first one found answers (counting every book of
+  // every folder below, at each level again, was a second of work for one walk over a library of 40,000 books)
+  const any = n => { for (const f of n.files) if (sup(f)) return true; for (const d of n.dirs.values()) if (any(d)) return true; return false; };
+  const dirKids = n => ({ dirs: [...n.dirs.values()].filter(any).sort(treeDirCmp).map(d => ({ label: d.name, key: d.path })), files: n.files.filter(sup).sort(treeFileCmp) });
   const cat = (S.treeMode || 'cat') === 'cat';
   if (!key) {
     if (!cat) return LIB.tree ? dirKids(LIB.tree) : { dirs: [], files: [] };
     const out = { dirs: [], files: [] };
     const pr = packRoot && node(packRoot); if (pr) out.dirs.push(...dirKids(pr).dirs);
-    const have = new Set(LIB.files.filter(f => sup(f) && !f.pack).map(categoryOf));
+    const have = new Set(ownBooks().filter(sup).map(categoryOf));
     for (const c of catOrder()) if (!c.hidden && have.has(c.name)) out.dirs.push({ label: c.name, key: c.name === MACHON ? MACHON : 'cat:' + c.name });
     return out;
   }
   if (key.startsWith('cat:')) {
     const [c, sb] = key.slice(4).split('/');
-    const fs = LIB.files.filter(f => sup(f) && !f.pack && categoryOf(f) === c);
+    const fs = ownBooks().filter(f => sup(f) && categoryOf(f) === c);
     const by = new Map(); for (const f of fs) { const s = catSubOf(f, c); if (!by.has(s)) by.set(s, []); by.get(s).push(f); }
     const ord = (a, b) => chronoKey(a) - chronoKey(b) || a.name.localeCompare(b.name, 'he', { numeric: true });
     if (sb !== undefined) return { dirs: [], files: (by.get(sb) || []).sort(ord) };

@@ -134,18 +134,52 @@ impl Form {
     }
 }
 
-type FormsKept = HashMap<String, Arc<Vec<Form>>>;
 /// The forms of the last words searched, by the part of the index and the word with its additions: the pages of
 /// one search, and the next search of the same words, ask again.
+#[derive(Default)]
+struct FormsKept {
+    by: HashMap<String, Arc<Vec<Form>>>,
+    /// how many forms `by` holds in all
+    forms: usize,
+}
+/// How many forms are kept at most (a form is ~100 bytes: its word and where the index has its lines). A word
+/// with its additions has tens to thousands of them, a pattern like `*ות` hundreds of thousands — and a search
+/// typed letter by letter asks for the forms of every word on the way, in every part of the index.
+const KEEP_FORMS: usize = 300_000;
+
+impl FormsKept {
+    /// Keeps the forms of one word, within `max` forms in all: when they do not fit beside what is kept, what
+    /// was kept goes; forms that are more than `max` by themselves are not kept at all (the search that asked has
+    /// them).
+    fn put(&mut self, key: String, forms: &Arc<Vec<Form>>, max: usize) {
+        if forms.len() > max {
+            return;
+        }
+        if let Some(was) = self.by.remove(&key) {
+            self.forms -= was.len();
+        }
+        if self.forms + forms.len() > max {
+            *self = Default::default();
+        }
+        self.forms += forms.len();
+        self.by.insert(key, forms.clone());
+    }
+}
+
 fn kept() -> &'static Mutex<FormsKept> {
     static K: std::sync::OnceLock<Mutex<FormsKept>> = std::sync::OnceLock::new();
-    K.get_or_init(|| Mutex::new(HashMap::new()))
+    K.get_or_init(Default::default)
+}
+
+/// Nothing was searched for a while (`rest.rs`): the forms kept are given back.
+pub(crate) fn rest() {
+    *kept().lock() = Default::default();
 }
 
 /// The words of the dictionary that `t` takes, most lines first.
 pub(crate) fn forms(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, t: &STerm, sig: &str) -> Result<Arc<Vec<Form>>> {
     let key = format!("{}|{field}|{sig}", seg.segment_id().uuid_string());
-    if let Some(f) = kept().lock().get(&key) {
+    if let Some(f) = kept().lock().by.get(&key) {
         return Ok(f.clone());
     }
     let dict = inv.terms();
@@ -211,11 +245,8 @@ pub(crate) fn forms(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, 
     }
     out.sort_by(|a, b| b.info.doc_freq.cmp(&a.info.doc_freq).then_with(|| a.word.cmp(&b.word)));
     let out = Arc::new(out);
-    let mut k = kept().lock();
-    if k.len() > 400 {
-        k.clear();
-    }
-    k.insert(key, out.clone());
+    kept().lock().put(key, &out, KEEP_FORMS);
+    crate::rest::used();
     Ok(out)
 }
 
@@ -664,4 +695,31 @@ pub(crate) fn dict_words(seg: &SegmentReader, f: &F, pattern: &str, keep: &dyn F
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn some(n: usize) -> Arc<Vec<Form>> {
+        Arc::new((0..n).map(|i| Form { word: format!("מילה{i}"), info: TermInfo { doc_freq: 1, postings_range: 0..0, positions_range: 0..0 }, exact: false }).collect())
+    }
+
+    #[test]
+    fn the_forms_kept_are_bounded_by_how_many_they_are() {
+        let mut k = FormsKept::default();
+        k.put("א".into(), &some(40), 100);
+        k.put("ב".into(), &some(50), 100);
+        assert_eq!((k.by.len(), k.forms), (2, 90));
+        // the same word again is counted once
+        k.put("ב".into(), &some(50), 100);
+        assert_eq!((k.by.len(), k.forms), (2, 90));
+        // what does not fit beside the rest takes its place
+        k.put("ג".into(), &some(30), 100);
+        assert_eq!((k.by.len(), k.forms), (1, 30));
+        // and a word with more forms than may be kept at all leaves what is kept as it was
+        k.put("ד".into(), &some(101), 100);
+        assert_eq!((k.by.len(), k.forms), (1, 30));
+        assert!(k.by.contains_key("ג"));
+    }
 }

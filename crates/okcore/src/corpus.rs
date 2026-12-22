@@ -1012,9 +1012,11 @@ fn schema4() -> (Schema, F4) {
 static OPEN: OnceLock<Mutex<HashMap<PathBuf, Arc<Corpus>>>> = OnceLock::new();
 
 /// Nothing was searched for a while (`rest.rs`): the last search's candidates, kept for its next pages, are given
-/// back with the index readers they hold, and the databases' page caches. A next page asked after that is
+/// back with the index readers they hold, the forms of the last words searched (`ixfind::rest`), and the
+/// databases' page caches. A next page asked after that is
 /// searched again.
 pub(crate) fn rest() {
+    crate::ixfind::rest();
     let all: Vec<Arc<Corpus>> = OPEN.get().map(|m| m.lock().values().cloned().collect()).unwrap_or_default();
     for c in all {
         *c.last.lock() = None;
