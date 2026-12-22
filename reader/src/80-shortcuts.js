@@ -118,7 +118,8 @@ document.addEventListener('load', ev => {
   A('keys', 'app', 'רשימת קיצורי המקשים', ['Shift+Slash'], () => openSettings('keys'));
 
   A('newtab', 'tabs', 'לשונית חדשה', ['Ctrl+KeyT'], () => openInNewTab({}), { typing: true });
-  A('closetab', 'tabs', 'סגירת הלשונית', ['Ctrl+KeyW'], () => { const x = $(`#tabs [data-close="${S.tabIdx}"]`); if (x) x.click(); }, { typing: true, when: () => (S.tabs || []).length > 1 });
+  // the last tab too, as its ✕ does: a new home tab takes its place (only a lone home tab is left alone)
+  A('closetab', 'tabs', 'סגירת הלשונית', ['Ctrl+KeyW'], () => { const x = $(`#tabs [data-close="${S.tabIdx}"]`); if (x) x.click(); }, { typing: true, when: () => (S.tabs || []).length > 1 || Object.keys((S.tabs || [])[S.tabIdx]?.params || {}).length > 0 });
   A('reopen', 'tabs', 'פתיחה מחדש של הלשונית האחרונה שנסגרה', ['Ctrl+Shift+KeyT'], () => keysReopen(), { typing: true });
   A('closeall', 'tabs', 'סגירת כל הלשוניות', [], () => keysCloseAll());
   A('tabnext', 'tabs', 'הלשונית הבאה', ['Ctrl+Tab'], () => tabTo(1), { typing: true, rep: true });
