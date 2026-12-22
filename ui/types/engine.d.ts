@@ -233,6 +233,111 @@ declare namespace Engine {
    * When given, only these books are searched: the window sends whichever of the two lists is shorter.
    */
   only?: Array<string> | null, };
+  type CorpusHits = {
+  /**
+   * The answer's name, for asking for its results (`corpus_rows`).
+   */
+  id: string,
+  /**
+   * Every line found.
+   */
+  total: number,
+  /**
+   * The books they are in, in no order (the window orders them).
+   */
+  books: Array<CorpusHitsBook>,
+  /**
+   * For each word of the search, the forms it was found in, most lines first.
+   */
+  forms: Array<Array<CorpusHitsForm>>,
+  /**
+   * Packs whose ready index is still of the format before are in use: their books are searched by `corpus_find`.
+   */
+  legacy: boolean, ms: number,
+  /**
+   * The search cannot be made (no words were typed).
+   */
+  error?: string, };
+  type CorpusHitsArgs = { q: SearchQuery,
+  /**
+   * Books (their keys) to leave out.
+   */
+  skip?: Array<string> | null,
+  /**
+   * When given, only these books are searched: the window sends whichever of the two lists is shorter.
+   */
+  only?: Array<string> | null, };
+  type CorpusHitsBook = {
+  /**
+   * the book's key
+   */
+  k: string,
+  /**
+   * how many of its lines were found
+   */
+  n: number,
+  /**
+   * the best of them (`rsearch::Search::relevance`)
+   */
+  best: number, };
+  type CorpusHitsForm = { w: string,
+  /**
+   * in how many of the lines found
+   */
+  n: number, };
+  type CorpusRow = { k: string,
+  /**
+   * its number among the book's results in the order asked
+   */
+  i: number,
+  /**
+   * the line
+   */
+  l: number,
+  /**
+   * the line's place in the book (its headings)
+   */
+  r: string,
+  /**
+   * the words around, the words found marked
+   */
+  snip: string,
+  /**
+   * the words found, as they are written
+   */
+  words: Array<string>, rel: number, };
+  type CorpusRows = { rows: Array<CorpusRow>,
+  /**
+   * Books that changed since they were indexed: the window searches them again when they are indexed anew.
+   */
+  stale: Array<string>,
+  /**
+   * The answer asked of is no longer kept (several searches were made since, or the library changed): the
+   * window searches again.
+   */
+  gone: boolean, };
+  type CorpusRowsArgs = {
+  /**
+   * The answer of `corpus_hits` they are of.
+   */
+  id: string,
+  /**
+   * The results wanted, book by book.
+   */
+  want: Array<CorpusRowsWant>, };
+  type CorpusRowsWant = {
+  /**
+   * the book
+   */
+  k: string,
+  /**
+   * from which of its results, and how many
+   */
+  from: number, n: number,
+  /**
+   * their order: 'rel' = the best first, else as they stand in the book
+   */
+  by?: string, };
   type CorpusScanArgs = { q: SearchQuery,
   /**
    * The books to read.
@@ -727,7 +832,11 @@ declare namespace Engine {
   /**
    * a ready index of the pack is in use, and its version
    */
-  index: boolean, version: string | null, path: string,
+  index: boolean, version: string | null,
+  /**
+   * the index's format is the one before this program's: it is searched more slowly until a new one comes
+   */
+  old: boolean, path: string,
   /**
    * the pack gets its index by download, with its updates: it is never built here
    */
@@ -930,6 +1039,10 @@ declare namespace Engine {
    */
   gaps?: Array<SearchGap>,
   /**
+   * The headings are searched too (a heading is found as a line is).
+   */
+  heads?: boolean,
+  /**
    * 'sent' = all the words in one sentence, 'line' = anywhere in the line, in any order; '' = by the gaps.
    */
   range?: string, };
@@ -1048,7 +1161,7 @@ declare namespace Engine {
    */
   done: boolean,
   /**
-   * Where to go on from: the form, and the candidate in it.
+   * Where to go on from (sent back as `from`).
    */
   next: Array<number>,
   /**
@@ -1081,7 +1194,7 @@ declare namespace Engine {
    */
   skip?: Array<string> | null,
   /**
-   * Where the last answer stopped (its `next`): the form, and the candidate in it.
+   * Where the last answer stopped (its `next`).
    */
   from?: Array<number> | null,
   /**
@@ -1170,6 +1283,8 @@ declare namespace Engine {
     clear: { args: Which; answer: boolean };
     clip_read: { args: Nothing; answer: ClipText };
     corpus_find: { args: CorpusFindArgs; answer: Untyped };
+    corpus_hits: { args: CorpusHitsArgs; answer: CorpusHits };
+    corpus_rows: { args: CorpusRowsArgs; answer: CorpusRows };
     corpus_scan: { args: CorpusScanArgs; answer: Untyped };
     corpus_status: { args: Nothing; answer: Untyped };
     corpus_sync: { args: CorpusSyncArgs; answer: Untyped };

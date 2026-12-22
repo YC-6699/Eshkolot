@@ -72,7 +72,8 @@ async function advPrepare(q: Reader.Search): Promise<boolean> {
 function advPaneHtml(q: Reader.Search): string {
   return `<div class="spq sbq advq"><input id="sAdvQ" value="${esc(q.adv || '')}" placeholder="למשל: #נר [1:3] חנוכה#" autocomplete="off" spellcheck="false" aria-label="חיפוש בתחביר">
       <button class="spgo" id="sGo" title="חיפוש (Enter)">${SRCH.running ? ICON('stop') : ICON('search')}</button></div>
-    <div class="sbrow"><span class="advpn" id="sAdvNote"></span><button class="spsmall" id="sAdvOpen" title="המילים ברשימה או בטבלה, עם כל האפשרויות (גם: לחיצה כפולה על חיפוש)">החלון המלא</button></div>`;
+    <div class="advpn" id="sAdvNote"></div>
+    <div class="sbrow"><span class="sbexh grow">הסימנים: " " ביטוי · * ? תבנית · (א/ב) · -בלי</span><button class="spsmall" id="sAdvOpen" title="המילים ברשימה או בטבלה, עם כל האפשרויות (גם: לחיצה כפולה על חיפוש)">החלון המלא</button></div>`;
 }
 function advPaneWire(box: HTMLElement): void {
   const inp = $<HTMLInputElement>('#sAdvQ', box); if (!inp) return;
@@ -81,7 +82,7 @@ function advPaneWire(box: HTMLElement): void {
     if (!v) { n.textContent = ''; return; }
     if (await advParse(v)) n.textContent = ADV.notes[0] || '';
   };
-  inp.addEventListener('input', () => { clearTimeout(ADV.t); ADV.t = window.setTimeout(note, 250); });
+  inp.addEventListener('input', () => { clearTimeout(ADV.t); ADV.t = window.setTimeout(note, 250); sbTyped(); });
   const o = $<HTMLButtonElement>('#sAdvOpen', box); if (o) o.onclick = () => advOpen(inp.value);
 }
 /** readSearchForm (13-search-engine.js), the mode "מתקדם": the line */

@@ -140,7 +140,7 @@ function openCatPicker(){
     else q.pick = { exc: [...all].filter(p => !sel.has(p)) };
     q.sets = setsOn.size ? [...setsOn] : null;
     q.cats = null;
-    SRCH.q = q; S.lastSearch = q; save(); closePanel(); renderSearchPage();
+    SRCH.q = q; S.lastSearch = q; save(); closePanel(); renderSearchPage(); sbRerun();
   };
 
   // the box for a book's name: the books it finds, each with its checkbox (the same choice as in the tree)

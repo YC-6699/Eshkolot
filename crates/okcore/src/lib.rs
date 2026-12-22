@@ -23,6 +23,7 @@ pub mod guard;
 pub mod hcal;
 pub mod hebnum;
 pub mod hebrew;
+mod ixfind;
 pub mod library;
 pub mod libscan;
 pub mod mam;

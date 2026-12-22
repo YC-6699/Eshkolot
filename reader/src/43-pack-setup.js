@@ -73,15 +73,19 @@ async function pksWatch(key, job, total, onTick, what){
 }
 // ---- a pack's ready search index (the manifest's `index`): it comes once, with the pack, so this computer does
 // not index the pack's books itself. After an update of the pack it stays: only the books that changed are indexed
-// here. A new one is downloaded only when it no longer holds most of the pack's books, or for a new version of the
-// program's index (corpus_version).
+// here. A new one is downloaded only when it no longer holds most of the pack's books, or when the one in use is
+// of the format before the program's (corpus_version) and the library now has one of the program's.
 async function pksIndexEnsure(h, man, token, onTick){
   const x = man && man.index; if (!x || !fileOk(x) || !isMainWin()) return false;
   const v = PKS.info.get(h.path) || await pksInfo(h); if (!v || !v.id) return false;
   const st = await DESK.call('corpus_status', {});
-  if (String(x.corpus_version) !== String(st.corpus_version)) return false; // made for another version of the program: the books are indexed here
+  // an index of the program's own format, or of the one before (still searched, more slowly, until the library
+  // publishes one of this format); of any other the books are indexed here
+  const fmt = +x.corpus_version;
+  if (fmt !== +st.corpus_version && fmt !== +st.corpus_legacy) return false;
   const have = (st.packs || []).find(p => p.id === v.id);
-  if (have && (!have.total || have.covered >= 0.7 * have.total)) return false;
+  // the one in use stays while it is of a newer format, or of the same and holds most of the pack's books
+  if (have && (have.format > fmt || (have.format === fmt && (!have.total || have.covered >= 0.7 * have.total)))) return false;
   if (x.books_hash && x.books_hash !== v.books_hash) return false; // made for another set of the pack's books
   const key = 'index:' + v.id; if (PKS.jobs.has(key)) return false;
   const { job } = await DESK.call('pack_index_download', { ...fileArgs(x), token, id: v.id });

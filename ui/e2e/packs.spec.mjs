@@ -56,7 +56,7 @@ test('the library\'s own order: a book may come before a folder, and a folder ma
   await expect(page.locator('#okSet .setmain')).toBeVisible();
   expect(await page.locator('#okSet .setmain').textContent()).not.toContain('קבלה וחסידות');
   await page.evaluate(() => setClose());
-  expect(await page.evaluate(() => { SRCH.q = { mode: 'basic', terms: [{ text: 'א' }], cats: ['קבלה וחסידות'] }; return searchViewHtml(); })).toContain('איפה לחפש: כל הספרייה');
+  expect(await page.evaluate(() => { SRCH.q = { mode: 'basic', terms: [{ text: 'א' }], cats: ['קבלה וחסידות'] }; return spFormHtml(); })).toContain('איפה לחפש: כל הספרייה');
 });
 
 test('the books of the user\'s own folders go into the library\'s own sections, as one folder inside them', async ({ page }) => {
@@ -153,13 +153,13 @@ test('search in the library finds pack books through the fast index, the same as
     await page.getByPlaceholder('הקלידו מילים לחיפוש').fill(words);
     await page.locator('#sGo').click();
     await page.waitForFunction(() => !SRCH.running && SRCH.stat);
-    const r = await page.evaluate(() => ({ stat: SRCH.stat, hits: [...SRCH.groups.values()].flatMap(g => [...g].flatMap(([id, a]) => a.map(x => LIB.files[id].title + ':' + x.i + ':' + x.ref))).sort() }));
+    const r = await page.evaluate(async () => ({ live: !!SRCH.live && !SRCH.groups.size, hits: (await srAllHits(20000)).flatMap(b => b.hits.map(x => b.f.title + ':' + x.i + ':' + x.ref)).sort() }));
     await page.evaluate(() => { SRCH.stat = ''; });
     return r;
   };
   for (const words of ['תפוזית', 'בנוסח המדויק']) {
     const fast = await run(words);
-    expect(fast.stat).toContain('אינדקס מהיר');
+    expect(fast.live).toBe(true);
     expect(fast.hits.length).toBeGreaterThan(0);
     expect(fast.hits).toEqual(EXP['packs:' + words]);
   }

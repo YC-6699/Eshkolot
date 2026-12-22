@@ -164,6 +164,8 @@ declare namespace Reader {
     adv?: string;
     /** and the search the engine made of it (`search_parse`), the one run */
     eq?: Engine.SearchQuery;
+    /** the headings of the books are searched too */
+    heads?: boolean;
   }
   /** One line found by the library's search (13-search-engine.js, 40-fast-search.js). */
   interface SearchHit {
@@ -177,14 +179,45 @@ declare namespace Reader {
     /** how well it answers the search (the engine's, rsearch.rs) */
     rel?: number;
   }
+  /** A book in which the index found lines (`SearchLive`). */
+  interface SearchLiveBook {
+    /** how many of its lines were found, and the best of them */
+    n: number;
+    best: number;
+    /** the lines that came, each at its number among the book's results in the order asked; the others not yet */
+    rows: (SearchHit | undefined)[];
+  }
+  /** What the index answered a search by itself (93-search-rows.ts): every book with lines found, by its path, and
+      of each the lines that were asked for so far (the ones shown). */
+  interface SearchLive {
+    /** the engine's name of the answer (`corpus_hits`) */
+    id: string;
+    total: number;
+    books: Map<string, SearchLiveBook>;
+    /** for each word of the search, the forms it was found in */
+    forms: { w: string; n: number }[][];
+    /** the order the lines are asked in: 'rel' (the best first) or '' (as they stand in the book) */
+    by: string;
+    /** packs whose ready index is still of the format before are in use: their books are asked of `corpus_find` */
+    legacy: boolean;
+    /** what was asked, for asking again when the engine no longer keeps the answer */
+    args: Engine.CorpusHitsArgs;
+    ms: number;
+  }
   /** The library's search now (`SRCH`, 13-search-engine.js). */
   interface SearchRun {
     running: boolean;
     stop: boolean;
     results: SearchHit[];
     q: Search | null;
-    /** category → book number → its lines */
+    /** category → book number → its lines: the results that were read line by line (parallels, books the index does
+        not hold yet); a search of words is answered by the index, `live` */
     groups?: Map<string, Map<number, SearchHit[]>>;
+    live?: SearchLive | null;
+    /** the number of the search under way (a newer one makes an older one's answers be dropped) */
+    run?: number;
+    /** counts every line put into `groups` (what is made of them is made again) */
+    gen?: number;
     stat?: string;
     pendingRun?: boolean;
     /** what the box's words were made into before the search, shown over the results (92-search-basic.ts) */
@@ -194,6 +227,8 @@ declare namespace Reader {
     /** how many lines were found, and whether the search stopped at its most */
     total?: number;
     max?: boolean;
+    /** the search before this one, whose results are on the screen until this one's come: what it was asked */
+    shown?: string;
   }
   /** A search the user saved (the star of the box). */
   interface SavedSearch {
@@ -376,6 +411,10 @@ declare namespace Reader {
     srchSort?: string;
     /** where the results are shown: 'side' (the side panel, the default) or 'tab' (a tab of their own) */
     srchWhere?: string;
+    /** the words are searched while they are typed (default on; off = only with Enter or the button) */
+    srchLive?: boolean;
+    /** how many results of each book are shown before "עוד" (default 3; 0 = all, up to 50) */
+    srchPer?: number;
     /** the advanced window shows the words as 'list' (the default) or 'table' (95-search-adv.ts) */
     srchAdvView?: string;
     /** a word added in the advanced window's list or table starts with these options (on only when true) */

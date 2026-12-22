@@ -83,6 +83,8 @@ pub static TABLE: &[Cmd] = &[
     cmd!("clear", crate::api::clear),
     cmd!("clip_read", crate::api::clip_read),
     cmd!("corpus_find", crate::corpus::corpus_find),
+    cmd!("corpus_hits", crate::corpus::corpus_hits),
+    cmd!("corpus_rows", crate::corpus::corpus_rows),
     cmd!("corpus_scan", crate::corpus::corpus_scan),
     cmd!("corpus_status", crate::corpus::corpus_status),
     cmd!("corpus_sync", crate::corpus::corpus_sync),
