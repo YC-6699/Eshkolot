@@ -775,6 +775,15 @@ declare namespace Engine {
   type OfPath = { path: string, };
   type OfPaths = { paths: Array<string>, };
   type OpenUrlArgs = { url: string, };
+  type OtzLines = {
+  /**
+   * the books the links name, each once
+   */
+  n: Array<string>,
+  /**
+   * by the entry's number in the book: the JSON text of its links
+   */
+  by: { [key in string]: string }, };
   type OtzLinesArgs = { b: BookRef,
   /**
    * the book's [name, title]
@@ -939,6 +948,16 @@ declare namespace Engine {
    * The engine's scan the numbers are of (`lib_scan`): the books' other names are taken from it.
    */
   scan?: number | null, };
+  type RefsTo = {
+  /**
+   * the citing books' keys, each once
+   */
+  n: Array<string>,
+  /**
+   * by the place cited ("chapter|verse", "daf-side|"): "book no.,line,book no.,line,…", the book by its
+   * number in `n`
+   */
+  by: { [key in string]: string }, };
   type Root = { path: string, name: string, };
   type SaveSettingsArgs = { settings: Settings, };
   type SaveTextArgs = { path: string, text: string, };
@@ -1323,7 +1342,7 @@ declare namespace Engine {
     open: { args: OfPath; answer: boolean };
     open_url: { args: OpenUrlArgs; answer: boolean };
     open_word: { args: OfPath; answer: boolean };
-    otz_lines: { args: OtzLinesArgs; answer: Untyped };
+    otz_lines: { args: OtzLinesArgs; answer: OtzLines };
     otz_summary: { args: OfPath; answer: Untyped };
     otzdb_book: { args: OtzdbBookArgs; answer: string };
     otzdb_open: { args: OfPath; answer: Untyped };
@@ -1357,7 +1376,7 @@ declare namespace Engine {
     qk_index: { args: QkIndexArgs; answer: number };
     read_text_file: { args: OfPath; answer: SettingsText };
     rebuild: { args: Nothing; answer: boolean };
-    refs_to: { args: OfPath; answer: Untyped };
+    refs_to: { args: OfPath; answer: RefsTo };
     reveal: { args: OfPath; answer: boolean };
     save_settings: { args: SaveSettingsArgs; answer: Settings };
     save_text: { args: SaveTextArgs; answer: boolean };

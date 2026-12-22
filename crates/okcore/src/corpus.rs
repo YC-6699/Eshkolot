@@ -937,6 +937,17 @@ struct Hit {
     ix: u32,
 }
 
+/// `refs_to`'s answer: the places that cite a book.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RefsTo {
+    /// the citing books' keys, each once
+    pub n: Vec<String>,
+    /// by the place cited ("chapter|verse", "daf-side|"): "book no.,line,book no.,line,…", the book by its
+    /// number in `n`
+    pub by: std::collections::BTreeMap<String, String>,
+}
+
 pub struct Corpus {
     data_dir: PathBuf,
     guard: crate::guard::Guard,
@@ -999,6 +1010,22 @@ fn schema4() -> (Schema, F4) {
 }
 
 static OPEN: OnceLock<Mutex<HashMap<PathBuf, Arc<Corpus>>>> = OnceLock::new();
+
+/// Nothing was searched for a while (`rest.rs`): the last search's candidates, kept for its next pages, are given
+/// back with the index readers they hold, and the databases' page caches. A next page asked after that is
+/// searched again.
+pub(crate) fn rest() {
+    let all: Vec<Arc<Corpus>> = OPEN.get().map(|m| m.lock().values().cloned().collect()).unwrap_or_default();
+    for c in all {
+        *c.last.lock() = None;
+        // the answers the index gave (`found`): the window asks again when it needs more of one (`gone`)
+        c.fast.lock().clear();
+        let _ = c.db.lock().execute_batch("PRAGMA shrink_memory");
+        for ix in c.packs.read().iter() {
+            let _ = ix.db.lock().execute_batch("PRAGMA shrink_memory");
+        }
+    }
+}
 
 /// The library index of this data folder (opened, and its worker started, the first time).
 pub fn get(data_dir: &Path) -> Result<Arc<Corpus>> {
@@ -1402,8 +1429,12 @@ impl Corpus {
     }
 
     /// "Cited in": every place in the library whose references point to this book, by the place pointed to:
-    /// { "chapter|verse" or "daf-side|": [[book key, line], …] } (the reader's INDEX.refs of one book).
-    pub fn refs_to(&self, key: &str) -> Result<Value> {
+    /// { n: [book keys], by: { "chapter|verse" or "daf-side|": "book no.,line,book no.,line,…" } } — the citing
+    /// books named once each, by their numbers in `n`, and a place's citations as one text of numbers. (A book
+    /// of the Torah is cited some 400,000 times: with the citing book's key written in every one of them this
+    /// was ~150 MB here for a moment, a text of tens of MB to send and to read, and as many small arrays kept
+    /// in the window.)
+    pub fn refs_to(&self, key: &str) -> Result<RefsTo> {
         let lib = crate::library::known_gen();
         let gen = self.gen.load(Ordering::SeqCst);
         let names = {
@@ -1434,7 +1465,28 @@ impl Corpus {
             }
             rn.as_ref().and_then(|(_, _, m)| m.get(key).cloned()).unwrap_or_default()
         };
-        let mut hits: Vec<(String, u64, String)> = vec![];
+        // (the citing book — its number in `from` —, its line, the place's number in `places`): a book of the
+        // Torah is cited a million times and more, so each is 12 bytes
+        let mut hits: Vec<(u32, u32, u32)> = vec![];
+        let mut places: Vec<String> = vec![];
+        let mut place_no: HashMap<String, u32> = HashMap::new();
+        let mut no = |place: String| -> u32 {
+            if let Some(&i) = place_no.get(&place) {
+                return i;
+            }
+            places.push(place.clone());
+            place_no.insert(place, places.len() as u32 - 1);
+            places.len() as u32 - 1
+        };
+        // the citing books: number here → number in `from`, where its key is
+        let mut from_no: HashMap<u64, u32> = HashMap::new();
+        let mut from: Vec<String> = vec![];
+        let mut citing = |ord: u64, key: &String| -> u32 {
+            *from_no.entry(ord).or_insert_with(|| {
+                from.push(key.clone());
+                from.len() as u32 - 1
+            })
+        };
         {
             let bs = self.books.read();
             let db = self.db.lock();
@@ -1442,9 +1494,9 @@ impl Corpus {
             for t in &names {
                 let rows = st.query_map(params![t], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
                 for (book, line, a, b, s) in rows.flatten() {
-                    let Some(from) = bs.keys.get(&(book as u64)) else { continue };
+                    let Some(k) = bs.keys.get(&(book as u64)) else { continue };
                     let Some(place) = ref_place(&a, &b, &s) else { continue };
-                    hits.push((from.clone(), line as u64, place));
+                    hits.push((citing(book as u64, k), line as u32, no(place)));
                 }
             }
             drop(st);
@@ -1457,23 +1509,37 @@ impl Corpus {
                 for t in &names {
                     let rows = st.query_map(params![t], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
                     for (book, line, a, b, s) in rows.flatten() {
-                        let Some(from) = map.get(&(book as u64)).and_then(|o| bs.keys.get(o)) else { continue };
+                        let Some((&ord, k)) = map.get(&(book as u64)).and_then(|o| Some((o, bs.keys.get(o)?))) else { continue };
                         if let Some(place) = ref_place(&a, &b, &s) {
-                            hits.push((from.clone(), line as u64, place));
+                            hits.push((citing(ord, k), line as u32, no(place)));
                         }
                     }
                 }
             }
         }
-        // as the reader listed them: by the citing book, then by its lines
-        hits.sort_by(|x, y| x.0.encode_utf16().cmp(y.0.encode_utf16()).then(x.1.cmp(&y.1)));
-        let mut out = serde_json::Map::new();
-        for (from, line, place) in hits {
-            if let Value::Array(v) = out.entry(place).or_insert_with(|| json!([])) {
-                v.push(json!([from, line]));
-            }
+        // as the reader listed them: by the citing book (its key, as the window sorts text), then by its lines
+        let mut order: Vec<u32> = (0..from.len() as u32).collect();
+        order.sort_by(|&x, &y| from[x as usize].encode_utf16().cmp(from[y as usize].encode_utf16()));
+        let mut rank = vec![0u32; from.len()];
+        for (r, &i) in order.iter().enumerate() {
+            rank[i as usize] = r as u32;
         }
-        Ok(Value::Object(out))
+        for h in hits.iter_mut() {
+            h.0 = rank[h.0 as usize];
+        }
+        hits.sort_unstable();
+        let mut slot: Vec<Option<String>> = from.into_iter().map(Some).collect();
+        let n: Vec<String> = order.iter().filter_map(|&i| slot[i as usize].take()).collect();
+        let mut by: Vec<String> = vec![String::new(); places.len()];
+        for (from, line, place) in hits {
+            use std::fmt::Write;
+            let s = &mut by[place as usize];
+            if !s.is_empty() {
+                s.push(',');
+            }
+            let _ = write!(s, "{from},{line}");
+        }
+        Ok(RefsTo { n, by: places.into_iter().zip(by).collect() })
     }
 
     /// The search in books the index does not hold (yet): they are read and every line is checked, as the reader
@@ -1753,7 +1819,9 @@ impl Corpus {
         let budget = Duration::from_millis(a.ms.unwrap_or(250));
         let skip: HashSet<String> = a.skip.unwrap_or_default().into_iter().collect();
         let only: Option<HashSet<String>> = a.only.map(|v| v.into_iter().collect());
-        {
+        crate::rest::used();
+        // (taken under the one lock: a commit of the index, or the engine's rest, empties `last` at any moment)
+        let (hits, searchers, each): (Vec<Hit>, Vec<(Searcher, Field)>, Vec<Arc<Mutex<rsearch::Search>>>) = {
             let mut last = self.last.lock();
             if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
                 let mut searchers = vec![];
@@ -1794,11 +1862,10 @@ impl Corpus {
                 }
                 *last = Some(Cached { key: key.clone(), hits, searchers, each });
             }
-        }
-        let (hits, searchers, each): (Vec<Hit>, Vec<(Searcher, Field)>, Vec<Arc<Mutex<rsearch::Search>>>) = {
-            let last = self.last.lock();
-            let c = last.as_ref().unwrap();
-            (c.hits.get(from..).unwrap_or(&[]).to_vec(), c.searchers.clone(), c.each.clone())
+            match last.as_ref() {
+                Some(c) => (c.hits.get(from..).unwrap_or(&[]).to_vec(), c.searchers.clone(), c.each.clone()),
+                None => (vec![], vec![], vec![]),
+            }
         };
         let candidates = from + hits.len();
         let mut results = vec![];
@@ -2072,6 +2139,7 @@ pub(crate) fn corpus_hits(data_dir: &Path, a: HitsArgs) -> Result<Hits> {
 /// `corpus_rows`
 pub(crate) fn corpus_rows(data_dir: &Path, a: RowsArgs) -> Result<Rows> {
     let c = get(data_dir)?;
+    crate::rest::used();
     let f = c.fast.lock().iter().find(|f| f.id == a.id).cloned();
     match f {
         Some(f) => c.rows(&f, &a.want),
@@ -2127,6 +2195,8 @@ impl Corpus {
             only.hash(&mut h);
             format!("{}|{}|{:x}", self.gen.load(Ordering::SeqCst), serde_json::to_string(q).unwrap_or_default(), h.finish())
         };
+        // (kept only to answer faster: given back when the engine rests, `rest`)
+        crate::rest::used();
         {
             let mut kept = self.fast.lock();
             if let Some(i) = kept.iter().position(|f| f.key == key) {

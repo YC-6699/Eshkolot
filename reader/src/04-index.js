@@ -17,7 +17,7 @@ function refsFor(f, b, e){
   let list = [];
   if (INDEX.ready && e && e.addr && e.addr.length) {
     const v = b.kind0 === 'daf' ? '' : b.depth === 1 ? e.ord : e.addr[1];
-    list = INDEX.refs.get(f.path + '|' + e.addr[0] + '|' + v) || [];
+    list = citedList(INDEX.refs.get(f.path + '|' + e.addr[0] + '|' + v));
   }
   if (!OTZ.ready || S.otzOff) return list;
   const seen = new Set(list.map(([id, raw]) => id + ':' + raw)); const add = [];

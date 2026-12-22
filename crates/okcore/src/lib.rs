@@ -45,6 +45,7 @@ pub mod pdfview;
 pub mod platform;
 pub mod query;
 pub mod refs;
+pub mod rest;
 pub mod rsearch;
 pub mod schema;
 pub mod snippet;
