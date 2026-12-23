@@ -424,7 +424,12 @@ function render(html, opt = {}){
   walk(tpl.content);
   if (opt.hl) highlightIn(tpl.content, opt.hl);
   // the punctuation marks hidden (the setting): out of the text shown, never out of the book (81-book-view.js)
-  return S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
+  let out = S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
+  // the commentaries' marks hidden (the setting; 83-look-menu.ts)
+  // a note's mark in the text is its letters alone, without the geresh (the owner's wish); the geresh stays in the
+  // mark's text, hidden, as the mark is found by its text
+  if (out.includes('footnote-marker')) out = out.replace(/(<sup class="footnote-marker"[^>]*>)([^<]*)(?=<\/sup>)/g, (m, a, t) => a + t.replace(/[׳״'"]/g, '<span class="fng">$&</span>'));
+  return S.refMarks === false ? refMarksStrip(out) : out;
 }
 function highlightIn(root, q){
   // a search result: each word it found, marked as the find bar marks (94-find-bar.ts)
@@ -544,7 +549,7 @@ function renderBar(f, b, hasMG){
   barToRow(f, b);                 // all of it into the row under the tabs, beside the breadcrumb (51-navrow.js)
   grBarButton(f, b);              // נוסחאות (76-garsinan.js)
   sgBarButton(f, b);              // מבנה הסוגיה, and its side panel (88-sugya.ts)
-  mgBarViews(f, b, hasMG);        // the views טקסט / מפרש אחד / מפרשים, and the menu of niqqud and notes (82-mg-view.js)
+  mgBarViews(f, b, hasMG);        // the views טקסט / מפרשים, and the menu of niqqud and notes (82-mg-view.js)
   bmBarMenu(f);                   // the menu ⋯ as the owner designed it (83-book-menu.js)
   if (ST.mode !== 'pdf') tourOffer('book', 1200);   // the first book opened: the short tour (87-tour.js)
 }
@@ -690,6 +695,7 @@ function renderPlain(f, b){
   }
   const notice = isComm ? `<div class="notice">זהו ${f.role === 'version' ? 'נוסח מקביל של' : 'פירוש על'} <b>${esc(LIB.files[f.target].title)}</b>. לחיצה על קטע תפתח את המקום בספר המקורי במקראות גדולות.</div>` : '';
   $('#content').innerHTML = notice + `<div class="plain">${out.join('') || '<div class="empty">אין טקסט</div>'}</div>`;
+  caretHosts();   // a click puts a caret in the text (86-caret.ts)
   layoutRest($('.plain'));
   if (S.infinite) {
     let next = ST.unit + 1; const main = $('#main');

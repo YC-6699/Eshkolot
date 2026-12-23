@@ -19,7 +19,9 @@
    A place with a menu of its own cancels the event first, and this one only answers an event no one
    answered. S.ctxmenu === false (settings ← העתקה וסימון ← תפריט לחיצה ימנית) only stops the menu of a book's text.
    ===================================================================== */
-type CtxRow = { t: string; ic: string; key?: string; off?: boolean; run: () => void | Promise<void> } | '-';
+type CtxRow = { t: string; ic: string; key?: string; off?: boolean; run: () => void | Promise<void> } | CtxSwatches | '-';
+/** A row of colours to choose from (a tab's colour): `cur` the one chosen, '' none; the first swatch takes it away. */
+type CtxSwatches = { sw: { k: string; c: string; name: string }[]; t: string; cur: string; pick: (k: string) => void };
 
 Object.assign(ICONS, {
   cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20"/><path d="M8.1 15.9 20 4"/>',
@@ -35,7 +37,8 @@ const CP_TEXT_INPUT = /^(text|search|url|tel|email|password|number)?$/;
 function cpEditable(t: EventTarget | null): Editable | null {
   const el = t && (t as Node).nodeType === 1 ? t as Element : t && (t as Node).parentElement;
   const box = el && el.closest('input, textarea, [contenteditable=""], [contenteditable=true], [contenteditable=plaintext-only]');
-  if (!box) return null;
+  // a book's text takes a caret and nothing can be typed in it (86-caret.ts): it is no box
+  if (!box || box.hasAttribute('data-caret')) return null;
   if (box.tagName === 'INPUT' && !CP_TEXT_INPUT.test((box.getAttribute('type') || '').toLowerCase())) return null;
   return box as Editable;
 }
@@ -94,16 +97,28 @@ function cpShow(x: number, y: number, rows: CtxRow[]): void {
   while (clean.length && clean[clean.length - 1] === '-') clean.pop();
   if (!clean.length) { m.style.display = 'none'; return; }
   m.innerHTML = clean.map((r, n) => r === '-' ? '<hr>'
+    : 'sw' in r ? `<div class="cpsw">${ICON('palette')}<span>${esc(r.t)}</span><span class="cpsws">`
+        + `<button data-sw="${n}" data-k="" class="none${r.cur ? '' : ' on'}" title="בלי צבע"></button>`
+        + r.sw.map(c => `<button data-sw="${n}" data-k="${c.k}" style="--c:${c.c}" title="${esc(c.name)}"${c.k === r.cur ? ' class="on"' : ''}></button>`).join('')
+        + '</span></div>'
     : `<button data-cp="${n}"${r.off ? ' disabled' : ''}>${ICON(r.ic)}<span>${esc(r.t)}</span>${r.key ? `<kbd>${esc(r.key)}</kbd>` : ''}</button>`).join('');
   m.style.display = 'flex';
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(6, Math.min(x, innerWidth - w - 6)) + 'px';
   m.style.top = Math.max(6, Math.min(y, innerHeight - h - 8)) + 'px';
   m.onclick = ev => {
-    const b = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-cp]') : null; if (!b) return;
+    const el = ev.target instanceof Element ? ev.target : null;
+    const sw = el && el.closest<HTMLElement>('[data-sw]');
+    if (sw) {
+      const r = clean[Number(sw.dataset['sw'])];
+      m.style.display = 'none';
+      if (r && r !== '-' && 'sw' in r) r.pick(sw.dataset['k'] || '');
+      return;
+    }
+    const b = el && el.closest<HTMLElement>('[data-cp]'); if (!b) return;
     const r = clean[Number(b.dataset['cp'])];
     m.style.display = 'none';
-    if (r && r !== '-' && !r.off) void r.run();
+    if (r && r !== '-' && !('sw' in r) && !r.off) void r.run();
   };
 }
 
@@ -119,17 +134,26 @@ function cpTabRows(): CtxRow[] {
   ];
 }
 
-/** The rows of a tab in the tabs row. */
+/** The rows of a tab in the tabs row (59-tabs-more.ts: pin, colour, closing the others). */
 function cpTabMenu(i: number): CtxRow[] {
   const tabs = S.tabs || [], tab = tabs[i];
   if (!tab) return [];
+  const others = tabs.some((t, j) => j !== i && !t.pin), after = tabs.some((t, j) => j > i && !t.pin);
   return [
     { t: 'לשונית חדשה', ic: 'plus', key: keysHint('newtab'), run: () => openInNewTab({}) },
     { t: 'שכפול הלשונית', ic: 'copy', run: () => openInNewTab(JSON.parse(JSON.stringify(tab.params || {}))) },
     '-',
-    { t: 'סגירת הלשונית', ic: 'close', key: i === S.tabIdx ? keysHint('closetab') : '', off: tabs.length < 2,
-      run: () => { const x = document.querySelector<HTMLElement>(`#tabs [data-close="${i}"]`); if (x) x.click(); } },
-    ...(KEYS.closed.length ? [{ t: 'פתיחה מחדש של הלשונית שנסגרה', ic: 'restore', key: keysHint('reopen'), run: () => keysReopen() }] : []),
+    tab.pin ? { t: 'ביטול ההצמדה', ic: 'unpin', run: () => tabPin(i, false) } : { t: 'הצמדת הלשונית', ic: 'pin', run: () => tabPin(i, true) },
+    { sw: TAB_COLORS, t: 'צבע', cur: tabColorOf(tab)?.k || '', pick: k => tabPaint(i, k) },
+    '-',
+    ...splitRows(i),
+    '-',
+    { t: 'סגירת הלשונית', ic: 'close', key: i === S.tabIdx ? keysHint('closetab') : '', off: tabs.length < 2 && !Object.keys(tab.params || {}).length,
+      run: () => tabClose(i) },
+    { t: 'סגירת הלשוניות האחרות', ic: 'closeOthers', off: !others, run: () => tabsCloseWhere((t, j) => j !== i && !t.pin, i) },
+    { t: 'סגירת הלשוניות שאחריה', ic: 'closeOthers', off: !after, run: () => tabsCloseWhere((t, j) => j > i && !t.pin, i) },
+    { t: 'סגירת כל הלשוניות', ic: 'closeOthers', key: keysHint('closeall'), run: () => keysCloseAll() },
+    ...(KEYS.closed.length ? ['-' as const, { t: 'פתיחה מחדש של הלשונית שנסגרה', ic: 'restore', key: keysHint('reopen'), run: () => keysReopen() }] : []),
   ];
 }
 
@@ -140,7 +164,7 @@ function cpLine(ev: MouseEvent): boolean {
   const line = t.closest('[data-i]') || t.closest('[data-k]');
   if (!line || !(line.textContent || '').trim()) return false;
   const sel = window.getSelection(); if (!sel) return false;
-  const r = document.createRange(); r.selectNodeContents(line);
+  const r = eshPgRange(t) || document.createRange(); if (r.collapsed) r.selectNodeContents(line);
   sel.removeAllRanges(); sel.addRange(r);
   const si = selInfo(); if (!si) return false;
   showCtx(ev.clientX, ev.clientY, si);
@@ -163,6 +187,7 @@ function cpTreeRows(row: HTMLElement): CtxRow[] {
     ...(filtered ? [{ t: 'הצג ספר זה בעץ הספרים', ic: 'library', run: () => cpRevealInTree(f) }, '-' as const] : []),
     { t: 'פתיחה', ic: 'book', run: () => row.click() },
     { t: 'פתיחה בלשונית חדשה', ic: 'plus', run: () => openInNewTab({ p: f.path }) },
+    ...(WIN.split ? [] : [{ t: 'פתיחה בתצוגה מפוצלת', ic: 'split', run: () => splitOpen({ p: f.path }) }]),
     '-',
     { t: fav ? 'הסרה מהמועדפים' : 'הוספה למועדפים', ic: 'star', run: () => favToggle(f) },
     ...(own(f.path) ? [{ t: 'שיוך למאגר…', ic: 'library', run: () => assignCategory(f.path) }] : []),
@@ -231,7 +256,7 @@ function cpFrame(d: Document): void {
 }
 document.addEventListener('load', ev => {
   const f = ev.target;
-  if (!(f instanceof HTMLIFrameElement)) return;
+  if (!(f instanceof HTMLIFrameElement) || f.id === 'splitFrame') return;   // the split view's pane has its own (57-split-view.ts)
   try { if (f.contentDocument && f.contentWindow && f.contentWindow.location.origin === location.origin) cpFrame(f.contentDocument); }
   catch(e) { /* another origin: its own business */ }
 }, true);

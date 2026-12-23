@@ -60,17 +60,20 @@ function keyLabel(combo){
 const keyLabels = a => [...new Set(KEYS.of(a).map(keyLabel))];
 /** The keys of an action as text, for a hint beside a button or a menu row ('' when it has none). */
 function keysHint(id){ const a = KEYS.all().find(x => x.id === id); return a ? keyLabels(a).join(' / ') : ''; }
-const keyTyping = () => { const el = document.activeElement; return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|color|file)$/.test(el.type)); };
+const keyTyping = () => { const el = document.activeElement; return !!el && (el.isContentEditable && !el.closest('[data-caret]') || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|color|file)$/.test(el.type)); };
 
 // the one listener, before every other (window, capture): a key of an action runs it and goes no further
 window.addEventListener('keydown', e => {
   if (KEYS.rec) { keysRecord(e); return; }
   if (e.isComposing) return;
+  if (caretKey(e)) return;   // the caret stands in a book's text: the keys that move it are the text's (86-caret.ts)
   const combo = keyCombo(e); if (!combo) return;
   const a = KEYS.index().get(combo); if (!a) return;
   if (document.querySelector('.okdlg-bg')) return;
   if (keyTyping() && !(a.typing && (e.ctrlKey || e.metaKey || e.altKey))) return;
   if (document.body.classList.contains('set-open') && a.id !== 'settings') return;
+  // in the split view's pane the keys of the tabs are the window's (its listener on this frame, below): only back and forward are the pane's own
+  if (WIN.split && a.g === 'tabs' && a.id !== 'back' && a.id !== 'fwd') return;
   if (a.when && !a.when()) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (e.repeat && !a.rep) return;
@@ -118,8 +121,8 @@ document.addEventListener('load', ev => {
   A('keys', 'app', 'רשימת קיצורי המקשים', ['Shift+Slash'], () => openSettings('keys'));
 
   A('newtab', 'tabs', 'לשונית חדשה', ['Ctrl+KeyT'], () => openInNewTab({}), { typing: true });
-  // the last tab too, as its ✕ does: a new home tab takes its place (only a lone home tab is left alone)
-  A('closetab', 'tabs', 'סגירת הלשונית', ['Ctrl+KeyW'], () => { const x = $(`#tabs [data-close="${S.tabIdx}"]`); if (x) x.click(); }, { typing: true, when: () => (S.tabs || []).length > 1 || Object.keys((S.tabs || [])[S.tabIdx]?.params || {}).length > 0 });
+  // the last tab too, as its ✕ does: a new home tab takes its place (only a lone home tab is left alone); a pinned one at a second press (59-tabs-more.ts)
+  A('closetab', 'tabs', 'סגירת הלשונית', ['Ctrl+KeyW'], () => tabCloseKey(), { d: 'לשונית מוצמדת: בלחיצה שנייה', typing: true, when: () => (S.tabs || []).length > 1 || Object.keys((S.tabs || [])[S.tabIdx]?.params || {}).length > 0 });
   A('reopen', 'tabs', 'פתיחה מחדש של הלשונית האחרונה שנסגרה', ['Ctrl+Shift+KeyT'], () => keysReopen(), { typing: true });
   A('closeall', 'tabs', 'סגירת כל הלשוניות', [], () => keysCloseAll());
   A('tabnext', 'tabs', 'הלשונית הבאה', ['Ctrl+Tab'], () => tabTo(1), { typing: true, rep: true });
@@ -153,9 +156,11 @@ function keysReopen(){
   const t = KEYS.closed.pop(); if (!t) { toast('אין לשונית סגורה לפתוח'); return; }
   S.tabs = S.tabs || []; S.tabs.push(t); S.tabIdx = S.tabs.length - 1; save(); ST.hl = null; go(t.params);
 }
+// every tab but the pinned ones (59-tabs-more.ts), and a new home tab after them
 function keysCloseAll(){
-  for (const t of S.tabs || []) keysKeepTab(t);
-  S.tabs = [{ params: {} }]; S.tabIdx = 0; save(); ST.hl = null; go({});
+  const pins = (S.tabs || []).filter(t => t.pin);
+  for (const t of S.tabs || []) if (!t.pin) keysKeepTab(t);
+  S.tabs = [...pins, { params: {} }]; S.tabIdx = pins.length; save(); ST.hl = null; go({});
 }
 
 /* ---------- choosing keys, in the settings ---------- */

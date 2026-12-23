@@ -51,7 +51,7 @@ async function setFontsLoad(){
   $$('select[data-font]').forEach(el => { el.innerHTML = setFontOpts(el.dataset.font); });
 }
 // settings that need the open book drawn again
-const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'vn', 'flow', 'hashem', 'hashemV', 'elokim', 'fnMode', 'fn', 'mgSideAt', 'mgLowAt']);
+const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'refMarks', 'vn', 'flow', 'hashem', 'hashemV', 'elokim', 'fnMode', 'fn', 'mgSideAt', 'mgLowAt', 'mgMinLines']);
 
 /* ---------- row kinds ---------- */
 /** @returns {Reader.Row} */
@@ -153,6 +153,7 @@ function setSections(){
           eshSdsRow(),   // one switch, and the Bible of אשכולות in its font (85-eshkolot-tanakh.ts)
           // shown unless turned off (81-book-view.js takes them out of the text shown)
           Object.assign(sw('punct', 'סימני פיסוק', 'פסיק, נקודה, נקודתיים, סימן שאלה וסימן קריאה. הספר עצמו לא משתנה.'), { on: () => S.punct !== false, kw: 'פיסוק נקודות פסיקים' }),
+          Object.assign(sw('refMarks', 'ציוני המפרשים', 'אותיות הציון שבתוך הטקסט, כמו (א). הספר עצמו לא משתנה.'), { on: () => S.refMarks !== false, kw: 'ציונים אותיות מפרשים סוגריים' }),
         ]),
       ]),
       P('signs', 'סימונים', [
@@ -187,20 +188,21 @@ function setSections(){
       P('mg', 'מפרשים ותרגומים', [
         G('מקום המפרשים', [
           Object.assign(seg('mgPos', 'בתצוגת "מפרשים"', 'מסביב: לצד הטקסט וגם מתחתיו. כל מפרש אפשר לגרור למקום אחר.', [['around', 'מסביב'], ['side', 'בצד'], ['below', 'מתחת']]), { get: () => S.mgPos || 'around', redraw: true, kw: 'מקום המפרשים מסביב לצד מתחת פריסה' }),
-          Object.assign(seg('mgSideAt', 'חלונית בצד', 'מפרש אחד בחלונית, ומפרשים לצד הטקסט.', [['left', 'משמאל'], ['right', 'מימין']]), { get: () => S.mgSideAt || 'left', redraw: true, kw: 'צד ימין שמאל חלונית' }),
-          Object.assign(seg('mgLowAt', 'חלונית תחתונה', 'מפרש אחד בחלונית, ומפרשים מתחת לטקסט.', [['below', 'מתחת לטקסט'], ['above', 'מעל הטקסט']]), { get: () => S.mgLowAt || 'below', redraw: true, kw: 'מעל מתחת חלונית' }),
+          Object.assign(seg('mgSideAt', 'החלוניות שבצד', 'המפרשים והתרגומים שלצד הטקסט.', [['left', 'משמאל'], ['right', 'מימין']]), { get: () => S.mgSideAt || 'left', redraw: true, kw: 'צד ימין שמאל חלונית' }),
+          Object.assign(seg('mgLowAt', 'החלוניות שמתחת', 'המפרשים שמתחת לטקסט, או מעליו.', [['below', 'מתחת לטקסט'], ['above', 'מעל הטקסט']]), { get: () => S.mgLowAt || 'below', redraw: true, kw: 'מעל מתחת חלונית' }),
           rng('mgcols', 'טורים לכל היותר', 'בחלון צר מוצגים פחות.', 1, 4),
+          Object.assign(rng('mgMinLines', 'שורות לכל הפחות בחלונית מפרש', 'כשהמפרשים רבים, כל חלונית שומרת על הגובה הזה והחלון נגלל. הטקסט נשאר במקומו.', 2, 15), { get: () => S.mgMinLines || 5, redraw: true, kw: 'גובה חלונית מפרש שורות מינימום' }),
         ]),
         G('המפרשים', [
           Object.assign(sw('sync', 'מעקב אחרי הקריאה', 'בגלילה מוצגים המפרשים של מה שבראש המסך.'), { on: () => S.sync !== false }),
           Object.assign(sw('sortChrono', 'לפי סדר הדורות', 'כשכבוי: בסדר שבו נבחרו.'), { on: () => S.sortChrono !== false, redraw: true }),
         ]),
         G('תרגומים', [
-          Object.assign(sw('mgTr', 'תרגום בטור לצד הטקסט', 'פסוק מול פסוק. בתרגום שיש לו מקור: המקור והתרגום בשני טורים.'), { on: () => S.mgTr !== false, redraw: true }),
+          Object.assign(sw('mgTr', 'תרגומים לצד הטקסט', 'כל תרגום בחלונית משלו, לצד הטקסט ולא מתחתיו. אפשר לגרור אותו לכל מקום.'), { on: () => S.mgTr !== false, redraw: true }),
           Object.assign(sw('parAlign', 'מקור ותרגום: פסקה מול פסקה', 'בתצוגה המקבילה של מקור ותרגום.'), { on: () => S.parAlign !== false, get: () => S.parAlign !== false }),
           sw('jaArabic', 'ערבית־יהודית באותיות ערביות', ''),
         ]),
-      ], { kw: 'מקראות גדולות טקסטים מרובים', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgSrc: {}, mgSideAt: 'left', mgLowAt: 'below' }); } }),
+      ], { kw: 'מקראות גדולות טקסטים מרובים', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgMinLines: 5, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgSrc: {}, mgSideAt: 'left', mgLowAt: 'below' }); } }),
       P('pdf', 'PDF', [G('', [])]),                               // 52-frame-settings.js
     ] },
     { id: 'lib', name: 'ספרייה', icon: 'library', subs: [

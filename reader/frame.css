@@ -977,9 +977,6 @@ button.mgcn:hover{text-decoration:underline}
 .mgn.flash{animation:mgFlash 1.6s ease-out}
 @keyframes mgFlash{from{background:var(--brandSoft)}to{background:transparent}}
 .mg2more{margin-top:6px;font:12.5px var(--ui);color:var(--muted)}
-.mgcite{display:inline-block;margin-inline-start:10px;padding:0 8px;border:1px solid color-mix(in srgb,var(--brand) 35%,transparent);border-radius:10px;background:var(--paper);color:var(--brand);font:12px/1.7 var(--ui);vertical-align:middle;cursor:pointer;user-select:none;white-space:nowrap}
-.mgcite:hover{background:var(--brandSoft);border-color:var(--brand)}
-@media print{.mgcite{display:none}}
 .mg2empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:34px 10px;font:14px var(--ui);color:var(--muted);text-align:center}
 .mg2lnk{border:0;background:none;padding:0;font:inherit;color:var(--brand);cursor:pointer}
 .mg2lnk:hover{text-decoration:underline}
@@ -1004,11 +1001,16 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 .mgpr.zero .n{color:var(--muted)}
 .mgpf{padding:6px 12px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
 /* the book's look menu (niqqud, cantillation, notes) */
-#nvTools #bLook5 .car{font-size:10px;color:var(--muted)}
-.okpop.mglookpop{padding:6px;min-width:150px;font-family:var(--ui)}
-.mglk{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:7px;cursor:pointer;font-size:13.5px}
-.mglk:hover{background:var(--box)}
-.mglk input{accent-color:var(--brand);margin:0}
+#nvTools #bLook5{display:inline-flex;align-items:center;justify-content:center;min-width:34px;padding-inline:8px}
+.okpop.lookpop{padding:6px;min-width:190px;font-family:var(--ui)}
+.lkrow{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:6px 9px;border-radius:7px;cursor:pointer;font-size:13.5px}
+.lkrow:hover{background:var(--box)}
+.lkrow input{position:absolute;opacity:0;pointer-events:none}
+.lksw{flex:none;width:30px;height:17px;border-radius:9px;background:var(--line);position:relative;transition:background .12s}
+.lksw::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:transform .12s}
+.lkrow input:checked+.lksw{background:var(--brand)}
+.lkrow input:checked+.lksw::after{transform:translateX(-13px)}
+.lkrow input:focus-visible+.lksw{outline:2px solid var(--brand);outline-offset:2px}
 #nvTools .modes5 svg.ic{width:19px;height:19px;stroke:var(--accent2);stroke-width:1.6}
 #nvTools .modes5 button{padding:4px 8px}
 #nvTools .modes5 button.on svg.ic{stroke:#fff}
@@ -1021,14 +1023,10 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 /* the same for הגדרות while the settings are open (its own shade, --on) */
 #top #tbSet.on{position:relative;border-radius:7px 7px 0 0}
 #top #tbSet.on::before{content:'';position:absolute;inset-inline:0;top:100%;height:5px;background:linear-gradient(var(--on),var(--on)),var(--top);z-index:1;pointer-events:none}
-/* the views' buttons with their names: טקסט / מפרש אחד / מפרשים, and inside מפרש אחד where it is */
+/* the views' buttons with their names: טקסט / מפרשים */
 #nvTools .modes5.lab button{display:inline-flex;align-items:center;gap:5px;line-height:1;font:13px var(--ui);color:var(--ink);padding:4px 10px}
 #nvTools .modes5.lab button.on{background:var(--brand);color:#fff}
 #nvTools .modes5.lab svg.ic{width:16px;height:16px}
-#nvTools .modes5.sub{margin-inline-start:6px;border-style:dashed}
-#nvTools .modes5.sub button{padding:4px 8px;font-size:12.5px}
-#nvTools .modes5.sub button.on{background:var(--brandSoft);color:var(--brand);font-weight:600}
-#nvTools .modes5.sub button.on svg.ic{stroke:var(--brand)}
 /* the windows on the other side: right of the text (onR), above it (onT) */
 .mg2.side.onR{grid-template-columns:minmax(0,1fr) 12px calc(var(--split,44) * 1%)}
 .mg2.side.onR>.mg2t{grid-column:3;grid-row:1}
@@ -1047,12 +1045,6 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 .mg2.around.onT.nolow{grid-template-rows:0 0 minmax(0,1fr)}
 /* one commentary: its one window fills its part; or under every verse, in the same window */
 .mg2.single .mgcol>.mgc.tile:only-child{flex:1 1 auto}
-.mg2ch.one{color:var(--ink)}
-.mg2ch.one .mgct{opacity:1}
-.mg2ch.one .mgct button{padding:4px}
-.mg2ch.one .mgct svg{width:15px;height:15px}
-.mg2.single .mg2c .mgc.tile:not(.mgnotes){border:0;border-radius:0;background:none;min-height:0}
-.mg2.single .mg2c .mgc.tile:not(.mgnotes) .mgtb{padding-inline:0}
 .mg2.inline{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .mg2.inline>:not(.mg2t){display:none}
 .mg2.inline .mg2tb .mgin+.v{margin-top:6px}
@@ -1255,3 +1247,86 @@ mark.fbm.cur{background:var(--brand2);color:#fff;box-shadow:0 0 0 2px color-mix(
   .srtools{height:54px;flex-wrap:wrap;align-content:space-between}
   .sppick .sbscope{padding-inline:7px}
 }
+
+/* ===== the view of many texts as ONE main window (the owner's design, Dec 23 2026): the text in its window and every
+   other text in a window of its own, with no box around the windows. The main window scrolls when the windows need
+   more than it shows (each keeps its least lines, --minl); the text's window stays in its place and they pass under it. ===== */
+.mg2{overflow-y:auto;overflow-x:hidden;align-content:start;padding-top:0;margin-top:10px;scrollbar-gutter:stable}
+.mg2>section.mg2c,.mg2>section.mg2low{background:none;border:0;border-radius:0;overflow:visible;min-height:0}
+.mg2 .mg2cb,.mg2cb:has(.mgcols.tiles){overflow:visible;padding:0;flex:none}
+.mg2 .mgcols.tiles{flex:none}
+.mg2 .mgc.tile{flex:0 1 auto}
+.mg2 .mgc.tile.meas .mgck{content-visibility:visible}
+/* a window scrolled to its end lets the main window go on */
+.mg2 .mg2cb,.mg2 .mgc.tile .mgtb{overscroll-behavior:auto}
+.mg2>.mg2t{position:sticky;top:0;z-index:3;height:var(--mgh);box-shadow:0 0 0 12px var(--bg)}
+.mg2.around>.mg2t,.mg2.below>.mg2t{height:calc(var(--mgh) * var(--split,44) / 100)}
+.mg2.around.nolow>.mg2t,.mg2.inline>.mg2t{height:var(--mgh)}
+.mg2>#mg2gut{position:sticky;z-index:3;background:var(--bg)}
+.mg2.around>#mg2gut,.mg2.below>#mg2gut{top:calc(var(--mgh) * var(--split,44) / 100)}
+.mg2.around{grid-template-rows:calc(var(--mgh) * var(--split,44) / 100) 12px auto}
+.mg2.below{grid-template-rows:calc(var(--mgh) * var(--split,44) / 100) 12px auto}
+.mg2.side{grid-template-rows:auto}
+.mg2.around.nolow{grid-template-rows:auto 0 0}
+/* the windows above the text (the settings): the text stays at the bottom */
+.mg2.below.onT,.mg2.around.onT{grid-template-rows:auto 12px calc(var(--mgh) * var(--split,44) / 100)}
+.mg2.around.onT.nolow{grid-template-rows:0 0 auto}
+.mg2.onT>.mg2t{top:auto;bottom:0}
+.mg2.below.onT>#mg2gut,.mg2.around.onT>#mg2gut{top:auto;bottom:calc(var(--mgh) * var(--split,44) / 100)}
+.mg2 .mg2empty,.mg2 .mg2more{padding:10px 12px}
+/* the commentaries' button and the three ways of one commentary, in the row under the tabs */
+#nvTools .mg2pick{height:30px}
+.mgpr .solo{margin-inline-start:6px;border:0;background:none;color:var(--muted);font:12px var(--ui);cursor:pointer;border-radius:5px;padding:1px 6px;opacity:0}
+.mgpr:hover .solo,.mgpr .solo:focus-visible{opacity:1}
+.mgpr .solo:hover{background:var(--brandSoft);color:var(--brand)}
+
+/* the button "מפרשים" also chooses them: the number chosen and an arrow inside it */
+.modes5 #mg2pick b{font-weight:600;min-width:10px;margin-inline-start:2px}
+.modes5 button .car{font-size:10px;opacity:.75;color:inherit}
+.okpop.mgonepop{padding:6px;min-width:170px;font-family:var(--ui);display:flex;flex-direction:column;gap:1px}
+.mgonehd{font-size:11.5px;color:var(--muted);padding:3px 9px 5px}
+.mgonepop button{display:flex;align-items:center;gap:9px;border:0;background:none;color:var(--ink);font:13.5px var(--ui);padding:6px 9px;border-radius:7px;cursor:pointer;text-align:start}
+.mgonepop button:hover{background:var(--box)}
+.mgonepop button.on{background:var(--brandSoft);color:var(--brand);font-weight:600}
+.mgonepop button svg{width:16px;height:16px;flex:none}
+/* ---------- the tabs' colours, pins and dragging (59-tabs-more.ts) ---------- */
+/* a coloured tab: a soft shade while it is not shown, a line of its colour on top when it is */
+.tab.tcol:not(.cur){background:var(--tcs)}
+.tab.tcol:not(.cur):hover::before{background:rgba(255,255,255,.12)}
+.tab.tcol.cur{box-shadow:inset 0 3px 0 var(--tc)}
+.tab.tcol + .tab::after,.tab.tcol::after{opacity:0}
+/* a pinned tab: small, at the start of the row, its pin and a short title, no close button */
+.tab.pin{flex:0 0 auto;max-width:128px;min-width:0;padding:0 11px;gap:5px}
+.tab.pin > span.tt{max-width:86px}
+.tab.pin > i.tpin{display:inline-flex;flex:none;opacity:.6}
+.tab.pin > i.tpin .ic{width:13px;height:13px;stroke-width:2}
+.tab.pin.tcol > i.tpin{color:var(--tc);opacity:1}
+/* dragging: the tab follows the mouse above the others, which slide aside */
+#tabs.tabdrag .tab[data-t]:not(.drag){transition:transform .16s ease}
+#tabs.tabdrag{cursor:grabbing}
+.tab.drag{z-index:6;opacity:.96;cursor:grabbing;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.tab.drag:not(.cur){background:var(--tcs,var(--hov))}
+/* the colours in the tab's menu */
+#ctx.ctx2 .cpsw{display:flex;align-items:center;gap:9px;padding:5px 10px 5px 12px;color:var(--ink);white-space:nowrap}
+#ctx.ctx2 .cpsw > svg{width:16px;height:16px;flex:none;opacity:.75}
+#ctx.ctx2 .cpsws{display:flex;gap:5px;margin-inline-start:10px}
+#ctx.ctx2 .cpsws button{width:16px;height:16px;padding:0;border-radius:50%;border:0;background:var(--c);cursor:pointer;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+#ctx.ctx2 .cpsws button:hover{transform:scale(1.2);background:var(--c)}
+#ctx.ctx2 .cpsws button.on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--ink)}
+#ctx.ctx2 .cpsws button.none{background:linear-gradient(135deg,transparent 45%,#d93025 45% 55%,transparent 55%),var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+#ctx.ctx2 .cpsws button.none.on{box-shadow:inset 0 0 0 1px var(--line),0 0 0 2px var(--bg),0 0 0 3.5px var(--ink)}
+/* ---------- split view (57-split-view.ts): the pane at the stage's end, under the tabs ---------- */
+#splitPane{display:none;position:absolute;left:0;top:40px;bottom:0;width:var(--splitW,50%);background:var(--bg);border-right:1px solid var(--line);z-index:3}
+body.splitv #splitPane{display:block}
+body.splitv #stage>#navrow,body.splitv #stage>#main{margin-left:var(--splitW,50%)}
+#splitPane iframe{display:block;width:100%;height:100%;border:0;background:var(--bg)}
+#splitGrip{position:absolute;right:-5px;top:0;bottom:0;width:9px;cursor:col-resize;z-index:4}
+#splitGrip:hover,body.splitdrag #splitGrip{background:linear-gradient(90deg,transparent 3px,var(--brand) 3px 6px,transparent 6px)}
+body.splitdrag #splitPane iframe{pointer-events:none}
+body.splitdrag{cursor:col-resize;user-select:none}
+/* the pane itself: only the row under the tabs and the page */
+body.splitpane #top,body.splitpane #side,body.splitpane #stage>#tabs,body.splitpane #lib,body.splitpane #rail,body.splitpane #splash{display:none!important}
+.tab.tsplit{flex-basis:300px;max-width:300px}
+.tab > i.tspl{display:inline-flex;flex:none;opacity:.6}
+.tab > i.tspl .ic{width:14px;height:14px}
+.tab.pin.tsplit{max-width:170px}

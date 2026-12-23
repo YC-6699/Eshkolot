@@ -318,8 +318,8 @@ function barShort(f, b, hasMG){
   const tg = (id, on, a, b2, t) => `<button class="bt tg ${on ? '' : 'off'}" id="${id}" title="${t}">${on ? a : b2}</button>`;
   const grp = document.createElement('span'); grp.style.cssText = 'display:inline-flex;gap:6px;align-items:center';
   grp.innerHTML = `
-      ${mk.n || !S.nikud ? tg('bNik5', S.nikud, 'הסרת ניקוד', 'החזרת ניקוד', 'הסרת הניקוד מהטקסט; לחיצה נוספת מחזירה') : ''}
-      ${mk.t || !S.teamim ? tg('bTea5', S.teamim, 'הסרת טעמים', 'החזרת טעמים', 'הסרת טעמי המקרא; לחיצה נוספת מחזירה') : ''}
+      ${mk.n ? tg('bNik5', S.nikud, 'הסרת ניקוד', 'החזרת ניקוד', 'הסרת הניקוד מהטקסט; לחיצה נוספת מחזירה') : ''}
+      ${mk.t ? tg('bTea5', S.teamim, 'הסרת טעמים', 'החזרת טעמים', 'הסרת טעמי המקרא; לחיצה נוספת מחזירה') : ''}
       ${hasMG ? '<span class="modes5"></span>' : ''}
       <button class="bt" id="bMore5" data-popkeep title="עוד פעולות">⋯</button>`;
   const grow = $('.grow', bar) || (() => { const g = document.createElement('span'); g.className = 'grow'; bar.appendChild(g); return g; })();
