@@ -1,5 +1,5 @@
 /* =====================================================================
-   תפריט הקשר, הדגשות והערות אישיות, מילון
+   תפריט הקשר, מילון
    ===================================================================== */
 function selInfo(){
   const sel = window.getSelection(); const text = sel ? sel.toString().trim() : '';
@@ -15,31 +15,7 @@ document.addEventListener('contextmenu', ev => {
   ev.preventDefault(); showCtx(ev.clientX, ev.clientY, si);
 });
 document.addEventListener('mousedown', ev => { if (!ev.target.closest('#ctx')) $('#ctx').style.display = 'none'; });
-function userMarks(path, k){ return ((S.notes || {})[path] || {})[k] || []; }
-function addUserMark(path, k, m){ S.notes = S.notes || {}; S.notes[path] = S.notes[path] || {}; (S.notes[path][k] = S.notes[path][k] || []).push(Object.assign({ t: Date.now() }, m)); save(); }
-function editNote(path, k, quote){
-  const cur = userMarks(path, k).find(x => x.note != null);
-  const body = openPanel('הערה אישית', `<div class="notice">${quote ? esc(quote) : ''}</div><textarea id="noteT" style="width:100%;height:160px;font-size:14px;font-family:var(--ui)">${esc(cur ? cur.note : '')}</textarea><div class="row"><button class="pbtn pri" id="noteS">שמירה</button>${cur ? '<button class="pbtn" id="noteD">מחיקה</button>' : ''}</div>`);
-  $('#noteT').focus();
-  $('#noteS').onclick = () => { const t = $('#noteT').value.trim(); if (cur) { cur.note = t; cur.t = Date.now(); save(); } else if (t) addUserMark(path, k, { note: t, quote }); closePanel(); rerender(); };
-  if ($('#noteD')) $('#noteD').onclick = () => { S.notes[path][k] = S.notes[path][k].filter(x => x !== cur); save(); closePanel(); rerender(); };
-}
-/** @param {Reader.Book} f */
-function decorateUser(f){
-  const marks = (S.notes || {})[f.path]; if (!marks) return;
-  $$('#content [data-k]').forEach(v => {
-    const list = marks[v.dataset.k]; if (!list || !list.length || v.dataset.dec) return; v.dataset.dec = 1;
-    for (const m of list) if (m.text) { const before = $$('mark', v).length; highlightIn(v, { text: m.text, opts: { ignoreMarks: true } }); $$('mark', v).slice(before).forEach(x => { x.className = 'uhl'; x.style.background = m.color; x.title = 'הדגשה אישית (לחיצה ימנית למחיקה)'; x.oncontextmenu = async ev => { ev.preventDefault(); ev.stopPropagation(); if (await okConfirm('למחוק את ההדגשה?', { ok: 'מחיקה', danger: true })) { S.notes[f.path][v.dataset.k] = list.filter(y => y !== m); save(); rerender(); } }; }); }
-    const n = list.find(m => m.note);
-    if (n) { const ic = document.createElement('span'); ic.className = 'noteic'; ic.innerHTML = ICON('note'); ic.title = n.note; ic.onclick = ev => { ev.stopPropagation(); editNote(f.path, v.dataset.k, n.quote); }; v.appendChild(ic); }
-  });
-  // highlights of lines that have no verse key (plain books) are kept by the line's number (56-context.js)
-  $$('#content [data-i]').forEach(v => {
-    if (v.dataset.k) return;
-    const list = marks['i' + v.dataset.i]; if (!list || !list.length || v.dataset.dec) return; v.dataset.dec = 1;
-    for (const m of list) if (m.text) { const before = $$('mark', v).length; highlightIn(v, { text: m.text, opts: { ignoreMarks: true } }); $$('mark', v).slice(before).forEach(x => { x.className = 'uhl'; x.style.background = m.color; }); }
-  });
-}
+/* (the user's notes and highlights: 75-mine-marks.ts) */
 /* dictionary: entries of the dictionary books in the library (bold head-words) */
 const DICT = { of: null, made: null, map: new Map(), books: [] };
 // a letter that may stand before a word (ו ה ב כ ל מ ש): up to three are taken off to find its entry

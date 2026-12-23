@@ -99,9 +99,10 @@ test('a book added in the program is shown as itself, not as the book whose numb
   const path = await pathOf(page, 'ספר ארוך');
   await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=plain');
   await expect(page.locator('#content .plain')).toContainText('שורה 120 של פרק ראשון');
-  await page.evaluate(() => openAddBooks([new File(['<h1>ספר שנוסף</h1>\n<h2>פרק א</h2>\nזה הטקסט של הספר שנוסף\n'], 'ספר שנוסף.txt', { type: 'text/plain' })]));
-  await page.locator('#abSave').click();
-  // the program goes to the added book, which has the number the open book had
+  await page.evaluate(() => mineDropped([new File(['<h1>ספר שנוסף</h1>\n<h2>פרק א</h2>\nזה הטקסט של הספר שנוסף\n'], 'ספר שנוסף.txt', { type: 'text/plain' })]));
+  await page.waitForFunction(() => LIB.files.some(f => f.path === 'ספרים שהוספתי/ספר שנוסף.txt'));
+  // the added book has the number the open book had
+  await page.evaluate(() => go({ p: 'ספרים שהוספתי/ספר שנוסף.txt' }));
   await expect(page.locator('#content')).toContainText('זה הטקסט של הספר שנוסף');
   await expect(page.locator('#content')).not.toContainText('של פרק ראשון');
   expect(await page.evaluate(p => [LIB.files[ST.bookId ?? -1]?.title, ST.bookId, LIB.byPath.get(p)?.id], path)).toEqual(['ספר שנוסף', 0, 1]);

@@ -434,13 +434,15 @@ async function fxSetup(){
   const packItems = packOrder(PACKS.list, h => (PKS.info.get(h.path) || {}).id || DESK.baseName(h.path)).map(i => { const h = PACKS.list[i], v = PKS.info.get(h.path) || {}; return item('book', esc(v.name || h.name), [v.version ? 'גרסה ' + esc(v.version) : '', ours(h.path) ? '' : `<bdi dir="ltr">${esc(h.path)}</bdi>`].filter(Boolean).join(' · '),
     (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + (ours(h.path) && v.export !== 'no' ? iconBtn('export', 'ייצוא המאגר לקובץ (להעברה למחשב אחר)', `data-pkexp="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id) || job('export:' + h.path)) + noteHtml(h) + pksIxHtml(h) + pksAboutHtml(v)); }).join('')
     + PACKS.gone.map((p, i) => item('book', esc(DESK.baseName(p)), 'לא נמצא', iconBtn('close', 'הסרה', `data-pkgone2="${i}"`), 'gone')).join('');
-  const dirItems = FX.dirs.map((h, i) => item('folder', esc(h.name), h.path ? `<bdi dir="ltr">${esc(h.path)}</bdi>` : '', iconBtn('close', 'הסרה', `data-fxrm="${i}"`))).join('')
+  // the user's own folders are listed here only on the first start; once the library is open they are in the Eshkol
+  // (האשכול שלי ← ספרים שהוספתי, 74-mine-books.ts: the owner's decision, Dec 2026 — the library adds no books of the user's)
+  const dirItems = !first ? '' : FX.dirs.map((h, i) => item('folder', esc(h.name), h.path ? `<bdi dir="ltr">${esc(h.path)}</bdi>` : '', iconBtn('close', 'הסרה', `data-fxrm="${i}"`))).join('')
     + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');
   const otzItems = FIXED.filter(s => FX.handles[s.key]).map(s => item(s.kind === 'file' ? 'database' : 'folder', esc(s.label), `<bdi dir="ltr">${esc(fxWhere(FX.handles[s.key]))}</bdi>`, iconBtn('close', 'הסרה', `data-fxoff="${s.key}"`))).join('');
   const offerItems = offer.map(p => item('download', esc(p.name), p.size ? fmtSize(p.size) : '',
     `<button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)) + pksAboutHtml(p))).join('');
   const noOffer = !offer.length && !PACKS.list.length;
-  const has = PACKS.list.length || PACKS.gone.length || FX.dirs.length || (FX.gone || []).length || otzItems;
+  const has = PACKS.list.length || PACKS.gone.length || dirItems || otzItems;
   // on the first start the main view; later, inside the settings (61-settings-moved.js)
   const host = fxHostEl(); if (!host) return;
   host.innerHTML = `<div id="welcome" class="lb"><div class="lbhead">${LOGO_IMG('56px')}<h1>${first ? 'ברוכים הבאים' : 'הספרייה שלי'}</h1></div>
@@ -450,7 +452,8 @@ async function fxSetup(){
      <div class="lblabel">הוספה</div>
      <div class="lbtiles">
        <button class="lbtile" id="pkAddFile" title="קובץ ספרייה ‎(.${PACK_EXT})‎ שקיבלתם: ספרייה שלמה, או עדכון לספרייה שכבר מותקנת. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה<small>ספרייה או עדכון שקיבלתם</small></span></button>
-       <button class="lbtile" id="fxAdd" title="Word, PDF וטקסט מהמחשב. התוכנה רק קוראת, ולא משנה שום קובץ.">${ICON('folder')}<span>תיקייה מהמחשב<small>Word, PDF וטקסט</small></span></button>
+       ${first ? `<button class="lbtile" id="fxAdd" title="Word, PDF וטקסט מהמחשב. התוכנה רק קוראת, ולא משנה שום קובץ.">${ICON('folder')}<span>תיקייה מהמחשב<small>Word, PDF וטקסט</small></span></button>`
+         : `<button class="lbtile" id="fxMine" title="ספרים, קבצים ותיקיות משלכם מוסיפים ומנהלים באשכול שלי">${ICON('mine')}<span>ספרים משלכם<small>באשכול שלי</small></span></button>`}
      </div>
      ${bar('import', job('import'))}
      ${first ? `<button class="lbgo" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button>` : ''}</div>`;
@@ -512,7 +515,8 @@ async function fxSetup(){
   $$('[data-pkgone2]').forEach(b => b.onclick = async () => { PACKS.gone.splice(+b.dataset.pkgone2, 1); await fxSave(); fxRedraw(); });
   // while the library is open, a change here goes into it at once (as a pack added or removed does)
   const intoLib = async () => { if (LIB.ready) await pksReload(); fxRedraw(); };
-  $('#fxAdd').onclick = async () => { if (await fxAddDir()) await intoLib(); };
+  if ($('#fxAdd')) $('#fxAdd').onclick = async () => { if (await fxAddDir()) await intoLib(); };
+  if ($('#fxMine')) $('#fxMine').onclick = () => { setClose(); mineOpen('books'); };
   $$('[data-fxrm]').forEach(b => b.onclick = async () => { await fxRemoveDir(+b.dataset.fxrm); await intoLib(); });
   $$('[data-fxoff]').forEach(b => b.onclick = async () => { FX.handles[b.dataset.fxoff] = null; await fxSave(); await intoLib(); });
   if ($('#fxGo')) $('#fxGo').onclick = async () => { setClose(); CACHE.clear(); await fxOpenLibrary(); fxOpened(); };
