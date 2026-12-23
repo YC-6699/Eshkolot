@@ -134,6 +134,12 @@ function cpTabRows(): CtxRow[] {
   ];
 }
 
+/** A second tab of the same place, with the first one's size of a PDF's pages (the new tab's own from then on). */
+function tabDouble(tab: Reader.Tab): void {
+  openInNewTab(JSON.parse(JSON.stringify(tab.params || {})));
+  const made = (S.tabs || [])[S.tabIdx];
+  if (made && made !== tab && tab.pz && !made.pz) made.pz = tab.pz;
+}
 /** The rows of a tab in the tabs row (59-tabs-more.ts: pin, colour, closing the others). */
 function cpTabMenu(i: number): CtxRow[] {
   const tabs = S.tabs || [], tab = tabs[i];
@@ -141,7 +147,7 @@ function cpTabMenu(i: number): CtxRow[] {
   const others = tabs.some((t, j) => j !== i && !t.pin), after = tabs.some((t, j) => j > i && !t.pin);
   return [
     { t: 'לשונית חדשה', ic: 'plus', key: keysHint('newtab'), run: () => openInNewTab({}) },
-    { t: 'שכפול הלשונית', ic: 'copy', run: () => openInNewTab(JSON.parse(JSON.stringify(tab.params || {}))) },
+    { t: 'שכפול הלשונית', ic: 'copy', run: () => tabDouble(tab) },
     '-',
     tab.pin ? { t: 'ביטול ההצמדה', ic: 'unpin', run: () => tabPin(i, false) } : { t: 'הצמדת הלשונית', ic: 'pin', run: () => tabPin(i, true) },
     { sw: TAB_COLORS, t: 'צבע', cur: tabColorOf(tab)?.k || '', pick: k => tabPaint(i, k) },
