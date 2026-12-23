@@ -2070,6 +2070,9 @@ pub struct Hits {
     /// The smart search found plenty of lines that have every word, and took no line that lacks one
     /// (`SearchQuery::whole`): the books the index does not hold are to be read so too.
     pub whole: bool,
+    /// The smart search: the other wordings of the words that the abbreviations dictionary knows (`abbr.rs`),
+    /// those searched (with the lines each found) and those only offered.
+    pub abbr: Vec<crate::abbr::Site>,
     pub ms: u64,
     /// The search cannot be made (no words were typed).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2147,10 +2150,11 @@ pub(crate) fn corpus_hits(data_dir: &Path, a: HitsArgs) -> Result<Hits> {
             forms: f.forms.clone(),
             legacy,
             whole: f.q.whole,
+            abbr: f.abbr.clone(),
             ms: t0.elapsed().as_millis() as u64,
             error: None,
         },
-        Err(e) => Hits { id: String::new(), total: 0, books: vec![], forms: vec![], legacy, whole: false, ms: 0, error: Some(e.to_string()) },
+        Err(e) => Hits { id: String::new(), total: 0, books: vec![], forms: vec![], legacy, whole: false, abbr: vec![], ms: 0, error: Some(e.to_string()) },
     })
 }
 /// `corpus_rows`
@@ -2194,6 +2198,9 @@ pub(crate) struct Found {
     /// each part's columns of the line's number and its place in the book's text
     cols: Vec<Vec<(Column<u64>, Column<u64>, Column<u64>)>>,
     forms: Vec<Vec<HitsForm>>,
+    /// the other wordings of the search (`abbr.rs`), and those of them that were searched
+    abbr: Vec<crate::abbr::Site>,
+    also: Vec<crate::abbr::Variant>,
 }
 /// More lines than this are counted, book by book, but not kept (a word found in millions of lines).
 const KEEP_HITS: usize = 2_000_000;
@@ -2249,6 +2256,10 @@ impl Corpus {
             s = rsearch::Search::new(q.as_ref().clone()).map_err(|e| anyhow!(e))?;
         }
         let q: &rsearch::QueryIn = &q;
+        // the other wordings of the words (an abbreviation's reading, a reading's abbreviation), each searched too
+        let mut sites = crate::abbr::sites(q);
+        let also = crate::abbr::variants(q, &sites);
+        let also_s: Vec<rsearch::Search> = also.iter().filter_map(|v| rsearch::Search::new(v.q.clone()).ok()).collect();
         let skip: HashSet<String> = skip.unwrap_or_default().into_iter().collect();
         let only: Option<HashSet<String>> = only.map(|v| v.into_iter().collect());
         let narrowed = !skip.is_empty() || only.is_some();
@@ -2312,7 +2323,14 @@ impl Corpus {
                 if allowed.as_ref().is_some_and(|b| b.is_empty()) {
                     continue;
                 }
-                let f = ixfind::seg_found(seg, &self.f, &s, allowed.as_ref(), pool)?;
+                let mut f = ixfind::seg_found(seg, &self.f, &s, allowed.as_ref(), pool)?;
+                if also_s.len() == also.len() {
+                    for (v, vs) in also.iter().zip(&also_s) {
+                        let more = ixfind::seg_found(seg, &self.f, vs, allowed.as_ref(), pool)?;
+                        sites[v.site].lines += more.docs.len() as u32;
+                        f.join(&more.docs, &more.rel, crate::abbr::LESS);
+                    }
+                }
                 for (i, m) in f.found.into_iter().enumerate() {
                     for (w, n) in m {
                         *forms[i].entry(w).or_insert(0) += n;
@@ -2387,7 +2405,7 @@ impl Corpus {
             key.hash(&mut h);
             format!("{:x}", h.finish())
         };
-        let f = Arc::new(Found { key, id, q: q.clone(), total, books, by_key, hits, searchers, cols, forms });
+        let f = Arc::new(Found { key, id, q: q.clone(), total, books, by_key, hits, searchers, cols, forms, abbr: sites, also });
         let mut kept = self.fast.lock();
         if kept.len() >= KEEP_FOUND {
             kept.remove(0);
@@ -2410,7 +2428,8 @@ impl Corpus {
         let pool = search_pool();
         let q = &f.q;
         // a matcher for each book read at once (it marks the words found in the line shown)
-        let each: Vec<Mutex<rsearch::Search>> = (0..want.len().clamp(1, pool.current_num_threads().max(1))).filter_map(|_| rsearch::Search::new(q.clone()).ok().map(Mutex::new)).collect();
+        let also = || -> Vec<rsearch::Search> { f.also.iter().filter_map(|v| rsearch::Search::new(v.q.clone()).ok()).collect() };
+        let each: Vec<Mutex<(rsearch::Search, Vec<rsearch::Search>)>> = (0..want.len().clamp(1, pool.current_num_threads().max(1))).filter_map(|_| rsearch::Search::new(q.clone()).ok().map(|s| Mutex::new((s, also())))).collect();
         if each.is_empty() {
             return Ok(Rows::default());
         }
@@ -2446,8 +2465,17 @@ impl Corpus {
                 let Ok(line) = text.line(h) else { continue };
                 let d: TantivyDocument = f.searchers[h.ix as usize].doc(h.addr)?;
                 let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let (snip, words) = match s.test_line(&line) {
-                    Some(x) => (x.snip, x.words),
+                // (a line that another wording of the search found, `abbr.rs`: its words, each at the place of
+                // the word of the search it stands for)
+                let other = || {
+                    s.1.iter().zip(&f.also).find_map(|(vs, v)| {
+                        let x = vs.test_line(&line)?;
+                        let words = v.map.iter().map(|&(a, n)| x.words.get(a..a + n).map(|w| w.join(" ")).unwrap_or_default()).collect();
+                        Some((x.snip, words))
+                    })
+                };
+                let (snip, words) = match s.0.test_line(&line).map(|x| (x.snip, x.words)).or_else(other) {
+                    Some(x) => x,
                     // (the index found it and the matcher does not: never, as both read a line alike; the line is
                     // still shown, by its beginning)
                     None => (rsearch::esc(&rsearch::plain_of(&line, false).chars().take(160).collect::<String>()), vec![]),
@@ -2811,6 +2839,54 @@ mod tests {
         }
         let (r, _) = seek(&c, word("ארץ"), json!({}));
         assert_eq!(r, vec![("pack/ספר.txt".to_string(), 2, "פרק א".to_string(), "וְהָאָרֶץ הָיְתָה תֹהוּ".to_string())]);
+    }
+
+    /// The smart search asks an abbreviation also as its reading and a reading also as its abbreviation
+    /// (abbr.rs), and the lines of every wording come as one answer.
+    #[test]
+    fn the_smart_search_reads_abbreviations() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pack = tmp.path().join("p.okpack");
+        let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "t".into(), name: "t".into(), ..Default::default() }).unwrap();
+        let lines = ["<h1>ספר</h1>", "<h2>פרק א</h2>", "ישראל אע\"פ שחטא ישראל הוא", "ישראל אַף עַל פִּי שחטא ישראל הוא", "אף הוא אמר על פי שנים עדים שחטא", "דבר אחר לגמרי"];
+        w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["קטגוריה".into()], lines: lines.iter().map(|l| l.to_string()).collect(), ..Default::default() }).unwrap();
+        w.finish().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let c = Corpus::open(&data).unwrap();
+        c.sync(crate::contract::args(json!({ "books": [{ "k": "pack/ספר.txt", "pack": pack.to_string_lossy(), "id": 1, "h": "abc" }] }))).unwrap();
+        let t0 = Instant::now();
+        while !c.status()["ready"].as_bool().unwrap() {
+            assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let ask = |words: &[&str], smart: bool, less: &[&str]| {
+            let terms: Vec<Value> = words.iter().enumerate().map(|(i, w)| json!({ "text": w, "pre": true, "plene": true, "suf": true, "stem": smart, "less": if i == 0 { less.to_vec() } else { vec![] } })).collect();
+            let q: rsearch::QueryIn = serde_json::from_value(json!({ "mode": "basic", "terms": terms, "smart": smart, "dist": 30 })).unwrap();
+            let f = c.found(&q, None, None).unwrap();
+            let rows = c.rows(&f, &[RowsWant::all("pack/ספר.txt", 100)]).unwrap().rows;
+            let mut got: Vec<(u64, Vec<String>, u8)> = rows.into_iter().map(|r| (r.l, r.words, r.rel)).collect();
+            got.sort();
+            (got, f.abbr.clone(), f.total)
+        };
+        // the abbreviation typed: its line, and the line that writes it out — the words of the reading side by
+        // side (line 4 has them apart), as one word found, a little below the line as typed
+        let (got, abbr, total) = ask(&["אע\"פ", "שחטא"], true, &[]);
+        assert_eq!(total, 2);
+        assert_eq!(got.iter().map(|g| (g.0, g.1.clone())).collect::<Vec<_>>(), [(2, vec!["אע\"פ".to_string(), "שחטא".into()]), (3, vec!["אַף עַל פִּי".to_string(), "שחטא".into()])]);
+        assert!(got[0].2 > got[1].2, "{got:?}");
+        let on: Vec<_> = abbr.iter().filter(|s| s.on).collect();
+        assert_eq!((on.len(), on[0].form.as_str(), on[0].lines), (1, "אף על פי", 1));
+        // the reading typed finds the abbreviation too, and it stands for each of the reading's words
+        let (got, abbr, _) = ask(&["אף", "על", "פי", "שחטא"], true, &[]);
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), [2, 3, 4]);
+        assert_eq!(got[0].1, ["אע\"פ", "אע\"פ", "אע\"פ", "שחטא"]);
+        assert!(abbr.iter().any(|s| s.on && s.short && s.form == "אע\"פ" && s.lines == 1), "{abbr:?}");
+        // a wording the user took out is not searched, and only the smart search does any of it
+        let (got, _, _) = ask(&["אע\"פ", "שחטא"], true, &["אף על פי"]);
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), [2]);
+        let (got, abbr, _) = ask(&["אע\"פ", "שחטא"], false, &[]);
+        assert_eq!((got.iter().map(|g| g.0).collect::<Vec<_>>(), abbr.len()), (vec![2], 0));
     }
 
     #[test]

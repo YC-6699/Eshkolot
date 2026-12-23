@@ -158,13 +158,15 @@ pub fn prep_as(text: &str, smart: bool) -> SearchPrep {
     let mut question = false;
     if (asks && ws.len() >= 3) || (smart && ws.len() >= 2) {
         let mut kept = vec![];
-        for w in &ws {
+        // (a joining word inside words that the abbreviations dictionary reads as one — אף על פי — stays)
+        let whole = if smart { crate::abbr::in_reading(&ws.iter().map(|w| w.as_str()).collect::<Vec<_>>()) } else { vec![] };
+        for (i, w) in ws.iter().enumerate() {
             let bare: String = w.trim_matches(|c: char| !(is_heb(c) || c.is_alphanumeric() || c == '"' || c == '\'' || c == '*' || c == '|')).to_string();
             let n = norm_w(&bare);
             if n.is_empty() {
                 continue;
             }
-            if in_list(&n, QUESTION_WORDS) || in_list(&n, JOINING_WORDS) {
+            if !whole.get(i).copied().unwrap_or(false) && (in_list(&n, QUESTION_WORDS) || in_list(&n, JOINING_WORDS)) {
                 dropped.push(bare);
             } else {
                 kept.push(bare);

@@ -297,7 +297,12 @@ declare namespace Engine {
    * The smart search found plenty of lines that have every word, and took no line that lacks one
    * (`SearchQuery::whole`): the books the index does not hold are to be read so too.
    */
-  whole: boolean, ms: number,
+  whole: boolean,
+  /**
+   * The smart search: the other wordings of the words that the abbreviations dictionary knows (`abbr.rs`),
+   * those searched (with the lines each found) and those only offered.
+   */
+  abbr: Array<SearchAbbr>, ms: number,
   /**
    * The search cannot be made (no words were typed).
    */
@@ -1382,6 +1387,35 @@ declare namespace Engine {
   type SaveSettingsArgs = { settings: Settings, };
   type SaveTextArgs = { path: string, text: string, };
   type ScreenShot = { png: string, w: number, h: number, };
+  type SearchAbbr = {
+  /**
+   * the first of the search's words it stands for, and how many words
+   */
+  at: number, n: number,
+  /**
+   * the other wording: an abbreviation's reading, or the abbreviation of the words
+   */
+  form: string,
+  /**
+   * the abbreviation itself, as the dictionary writes it
+   */
+  abbr: string,
+  /**
+   * `form` is the abbreviation (the words typed are its reading)
+   */
+  short: boolean,
+  /**
+   * how sure the reading is: 3 sure, 2 nearly sure, 1 doubtful
+   */
+  grade: number,
+  /**
+   * it is searched: a sure one by itself, another when the user chose it — unless the user took it out
+   */
+  on: boolean,
+  /**
+   * in how many of the lines found (`corpus_hits`)
+   */
+  lines: number, };
   type SearchFormsArgs = { terms: Array<SearchTerm>, };
   type SearchGap = { lo: number, hi: number, };
   type SearchOpts = { q: string, prefixes?: boolean | null,
@@ -1485,7 +1519,12 @@ declare namespace Engine {
    * The smart search: only lines that have every word. The engine searches so first, and adds the lines that
    * lack a word only where these are few (`SMART_PLENTY`, `Corpus::found`).
    */
-  whole?: boolean, };
+  whole?: boolean,
+  /**
+   * The smart search: other wordings of the words that the user chose to search too — a reading of an
+   * abbreviation typed, or the abbreviation of words typed (`abbr.rs`; the sure ones are searched by themselves).
+   */
+  open?: Array<string>, };
   type SearchResult = { total: number, hits: Array<Hit>, took_ms: number, highlight: Highlight, prefixes: boolean, error: string | null, };
   type SearchTerm = { text: string, pre?: boolean, plene?: boolean, suf?: boolean,
   /**

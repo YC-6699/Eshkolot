@@ -367,6 +367,34 @@ pub(crate) struct SegFound {
     pub found: Vec<HashMap<String, u32>>,
 }
 
+impl SegFound {
+    /// More lines, found by another wording of the search (`abbr.rs`): those not found yet come in, in the
+    /// documents' order, each answering a little less well than that wording says (`less`).
+    pub fn join(&mut self, docs: &[u32], rel: &[u8], less: u8) {
+        if docs.is_empty() {
+            return;
+        }
+        let (mut d, mut r) = (Vec::with_capacity(self.docs.len() + docs.len()), Vec::with_capacity(self.docs.len() + docs.len()));
+        let (mut i, mut j) = (0, 0);
+        while i < self.docs.len() || j < docs.len() {
+            if j >= docs.len() || (i < self.docs.len() && self.docs[i] <= docs[j]) {
+                if j < docs.len() && self.docs[i] == docs[j] {
+                    j += 1;
+                }
+                d.push(self.docs[i]);
+                r.push(self.rel[i]);
+                i += 1;
+            } else {
+                d.push(docs[j]);
+                r.push(rel[j].saturating_sub(less));
+                j += 1;
+            }
+        }
+        self.docs = d;
+        self.rel = r;
+    }
+}
+
 /// a form's place in a document: (document, place, the form's number among its word's)
 type At = (u32, u32, u32);
 
