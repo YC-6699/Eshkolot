@@ -310,13 +310,13 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, only: Option<&[String]>, nam
     // the names the user gave: the book is known by them, and by its own name as an old one
     if named.len() >= 2 {
         let at: HashMap<&str, usize> = rows.iter().enumerate().filter_map(|(i, r)| Some((r[0].as_str()?, i))).collect();
-        for pair in named.chunks_exact(2) {
-            let (Some(&i), name) = (at.get(pair[0].as_str()), pair[1].trim()) else { continue };
+        for [rel, name] in named.as_chunks::<2>().0 {
+            let (Some(&i), name) = (at.get(rel.as_str()), name.trim()) else { continue };
             if name.is_empty() {
                 continue;
             }
             if let Some(e) = Arc::get_mut(&mut entries[g0 + i]) {
-                let own = if e.title.is_empty() { file_stem(&pair[0]) } else { std::mem::take(&mut e.title) };
+                let own = if e.title.is_empty() { file_stem(rel) } else { std::mem::take(&mut e.title) };
                 if own != name && !own.is_empty() {
                     e.aliases.push(own);
                 }

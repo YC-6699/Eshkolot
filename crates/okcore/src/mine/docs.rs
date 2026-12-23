@@ -1,1 +1,706 @@
-//! The notebooks and the books the user writes (filled in with the editor).
+//! What the user writes in the program: notebooks (`kind` "notebook") and books (`kind` "book"), each a *document*
+//! of the editor (`ui/src/write`). The editor owns the document's form — the JSON of its text, `body`: a document
+//! of several texts (`stream`s: the main text, notes with a mark, notes by their opening words, a text side by
+//! side, a free text) — and the engine keeps it, its earlier versions, its pictures, and reads it for what is done
+//! here: the search in everything written, the Word file (`docx.rs`), and the book in the library (`publish.rs`).
+//!
+//! Saving is the editor's, every few seconds, with no action of the user. A version is kept by itself: when a
+//! save comes and the last kept version is older than [`VER_EVERY_MS`], the text as it was BEFORE that save is
+//! kept (compressed); a version the user names is kept for good. A deleted document stays thirty days.
+use super::{now, open, plain, writing};
+use crate::contract::{lenient, Nothing};
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
+
+const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
+/// a version is kept by itself at most this often
+const VER_EVERY_MS: i64 = 10 * 60 * 1000;
+const DAY_MS: i64 = 24 * 3600 * 1000;
+/// the most a picture may weigh
+const FILE_MAX: usize = 40 * 1024 * 1024;
+
+/// A document without its text, for the lists.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocInfo"))]
+pub struct Info {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub id: i64,
+    /// "notebook" or "book"
+    pub kind: String,
+    pub title: String,
+    pub author: String,
+    /// the library book it is written on (its path), "" when it stands by itself
+    pub base: String,
+    /// made, and last changed (ms)
+    #[cfg_attr(test, ts(type = "number"))]
+    pub t: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub mt: i64,
+    /// how many words it has
+    #[cfg_attr(test, ts(type = "number"))]
+    pub words: i64,
+    /// its first words, for the lists
+    pub head: String,
+}
+
+/// A document with its text.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDoc"))]
+pub struct Doc {
+    #[serde(flatten)]
+    #[cfg_attr(test, ts(flatten))]
+    pub info: Info,
+    /// the editor's JSON
+    pub body: String,
+}
+
+const COLS: &str = "id, kind, title, author, base, t, mt, plain";
+
+fn info(r: &Row) -> rusqlite::Result<Info> {
+    let plain: String = r.get(7)?;
+    Ok(Info { id: r.get(0)?, kind: r.get(1)?, title: r.get(2)?, author: r.get(3)?, base: r.get(4)?, t: r.get(5)?, mt: r.get(6)?, words: plain.split_whitespace().count() as i64, head: plain.chars().take(160).collect() })
+}
+
+fn sweep(db: &Connection) -> Result<()> {
+    let old = now() - KEEP_GONE_MS;
+    db.execute("DELETE FROM doc_ver WHERE doc IN (SELECT id FROM doc WHERE gone IS NOT NULL AND gone < ?1)", [old])?;
+    db.execute("DELETE FROM doc_file WHERE doc IN (SELECT id FROM doc WHERE gone IS NOT NULL AND gone < ?1)", [old])?;
+    db.execute("DELETE FROM doc WHERE gone IS NOT NULL AND gone < ?1", [old])?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct ListArgs {
+    /// only notebooks, or only books
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    kind: Option<String>,
+}
+
+/// The documents, the one changed last first.
+pub(crate) fn mine_docs(data: &Path, a: ListArgs) -> Result<Vec<Info>> {
+    let db = open(data)?;
+    let mut st = db.prepare(&format!("SELECT {COLS} FROM doc WHERE gone IS NULL AND (?1 IS NULL OR kind = ?1) ORDER BY mt DESC"))?;
+    let rows = st.query_map([a.kind], info)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OfDoc {
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+}
+
+pub(crate) fn body_of(db: &Connection, id: i64) -> Result<(Info, String)> {
+    db.query_row(&format!("SELECT {COLS}, body FROM doc WHERE id = ?1 AND gone IS NULL"), [id], |r| Ok((info(r)?, r.get::<_, String>(8)?))).optional()?.context("אין חיבור כזה")
+}
+
+/// A document with its text.
+pub(crate) fn mine_doc_get(data: &Path, a: OfDoc) -> Result<Doc> {
+    let (info, body) = body_of(&open(data)?, a.id)?;
+    Ok(Doc { info, body })
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct PutArgs<'a> {
+    /// its number; 0 or not sent = a new document
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    id: Option<i64>,
+    /// "notebook" or "book" (of a new one; a kept one keeps its kind unless this says otherwise)
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    kind: Option<String>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    title: Option<String>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    author: Option<String>,
+    /// the library book it is written on
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    base: Option<String>,
+    /// the editor's JSON; not sent = only the details above change
+    #[serde(default, borrow)]
+    #[cfg_attr(test, ts(optional = nullable, type = "string"))]
+    body: Option<&'a str>,
+    /// keep the text as it is after this save as a version of this name, for good
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    version: Option<String>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocPut"))]
+pub struct Put {
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    mt: i64,
+}
+
+fn keep_version(db: &Connection, doc: i64, t: i64, label: &str, body: &str) -> Result<()> {
+    let z = zstd::encode_all(body.as_bytes(), 6)?;
+    db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, ?3, ?4, ?5)", params![doc, t, label, body.len() as i64, z])?;
+    Ok(())
+}
+
+/// The versions kept by themselves thin out as they get old: every one of the last day, one a day of the last
+/// month, one a week before that. A version with a name is never taken away.
+fn thin(db: &Connection, doc: i64) -> Result<()> {
+    let now = now();
+    let mut st = db.prepare("SELECT id, t FROM doc_ver WHERE doc = ?1 AND label = '' ORDER BY t DESC")?;
+    let rows = st.query_map([doc], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut last_slot = i64::MIN;
+    for (id, t) in rows {
+        let age = now - t;
+        if age <= DAY_MS {
+            continue;
+        }
+        let slot = if age <= 30 * DAY_MS { t / DAY_MS } else { -(t / (7 * DAY_MS)) - 1 };
+        if slot == last_slot {
+            db.execute("DELETE FROM doc_ver WHERE id = ?1", [id])?;
+        }
+        last_slot = slot;
+    }
+    Ok(())
+}
+
+/// Saves a document (a new one gets its number) → its number and the time of this save.
+pub(crate) fn mine_doc_put(data: &Path, a: PutArgs) -> Result<Put> {
+    let _g = writing();
+    let db = open(data)?;
+    let t = now();
+    let text = match a.body {
+        Some(b) => {
+            let v: Value = serde_json::from_str(b).context("the document's text is not JSON")?;
+            Some(plain_of(&v))
+        }
+        None => None,
+    };
+    let id = a.id.unwrap_or(0);
+    if id <= 0 {
+        let kind = a.kind.as_deref().unwrap_or("book");
+        if kind != "book" && kind != "notebook" {
+            bail!("a document is a book or a notebook");
+        }
+        db.execute(
+            "INSERT INTO doc(kind, title, author, base, body, plain, t, mt) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![kind, a.title.as_deref().unwrap_or("").trim(), a.author.as_deref().unwrap_or("").trim(), a.base.as_deref().unwrap_or(""), a.body.unwrap_or("{}"), text.as_deref().unwrap_or(""), t],
+        )?;
+        let id = db.last_insert_rowid();
+        if let (Some(label), Some(body)) = (a.version.as_deref().filter(|l| !l.trim().is_empty()), a.body) {
+            keep_version(&db, id, t, label.trim(), body)?;
+        }
+        sweep(&db)?;
+        return Ok(Put { id, mt: t });
+    }
+    let (_, old) = body_of(&db, id)?;
+    if let Some(body) = a.body {
+        if body != old {
+            // the text as it was before this save, when no version was kept for a while
+            let last: Option<i64> = db.query_row("SELECT MAX(t) FROM doc_ver WHERE doc = ?1", [id], |r| r.get(0))?;
+            if last.is_none_or(|l| t - l >= VER_EVERY_MS) && old.len() > 2 {
+                keep_version(&db, id, t - 1, "", &old)?;
+                thin(&db, id)?;
+            }
+            db.execute("UPDATE doc SET body = ?2, plain = ?3, mt = ?4 WHERE id = ?1", params![id, body, text.as_deref().unwrap_or(""), t])?;
+        }
+        if let Some(label) = a.version.as_deref().filter(|l| !l.trim().is_empty()) {
+            keep_version(&db, id, t, label.trim(), body)?;
+        }
+    }
+    if let Some(x) = &a.title {
+        db.execute("UPDATE doc SET title = ?2, mt = ?3 WHERE id = ?1", params![id, x.trim(), t])?;
+    }
+    if let Some(x) = &a.author {
+        db.execute("UPDATE doc SET author = ?2, mt = ?3 WHERE id = ?1", params![id, x.trim(), t])?;
+    }
+    if let Some(x) = &a.base {
+        db.execute("UPDATE doc SET base = ?2, mt = ?3 WHERE id = ?1", params![id, x, t])?;
+    }
+    if let Some(x) = a.kind.as_deref().filter(|k| *k == "book" || *k == "notebook") {
+        db.execute("UPDATE doc SET kind = ?2, mt = ?3 WHERE id = ?1", params![id, x, t])?;
+    }
+    Ok(Put { id, mt: t })
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DelArgs {
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+    /// true = bring a deleted one back; not sent = take it out
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    back: Option<bool>,
+}
+
+/// Deletes a document — it stays thirty days and can be brought back (`back`) — → whether it was there.
+pub(crate) fn mine_doc_del(data: &Path, a: DelArgs) -> Result<bool> {
+    let _g = writing();
+    let db = open(data)?;
+    let n = if a.back == Some(true) { db.execute("UPDATE doc SET gone = NULL WHERE id = ?1 AND gone IS NOT NULL", [a.id])? } else { db.execute("UPDATE doc SET gone = ?2 WHERE id = ?1 AND gone IS NULL", params![a.id, now()])? };
+    Ok(n > 0)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct CopyArgs {
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+    /// the copy's title (the same when not sent) and kind (a notebook that goes on as a book)
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    title: Option<String>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    kind: Option<String>,
+}
+
+/// A copy of a document, with its pictures → the copy's number.
+pub(crate) fn mine_doc_copy(data: &Path, a: CopyArgs) -> Result<i64> {
+    let _g = writing();
+    let db = open(data)?;
+    let (i, body) = body_of(&db, a.id)?;
+    let kind = a.kind.filter(|k| k == "book" || k == "notebook").unwrap_or(i.kind);
+    let t = now();
+    let plain: String = db.query_row("SELECT plain FROM doc WHERE id = ?1", [a.id], |r| r.get(0))?;
+    db.execute("INSERT INTO doc(kind, title, author, base, body, plain, t, mt) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)", params![kind, a.title.unwrap_or(i.title).trim(), i.author, i.base, body, plain, t])?;
+    let id = db.last_insert_rowid();
+    db.execute("INSERT INTO doc_file(doc, name, mime, data) SELECT ?2, name, mime, data FROM doc_file WHERE doc = ?1", params![a.id, id])?;
+    Ok(id)
+}
+
+/// A kept version of a document, without its text.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocVer"))]
+pub struct Ver {
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    t: i64,
+    /// the name the user gave it, "" for one kept by itself
+    label: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    size: i64,
+}
+
+/// A document's kept versions, the newest first.
+pub(crate) fn mine_doc_vers(data: &Path, a: OfDoc) -> Result<Vec<Ver>> {
+    let db = open(data)?;
+    let mut st = db.prepare("SELECT id, t, label, size FROM doc_ver WHERE doc = ?1 ORDER BY t DESC, id DESC")?;
+    let rows = st.query_map([a.id], |r| Ok(Ver { id: r.get(0)?, t: r.get(1)?, label: r.get(2)?, size: r.get(3)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OfVer {
+    /// the version's number
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+    /// true = take the version away
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    del: Option<bool>,
+}
+
+/// The text of a kept version (or, with `del`, the version is taken away and "" answered).
+pub(crate) fn mine_doc_ver(data: &Path, a: OfVer) -> Result<String> {
+    let db = open(data)?;
+    if a.del == Some(true) {
+        let _g = writing();
+        db.execute("DELETE FROM doc_ver WHERE id = ?1", [a.id])?;
+        return Ok(String::new());
+    }
+    let z: Vec<u8> = db.query_row("SELECT body FROM doc_ver WHERE id = ?1", [a.id], |r| r.get(0)).optional()?.context("אין גרסה כזאת")?;
+    Ok(String::from_utf8(zstd::decode_all(&z[..])?)?)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct FilePut<'a> {
+    #[cfg_attr(test, ts(type = "number"))]
+    doc: i64,
+    /// the file's name as the user had it; the answer is the name it was kept under
+    name: String,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    mime: Option<String>,
+    /// the file, as base64
+    #[serde(borrow)]
+    b64: &'a str,
+}
+
+fn mime_of(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        _ => "application/octet-stream",
+    }
+}
+
+pub(crate) fn file_put(db: &Connection, doc: i64, name: &str, mime: Option<&str>, bytes: &[u8]) -> Result<String> {
+    if bytes.is_empty() {
+        bail!("הקובץ ריק");
+    }
+    if bytes.len() > FILE_MAX {
+        bail!("התמונה גדולה מדי (עד 40 MB)");
+    }
+    let clean: String = name.rsplit(['/', '\\']).next().unwrap_or(name).chars().filter(|c| !c.is_control() && !matches!(c, '"' | '<' | '>' | '|' | '?' | '*' | ':')).collect();
+    let clean = if clean.trim().is_empty() { "picture".to_string() } else { clean.trim().to_string() };
+    let (stem, ext) = match clean.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (clean.clone(), String::new()),
+    };
+    // the same picture put in twice is kept once; another picture of the same name gets a name of its own
+    let mut kept = clean.clone();
+    for n in 2.. {
+        let have: Option<Vec<u8>> = db.query_row("SELECT data FROM doc_file WHERE doc = ?1 AND name = ?2", params![doc, kept], |r| r.get(0)).optional()?;
+        match have {
+            None => break,
+            Some(d) if d == bytes => return Ok(kept),
+            Some(_) => kept = format!("{stem} ({n}){ext}"),
+        }
+    }
+    db.execute("INSERT INTO doc_file(doc, name, mime, data) VALUES(?1, ?2, ?3, ?4)", params![doc, kept, mime.filter(|m| !m.is_empty()).unwrap_or(mime_of(&kept)), bytes])?;
+    Ok(kept)
+}
+
+/// Keeps a picture of a document → the name it is kept under (what the document's text names it by).
+pub(crate) fn mine_doc_file_put(data: &Path, a: FilePut) -> Result<String> {
+    let bytes = crate::api::b64_decode(a.b64)?;
+    let _g = writing();
+    let db = open(data)?;
+    file_put(&db, a.doc, &a.name, a.mime.as_deref(), &bytes)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OfFile {
+    #[cfg_attr(test, ts(type = "number"))]
+    doc: i64,
+    name: String,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocFile"))]
+pub struct FileOut {
+    mime: String,
+    b64: String,
+}
+
+pub(crate) fn file_of(db: &Connection, doc: i64, name: &str) -> Result<Option<(String, Vec<u8>)>> {
+    Ok(db.query_row("SELECT mime, data FROM doc_file WHERE doc = ?1 AND name = ?2", params![doc, name], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+}
+
+/// A picture of a document.
+pub(crate) fn mine_doc_file(data: &Path, a: OfFile) -> Result<FileOut> {
+    let (mime, bytes) = file_of(&open(data)?, a.doc, &a.name)?.context("אין תמונה כזאת")?;
+    Ok(FileOut { mime, b64: crate::feedback::b64(&bytes) })
+}
+
+/* ---------- reading the editor's JSON ---------- */
+
+/// The editor's document inside the kept JSON (`{v, doc, …}`), or the JSON itself when it is the document.
+pub(crate) fn pm_doc(body: &Value) -> &Value {
+    match body.get("doc") {
+        Some(d) if d.is_object() => d,
+        _ => body,
+    }
+}
+
+/// The node's children.
+pub(crate) fn kids(n: &Value) -> &[Value] {
+    n.get("content").and_then(|c| c.as_array()).map(|v| v.as_slice()).unwrap_or(&[])
+}
+
+pub(crate) fn kind(n: &Value) -> &str {
+    n.get("type").and_then(|t| t.as_str()).unwrap_or("")
+}
+
+pub(crate) fn attr<'a>(n: &'a Value, k: &str) -> &'a str {
+    n.get("attrs").and_then(|a| a.get(k)).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+/// Whether a node is a block that holds a line of text (its children are words, not blocks).
+pub(crate) fn is_textblock(n: &Value) -> bool {
+    matches!(kind(n), "paragraph" | "heading")
+}
+
+/// The words of a node and of everything in it, as one line.
+pub(crate) fn text_of(n: &Value, out: &mut String) {
+    if let Some(t) = n.get("text").and_then(|t| t.as_str()) {
+        out.push_str(t);
+        return;
+    }
+    match kind(n) {
+        "hard_break" => out.push(' '),
+        "fnref" | "image" => {}
+        _ => {
+            for (i, k) in kids(n).iter().enumerate() {
+                if i > 0 && !is_inline(k) {
+                    out.push(' ');
+                }
+                text_of(k, out);
+            }
+        }
+    }
+}
+
+fn is_inline(n: &Value) -> bool {
+    n.get("text").is_some() || matches!(kind(n), "hard_break" | "fnref" | "image")
+}
+
+/// Every line of text of the document, a line a block, for the search.
+fn plain_of(body: &Value) -> String {
+    fn walk(n: &Value, out: &mut String) {
+        if is_textblock(n) {
+            let mut line = String::new();
+            text_of(n, &mut line);
+            let line = line.trim();
+            if !line.is_empty() {
+                out.push_str(line);
+                out.push('\n');
+            }
+            return;
+        }
+        if kind(n) == "divider" {
+            let l = attr(n, "label");
+            if !l.is_empty() {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+        if kind(n) == "quote" {
+            let l = attr(n, "label");
+            for k in kids(n) {
+                walk(k, out);
+            }
+            if !l.is_empty() {
+                out.push_str(l);
+                out.push('\n');
+            }
+            return;
+        }
+        for k in kids(n) {
+            walk(k, out);
+        }
+    }
+    let mut out = String::new();
+    walk(pm_doc(body), &mut out);
+    out
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct FindArgs {
+    /// words: every one of them must be in the line
+    q: String,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    kind: Option<String>,
+    /// only this document
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    doc: Option<i64>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocHit"))]
+pub struct Hit {
+    #[cfg_attr(test, ts(type = "number"))]
+    doc: i64,
+    kind: String,
+    title: String,
+    /// the line found (shortened around the words), and its number among the document's lines
+    text: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    line: usize,
+}
+
+/// Lines of the documents that have all the words (without niqqud, as the notes' search): up to 8 a document.
+pub(crate) fn mine_docs_find(data: &Path, a: FindArgs) -> Result<Vec<Hit>> {
+    let q = plain(&a.q);
+    let words: Vec<&str> = q.split(' ').filter(|w| !w.is_empty()).collect();
+    if words.is_empty() {
+        return Ok(vec![]);
+    }
+    let db = open(data)?;
+    let mut st = db.prepare("SELECT id, kind, title, plain FROM doc WHERE gone IS NULL AND (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR id = ?2) ORDER BY mt DESC")?;
+    let docs = st.query_map(params![a.kind, a.doc], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut out = vec![];
+    for (id, kind, title, text) in docs {
+        let mut n = 0;
+        if super::has_all(&title, &words) {
+            out.push(Hit { doc: id, kind: kind.clone(), title: title.clone(), text: String::new(), line: 0 });
+            n += 1;
+        }
+        for (i, line) in text.lines().enumerate() {
+            if n >= 8 {
+                break;
+            }
+            if super::has_all(line, &words) {
+                out.push(Hit { doc: id, kind: kind.clone(), title: title.clone(), text: around(line, words[0]), line: i });
+                n += 1;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A long line shortened to the part around a word.
+fn around(line: &str, word: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() <= 220 {
+        return line.to_string();
+    }
+    // the place of the word, by the letters that count
+    let at = (0..chars.len()).find(|&i| plain(&chars[i..(i + word.chars().count() * 3 + 8).min(chars.len())].iter().collect::<String>()).starts_with(word)).unwrap_or(0);
+    let from = at.saturating_sub(80);
+    let to = (from + 220).min(chars.len());
+    format!("{}{}{}", if from > 0 { "…" } else { "" }, chars[from..to].iter().collect::<String>().trim(), if to < chars.len() { "…" } else { "" })
+}
+
+/// How many documents there are, for the Eshkol's first page.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineCounts"))]
+pub struct Counts {
+    #[cfg_attr(test, ts(type = "number"))]
+    notebooks: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    books: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    notes: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    highlights: i64,
+}
+
+pub(crate) fn mine_counts(data: &Path, _: Nothing) -> Result<Counts> {
+    let db = open(data)?;
+    let one = |sql: &str| -> Result<i64> { Ok(db.query_row(sql, [], |r| r.get(0))?) };
+    Ok(Counts {
+        notebooks: one("SELECT COUNT(*) FROM doc WHERE gone IS NULL AND kind = 'notebook'")?,
+        books: one("SELECT COUNT(*) FROM doc WHERE gone IS NULL AND kind = 'book'")?,
+        notes: one("SELECT COUNT(*) FROM mark WHERE gone IS NULL AND note IS NOT NULL")?,
+        highlights: one("SELECT COUNT(*) FROM mark WHERE gone IS NULL AND note IS NULL")?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contract::{args, run};
+    use serde_json::json;
+
+    fn body(lines: &[&str]) -> String {
+        let pars: Vec<Value> = lines.iter().map(|l| json!({ "type": "paragraph", "content": [{ "type": "text", "text": l }] })).collect();
+        json!({ "v": 1, "doc": { "type": "doc", "content": [{ "type": "stream", "attrs": { "id": "main", "kind": "main" }, "content": pars }] } }).to_string()
+    }
+
+    #[test]
+    fn a_document_is_kept_changed_copied_deleted_and_brought_back() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let put = run(mine_doc_put, d, &json!({ "kind": "notebook", "title": " סוגיית שנים אוחזין ", "body": body(&["שורה ראשונה", "שורה שנייה"]) })).unwrap();
+        let id = put["id"].as_i64().unwrap();
+        assert!(id > 0);
+        let got = mine_doc_get(d, args(json!({ "id": id }))).unwrap();
+        assert_eq!((got.info.kind.as_str(), got.info.title.as_str(), got.info.words), ("notebook", "סוגיית שנים אוחזין", 4));
+        assert!(got.body.contains("שורה ראשונה"));
+        // only the title
+        run(mine_doc_put, d, &json!({ "id": id, "title": "שם אחר" })).unwrap();
+        let got = mine_doc_get(d, args(json!({ "id": id }))).unwrap();
+        assert_eq!(got.info.title, "שם אחר");
+        assert!(got.body.contains("שורה ראשונה"));
+        // a notebook goes on as a book: a copy, of the other kind
+        let copy = mine_doc_copy(d, args(json!({ "id": id, "kind": "book", "title": "הספר" }))).unwrap();
+        assert_eq!(mine_docs(d, args(json!({ "kind": "book" }))).unwrap().iter().map(|i| (i.id, i.title.clone())).collect::<Vec<_>>(), vec![(copy, "הספר".to_string())]);
+        assert_eq!(mine_docs(d, args(json!({}))).unwrap().len(), 2);
+        // deleted, and back
+        assert_eq!(run(mine_doc_del, d, &json!({ "id": id })).unwrap(), json!(true));
+        assert!(mine_doc_get(d, args(json!({ "id": id }))).is_err());
+        assert_eq!(mine_docs(d, args(json!({}))).unwrap().len(), 1);
+        assert_eq!(run(mine_doc_del, d, &json!({ "id": id, "back": true })).unwrap(), json!(true));
+        assert_eq!(mine_docs(d, args(json!({}))).unwrap().len(), 2);
+        // what is no JSON is refused, and a kind that is none
+        assert!(run(mine_doc_put, d, &json!({ "id": id, "body": "לא JSON" })).is_err());
+        assert!(run(mine_doc_put, d, &json!({ "kind": "אחר", "body": "{}" })).is_err());
+        let c = mine_counts(d, Nothing {}).unwrap();
+        assert_eq!((c.notebooks, c.books), (1, 1));
+    }
+
+    #[test]
+    fn versions_are_kept_by_themselves_and_by_name() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let id = run(mine_doc_put, d, &json!({ "kind": "book", "title": "ספר", "body": body(&["נוסח א"]) })).unwrap()["id"].as_i64().unwrap();
+        // the first change keeps the text as it was before it
+        run(mine_doc_put, d, &json!({ "id": id, "body": body(&["נוסח ב"]) })).unwrap();
+        let vers = mine_doc_vers(d, args(json!({ "id": id }))).unwrap();
+        assert_eq!(vers.len(), 1);
+        assert!(mine_doc_ver(d, args(json!({ "id": vers[0].id }))).unwrap().contains("נוסח א"));
+        // a change right after it keeps none; the same text saved again changes nothing
+        run(mine_doc_put, d, &json!({ "id": id, "body": body(&["נוסח ג"]) })).unwrap();
+        run(mine_doc_put, d, &json!({ "id": id, "body": body(&["נוסח ג"]) })).unwrap();
+        assert_eq!(mine_doc_vers(d, args(json!({ "id": id }))).unwrap().len(), 1);
+        // a version with a name is the text of now
+        run(mine_doc_put, d, &json!({ "id": id, "body": body(&["נוסח ג"]), "version": "לפני העריכה" })).unwrap();
+        let vers = mine_doc_vers(d, args(json!({ "id": id }))).unwrap();
+        assert_eq!((vers.len(), vers[0].label.as_str()), (2, "לפני העריכה"));
+        assert!(mine_doc_ver(d, args(json!({ "id": vers[0].id }))).unwrap().contains("נוסח ג"));
+        // old versions kept by themselves thin out; a named one stays
+        let db = open(d).unwrap();
+        for k in 0..6 {
+            db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, '', 1, x'00')", params![id, now() - 3 * DAY_MS - k * 3600 * 1000]).unwrap();
+        }
+        db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, 'ישנה', 1, x'00')", params![id, now() - 3 * DAY_MS]).unwrap();
+        thin(&db, id).unwrap();
+        let left = mine_doc_vers(d, args(json!({ "id": id }))).unwrap();
+        assert!(left.iter().any(|v| v.label == "ישנה"));
+        assert!(left.iter().filter(|v| v.label.is_empty() && now() - v.t > DAY_MS).count() <= 2, "{}", left.len());
+        // taken away
+        mine_doc_ver(d, args(json!({ "id": vers[0].id, "del": true }))).unwrap();
+        assert!(!mine_doc_vers(d, args(json!({ "id": id }))).unwrap().iter().any(|v| v.label == "לפני העריכה"));
+    }
+
+    #[test]
+    fn pictures_and_the_search() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let id = run(mine_doc_put, d, &json!({ "kind": "notebook", "title": "מחברת נר חנוכה", "body": body(&["נֵר חנוכה מצוה להניחה", "ענין אחר לגמרי"]) })).unwrap()["id"].as_i64().unwrap();
+        let other = run(mine_doc_put, d, &json!({ "kind": "book", "title": "ספר", "body": body(&["אין כאן כלום"]) })).unwrap()["id"].as_i64().unwrap();
+        // a picture: kept once, another of the same name beside it
+        assert_eq!(run(mine_doc_file_put, d, &json!({ "doc": id, "name": "C:\\x\\ציור.png", "b64": "QUJD" })).unwrap(), json!("ציור.png"));
+        assert_eq!(run(mine_doc_file_put, d, &json!({ "doc": id, "name": "ציור.png", "b64": "QUJD" })).unwrap(), json!("ציור.png"));
+        assert_eq!(run(mine_doc_file_put, d, &json!({ "doc": id, "name": "ציור.png", "b64": "REVG" })).unwrap(), json!("ציור (2).png"));
+        let f = mine_doc_file(d, args(json!({ "doc": id, "name": "ציור (2).png" }))).unwrap();
+        assert_eq!((f.mime.as_str(), f.b64.as_str()), ("image/png", "REVG"));
+        // a copy takes the pictures along
+        let copy = mine_doc_copy(d, args(json!({ "id": id }))).unwrap();
+        assert!(mine_doc_file(d, args(json!({ "doc": copy, "name": "ציור.png" }))).is_ok());
+        run(mine_doc_del, d, &json!({ "id": copy })).unwrap();
+        // the search: without niqqud, every word, in one document or in all; a title too
+        let find = |a: Value| mine_docs_find(d, args(a)).unwrap();
+        let hits = find(json!({ "q": "חנוכה נר" }));
+        assert_eq!(hits.iter().map(|h| (h.doc, h.line)).collect::<Vec<_>>(), vec![(id, 0), (id, 0)]);
+        assert_eq!(hits[0].text, "");
+        assert!(hits[1].text.contains("מצוה להניחה"));
+        assert_eq!(find(json!({ "q": "כלום", "doc": id })).len(), 0);
+        assert_eq!(find(json!({ "q": "כלום" }))[0].doc, other);
+        assert_eq!(find(json!({ "q": "כלום", "kind": "notebook" })).len(), 0);
+        assert_eq!(find(json!({ "q": "  " })).len(), 0);
+    }
+}
