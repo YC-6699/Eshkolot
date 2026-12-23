@@ -202,7 +202,7 @@ function eshAnClick(ev: MouseEvent): void {
   if (!mine.length) return;
   ESH_AN.line = Number(line.getAttribute('data-i'));
   ESH_AN.rows = mine;
-  eshAnMarkWords(line, mine);
+  // nothing is painted in the text for a click on a word (the owner's wish, Dec 23 2026): only its passages beside it
   eshAnMarkPassages(mine, true);
 }
 /** The word under the click, found before anything else hears it: choosing the passage (`mgSelect`, the text's own
@@ -226,6 +226,5 @@ function eshAnAfter(): void {
   const line = document.querySelector(`#baseText .v[data-i="${ESH_AN.line}"]`);
   if (!line) return;
   eshAnClear();
-  eshAnMarkWords(line, ESH_AN.rows);
   eshAnMarkPassages(ESH_AN.rows, true);
 }
