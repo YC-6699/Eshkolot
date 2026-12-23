@@ -375,13 +375,18 @@ declare namespace Reader {
     mgSideW?: number;
     /** translations beside the text (off only when false) */
     mgTr?: boolean;
+    /** the least lines of a commentary's window in the view of many texts (5 when not set) */
+    mgMinLines?: number;
+    /** per corpus: the commentaries that were chosen before "רק זה" left one, to come back to */
+    mgBack?: Record<string, string[]>;
     /** a translation's name → its source is shown (off only when false) */
     mgSrc?: Record<string, boolean>;
     /** a corpus → the commentaries' order; a commentary's name → the part it is in */
     mgOrder?: Record<string, string[]>;
     mgWhere?: Record<string, string>;
-    /** מפרש אחד: where it is, and which one for each corpus */
+    /** one commentary chosen: where it is shown (between the passages, beside the text, below it) */
     oneHow?: 'one' | 'side' | 'low';
+    /** kept by versions before Dec 23 2026 (the one commentary of the view "מפרש אחד"); not read any more */
     dbl?: Record<string, string>;
 
     // ---- comparing texts (03-compare.js), editions (84-editions.js) ----
