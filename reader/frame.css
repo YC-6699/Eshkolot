@@ -1255,3 +1255,29 @@ mark.fbm.cur{background:var(--brand2);color:#fff;box-shadow:0 0 0 2px color-mix(
   .srtools{height:54px;flex-wrap:wrap;align-content:space-between}
   .sppick .sbscope{padding-inline:7px}
 }
+/* ---------- the tabs' colours, pins and dragging (59-tabs-more.ts) ---------- */
+/* a coloured tab: a soft shade while it is not shown, a line of its colour on top when it is */
+.tab.tcol:not(.cur){background:var(--tcs)}
+.tab.tcol:not(.cur):hover::before{background:rgba(255,255,255,.12)}
+.tab.tcol.cur{box-shadow:inset 0 3px 0 var(--tc)}
+.tab.tcol + .tab::after,.tab.tcol::after{opacity:0}
+/* a pinned tab: small, at the start of the row, its pin and a short title, no close button */
+.tab.pin{flex:0 0 auto;max-width:128px;min-width:0;padding:0 11px;gap:5px}
+.tab.pin > span.tt{max-width:86px}
+.tab.pin > i.tpin{display:inline-flex;flex:none;opacity:.6}
+.tab.pin > i.tpin .ic{width:13px;height:13px;stroke-width:2}
+.tab.pin.tcol > i.tpin{color:var(--tc);opacity:1}
+/* dragging: the tab follows the mouse above the others, which slide aside */
+#tabs.tabdrag .tab[data-t]:not(.drag){transition:transform .16s ease}
+#tabs.tabdrag{cursor:grabbing}
+.tab.drag{z-index:6;opacity:.96;cursor:grabbing;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.tab.drag:not(.cur){background:var(--tcs,var(--hov))}
+/* the colours in the tab's menu */
+#ctx.ctx2 .cpsw{display:flex;align-items:center;gap:9px;padding:5px 10px 5px 12px;color:var(--ink);white-space:nowrap}
+#ctx.ctx2 .cpsw > svg{width:16px;height:16px;flex:none;opacity:.75}
+#ctx.ctx2 .cpsws{display:flex;gap:5px;margin-inline-start:10px}
+#ctx.ctx2 .cpsws button{width:16px;height:16px;padding:0;border-radius:50%;border:0;background:var(--c);cursor:pointer;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+#ctx.ctx2 .cpsws button:hover{transform:scale(1.2);background:var(--c)}
+#ctx.ctx2 .cpsws button.on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--ink)}
+#ctx.ctx2 .cpsws button.none{background:linear-gradient(135deg,transparent 45%,#d93025 45% 55%,transparent 55%),var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+#ctx.ctx2 .cpsws button.none.on{box-shadow:inset 0 0 0 1px var(--line),0 0 0 2px var(--bg),0 0 0 3.5px var(--ink)}

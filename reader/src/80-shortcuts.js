@@ -119,8 +119,8 @@ document.addEventListener('load', ev => {
   A('keys', 'app', 'רשימת קיצורי המקשים', ['Shift+Slash'], () => openSettings('keys'));
 
   A('newtab', 'tabs', 'לשונית חדשה', ['Ctrl+KeyT'], () => openInNewTab({}), { typing: true });
-  // the last tab too, as its ✕ does: a new home tab takes its place (only a lone home tab is left alone)
-  A('closetab', 'tabs', 'סגירת הלשונית', ['Ctrl+KeyW'], () => { const x = $(`#tabs [data-close="${S.tabIdx}"]`); if (x) x.click(); }, { typing: true, when: () => (S.tabs || []).length > 1 || Object.keys((S.tabs || [])[S.tabIdx]?.params || {}).length > 0 });
+  // the last tab too, as its ✕ does: a new home tab takes its place (only a lone home tab is left alone); a pinned one at a second press (59-tabs-more.ts)
+  A('closetab', 'tabs', 'סגירת הלשונית', ['Ctrl+KeyW'], () => tabCloseKey(), { d: 'לשונית מוצמדת: בלחיצה שנייה', typing: true, when: () => (S.tabs || []).length > 1 || Object.keys((S.tabs || [])[S.tabIdx]?.params || {}).length > 0 });
   A('reopen', 'tabs', 'פתיחה מחדש של הלשונית האחרונה שנסגרה', ['Ctrl+Shift+KeyT'], () => keysReopen(), { typing: true });
   A('closeall', 'tabs', 'סגירת כל הלשוניות', [], () => keysCloseAll());
   A('tabnext', 'tabs', 'הלשונית הבאה', ['Ctrl+Tab'], () => tabTo(1), { typing: true, rep: true });
@@ -154,9 +154,11 @@ function keysReopen(){
   const t = KEYS.closed.pop(); if (!t) { toast('אין לשונית סגורה לפתוח'); return; }
   S.tabs = S.tabs || []; S.tabs.push(t); S.tabIdx = S.tabs.length - 1; save(); ST.hl = null; go(t.params);
 }
+// every tab but the pinned ones (59-tabs-more.ts), and a new home tab after them
 function keysCloseAll(){
-  for (const t of S.tabs || []) keysKeepTab(t);
-  S.tabs = [{ params: {} }]; S.tabIdx = 0; save(); ST.hl = null; go({});
+  const pins = (S.tabs || []).filter(t => t.pin);
+  for (const t of S.tabs || []) if (!t.pin) keysKeepTab(t);
+  S.tabs = [...pins, { params: {} }]; S.tabIdx = pins.length; save(); ST.hl = null; go({});
 }
 
 /* ---------- choosing keys, in the settings ---------- */
