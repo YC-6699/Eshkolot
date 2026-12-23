@@ -44,11 +44,13 @@ function tabSoft(hex: string): string {
 function tabHtml(t: Reader.Tab, i: number): string {
   const cur = i === S.tabIdx, col = tabColorOf(t);
   const style = col ? ` style="--tc:${col.c};--tcs:${tabSoft(col.c)}"` : '';
-  const title = (t.title || '') + (t.pin ? ' (מוצמדת)' : '');
-  return `<span class="tab${cur ? ' cur' : ''}${t.pin ? ' pin' : ''}${col ? ' tcol' : ''}" data-t="${i}" title="${esc(title)}"${style}>`
+  const both = t.split ? (t.title || 'בית') + ' | ' + (t.split.title || 'בית') : '';   // split view: both places (57-split-view.ts)
+  const title = (both || t.title || '') + (t.pin ? ' (מוצמדת)' : '');
+  return `<span class="tab${cur ? ' cur' : ''}${t.pin ? ' pin' : ''}${col ? ' tcol' : ''}${t.split ? ' tsplit' : ''}" data-t="${i}" title="${esc(title)}"${style}>`
     + (cur ? '<i class="ce"></i>' : '')
     + (t.pin ? `<i class="tpin">${ICON('pin')}</i>` : '')
-    + `<span class="tt">${esc((t.title || 'בית').slice(0, 34))}</span>`
+    + (t.split ? `<i class="tspl">${ICON('split')}</i>` : '')
+    + `<span class="tt">${esc((both || t.title || 'בית').slice(0, t.split ? 60 : 34))}</span>`
     + (t.pin ? '' : `<b data-close="${i}" title="סגור" role="button" aria-label="סגירת הלשונית">${ICON('close')}</b>`)
     + '</span>';
 }

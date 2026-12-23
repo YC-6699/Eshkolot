@@ -145,7 +145,7 @@ const zoomGuard = w => {
 };
 zoomGuard(window);
 document.addEventListener('load', ev => {
-  const f = ev.target; if (!f || f.tagName !== 'IFRAME') return;
+  const f = ev.target; if (!f || f.tagName !== 'IFRAME' || f.id === 'splitFrame') return;   // the split view's pane guards itself (57-split-view.ts)
   try { const w = f.contentWindow; if (w && w.document && !w.ZOOM_GUARD) { w.ZOOM_GUARD = 1; zoomGuard(w); } } catch(_) {} // another origin keeps its own
 }, true);
 const PDFV = { doc: /** @type {import('pdfjs-dist').PDFDocumentProxy | null} */ (null), nat: null, n: 0, q: { run: 0, ms: 0, t: 0 }, sv: null, thumbWant: new Map(), key: null, path: null, token: 0, scale: 1, pages: [], sizes: [], cur: 1, io: null, vis: new Set(), rendered: new Map(), onScroll: null, onResize: null, hlRe: null, hlOpts: null, wantHit: null, raf: 0, rot: 0, find: null, thumbIO: null, thumbs: new Map(), small: new Map(), smallBusy: new Set(), outline: null };

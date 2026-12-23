@@ -26,6 +26,10 @@ declare namespace Reader {
     color?: string;
     /** pinned: first in the row, small, left by "close all"; Ctrl+W closes it at a second press (59-tabs-more.ts) */
     pin?: boolean;
+    /** split view: the place shown beside the tab's own, a tab of its own (57-split-view.ts) */
+    split?: Tab;
+    /** a pane's mark, so the pane knows which tab's pane it shows (57-split-view.ts) */
+    sid?: string;
   }
   /** A work desk: its own tabs and open folders (55-desks.js). */
   interface Desk {
@@ -389,6 +393,8 @@ declare namespace Reader {
     side?: 'lib' | 'search' | null;
     sidePin?: boolean;
     sideW?: number;
+    /** the split view's pane: its width, percent of the stage (57-split-view.ts) */
+    splitW?: number;
     sideView?: string;
     /** a book opens in a new tab (off only when false) */
     bookNewTab?: boolean;

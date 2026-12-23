@@ -11,7 +11,7 @@ const TOUR = { cur: null, i: 0, steps: [], els: null };
 
 TOUR.auto = () => {
   const q = location.search;
-  return (!!window.__TAURI_INTERNALS__ || /[?&]tour=1/.test(q)) && !/[?&]ws=/.test(q);
+  return (!!window.__TAURI_INTERNALS__ || /[?&]tour=1/.test(q)) && !/[?&](ws|split)=/.test(q);
 };
 TOUR.seen = name => !!(S.tourSeen && S.tourSeen[name]);
 TOUR.mark = name => { S.tourSeen = Object.assign({}, S.tourSeen, { [name]: true }); save(); };
