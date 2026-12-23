@@ -31,12 +31,14 @@ function searchCats(){
   for (const c of Object.keys(counts)) if (!out.includes(c)) out.push(c);
   return { cats: out, counts };
 }
+/** said over the results while typing does not search: a pack's ready index is still of the format before */
+const SRCH_WAIT = 'Enter לחיפוש · האינדקס עוד לא עודכן';
+/** the line of the results on the screen, kept while a search that took their search's place waits for its answer */
+let SRCH_SHOWN = '';
 /** The search of what the form says now. `how.typing`: the words are still being typed — nothing is asked of the
     user, the words are not made into others, and the search is not put in the history. `how.keys`: it was a key
     in the box that began it (not a click on the form): a search the index cannot answer at once waits for Enter.
     @param {{typing?: boolean, keys?: boolean}} [how] */
-/** said over the results while typing does not search: a pack's ready index is still of the format before */
-const SRCH_WAIT = 'Enter לחיפוש · האינדקס עוד לא עודכן';
 async function runCorpusSearch(how){
   const typing = !!(how && how.typing);
   if (!typing) sbTypedStop();
@@ -44,7 +46,10 @@ async function runCorpusSearch(how){
   // a search begun after this one takes its place: this one's answers are then dropped
   const run = (SRCH.run || 0) + 1; SRCH.run = run;
   const mine = () => SRCH.run === run;
-  const was = SRCH.stat;
+  // the line of the results on the screen: a search that takes the place of one still waiting finds the line already
+  // emptied by that one, and the results it stands for are still shown
+  const was = SRCH.stat || (SRCH.live || (SRCH.results || []).length ? SRCH_SHOWN : '');
+  SRCH_SHOWN = was;
   SRCH.stat = '';   // the last search's line is not this one's (a test waiting for the line waits for this search)
   if (!typing) await sbPrep(q);   // Hebrew typed with the English keyboard, a question written freely (92-search-basic.ts)
   if (!mine()) return;

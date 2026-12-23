@@ -104,10 +104,5 @@ function renderFileTab(p){
   setTimeout(syncTab, 0);
 }
 window.addEventListener('hashchange', () => { if (!parseHash().fpv) document.body.classList.remove('fpv'); });
-// the concordance view of the results opens like a result
-$('#srchPane') && $('#srchPane').addEventListener('click', ev => {
-  const tr = ev.target.closest('.kwic tr[data-p]'); if (!tr) return;
-  ev.stopPropagation(); openBook({ p: tr.dataset.p, l: tr.dataset.l }, ev);
-}, true);
 // a panel left open on the search shows it after a restart
 if (S.side === 'search') setTimeout(() => { try { srchPaneShow(); } catch(e) {} }, 0);

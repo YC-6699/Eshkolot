@@ -33,7 +33,9 @@ test('with an index of the format before, typing waits for Enter; Enter and a ch
   await openLibrary(page, folder());
   let slow = 0;
   let old = true;
+  let lag = 0;
   await page.route('**/api/corpus_hits', async route => {
+    if (lag) await new Promise(r => setTimeout(r, lag));
     const res = await route.fetch();
     const body: { legacy?: boolean } = await res.json();
     if (old) body.legacy = true;
@@ -64,6 +66,15 @@ test('with an index of the format before, typing waits for Enter; Enter and a ch
   const now = slow;
   await page.locator('#sBasic').pressSequentially(' איש', { delay: 20 });
   await expect(page.locator('#sStat .srn1')).toHaveText(/Enter לחיפוש/);
+  expect(slow).toBe(now);
+  await expect(page.locator('#srchPane .sr').first()).toBeVisible();
+  await expect(page.locator('#srExp')).toBeEnabled();
+  // typed at a person's pace, each key's search taking the place of one still waiting for the index: the same
+  lag = 350;
+  await page.locator('#sBasic').pressSequentially(' וביתו', { delay: 170 });
+  await expect(page.locator('#sStat .srn1')).toHaveText(/Enter לחיפוש/);
+  await page.waitForFunction(() => !SRCH.running);
+  lag = 0;
   expect(slow).toBe(now);
   await expect(page.locator('#srchPane .sr').first()).toBeVisible();
   await expect(page.locator('#srExp')).toBeEnabled();

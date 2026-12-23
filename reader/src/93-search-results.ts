@@ -420,6 +420,12 @@ function srOpen(d: HTMLElement, newTab: boolean, mode?: string): void {
   const hl = srHl(d);
   if (newTab || srWhere() === 'tab') openInNewTab(prm, hl); else { ST.hl = hl; go(prm); }
 }
+/** a row of the lines view opened: as a result of the list is — the panel opens it like a book of the list, the results'
+    tab in a tab of its own —, with the words it found marked */
+function srOpenLine(d: HTMLElement, ev: MouseEvent): void {
+  if (d.closest('.srwide')) srOpen(d, ev.ctrlKey || ev.metaKey);
+  else openBook({ p: d.dataset.p || '', l: d.dataset.l || '' }, ev, srHl(d));
+}
 /** the right click on a result (91-ctx-plain.ts): opening it each way, copying it with its source, and its book alone */
 function srCtxRows(d: HTMLElement): CtxRow[] {
   const f = LIB.byPath.get(d.dataset.p || '');
@@ -438,7 +444,9 @@ function srCtxRows(d: HTMLElement): CtxRow[] {
 }
 /** the words a result found, to be marked in its book (each of them, not the whole passage: the owner's wish) */
 function srHl(d: HTMLElement): Reader.View['hl'] {
-  const words = [...new Set(Array.from(d.querySelectorAll('mark')).map(m => (m.textContent || '').trim()).filter(Boolean))];
+  // a row of the lines view (24-concordance.js) has no marks of its own: its found words are its `data-w`
+  const found = d.dataset.w != null ? d.dataset.w.split('|') : Array.from(d.querySelectorAll('mark')).map(m => m.textContent || '');
+  const words = [...new Set(found.map(w => w.trim()).filter(Boolean))];
   return words.length ? { text: words[0] || '', words, opts: { ignoreMarks: true }, path: d.dataset.p || '' } : null;
 }
 /** the lines around a result, from the engine */
