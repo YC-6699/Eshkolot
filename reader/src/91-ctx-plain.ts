@@ -140,7 +140,7 @@ function cpLine(ev: MouseEvent): boolean {
   const line = t.closest('[data-i]') || t.closest('[data-k]');
   if (!line || !(line.textContent || '').trim()) return false;
   const sel = window.getSelection(); if (!sel) return false;
-  const r = document.createRange(); r.selectNodeContents(line);
+  const r = eshPgRange(t) || document.createRange(); if (r.collapsed) r.selectNodeContents(line);
   sel.removeAllRanges(); sel.addRange(r);
   const si = selInfo(); if (!si) return false;
   showCtx(ev.clientX, ev.clientY, si);
