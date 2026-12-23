@@ -125,8 +125,8 @@ impl Bits {
 pub(crate) struct Form {
     pub word: String,
     info: TermInfo,
-    /// the word as it was typed
-    pub exact: bool,
+    /// how near it is to the word typed (`Term::grade`: 3 = the word as it was typed)
+    pub grade: u8,
 }
 impl Form {
     pub fn docs(&self) -> u32 {
@@ -201,7 +201,7 @@ pub(crate) fn forms(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, 
                     }
                     let Ok(w) = std::str::from_utf8(k) else { continue };
                     if t.test(w) {
-                        out.push(Form { word: w.to_string(), info: st.value().clone(), exact: t.typed(w) });
+                        out.push(Form { word: w.to_string(), info: st.value().clone(), grade: t.grade(w) });
                     }
                 }
             }
@@ -231,7 +231,7 @@ pub(crate) fn forms(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, 
                             }
                             let Ok(w) = std::str::from_utf8(k) else { continue };
                             if t.test(w) {
-                                v.push(Form { word: w.to_string(), info: st.value().clone(), exact: t.typed(w) });
+                                v.push(Form { word: w.to_string(), info: st.value().clone(), grade: t.grade(w) });
                             }
                         }
                         Ok(v)
@@ -248,6 +248,44 @@ pub(crate) fn forms(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, 
     kept().lock().put(key, &out, KEEP_FORMS);
     crate::rest::used();
     Ok(out)
+}
+
+/// `forms` for every word of the search: the words whose forms are not kept are read side by side (a word of
+/// the smart search has thousands of forms, a tenth of a second or two each the first time).
+fn forms_all(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, s: &Search) -> Result<Vec<Arc<Vec<Form>>>> {
+    let nt = s.terms.len();
+    let sigs: Vec<String> = (0..nt).map(|i| s.term_sig(i)).collect();
+    let mut out: Vec<Option<Arc<Vec<Form>>>> = {
+        let k = kept().lock();
+        sigs.iter().map(|sig| k.by.get(&format!("{}|{field}|{sig}", seg.segment_id().uuid_string())).cloned()).collect()
+    };
+    let todo: Vec<usize> = (0..nt).filter(|&i| out[i].is_none()).collect();
+    if todo.len() < 2 {
+        for i in todo {
+            out[i] = Some(forms(seg, inv, field, &s.terms[i], &sigs[i])?);
+        }
+    } else {
+        // (a matcher keeps what it tested, and so serves one thread: each makes its own)
+        let specs: Vec<(usize, crate::rsearch::TermIn)> = todo.iter().map(|&i| (i, s.terms[i].spec())).collect();
+        let got: Vec<(usize, Result<Arc<Vec<Form>>>)> = crate::corpus::search_pool().install(|| specs.par_iter().map(|(i, spec)| (*i, forms(seg, inv, field, &STerm::new(spec), &sigs[*i]))).collect());
+        for (i, f) in got {
+            out[i] = Some(f?);
+        }
+    }
+    Ok(out.into_iter().flatten().collect())
+}
+
+/// In how many lines of this part of the index each word of the search stands, in any of its forms (a line with
+/// two forms counts twice: it is a measure of how common the word is), added to `lines`.
+pub(crate) fn term_lines(seg: &SegmentReader, f: &F, s: &Search, lines: &mut [u64]) -> Result<()> {
+    if seg.max_doc() == 0 {
+        return Ok(());
+    }
+    let inv = seg.inverted_index(f.w)?;
+    for (i, fs) in forms_all(seg, &inv, f.w.field_id(), s)?.iter().enumerate() {
+        lines[i] += fs.iter().map(|x| x.docs() as u64).sum::<u64>();
+    }
+    Ok(())
 }
 
 /// Where the dictionary is cut for reading it in parts: before each second letter of the alphabet.
@@ -272,6 +310,32 @@ fn docs_of(inv: &InvertedIndexReader, forms: &[Form], max_doc: u32) -> Result<Bi
         }
     }
     Ok(b)
+}
+/// `docs_of`, and the documents of each form found in few lines (`SMALL_FORM`; none for the others): which of
+/// those forms stand in a candidate line is then known without reading the index again.
+fn docs_kept(inv: &InvertedIndexReader, forms: &[Form], max_doc: u32) -> Result<(Bits, Vec<Vec<u32>>)> {
+    let mut b = Bits::new(max_doc);
+    let mut kept: Vec<Vec<u32>> = Vec::with_capacity(forms.len());
+    for f in forms {
+        let small = f.docs() <= SMALL_FORM;
+        let mut own: Vec<u32> = Vec::with_capacity(if small { f.docs() as usize } else { 0 });
+        let mut p = inv.read_block_postings_from_terminfo(&f.info, IndexRecordOption::Basic)?;
+        loop {
+            let d = p.docs();
+            if d.is_empty() {
+                break;
+            }
+            for &x in d {
+                b.set(x);
+            }
+            if small {
+                own.extend_from_slice(d);
+            }
+            p.advance();
+        }
+        kept.push(own);
+    }
+    Ok((b, kept))
 }
 /// The documents that hold one of the index's own marks (`T_HEAD`, `T_NOTES`).
 fn mark_docs(inv: &InvertedIndexReader, mark: &str, max_doc: u32) -> Result<Bits> {
@@ -339,24 +403,59 @@ fn field_found(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, s: &S
     let nt = s.terms.len();
     let mut out = SegFound { found: vec![HashMap::new(); nt], ..Default::default() };
     // 1. the dictionary's words for each word of the search
-    let mut fs: Vec<Arc<Vec<Form>>> = Vec::with_capacity(nt);
-    for (i, t) in s.terms.iter().enumerate() {
-        let f = forms(seg, inv, field, t, &s.term_sig(i))?;
-        if f.is_empty() {
-            return Ok(out);
-        }
-        fs.push(f);
+    let need = s.need();
+    let fs = forms_all(seg, inv, field, s)?;
+    // (the smart search does without a word nobody wrote)
+    if need == nt && fs.iter().any(|f| f.is_empty()) {
+        return Ok(out);
     }
     // 2. the lines that have them all: the rarest word first, so a word nobody wrote ends the search at once
     let mut order: Vec<usize> = (0..nt).collect();
     order.sort_by_key(|&i| fs[i].iter().map(|f| f.docs() as u64).sum::<u64>());
     let mut cand = universe.clone();
     let mut first_bits: Option<Bits> = None;
-    for &i in &order {
-        let b = docs_of(inv, &fs[i], max_doc)?;
-        cand.and(&b);
+    // (the documents of each word's small forms, for the words of a search of several)
+    let mut kept: Vec<Vec<Vec<u32>>> = vec![vec![]; nt];
+    let mut word_docs = |i: usize| -> Result<Bits> {
         if nt == 1 {
-            first_bits = Some(b);
+            return docs_of(inv, &fs[i], max_doc);
+        }
+        let (b, k) = docs_kept(inv, &fs[i], max_doc)?;
+        kept[i] = k;
+        Ok(b)
+    };
+    if need == nt {
+        for &i in &order {
+            let b = word_docs(i)?;
+            cand.and(&b);
+            if nt == 1 {
+                first_bits = Some(b);
+            }
+            if cand.is_empty() {
+                return Ok(out);
+            }
+        }
+    } else {
+        // the smart search: the lines that have `need` of the words at least — how many of the words each line
+        // has is counted in binary, a bit of the count in each of `planes`
+        let mut planes: Vec<Bits> = vec![Bits::new(max_doc); 4];
+        for i in 0..nt {
+            let mut carry = word_docs(i)?;
+            for p in planes.iter_mut() {
+                for (x, c) in p.w.iter_mut().zip(carry.w.iter_mut()) {
+                    let both = *x & *c;
+                    *x ^= *c;
+                    *c = both;
+                }
+            }
+        }
+        for (wi, c) in cand.w.iter_mut().enumerate() {
+            // count >= need, bit by bit from the lowest
+            let mut ge = u64::MAX;
+            for (k, p) in planes.iter().enumerate() {
+                ge = if (need >> k) & 1 == 1 { p.w[wi] & ge } else { p.w[wi] | ge };
+            }
+            *c &= ge;
         }
         if cand.is_empty() {
             return Ok(out);
@@ -373,24 +472,43 @@ fn field_found(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, s: &S
     }
     // one word: every such line is found; it answers best where the word stands as it was typed
     if nt == 1 {
-        let exact: Vec<&Form> = fs[0].iter().filter(|f| f.exact).collect();
-        let mut eb = Bits::new(max_doc);
-        for f in &exact {
-            let mut p = inv.read_block_postings_from_terminfo(&f.info, IndexRecordOption::Basic)?;
-            loop {
-                let d = p.docs();
-                if d.is_empty() {
-                    break;
+        // the lines that have the word as it was typed, and those that have it by its additions (the smart
+        // search tells these from the lines that have only another form of its root)
+        let of_grade = |g: u8| -> Result<Bits> {
+            let mut b = Bits::new(max_doc);
+            for f in fs[0].iter().filter(|f| f.grade == g) {
+                let mut p = inv.read_block_postings_from_terminfo(&f.info, IndexRecordOption::Basic)?;
+                loop {
+                    let d = p.docs();
+                    if d.is_empty() {
+                        break;
+                    }
+                    for &x in d {
+                        b.set(x);
+                    }
+                    p.advance();
                 }
-                for &x in d {
-                    eb.set(x);
-                }
-                p.advance();
             }
-        }
-        let (r_exact, r_other) = (Search::relevance(&[0], 1) as u8, Search::relevance(&[0], 0) as u8);
+            Ok(b)
+        };
+        let eb = of_grade(3)?;
+        let r = |g: u8| s.rel_of(&[0], &[g]).min(255) as u8;
+        let (r3, r2, r1) = (r(3), r(2), r(1));
+        let mb = if r2 != r1 { Some(of_grade(2)?) } else { None };
         out.docs = cand.iter().collect();
-        out.rel = out.docs.iter().map(|&d| if eb.get(d) { r_exact } else { r_other }).collect();
+        out.rel = out
+            .docs
+            .iter()
+            .map(|&d| {
+                if eb.get(d) {
+                    r3
+                } else if mb.as_ref().is_none_or(|b| b.get(d)) {
+                    r2
+                } else {
+                    r1
+                }
+            })
+            .collect();
         // the forms' counts: as the dictionary says when nothing narrowed the lines, else counted
         let whole = first_bits.map(|b| b.count() == out.docs.len() as u64).unwrap_or(false);
         for f in fs[0].iter() {
@@ -423,10 +541,14 @@ fn field_found(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, s: &S
     let mut big: Vec<Vec<usize>> = vec![vec![]; nt];
     for i in 0..nt {
         let (sm, bg): (Vec<usize>, Vec<usize>) = (0..fs[i].len()).partition(|&k| fs[i][k].docs() <= SMALL_FORM);
+        // only the forms that stand in a candidate line are read (the smart search's word has thousands of forms,
+        // nearly all of them in no such line)
+        let sm: Vec<usize> = sm.into_iter().filter(|&k| kept[i].get(k).is_none_or(|d| d.iter().any(|&x| cand.get(x)))).collect();
         places(inv, &fs[i], &sm, &cand, 0, max_doc, &mut small[i])?;
         small[i].sort_unstable();
         big[i] = bg;
     }
+    drop(kept);
     // parts of about the same number of candidates, searched side by side
     let total = cand.count();
     let parts_n = ((total / 3000) as usize).clamp(1, pool.current_num_threads() * 4);
@@ -514,21 +636,19 @@ fn field_found(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, s: &S
                 se += 1;
             }
             let marks = &sents[sc..se];
-            if pos.iter().all(|p| !p.is_empty()) {
+            if pos.iter().filter(|p| !p.is_empty()).count() >= need {
                 // the sentence of a place: how many sentences began up to it
                 let sent_of = |p: usize| marks.partition_point(|m| m.1 as usize <= p);
                 if let Some(hit) = rule.place(&pos, &sent_of) {
-                    let mut exact = 0;
+                    let mut grades = vec![0u8; nt];
                     for (i, &k) in hit.iter().enumerate() {
                         if let Some(x) = at[i][cur[i]..ends[i]].iter().find(|x| x.1 as usize == k) {
                             *found[i].entry(x.2).or_insert(0) += 1;
-                            if fs[i][x.2 as usize].exact {
-                                exact += 1;
-                            }
+                            grades[i] = fs[i][x.2 as usize].grade;
                         }
                     }
                     docs.push(d);
-                    rel.push(Search::relevance(&hit, exact).min(255) as u8);
+                    rel.push(rule.rel_of(&hit, &grades).min(255) as u8);
                 }
             }
             cur.copy_from_slice(&ends);
@@ -623,7 +743,7 @@ pub(crate) fn phrase_docs(seg: &SegmentReader, f: &F, run: &[Vec<String>], max: 
         let mut v = vec![];
         for w in words {
             if let Some(info) = dict.get(w.as_bytes())? {
-                v.push(Form { word: w.clone(), info, exact: true });
+                v.push(Form { word: w.clone(), info, grade: 3 });
             }
         }
         if v.is_empty() {
@@ -702,7 +822,7 @@ mod tests {
     use super::*;
 
     fn some(n: usize) -> Arc<Vec<Form>> {
-        Arc::new((0..n).map(|i| Form { word: format!("מילה{i}"), info: TermInfo { doc_freq: 1, postings_range: 0..0, positions_range: 0..0 }, exact: false }).collect())
+        Arc::new((0..n).map(|i| Form { word: format!("מילה{i}"), info: TermInfo { doc_freq: 1, postings_range: 0..0, positions_range: 0..0 }, grade: 2 }).collect())
     }
 
     #[test]

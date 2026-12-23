@@ -117,7 +117,7 @@ test("the search's results stay with their books, and a word of the dictionary i
   const dir = folder('חיפוש ומילון');
   await openLibrary(page, dir);
   await page.goto(READER + '#search=1');
-  await page.getByPlaceholder('הקלידו מילים לחיפוש').fill('אפרסמון');
+  await page.getByPlaceholder('מילים או שאלה').fill('אפרסמון');
   await page.locator('#sGo').click();
   const books = page.locator('#sMain .sbook .sbt');
   await expect(books).toHaveCount(2, { timeout: 30_000 });

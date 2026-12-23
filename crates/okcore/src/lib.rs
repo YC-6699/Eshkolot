@@ -52,6 +52,7 @@ pub mod schema;
 pub mod snippet;
 pub mod squery;
 pub mod ssyntax;
+pub mod stem;
 pub mod store;
 pub mod synopsis;
 pub mod whocites;
