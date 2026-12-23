@@ -231,12 +231,20 @@ body.censor .es-cz::after{content:attr(data-c)}
 body.nopunct .es-q,body.nopunct .es-d{display:none}
 body.eshshas .plain>p{display:inline;margin:0}
 body.eshshas .plain>p::after{content:" "}
+/* (display flex, not block: in a text that takes a caret an empty block is given a row of its own) */
 body.eshshas.shaskt .plain>p:not(:first-child):not(:has(>.es-kj))::before,
-body.eshshas.shaskt .mg2:not(.inline) #baseText:not(.grid) .v:not(:first-child):not(:has(>.es-kj))::before{content:"";display:block;margin-top:.55em}
-body.eshshas.shaskt .es-kt{display:block;margin-top:.55em}
+body.eshshas.shaskt .mg2:not(.inline) #baseText:not(.grid) .v:not(:has(>.es-kj))::before{content:"";display:flex;margin-top:.55em}
+body.eshshas.shaskt .es-kt{display:flex;margin-top:.55em}
+/* a line that ends with a break: the next line's own break is the same one */
+body.eshshas.shaskt #baseText .v:has(>.es-kt:last-child)+.v::before,body.eshshas.shaskt .plain>p:has(>.es-kt:last-child)+p::before{display:none!important}
 /* the passage chosen there is our paragraph (span.vp, 85-eshkolot-para.ts), never Otzaria's line */
 body.eshshas #baseText .unit-h+.v::before,body.eshshas .plain>.ph2:first-child+p::before{display:none!important}
 .mgl.es-pgx,.mgl.es-pgx+br{display:none}
+/* the Bavli as one run (85-eshkolot-flow.ts): the amudim one after another, a small mark where each begins */
+#baseText>.mgu{display:contents}
+.es-daf{display:inline-block;font-family:var(--ui);font-size:.56em;line-height:1.6;color:#fff;background:var(--muted);border-radius:6px;padding:0 .5em;margin:0 .3em;vertical-align:middle;position:relative;top:-.12em;user-select:none;cursor:default}
+.es-daf::before{content:attr(data-d)}
+body.eshshas #baseText>.mgu:first-child>.v:first-child::before{display:none!important}
 body #view .mg2 .mgc.es-pgnone{display:none!important}
 /* the caret in a book's text (86-caret.ts): a click paints nothing, the caret stands there */
 [data-caret]{outline:none;caret-color:var(--brand);cursor:text}

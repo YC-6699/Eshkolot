@@ -191,14 +191,17 @@ async function mgRender(f, b, token){
     mgSelect(+v.dataset.i, { user: true, pg: eshPgAt(ev.target) });
   }, true);
   base.addEventListener('scroll', mgOnScroll, { passive: true });
+  base.addEventListener('scroll', () => { if (eshFlowScroll(MG.b)) MG.lock = performance.now(); }, { passive: true });
   mgGutter($('#mg2gut'), false); mgGutter($('#mg2vgut'), true);
   if ($('#mg2pick')) $('#mg2pick').onclick = e => { e.stopPropagation(); mgPicker(e.currentTarget); };
   // where to start: the place asked for, a search hit, or the top of the chapter
   let start = -1;
   if (ST.sel) { const v = $(`#baseText .v[data-k="${CSS.escape(ST.sel)}"]`); if (v) start = +v.dataset.i; }
   if (start < 0 && ST.line != null) { const v = $('#baseText .v.hit'); if (v) start = +v.dataset.i; }
-  if (start < 0) { const v = $('#baseText .v'); if (v) start = +v.dataset.i; }
+  if (start < 0) { const v = $(`#baseText .mgu[data-u="${ST.unit}"] .v`) || $('#baseText .v'); if (v) start = +v.dataset.i; }
   mgSelect(start, { scroll: start >= 0 && (ST.sel || ST.line != null) });
+  // a run of amudim: the amud opened begins at the top, the one before it is above
+  if (!(ST.sel || ST.line != null) && eshFlowOpen(ST.unit)) MG.lock = performance.now();
   if (ST.hl) scrollToHit();
   // the texts of this chapter, each drawn as soon as it is ready; the translations beside the text first
   let done = 0;
@@ -215,7 +218,7 @@ async function mgRender(f, b, token){
     if (inline || (mgTrSide() && mgIsTr(k))) mgTextSoon(); else mgCommsSoon();
     setProg(5 + 95 * (++done) / kids.length);
   });
-  if (token === ST.loadingToken) { MG.loading = false; if (!inline) { clearTimeout(MG.soonT); MG.soonT = 0; mgComms(); } setTimeout(() => token === ST.loadingToken && mgAhead(b, u), 400); }
+  if (token === ST.loadingToken) { MG.loading = false; if (!inline) { clearTimeout(MG.soonT); MG.soonT = 0; mgComms(); } if (eshFlowRepin()) MG.lock = performance.now(); setTimeout(() => token === ST.loadingToken && mgAhead(b, u), 400); }
   setProg(0);
 }
 // the next chapter is made ready while the user reads this one: the lines of every commentary on it, asked in ONE
@@ -258,6 +261,7 @@ function mgDrawText(){
   const cols = mgTrCols();
   const head = `<div class="unit-h">${esc(f.title)} ${esc(u.title || '')}</div>`;
   if (MG.inline) { t.classList.remove('grid'); t.innerHTML = head + mgInline(); mgLazy(); $$('[data-open]', t).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, b)); $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); }); }
+  else if (!cols.length && eshFlowDraw(t, f, b, b.units.indexOf(u))) { /* the Bavli of אשכולות: one run, amud after amud (85-eshkolot-flow.ts) */ }
   else if (!cols.length) { t.classList.remove('grid'); t.innerHTML = head + renderBaseUnit(b, u); }
   else {
     // each block of a translation in the row of its verse (a whole chapter's block: the first row)
@@ -289,6 +293,7 @@ function mgDrawText(){
     $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); mgComms(); });
   }
   eshPgWrap();
+  eshFlowScroll(b);   // a run: the amudim after this one, until the screen is full
   if (MG.cur >= 0) $$(`#baseText [data-i="${MG.cur}"]`).forEach(x => x.classList.add('cur'));
   if (anchor != null) { const v = $(`#baseText .v[data-i="${anchor}"]`); if (v) { MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - off; } }
 }
@@ -348,14 +353,32 @@ function mgSelect(i, o = {}){
   if (v) { v.classList.add('cur'); const r = v.closest('.mgr'); if (r) r.classList.add('cur'); }
   eshPgSelect(i, o.pg);   // in the Bavli of אשכולות the passage is our paragraph, not the line (85-eshkolot-para.ts)
   const e = b.E[i]; const key = e ? lineKey(b, e) : null;
-  if (o.user || o.follow) {
+  // a text drawn as a run: the place went into another amud, and the view is of that amud from now on
+  const nu = i >= 0 ? eshFlowUnitOf(b, i, ST.unit) : -1;
+  if (nu >= 0) { MG.u = b.units[nu]; ST.unit = nu; }
+  if (o.user || o.follow || nu >= 0) {
     ST.sel = key;
     if (key) history.replaceState(null, '', '#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
   }
   if (o.user) MG.follow = false, setTimeout(() => MG.follow = true, 500);
   if (v && o.scroll && eshPgScroll()) MG.lock = performance.now();
   else if (v && o.scroll) { const t = $('#baseText'); MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - t.clientHeight * 0.25; }
+  if (nu >= 0) { mgUnitSoft(nu); return; }
   mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
+}
+// The place at hand went into another unit of a text drawn as one run (85-eshkolot-flow.ts): the tab and the path
+// say that unit, and its commentaries are read and drawn; the text itself stays as it is.
+async function mgUnitSoft(n){
+  const { f, b } = MG; const u = b.units[n]; const tok = MG.softTok = (MG.softTok || 0) + 1;
+  MG.cnt = null;
+  const t = S.tabs && S.tabs[S.tabIdx];
+  if (t) { t.params = parseHash(); t.title = tabTitle(t.params); save(); drawTabs(); }
+  navCrumbs(f, b);
+  const maps = new Map();
+  await pool(MG.kids, 6, async k => { try { maps.set(k.id, await mgLoadKid(k, b, u)); } catch(e) { maps.set(k.id, { c: null, m: [] }); } });
+  if (tok !== MG.softTok || MG.b !== b || MG.u !== u || !$('#mg2')) return;
+  MG.maps = maps; mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
+  mgAhead(b, u);
 }
 // when the book is scrolled, the other texts follow the passage at the top
 function mgOnScroll(){
@@ -367,9 +390,12 @@ function mgOnScroll(){
     const t = $('#baseText'); if (!t) return;
     const r = t.getBoundingClientRect(); const top = r.top + ($('.mgth', t) ? $('.mgth .mgh', t).offsetHeight : 0);
     const cur = $(`#baseText .v[data-i="${MG.cur}"]`);
-    if (cur) { const c = (cur.closest('.mgx0') || cur).getBoundingClientRect(); if (c.bottom > top + 8 && c.top < r.bottom - 30) return; }
+    const row0 = eshFlowOn() ? (parseFloat(getComputedStyle(t).lineHeight) || 30) : 0;
+    if (cur) { const c = (cur.closest('.mgx0') || cur).getBoundingClientRect(); if (c.bottom > top + 8 + row0 && c.top < r.bottom - 30) return; }
     // the first passage whose bottom is below the top: the passages are in order, so halving finds it (a long chapter has thousands)
-    const vs = $$('#baseText .v'); const below = v => (v.closest('.mgx0') || v).getBoundingClientRect().bottom > top + 12;
+    const vs = $$('#baseText .v'); // (in a run of amudim a passage's last words share their row with the next one's first: a row more)
+    const row = eshFlowOn() ? (parseFloat(getComputedStyle(t).lineHeight) || 30) : 0;
+    const below = v => (v.closest('.mgx0') || v).getBoundingClientRect().bottom > top + 12 + row;
     let lo = 0, hi = vs.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (below(vs[m])) hi = m; else lo = m + 1; }
     const v = vs[lo]; if (v && +v.dataset.i !== MG.cur) mgSelect(+v.dataset.i, { follow: true });
@@ -690,7 +716,8 @@ async function renderMG(f, b, token){ if (!['one', 'dbl'].includes(ST.mode)) ST.
 // ↑ ↓: the next / previous verse or passage of the chapter shown, here and not by opening the place again
 // (stepVerse, 02-mikraot-view.js, asks first; false = there is none in this chapter)
 function mgStep(d){
-  const pg = eshPgStep(d);
+  let pg = eshPgStep(d);
+  if (pg === false && eshFlowMore(MG.b, d)) pg = eshPgStep(d);
   if (pg !== null) { if (pg) mgSelect(pg.i, { user: true, scroll: true, pg: pg.pg }); return !!pg; }
   const vs = $$('#baseText .v[data-i]'); const i = vs.findIndex(v => +v.dataset.i === MG.cur);
   const n = vs[i < 0 ? 0 : i + d];
