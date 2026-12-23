@@ -15,6 +15,8 @@
 const MINE_NAME = 'האשכול שלי';
 interface MineSection {
   id: string;
+  /** its place among the sections */
+  ord: number;
   name: string;
   /** a name of ICON */
   icon: string;
@@ -34,7 +36,7 @@ interface MineHit {
 }
 const ESHKOL: { secs: MineSection[]; add: (s: MineSection) => void; q: string } = {
   secs: [],
-  add(s) { ESHKOL.secs.push(s); },
+  add(s) { ESHKOL.secs.push(s); ESHKOL.secs.sort((a, b) => a.ord - b.ord); },
   q: '',
 };
 ICONS['mine'] = '<circle cx="9" cy="10.5" r="2.3"/><circle cx="15" cy="10.5" r="2.3"/><circle cx="12" cy="15" r="2.3"/><circle cx="12" cy="19.6" r="1.9"/><path d="M12 8V4.5c1.4-1.6 3.4-1.8 5-.6"/>';
@@ -136,7 +138,7 @@ TABVIEWS.push({ key: 'mine', show: mineShow, title: () => MINE_NAME, crumb: () =
 })();
 /** the button shows that the tab on the screen is the Eshkol's */
 function mineBtnState(): void {
-  const b = $('#tbMine'); if (b) b.classList.toggle('on', !!parseHash()['mine']);
+  const b = $('#tbMine'); const h = parseHash(); if (b) b.classList.toggle('on', !!h['mine'] || !!h['write']);
 }
 window.addEventListener('hashchange', mineBtnState);
 

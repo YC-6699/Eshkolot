@@ -195,3 +195,17 @@ mark.um.umh{background:color-mix(in srgb,var(--c,#fde047) 62%,transparent);color
 .mlrow.lost{border-style:dashed}
 .mlmore{padding:10px;color:var(--muted);font-size:13px;text-align:center}
 @media (max-width:1100px){.mlbooks{width:160px}}
+
+/* מחברות, כתיבת ספר: the lists (76-mine-docs.ts) */
+.mdbar{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.mdfind{width:250px}
+.mdrow{display:grid;grid-template-columns:38px minmax(0,1fr) 110px 84px 30px;align-items:center;column-gap:10px;min-height:54px;padding:0 12px 0 8px;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);cursor:pointer}
+.mdrow:last-child{border-bottom:0}
+.mdrow:hover,.mdrow:focus-visible{background:color-mix(in srgb,var(--brand) 5%,transparent);outline:0}
+.mdic{display:grid;place-items:center;color:var(--brand2)}
+.mdic svg.ic{width:20px;height:20px}
+/* the editor's frames, one a document (78-mine-write.ts) */
+body.wr #main{position:relative;overflow:hidden}
+body.wr #view{display:none}
+.wrFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+.wrFrame.wroff{position:fixed;inset:auto;left:0;top:0;visibility:hidden;pointer-events:none;z-index:-1}

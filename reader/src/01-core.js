@@ -1012,7 +1012,7 @@ $('#bBack').onclick = () => history.back();
 $('#bFwd').onclick = () => history.forward();
 $('#bSearch').onclick = () => go({ search: 1 });
 $('#bGuide').onclick = () => go({ guide: 1 });
-$('#bNb').onclick = openNotebook;
+$('#bNb').onclick = () => mineOpen('notebooks');
 $('#bTools').onclick = () => calcOpen();
 $('#bLinks').onclick = () => LIB.ready ? openLinks() : toast('יש לפתוח ספרייה קודם');
 $('#bAdd').onclick = () => mineOpen('books');

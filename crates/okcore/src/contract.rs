@@ -140,6 +140,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("mikdash_remove", crate::mikdash::mikdash_remove),
     cmd!("mikdash_status", crate::mikdash::mikdash_status),
     cmd!("mine_counts", crate::mine::docs::mine_counts),
+    cmd!("mine_doc_append", crate::mine::docs::mine_doc_append),
     cmd!("mine_doc_copy", crate::mine::docs::mine_doc_copy),
     cmd!("mine_doc_del", crate::mine::docs::mine_doc_del),
     cmd!("mine_doc_file", crate::mine::docs::mine_doc_file),

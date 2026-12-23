@@ -402,6 +402,21 @@ declare namespace Reader {
     mineMeta?: Record<string, { title?: string; author?: string }>;
     /** the size the user gave the floating window of a note, in pixels (75-mine-marks.ts) */
     mineNote?: { w?: number; h?: number };
+    /** the notebook "הוספה למחברת" adds to: the document's number (76-mine-docs.ts) */
+    mineNb?: number;
+    /** the notebooks of the old tool (`nb`) were made documents of the Eshkol (76-mine-docs.ts) */
+    nbMoved?: boolean;
+    /* the editor of the notebooks and the books the user writes (78-mine-write.ts, ui/src/write) */
+    /** the font of the written text ('' = Frank Ruehl CLM), and of the texts beside it ('' = the same font) */
+    wrFont?: string;
+    wrNFont?: string;
+    /** the size of the written text, px; of the texts beside it, percent of it */
+    wrSize?: number;
+    wrNSize?: number;
+    /** the width of the written column, cm (0 = the whole pane) */
+    wrWidth?: number;
+    /** seconds between a change and its saving */
+    wrSave?: number;
     /** the home page's box: 'b' a book by its name, 't' the words inside the books */
     homeQ?: string;
     /** the search panel: the library's books or the files */

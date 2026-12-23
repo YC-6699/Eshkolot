@@ -557,7 +557,7 @@ function mineDetails(f: Reader.Book): void {
 }
 
 ESHKOL.add({
-  id: 'books', name: 'ספרים שהוספתי', icon: 'book',
+  id: 'books', ord: 1, name: 'ספרים שהוספתי', icon: 'book',
   about: 'ספרים וקבצים משלכם, לקריאה בתוכנה: בייבוא או בשיקוף.',
   draw: (body, arg) => mineBooksDraw(body, arg),
   find: async q => {

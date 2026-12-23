@@ -412,6 +412,77 @@ declare namespace Engine {
    * The title of the book it comments on.
    */
   target: string | null, };
+  type DocAppendArgs = { id: number,
+  /**
+   * the lines brought from the book, as plain text
+   */
+  lines: Array<string>,
+  /**
+   * the book's path, the line and its key there
+   */
+  path: string, i?: number | null, k?: string | null,
+  /**
+   * the source as it is written: "בראשית א, ג"
+   */
+  label: string, };
+  type DocCopyArgs = { id: number,
+  /**
+   * the copy's title (the same when not sent) and kind (a notebook that goes on as a book)
+   */
+  title?: string | null, kind?: string | null, };
+  type DocDelArgs = { id: number,
+  /**
+   * true = bring a deleted one back; not sent = take it out
+   */
+  back?: boolean | null, };
+  type DocFilePut = { doc: number,
+  /**
+   * the file's name as the user had it; the answer is the name it was kept under
+   */
+  name: string, mime?: string | null,
+  /**
+   * the file, as base64 (a picture pasted or dropped: the window has only its bytes)
+   */
+  b64?: string | null,
+  /**
+   * … or the path of a file of the computer, which is only read
+   */
+  path?: string | null, };
+  type DocPutArgs = {
+  /**
+   * its number; 0 or not sent = a new document
+   */
+  id?: number | null,
+  /**
+   * "notebook" or "book" (of a new one; a kept one keeps its kind unless this says otherwise)
+   */
+  kind?: string | null, title?: string | null, author?: string | null,
+  /**
+   * the library book it is written on
+   */
+  base?: string | null,
+  /**
+   * the editor's JSON; not sent = only the details above change
+   */
+  body?: string,
+  /**
+   * keep the text as it is after this save as a version of this name, for good
+   */
+  version?: string | null, };
+  type DocsArgs = {
+  /**
+   * only notebooks, or only books
+   */
+  kind?: string | null, };
+  type DocsFindArgs = {
+  /**
+   * words: every one of them must be in the line
+   */
+  q: string, kind?: string | null,
+  /**
+   * only this document
+   */
+  doc?: number | null, };
   type Done = { ok: boolean, };
   type Download = { url?: string | null, parts?: Array<DownloadPart> | null, sha256: string, size?: number,
   /**
@@ -846,6 +917,65 @@ declare namespace Engine {
    */
   source?: Untyped | null, };
   type MikdashModel = { id: string, };
+  type MineCounts = { notebooks: number, books: number, notes: number, highlights: number, };
+  type MineDoc = {
+  /**
+   * the editor's JSON
+   */
+  body: string, id: number,
+  /**
+   * "notebook" or "book"
+   */
+  kind: string, title: string, author: string,
+  /**
+   * the library book it is written on (its path), "" when it stands by itself
+   */
+  base: string,
+  /**
+   * made, and last changed (ms)
+   */
+  t: number, mt: number,
+  /**
+   * how many words it has
+   */
+  words: number,
+  /**
+   * its first words, for the lists
+   */
+  head: string, };
+  type MineDocFile = { mime: string, b64: string, };
+  type MineDocHit = { doc: number, kind: string, title: string,
+  /**
+   * the line found (shortened around the words), and its number among the document's lines
+   */
+  text: string, line: number, };
+  type MineDocInfo = { id: number,
+  /**
+   * "notebook" or "book"
+   */
+  kind: string, title: string, author: string,
+  /**
+   * the library book it is written on (its path), "" when it stands by itself
+   */
+  base: string,
+  /**
+   * made, and last changed (ms)
+   */
+  t: number, mt: number,
+  /**
+   * how many words it has
+   */
+  words: number,
+  /**
+   * its first words, for the lists
+   */
+  head: string, };
+  type MineDocPut = { id: number, mt: number, };
+  type MineDocVer = { id: number, t: number,
+  /**
+   * the name the user gave it, "" for one kept by itself
+   */
+  label: string, size: number, };
   type MineMark = {
   /**
    * its number (0 or absent in a new one)
@@ -938,6 +1068,17 @@ declare namespace Engine {
    */
   png: string, };
   type OfBook = { book: string, };
+  type OfDoc = { id: number, };
+  type OfDocFile = { doc: number, name: string, };
+  type OfDocVer = {
+  /**
+   * the version's number
+   */
+  id: number,
+  /**
+   * true = take the version away
+   */
+  del?: boolean | null, };
   type OfId = { id: number,
   /**
    * true = bring a deleted one back; not sent = take it out
@@ -1513,6 +1654,18 @@ declare namespace Engine {
     mikdash_check: { args: MikdashCheckArgs; answer: Untyped };
     mikdash_remove: { args: MikdashModel; answer: null };
     mikdash_status: { args: Nothing; answer: Untyped };
+    mine_counts: { args: Nothing; answer: MineCounts };
+    mine_doc_append: { args: DocAppendArgs; answer: number };
+    mine_doc_copy: { args: DocCopyArgs; answer: number };
+    mine_doc_del: { args: DocDelArgs; answer: boolean };
+    mine_doc_file: { args: OfDocFile; answer: MineDocFile };
+    mine_doc_file_put: { args: DocFilePut; answer: string };
+    mine_doc_get: { args: OfDoc; answer: MineDoc };
+    mine_doc_put: { args: DocPutArgs; answer: MineDocPut };
+    mine_doc_ver: { args: OfDocVer; answer: string };
+    mine_doc_vers: { args: OfDoc; answer: Array<MineDocVer> };
+    mine_docs: { args: DocsArgs; answer: Array<MineDocInfo> };
+    mine_docs_find: { args: DocsFindArgs; answer: Array<MineDocHit> };
     mine_mark_del: { args: OfId; answer: boolean };
     mine_mark_put: { args: MineMark; answer: number };
     mine_marks: { args: OfBook; answer: Array<MineMark> };

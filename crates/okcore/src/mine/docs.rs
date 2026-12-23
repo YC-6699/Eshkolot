@@ -12,7 +12,7 @@ use crate::contract::{lenient, Nothing};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::Path;
 
 const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
@@ -74,7 +74,7 @@ fn sweep(db: &Connection) -> Result<()> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct ListArgs {
+pub(crate) struct DocsArgs {
     /// only notebooks, or only books
     #[serde(default, deserialize_with = "lenient::text")]
     #[cfg_attr(test, ts(optional = nullable))]
@@ -82,7 +82,7 @@ pub(crate) struct ListArgs {
 }
 
 /// The documents, the one changed last first.
-pub(crate) fn mine_docs(data: &Path, a: ListArgs) -> Result<Vec<Info>> {
+pub(crate) fn mine_docs(data: &Path, a: DocsArgs) -> Result<Vec<Info>> {
     let db = open(data)?;
     let mut st = db.prepare(&format!("SELECT {COLS} FROM doc WHERE gone IS NULL AND (?1 IS NULL OR kind = ?1) ORDER BY mt DESC"))?;
     let rows = st.query_map([a.kind], info)?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -108,7 +108,7 @@ pub(crate) fn mine_doc_get(data: &Path, a: OfDoc) -> Result<Doc> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct PutArgs<'a> {
+pub(crate) struct DocPutArgs<'a> {
     /// its number; 0 or not sent = a new document
     #[serde(default, deserialize_with = "lenient::int")]
     #[cfg_attr(test, ts(optional = nullable))]
@@ -173,8 +173,82 @@ fn thin(db: &Connection, doc: i64) -> Result<()> {
     Ok(())
 }
 
+/// A document's text becomes another: the text as it was is kept as a version, when none was kept for a while.
+fn set_body(db: &Connection, id: i64, old: &str, body: &str, plain: &str, t: i64) -> Result<()> {
+    if body == old {
+        return Ok(());
+    }
+    let last: Option<i64> = db.query_row("SELECT MAX(t) FROM doc_ver WHERE doc = ?1", [id], |r| r.get(0))?;
+    if last.is_none_or(|l| t - l >= VER_EVERY_MS) && old.len() > 2 {
+        keep_version(db, id, t - 1, "", old)?;
+        thin(db, id)?;
+    }
+    db.execute("UPDATE doc SET body = ?2, plain = ?3, mt = ?4 WHERE id = ?1", params![id, body, plain, t])?;
+    Ok(())
+}
+
+/// The editor's text of a document that has none yet: one text, the main one, with one empty paragraph.
+pub(crate) fn empty_body() -> Value {
+    json!({"v": 1, "doc": {"type": "doc", "content": [{"type": "stream", "attrs": {"id": "main", "kind": "main", "name": "הטקסט הראשי"}, "content": [{"type": "paragraph"}]}]}})
+}
+
+/// A paragraph of plain text, as the editor keeps it.
+pub(crate) fn par(text: &str) -> Value {
+    if text.is_empty() {
+        json!({"type": "paragraph"})
+    } else {
+        json!({"type": "paragraph", "content": [{"type": "text", "text": text}]})
+    }
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DocAppendArgs {
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+    /// the lines brought from the book, as plain text
+    lines: Vec<String>,
+    /// the book's path, the line and its key there
+    path: String,
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    i: Option<i64>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    k: Option<String>,
+    /// the source as it is written: "בראשית א, ג"
+    label: String,
+}
+
+/// Words of a book of the library are put at the end of a document that is not open now (the open one takes them
+/// itself, at the cursor): "הוסף למחברת" → the time of this save.
+pub(crate) fn mine_doc_append(data: &Path, a: DocAppendArgs) -> Result<i64> {
+    let _g = writing();
+    let db = open(data)?;
+    let (_, old) = body_of(&db, a.id)?;
+    let mut v: Value = serde_json::from_str(&old).unwrap_or(Value::Null);
+    if v.pointer("/doc/content/0/content").and_then(|c| c.as_array()).is_none() {
+        v = empty_body();
+    }
+    let main = v.pointer_mut("/doc/content/0/content").and_then(|c| c.as_array_mut()).context("the document has no text")?;
+    // an empty paragraph the text ends with gives its place to the words brought
+    if main.last().is_some_and(|n| kind(n) == "paragraph" && kids(n).is_empty()) {
+        main.pop();
+    }
+    let lines: Vec<Value> = a.lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).map(par).collect();
+    if lines.is_empty() {
+        bail!("אין מה להוסיף");
+    }
+    main.push(json!({"type": "quote", "attrs": {"path": a.path, "label": a.label, "i": a.i.unwrap_or(-1), "k": a.k.unwrap_or_default()}, "content": lines}));
+    main.push(par(""));
+    let body = v.to_string();
+    let t = now();
+    set_body(&db, a.id, &old, &body, &plain_of(&v), t)?;
+    Ok(t)
+}
+
 /// Saves a document (a new one gets its number) → its number and the time of this save.
-pub(crate) fn mine_doc_put(data: &Path, a: PutArgs) -> Result<Put> {
+pub(crate) fn mine_doc_put(data: &Path, a: DocPutArgs) -> Result<Put> {
     let _g = writing();
     let db = open(data)?;
     let t = now();
@@ -204,15 +278,7 @@ pub(crate) fn mine_doc_put(data: &Path, a: PutArgs) -> Result<Put> {
     }
     let (_, old) = body_of(&db, id)?;
     if let Some(body) = a.body {
-        if body != old {
-            // the text as it was before this save, when no version was kept for a while
-            let last: Option<i64> = db.query_row("SELECT MAX(t) FROM doc_ver WHERE doc = ?1", [id], |r| r.get(0))?;
-            if last.is_none_or(|l| t - l >= VER_EVERY_MS) && old.len() > 2 {
-                keep_version(&db, id, t - 1, "", &old)?;
-                thin(&db, id)?;
-            }
-            db.execute("UPDATE doc SET body = ?2, plain = ?3, mt = ?4 WHERE id = ?1", params![id, body, text.as_deref().unwrap_or(""), t])?;
-        }
+        set_body(&db, id, &old, body, text.as_deref().unwrap_or(""), t)?;
         if let Some(label) = a.version.as_deref().filter(|l| !l.trim().is_empty()) {
             keep_version(&db, id, t, label.trim(), body)?;
         }
@@ -234,7 +300,7 @@ pub(crate) fn mine_doc_put(data: &Path, a: PutArgs) -> Result<Put> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct DelArgs {
+pub(crate) struct DocDelArgs {
     #[cfg_attr(test, ts(type = "number"))]
     id: i64,
     /// true = bring a deleted one back; not sent = take it out
@@ -244,7 +310,7 @@ pub(crate) struct DelArgs {
 }
 
 /// Deletes a document — it stays thirty days and can be brought back (`back`) — → whether it was there.
-pub(crate) fn mine_doc_del(data: &Path, a: DelArgs) -> Result<bool> {
+pub(crate) fn mine_doc_del(data: &Path, a: DocDelArgs) -> Result<bool> {
     let _g = writing();
     let db = open(data)?;
     let n = if a.back == Some(true) { db.execute("UPDATE doc SET gone = NULL WHERE id = ?1 AND gone IS NOT NULL", [a.id])? } else { db.execute("UPDATE doc SET gone = ?2 WHERE id = ?1 AND gone IS NULL", params![a.id, now()])? };
@@ -253,7 +319,7 @@ pub(crate) fn mine_doc_del(data: &Path, a: DelArgs) -> Result<bool> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct CopyArgs {
+pub(crate) struct DocCopyArgs {
     #[cfg_attr(test, ts(type = "number"))]
     id: i64,
     /// the copy's title (the same when not sent) and kind (a notebook that goes on as a book)
@@ -266,7 +332,7 @@ pub(crate) struct CopyArgs {
 }
 
 /// A copy of a document, with its pictures → the copy's number.
-pub(crate) fn mine_doc_copy(data: &Path, a: CopyArgs) -> Result<i64> {
+pub(crate) fn mine_doc_copy(data: &Path, a: DocCopyArgs) -> Result<i64> {
     let _g = writing();
     let db = open(data)?;
     let (i, body) = body_of(&db, a.id)?;
@@ -303,7 +369,7 @@ pub(crate) fn mine_doc_vers(data: &Path, a: OfDoc) -> Result<Vec<Ver>> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct OfVer {
+pub(crate) struct OfDocVer {
     /// the version's number
     #[cfg_attr(test, ts(type = "number"))]
     id: i64,
@@ -314,7 +380,7 @@ pub(crate) struct OfVer {
 }
 
 /// The text of a kept version (or, with `del`, the version is taken away and "" answered).
-pub(crate) fn mine_doc_ver(data: &Path, a: OfVer) -> Result<String> {
+pub(crate) fn mine_doc_ver(data: &Path, a: OfDocVer) -> Result<String> {
     let db = open(data)?;
     if a.del == Some(true) {
         let _g = writing();
@@ -327,7 +393,7 @@ pub(crate) fn mine_doc_ver(data: &Path, a: OfVer) -> Result<String> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct FilePut<'a> {
+pub(crate) struct DocFilePut<'a> {
     #[cfg_attr(test, ts(type = "number"))]
     doc: i64,
     /// the file's name as the user had it; the answer is the name it was kept under
@@ -335,9 +401,14 @@ pub(crate) struct FilePut<'a> {
     #[serde(default, deserialize_with = "lenient::text")]
     #[cfg_attr(test, ts(optional = nullable))]
     mime: Option<String>,
-    /// the file, as base64
-    #[serde(borrow)]
-    b64: &'a str,
+    /// the file, as base64 (a picture pasted or dropped: the window has only its bytes)
+    #[serde(borrow, default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    b64: Option<&'a str>,
+    /// … or the path of a file of the computer, which is only read
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    path: Option<String>,
 }
 
 fn mime_of(name: &str) -> &'static str {
@@ -380,8 +451,18 @@ pub(crate) fn file_put(db: &Connection, doc: i64, name: &str, mime: Option<&str>
 }
 
 /// Keeps a picture of a document → the name it is kept under (what the document's text names it by).
-pub(crate) fn mine_doc_file_put(data: &Path, a: FilePut) -> Result<String> {
-    let bytes = crate::api::b64_decode(a.b64)?;
+pub(crate) fn mine_doc_file_put(data: &Path, a: DocFilePut) -> Result<String> {
+    let bytes = match (a.b64, &a.path) {
+        (Some(b), _) => crate::api::b64_decode(b)?,
+        (None, Some(p)) => {
+            let size = std::fs::metadata(p).with_context(|| format!("הקובץ לא נמצא: {p}"))?.len();
+            if size > FILE_MAX as u64 {
+                bail!("התמונה גדולה מדי (עד 40 MB)");
+            }
+            std::fs::read(p)?
+        }
+        (None, None) => bail!("לא נשלח קובץ"),
+    };
     let _g = writing();
     let db = open(data)?;
     file_put(&db, a.doc, &a.name, a.mime.as_deref(), &bytes)
@@ -389,7 +470,7 @@ pub(crate) fn mine_doc_file_put(data: &Path, a: FilePut) -> Result<String> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct OfFile {
+pub(crate) struct OfDocFile {
     #[cfg_attr(test, ts(type = "number"))]
     doc: i64,
     name: String,
@@ -407,7 +488,7 @@ pub(crate) fn file_of(db: &Connection, doc: i64, name: &str) -> Result<Option<(S
 }
 
 /// A picture of a document.
-pub(crate) fn mine_doc_file(data: &Path, a: OfFile) -> Result<FileOut> {
+pub(crate) fn mine_doc_file(data: &Path, a: OfDocFile) -> Result<FileOut> {
     let (mime, bytes) = file_of(&open(data)?, a.doc, &a.name)?.context("אין תמונה כזאת")?;
     Ok(FileOut { mime, b64: crate::feedback::b64(&bytes) })
 }
@@ -506,7 +587,7 @@ fn plain_of(body: &Value) -> String {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct FindArgs {
+pub(crate) struct DocsFindArgs {
     /// words: every one of them must be in the line
     q: String,
     #[serde(default, deserialize_with = "lenient::text")]
@@ -532,7 +613,7 @@ pub struct Hit {
 }
 
 /// Lines of the documents that have all the words (without niqqud, as the notes' search): up to 8 a document.
-pub(crate) fn mine_docs_find(data: &Path, a: FindArgs) -> Result<Vec<Hit>> {
+pub(crate) fn mine_docs_find(data: &Path, a: DocsFindArgs) -> Result<Vec<Hit>> {
     let q = plain(&a.q);
     let words: Vec<&str> = q.split(' ').filter(|w| !w.is_empty()).collect();
     if words.is_empty() {

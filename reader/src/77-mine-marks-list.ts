@@ -179,7 +179,7 @@ function minePrint(html: string): void {
 }
 
 ESHKOL.add({
-  id: 'marks', name: 'ההערות שלי', icon: 'note',
+  id: 'marks', ord: 2, name: 'ההערות שלי', icon: 'note',
   about: 'כל ההערות וההדגשות שלכם על הספרים, לפי ספר.',
   draw: (body, arg) => mlDraw(body, arg),
   find: async q => (await DESK.call('mine_marks_find', { q })).rows.slice(0, 30).map(m => ({

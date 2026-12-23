@@ -62,7 +62,9 @@ const CTX_ITEMS = {
     run: si => { const was = S.copyOpt.nik; S.copyOpt.nik = !was; try { return ctxCopy(si); } finally { S.copyOpt.nik = was; } } },
   bm: { t: 'הוספת סימניה', ic: 'bookmark', run: si => ctxBookmark(si) },
   note: { t: () => UM.attach ? 'הצמדת ההערה למילים אלה' : 'הערה אישית', ic: 'note', when: si => !!hlKey(si), run: () => umNoteFromSel() },
-  clip: { t: 'הוספה למחברת', ic: 'notebook', run: ctxRun((si, f) => addClip(selCopyText(si), { cite: selCite(si), p: f && f.path, u: ST.unit, k: si.k })) },
+  // into the notebook used last, or one chosen now (76-mine-docs.ts)
+  clip: { t: () => mineClipName(), ic: 'notebook', run: si => mineClip(si, false) },
+  clipto: { t: 'הוספה למחברת אחרת או לחיבור…', ic: 'pen', run: si => mineClip(si, true) },
   searchbook: { t: 'בספר', ic: 'find', run: si => { openSearch('family'); $('#sq').value = si.text; runSearch(); } },
   search: { t: 'בספרייה', ic: 'library', run: si => { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
   parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
@@ -73,7 +75,7 @@ const CTX_ITEMS = {
   cited: { t: 'מצוטט ב… / מי מביא', ic: 'quote', when: si => { const p = selPlace(si); const e = p && p.b.E[p.i1]; return !!(e && e.addr && e.addr.length); },
     run: si => { const p = selPlace(si); if (p) openSources(p.f, p.b, p.b.E[p.i1]); } },
 };
-const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', '-',
+const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', 'clipto', '-',
   { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc'] },
   { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
   { g: 'more', t: 'עוד', ic: 'more', items: ['cited'] },
