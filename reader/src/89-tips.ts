@@ -65,6 +65,6 @@ function otipWatch(doc: Document){
 otipWatch(document);
 // the pages shown inside the program (same origin only)
 document.addEventListener('load', ev => {
-  const f = ev.target; if (!(f instanceof HTMLIFrameElement)) return;
+  const f = ev.target; if (!(f instanceof HTMLIFrameElement) || f.id === 'splitFrame') return;   // the split view's pane has its own (57-split-view.ts)
   try { const d = f.contentDocument; if (!d || !d.body || OTIP_DOCS.has(d)) return; OTIP_DOCS.add(d); otipWatch(d); } catch {} // another origin
 }, true);

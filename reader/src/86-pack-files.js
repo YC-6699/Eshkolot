@@ -17,4 +17,4 @@ async function packFileArg(){
 }
 window.packFileArg = packFileArg;
 // a desk in another window (?ws=) leaves the file to the main window
-if (DESK.T && !/[?&]ws=/.test(location.search)) setTimeout(packFileArg, 300);
+if (DESK.T && !/[?&](ws|split)=/.test(location.search)) setTimeout(packFileArg, 300);

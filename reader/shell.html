@@ -128,6 +128,7 @@ i.footnote{display:none}
 body.fninline i.footnote{display:inline;font-style:normal;font-size:.7em;color:var(--muted);background:var(--box);border-radius:4px;padding:0 3px;margin:0 2px}
 sup.footnote-marker{color:var(--accent2);cursor:pointer;font-size:.6em;font-family:var(--ui);padding:0 1px}
 body.nofn sup.footnote-marker{display:none}
+sup.footnote-marker .fng{display:none}
 openabb{display:none}
 body.expandabb abb{display:none}
 body.expandabb openabb{display:inline}
@@ -231,12 +232,23 @@ body.censor .es-cz::after{content:attr(data-c)}
 body.nopunct .es-q,body.nopunct .es-d{display:none}
 body.eshshas .plain>p{display:inline;margin:0}
 body.eshshas .plain>p::after{content:" "}
+/* (display flex, not block: in a text that takes a caret an empty block is given a row of its own) */
 body.eshshas.shaskt .plain>p:not(:first-child):not(:has(>.es-kj))::before,
-body.eshshas.shaskt .mg2:not(.inline) #baseText:not(.grid) .v:not(:first-child):not(:has(>.es-kj))::before{content:"";display:block;margin-top:.55em}
-body.eshshas.shaskt .es-kt{display:block;margin-top:.55em}
+body.eshshas.shaskt .mg2:not(.inline) #baseText:not(.grid) .v:not(:has(>.es-kj))::before{content:"";display:flex;margin-top:.55em}
+body.eshshas.shaskt .es-kt{display:flex;margin-top:.55em}
+/* a line that ends with a break: the next line's own break is the same one */
+body.eshshas.shaskt #baseText .v:has(>.es-kt:last-child)+.v::before,body.eshshas.shaskt .plain>p:has(>.es-kt:last-child)+p::before{display:none!important}
 /* the passage chosen there is our paragraph (span.vp, 85-eshkolot-para.ts), never Otzaria's line */
 body.eshshas #baseText .unit-h+.v::before,body.eshshas .plain>.ph2:first-child+p::before{display:none!important}
 .mgl.es-pgx,.mgl.es-pgx+br{display:none}
+/* the Bavli as one run (85-eshkolot-flow.ts): the amudim one after another, a small mark where each begins */
+#baseText>.mgu{display:contents}
+.es-daf{display:inline;font-family:var(--ui);font-size:.56em;line-height:1.6;color:#fff;background:var(--muted);border-radius:6px;padding:0 .5em;margin:0;vertical-align:middle;position:relative;top:-.12em;user-select:none;cursor:default}
+.es-daf::before{content:attr(data-d)}
+.es-dafw{white-space:nowrap}
+/* the lines flow into one another: a line has no room of its own at its ends (it widened the space between two lines) */
+body.eshshas .mg2:not(.inline) #baseText:not(.grid) .v{padding-inline:0}
+body.eshshas #baseText>.mgu:first-child>.v:first-child::before{display:none!important}
 body #view .mg2 .mgc.es-pgnone{display:none!important}
 /* the caret in a book's text (86-caret.ts): a click paints nothing, the caret stands there */
 [data-caret]{outline:none;caret-color:var(--brand);cursor:text}
@@ -298,6 +310,8 @@ table.par td{width:48%}
 table.par p{margin:.2em 0}
 
 body.justify .base:not(.flow) .v,body.justify .plain p,body.justify .vcpanel .vc,body.justify .cb{text-align:justify;text-align-last:start}
+/* the Bavli of אשכולות: its lines flow into one another (inline), so the block that holds them is the one justified */
+body.justify.eshshas .mg2:not(.inline) #baseText:not(.grid),body.justify.eshshas .plain{text-align:justify;text-align-last:start}
 .spage{max-width:1250px;margin:0 auto;padding:14px 20px 60px}
 .shead{display:flex;align-items:center;justify-content:space-between;gap:10px}.shead h2{margin:0;color:var(--accent);font-family:var(--font)}
 .seg .pbtn{border-radius:14px}
@@ -438,6 +452,12 @@ body.present #view{font-size:130%}
 /* the window opens hidden (tauri.conf.json): it is shown once the opening screen is drawn, so the program
    never flashes white; outside the program (the test server) there is no opening screen, unless ?splash=1 */
 (function(){
+  // the split view's pane (57-split-view.ts) is a frame of the window: it talks to the engine through the window's own connection,
+  // and has no opening screen and no window of its own to show
+  if (/[?&]split=1/.test(location.search)) {
+    try { if (window.parent !== window && window.parent.__TAURI_INTERNALS__) window.__TAURI_INTERNALS__ = window.parent.__TAURI_INTERNALS__; } catch(e) {}
+    document.getElementById('splash').remove(); window.__SPLASH = null; return;
+  }
   var sp = document.getElementById('splash'), T = window.__TAURI_INTERNALS__, q = location.search;
   var show = function(){ if (!T || show.done) return; show.done = 1; var l = (T.metadata && T.metadata.currentWindow && T.metadata.currentWindow.label) || 'main';
     T.invoke('plugin:window|maximize', { label: l }).catch(function(){}).then(function(){ return T.invoke('plugin:window|show', { label: l }); }).then(function(){ return T.invoke('plugin:window|set_focus', { label: l }); }).catch(function(){}); };

@@ -29,25 +29,35 @@ function eshPgWrap(): void {
   const on = eshShasBook(f) && !t.classList.contains('grid') && !document.querySelector('#mg2.inline');
   t.classList.toggle('haspg', on);
   if (!on) { ESH_PG.cur = -1; return; }
+  // a paragraph's number is its place: the line it begins in and the piece of that line, so it stays the same when
+  // more of the text is put in before it (85-eshkolot-flow.ts); a first piece whose paragraph began before the text
+  // drawn takes its own line's
+  const was = t.querySelector('.vp.cur');
   let pg = -1;
-  for (const v of Array.from(t.querySelectorAll(':scope > .v[data-i]'))) {
-    if (v.querySelector(':scope > .vp')) { pg = Math.max(pg, ...Array.from(v.querySelectorAll(':scope > .vp')).map(x => Number(x.getAttribute('data-pg')))); continue; }
-    let piece: HTMLElement | null = null;
-    let first = true;
-    for (const c of Array.from(v.childNodes)) {
-      const cl = c instanceof Element ? c.classList : null;
-      if (cl && cl.contains('es-kj') && first) { first = false; if (pg < 0) pg = 0; continue; }
-      if (first) { first = false; pg++; }
-      if (cl && cl.contains('es-kt')) { piece = null; pg++; continue; }
-      if (!piece) {
-        piece = document.createElement('span');
-        piece.className = 'vp';
-        piece.setAttribute('data-pg', String(pg));
-        v.insertBefore(piece, c);
+  let broke = false;   // the line before ended with a break
+  for (const v of Array.from(t.querySelectorAll('.v[data-i]'))) {
+    const i = Number(v.getAttribute('data-i'));
+    const cont = !!v.firstElementChild && v.firstElementChild === v.firstChild && v.firstElementChild.classList.contains('es-kj');
+    if (!v.querySelector(':scope > .vp')) {
+      let piece: HTMLElement | null = null;
+      for (const c of Array.from(v.childNodes)) {
+        const cl = c instanceof Element ? c.classList : null;
+        if (cl && cl.contains('es-kj') && c === v.firstChild) continue;
+        if (cl && cl.contains('es-kt')) { piece = null; continue; }
+        if (!piece) { piece = document.createElement('span'); piece.className = 'vp'; v.insertBefore(piece, c); }
+        piece.appendChild(c);
       }
-      piece.appendChild(c);
     }
+    let k = 0;
+    for (const piece of Array.from(v.querySelectorAll(':scope > .vp'))) {
+      if (!(k === 0 && cont && pg >= 0 && !broke)) pg = i * 64 + Math.min(k, 63);
+      piece.setAttribute('data-pg', String(pg));
+      k++;
+    }
+    const last = v.lastElementChild;
+    broke = !!last && last.classList.contains('es-kt');
   }
+  if (was) ESH_PG.cur = Number(was.getAttribute('data-pg'));
   eshPgPaint();
 }
 
@@ -108,7 +118,14 @@ function eshPgRange(el: Element): Range | null {
 /** ↑ ↓ (`mgStep`): the paragraph before or after; null when the text has no paragraphs of ours, false at the end. */
 function eshPgStep(d: number): { i: number; pg: number } | false | null {
   if (!eshPgOn()) return null;
-  const pg = ESH_PG.cur < 0 ? 0 : ESH_PG.cur + d;
+  const all: number[] = [];
+  for (const x of Array.from(document.querySelectorAll('#baseText .vp'))) {
+    const n = Number(x.getAttribute('data-pg'));
+    if (all[all.length - 1] !== n) all.push(n);
+  }
+  const at = all.indexOf(ESH_PG.cur);
+  const pg = at < 0 ? all[0] : all[at + d];
+  if (pg == null) return false;
   const p = eshPgPieces(pg)[0];
   const v = p ? p.closest('.v[data-i]') : null;
   return v ? { i: Number(v.getAttribute('data-i')), pg } : false;

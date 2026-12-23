@@ -61,7 +61,7 @@ function afterScan(){
 // where the program opens (the owner's report, Dec 2026: a home tab reopened as the last book read): the open tab's own place,
 // or with S.startAt === 'home' one home tab, the other tabs closed — only at the start of the main window (a desk window keeps its tabs)
 function startPlace(){
-  if (!startPlace.done && S.startAt === 'home' && !/[?&]ws=/.test(location.search)) { S.tabs = [{ params: {} }]; S.tabIdx = 0; save(); }
+  if (!startPlace.done && S.startAt === 'home' && !/[?&](ws|split)=/.test(location.search)) { S.tabs = [{ params: {} }]; S.tabIdx = 0; save(); }
   startPlace.done = true;
   const t = S.tabs && S.tabs[S.tabIdx];
   if (t && t.params) { if (Object.keys(t.params).length) go(t.params, false); else renderHome(); return; }

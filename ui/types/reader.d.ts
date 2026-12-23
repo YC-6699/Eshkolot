@@ -26,6 +26,10 @@ declare namespace Reader {
     color?: string;
     /** pinned: first in the row, small, left by "close all"; Ctrl+W closes it at a second press (59-tabs-more.ts) */
     pin?: boolean;
+    /** split view: the place shown beside the tab's own, a tab of its own (57-split-view.ts) */
+    split?: Tab;
+    /** a pane's mark, so the pane knows which tab's pane it shows (57-split-view.ts) */
+    sid?: string;
   }
   /** A work desk: its own tabs and open folders (55-desks.js). */
   interface Desk {
@@ -371,13 +375,18 @@ declare namespace Reader {
     mgSideW?: number;
     /** translations beside the text (off only when false) */
     mgTr?: boolean;
+    /** the least lines of a commentary's window in the view of many texts (5 when not set) */
+    mgMinLines?: number;
+    /** per corpus: the commentaries that were chosen before "רק זה" left one, to come back to */
+    mgBack?: Record<string, string[]>;
     /** a translation's name → its source is shown (off only when false) */
     mgSrc?: Record<string, boolean>;
     /** a corpus → the commentaries' order; a commentary's name → the part it is in */
     mgOrder?: Record<string, string[]>;
     mgWhere?: Record<string, string>;
-    /** מפרש אחד: where it is, and which one for each corpus */
+    /** one commentary chosen: where it is shown (between the passages, beside the text, below it) */
     oneHow?: 'one' | 'side' | 'low';
+    /** kept by versions before Dec 23 2026 (the one commentary of the view "מפרש אחד"); not read any more */
     dbl?: Record<string, string>;
 
     // ---- comparing texts (03-compare.js), editions (84-editions.js) ----
@@ -391,6 +400,8 @@ declare namespace Reader {
     side?: 'lib' | 'search' | null;
     sidePin?: boolean;
     sideW?: number;
+    /** the split view's pane: its width, percent of the stage (57-split-view.ts) */
+    splitW?: number;
     sideView?: string;
     /** a book opens in a new tab (off only when false) */
     bookNewTab?: boolean;

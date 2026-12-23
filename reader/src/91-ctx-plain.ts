@@ -146,6 +146,8 @@ function cpTabMenu(i: number): CtxRow[] {
     tab.pin ? { t: 'ביטול ההצמדה', ic: 'unpin', run: () => tabPin(i, false) } : { t: 'הצמדת הלשונית', ic: 'pin', run: () => tabPin(i, true) },
     { sw: TAB_COLORS, t: 'צבע', cur: tabColorOf(tab)?.k || '', pick: k => tabPaint(i, k) },
     '-',
+    ...splitRows(i),
+    '-',
     { t: 'סגירת הלשונית', ic: 'close', key: i === S.tabIdx ? keysHint('closetab') : '', off: tabs.length < 2 && !Object.keys(tab.params || {}).length,
       run: () => tabClose(i) },
     { t: 'סגירת הלשוניות האחרות', ic: 'closeOthers', off: !others, run: () => tabsCloseWhere((t, j) => j !== i && !t.pin, i) },
@@ -186,6 +188,7 @@ function cpTreeRows(row: HTMLElement): CtxRow[] {
     ...(filtered ? [{ t: 'הצג ספר זה בעץ הספרים', ic: 'library', run: () => cpRevealInTree(f) }, '-' as const] : []),
     { t: 'פתיחה', ic: 'book', run: () => row.click() },
     { t: 'פתיחה בלשונית חדשה', ic: 'plus', run: () => openInNewTab({ p: f.path }) },
+    ...(WIN.split ? [] : [{ t: 'פתיחה בתצוגה מפוצלת', ic: 'split', run: () => splitOpen({ p: f.path }) }]),
     '-',
     { t: fav ? 'הסרה מהמועדפים' : 'הוספה למועדפים', ic: 'star', run: () => favToggle(f) },
     ...(own(f.path) ? [{ t: 'שיוך למאגר…', ic: 'library', run: () => assignCategory(f.path) }] : []),
@@ -254,7 +257,7 @@ function cpFrame(d: Document): void {
 }
 document.addEventListener('load', ev => {
   const f = ev.target;
-  if (!(f instanceof HTMLIFrameElement)) return;
+  if (!(f instanceof HTMLIFrameElement) || f.id === 'splitFrame') return;   // the split view's pane has its own (57-split-view.ts)
   try { if (f.contentDocument && f.contentWindow && f.contentWindow.location.origin === location.origin) cpFrame(f.contentDocument); }
   catch(e) { /* another origin: its own business */ }
 }, true);

@@ -12,7 +12,9 @@ const WIN = (() => {
   const q = new URLSearchParams(location.search);
   let label = 'main';
   try { label = window.__TAURI_INTERNALS__.metadata.currentWindow.label || 'main'; } catch(e) {}
-  return { label, desk: q.get('ws') || null, other: !!q.get('ws') };
+  // the pane of the split view (57-split-view.ts) is another copy too: it keeps no desk and runs nothing in the background
+  const split = q.get('split') === '1';
+  return { label, desk: q.get('ws') || null, other: !!q.get('ws') || split, split, splitReady: false };
 })();
 if (!Array.isArray(S.desks) || !S.desks.length) { S.desks = [{ id: 'd1', name: 'שולחן א' }]; S.deskCur = 'd1'; }
 if (!S.desks.some(d => d.id === S.deskCur)) S.deskCur = S.desks[0].id;
@@ -28,6 +30,7 @@ function deskKeep(){
 }
 // a save keeps this window's desk and what the other windows wrote meanwhile (save, 01-core.js); true = it was written here
 SAVE.write.push(() => {
+  if (WIN.split) return splitSave();   // the split view's pane: what changed goes to the window, which saves it (57-split-view.ts)
   try {
     deskKeep();
     // what the other windows wrote meanwhile stays: their desks, and (in a second window) the main window's tabs
@@ -48,6 +51,8 @@ SAVE.write.push(() => {
   } catch(e) {}
   return false;
 });
+// every save of the window reaches the pane of the split view too (57-split-view.ts)
+SAVE.after.push(() => { if (!WIN.split) splitShareDown(); });
 function deskSwitch(id){
   if (id === deskMine()) return;
   if (WIN.other) { toast('בחלון הזה פתוח שולחן אחר; אפשר לעבור אליו בחלון הראשי'); return; }
