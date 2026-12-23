@@ -29,10 +29,11 @@ function syncTab(){
   S.tabs = S.tabs && S.tabs.length ? S.tabs : [{ params: {} }];
   if (S.tabIdx == null || S.tabIdx >= S.tabs.length) S.tabIdx = 0;
   const p = parseHash();
-  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string } }} */
+  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string }, pin?: boolean, color?: string }} */
   const t = S.tabs[S.tabIdx] = { params: p, title: tabTitle(p) };
   if (S.tabIdx === i) {
     t.back = old && Array.isArray(old.back) ? old.back : []; t.fwd = old && Array.isArray(old.fwd) ? old.fwd : [];
+    if (old && old.pin) t.pin = true; if (old && old.color) t.color = old.color;   // its pin and colour (59-tabs-more.ts)
     const prev = old && old.params;
     if (prev && tabPlaceKey(prev) !== tabPlaceKey(p)) { t.back.push(prev); if (t.back.length > TABH.max) t.back.splice(0, t.back.length - TABH.max); t.fwd.length = 0; }
   }
@@ -58,22 +59,25 @@ function drawTabs(){
     if (v) { if (tabUnnamed(t)) t.title = v.title(); }
     else if (!t.title) { if (pr.p) t.title = tabTitle(pr); else if (pr.fpv) t.title = String(pr.fpv).split(/[\\/]/).pop(); }
   }
+  tabsPinFirst();   // the pinned tabs stand first (59-tabs-more.ts)
   const el = $('#tabs');
-  // a tab: (on the active one) the second outward curve, its title, the close button
-  el.innerHTML = (S.tabs || []).map((t, i) => `<span class="tab ${i === S.tabIdx ? 'cur' : ''}" data-t="${i}" title="${esc(t.title || '')}">${i === S.tabIdx ? '<i class="ce"></i>' : ''}<span class="tt">${esc((t.title || 'בית').slice(0, 34))}</span><b data-close="${i}" title="סגור" role="button" aria-label="סגירת הלשונית">${ICON('close')}</b></span>`).join('')
+  el.innerHTML = (S.tabs || []).map((t, i) => tabHtml(t, i)).join('')   // (59-tabs-more.ts)
     + `<span class="tab add" id="tabAdd" title="לשונית חדשה">${ICON('plus')}</span>`;
-  $$('.tab[data-t]', el).forEach(t => t.onclick = ev => { if (ev.target.dataset.close) return; S.tabIdx = +t.dataset.t; save(); const pr = S.tabs[S.tabIdx].params || {}; ST.hl = null; go(pr); });
-  $$('[data-close]', el).forEach(x => x.onclick = ev => {
-    ev.stopPropagation(); const i = +x.dataset.close;
-    keysKeepTab(S.tabs[i]);   // kept while the program runs, so it can be opened again (80-shortcuts.js)
-    S.tabs.splice(i, 1); if (!S.tabs.length) S.tabs = [{ params: {} }]; if (S.tabIdx >= i) S.tabIdx = Math.max(0, S.tabIdx - 1); save(); go(S.tabs[S.tabIdx].params || {});
-  });
+  $$('.tab[data-t]', el).forEach(t => t.onclick = ev => { if (ev.target.dataset.close || tabDragged()) return; S.tabIdx = +t.dataset.t; save(); const pr = S.tabs[S.tabIdx].params || {}; ST.hl = null; go(pr); });
+  $$('[data-close]', el).forEach(x => x.onclick = ev => { ev.stopPropagation(); tabClose(+x.dataset.close); });
   $('#tabAdd').onclick = () => openInNewTab({});
   // closing keeps the widths while the mouse is on the tabs row (59-tabs.js)
   if (TABH.w) $$('.tab[data-t]', el).forEach(tb => { tb.style.flex = `0 0 ${TABH.w}px`; });
   el.style.paddingInlineStart = TABH.pad ? (12 + TABH.pad) + 'px' : '';
   navArrows();
   for (const v of TABVIEWS) if (v.tabsDrawn) v.tabsDrawn();
+}
+/** Closes tab i (its close button, Ctrl+W, the tab's menu), kept while the program runs so it can be opened
+ *  again (80-shortcuts.js); the last one closed leaves a new home tab in its place. @param {number} i */
+function tabClose(i){
+  const t = (S.tabs || [])[i]; if (!t) return;
+  keysKeepTab(t);
+  S.tabs.splice(i, 1); if (!S.tabs.length) S.tabs = [{ params: {} }]; if (S.tabIdx >= i) S.tabIdx = Math.max(0, S.tabIdx - 1); save(); go(S.tabs[S.tabIdx].params || {});
 }
 /** @param {Reader.Place} params @param {Reader.View['hl']} [hl] the words to mark in it (a search result) */
 function openInNewTab(params, hl){ S.tabs = S.tabs || []; S.tabs.push({ params, title: '' }); S.tabIdx = S.tabs.length - 1; save(); ST.hl = hl || null; go(params); }
