@@ -3,7 +3,7 @@
 //! `abbr.tsv` is the dictionary made from the library itself: every abbreviation written in Otzaria's books with
 //! its readings, each graded — 3 sure, 2 nearly sure, 1 doubtful — a line an abbreviation:
 //! `abbreviation ⇥ flags ⇥ how often it is written ⇥ reading:grade|reading:grade… ⇥ the letters safe before it`
-//! (those that, joined before it, still give a word nearly always written with its mark: ו of וב"ד, never ל:
+//! (those that, joined before it, still give a word nearly always written with its mark: מ of מב"ד, never ל:
 //! לבד — counted in Otzaria; an abbreviation is searched with these only, `alone`). The flags: `n` = its letters are also a number (ט"ז,
 //! ק"ו), `p` = it is nearly always written with its mark (the index keeps a word without its marks, so an
 //! abbreviation that is also a plain word — א"ל, אל — would find that word).
@@ -126,7 +126,7 @@ pub fn lookup(w: &str) -> Option<(String, &'static Entry)> {
 
 /// The abbreviation as it is searched, with no letter joined before it by rule: the index keeps a word without
 /// its marks, so a letter before ב"ד would find לבד and כבד, before מ"ע — שמע. Itself, and with the letters the
-/// dictionary counted as safe before it (וב"ד, שב"ד), as alternatives of one word (`a|b`). None when the
+/// dictionary counted as safe before it (מב"ד, שאע"פ), as alternatives of one word (`a|b`). None when the
 /// dictionary does not know the abbreviation.
 pub fn alone(w: &str) -> Option<String> {
     let t = as_abbr(w)?;
@@ -353,7 +353,7 @@ mod tests {
         let m = Search::new(v.q.clone()).unwrap();
         assert!(m.test_line("ישראל ואע\"פ שחטא ישראל הוא").is_some());
         // only a letter the dictionary counted as safe before it: ב"ד is never לבד, כבד
-        assert!(alone("ב\"ד").unwrap().split('|').any(|x| x == "וב\"ד"));
+        assert!(alone("ב\"ד").unwrap().split('|').any(|x| x == "מב\"ד"));
         assert!(!alone("ב\"ד").unwrap().split('|').any(|x| x == "לב\"ד" || x == "כב\"ד"));
         assert!(!alone("מ\"ע").unwrap().split('|').any(|x| x == "שמ\"ע"));
         assert!(m.test_line("ישראל שחטא ישראל הוא").is_none());
