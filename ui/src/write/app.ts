@@ -1,6 +1,7 @@
 // What the parts of the editor share: the open document and what is kept with it beside its text.
 import type { EditorView } from 'prosemirror-view';
 import type { Layout, ViewConf } from './layout.ts';
+import type { PageConf } from './pages.ts';
 
 /** how a kind of paragraph looks (a style, as a word processor calls it); what is not said is the usual */
 export interface StyleDef {
@@ -63,6 +64,8 @@ export interface App {
   info: Engine.MineDocInfo;
   styles: Record<string, StyleDef>;
   conf: ViewConf;
+  /** how the document is set on pages */
+  page: PageConf;
   look: WriteLook;
   fonts: string[];
   /** tying words of the main text to words of the text beside it: the mode is on */

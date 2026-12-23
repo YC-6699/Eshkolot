@@ -2,6 +2,7 @@
 // reader in a tab (reader/src/78-mine-write.ts). One document, several texts (schema.ts), each in its pane
 // (layout.ts), tied to one another (links.ts). The document is the engine's to keep (`mine_doc_*`): this page
 // sends it a few seconds after every change, with no action of the user.
+import { type PageConf, openPages, pageConf, pageDefaults } from './pages.ts';
 import { baseKeymap, chainCommands } from 'prosemirror-commands';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
@@ -113,6 +114,7 @@ async function boot(): Promise<void> {
   let doc: PMNode = emptyDoc();
   let styles: Record<string, StyleDef> = {};
   let conf: ViewConf = viewDefaults();
+  let page: PageConf = pageDefaults();
   /** work the engine left for the first opening (notes of the user's to be put on their words) */
   let todo: unknown = null;
   try {
@@ -122,6 +124,7 @@ async function boot(): Promise<void> {
       doc.check();
       if (isObj(j['styles'])) styles = j['styles'] as Record<string, StyleDef>;
       if (isObj(j['view'])) conf = { ...conf, ...(j['view'] as Partial<ViewConf>) };
+      page = pageConf(j['page']);
       todo = j['todo'] ?? null;
     }
   } catch (e) {
@@ -147,7 +150,7 @@ async function boot(): Promise<void> {
     const el = document.querySelector('#wStat');
     if (el) el.textContent = t;
   };
-  const body = (): string => JSON.stringify({ v: 1, doc: app.view.state.doc.toJSON(), styles: app.styles, view: app.conf });
+  const body = (): string => JSON.stringify({ v: 1, doc: app.view.state.doc.toJSON(), styles: app.styles, view: app.conf, page: app.page });
   const flush = async (): Promise<void> => {
     clearTimeout(timer);
     if (saving) await saving;
@@ -334,6 +337,7 @@ async function boot(): Promise<void> {
     info,
     styles,
     conf,
+    page,
     look: HOST.look(),
     fonts: [],
     linking: false,
@@ -607,6 +611,11 @@ async function boot(): Promise<void> {
         return linking(!app.linking);
       case 'versions':
         return versionsDialog(app, restore);
+      case 'pages':
+        return openPages(app, app.page, (c) => {
+          app.page = c;
+          touch();
+        });
       case 'more':
         return menu(at, moreRows(app, cmd));
       case 'image':

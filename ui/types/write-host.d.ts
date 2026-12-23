@@ -51,8 +51,13 @@ interface WriteHost {
   fonts(): Promise<string[]>;
   /** the document's name changed, or it was saved: the tab and the lists follow */
   changed(id: number, title: string): void;
-  /** the document was put into the library: the library reads its books again */
-  published(id: number): Promise<void>;
+  /** the document as a Word file, at a place the user chooses (the page saved what was not saved, first) */
+  word(id: number, title: string): Promise<void>;
+  /** the document as a book of the library (again: the book there is made anew), and whether it stands there now */
+  publish(id: number): Promise<void>;
+  shown(id: number): boolean;
+  /** the document's pages, as they were set (`css` is their own, everything under `.wpg`; `w`, `h` = the paper, mm): to the printer, or into a PDF file */
+  pages(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }): Promise<void>;
   /** prints a page made of this HTML (its own styles inside) */
   print(html: string): void;
   clip(text: string): void;

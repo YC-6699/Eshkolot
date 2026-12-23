@@ -247,6 +247,19 @@ pub(crate) fn mine_doc_append(data: &Path, a: DocAppendArgs) -> Result<i64> {
     Ok(t)
 }
 
+/// A new document with this text → its number.
+pub(crate) fn create(db: &Connection, kind: &str, title: &str, author: &str, base: &str, body: &Value) -> Result<i64> {
+    let t = now();
+    db.execute("INSERT INTO doc(kind, title, author, base, body, plain, t, mt) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)", params![kind, title.trim(), author.trim(), base, body.to_string(), plain_of(body), t])?;
+    Ok(db.last_insert_rowid())
+}
+
+/// Another text for a document, as a save of the editor would put it.
+pub(crate) fn replace_body(db: &Connection, id: i64, body: &Value) -> Result<()> {
+    let (_, old) = body_of(db, id)?;
+    set_body(db, id, &old, &body.to_string(), &plain_of(body), now())
+}
+
 /// Saves a document (a new one gets its number) → its number and the time of this save.
 pub(crate) fn mine_doc_put(data: &Path, a: DocPutArgs) -> Result<Put> {
     let _g = writing();

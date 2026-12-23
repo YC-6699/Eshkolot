@@ -75,14 +75,14 @@ function docRowHtml(d: MineDocInfo): string {
   return `<div class="mdrow" data-id="${d.id}" tabindex="0" role="button">
     <span class="mdic">${ICON(d.kind === 'notebook' ? 'notebook' : 'pen')}</span>
     <div class="mbname"><b>${esc(d.title || 'ללא שם')}</b><small>${d.author ? `<bdi>${esc(d.author)}</bdi><i>·</i>` : ''}${d.base ? `<bdi>על ${esc(LIB.byPath.get(d.base)?.title || 'ספר מהספרייה')}</bdi><i>·</i>` : ''}<bdi>${esc(d.head || '')}</bdi></small></div>
-    <span class="mbmeta">${words}</span><span class="mbmeta mbdate">${mineDate(d.mt)}</span>
+    ${WRPUB.has(d.id) ? '<span class="mdlib" title="החיבור מוצג בספרייה כספר">בספרייה</span>' : ''}<span class="mbmeta">${words}</span><span class="mbmeta mbdate">${mineDate(d.mt)}</span>
     <button class="mbmore" title="עוד" aria-label="עוד">${ICON('more')}</button></div>`;
 }
 /** A section's page: its buttons, a box that searches inside its documents, and the list (the one changed last first). */
 async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', _arg: string): Promise<void> {
   const n = ++DOCS.n;
   let list: MineDocInfo[];
-  try { list = await docsOf(kind); } catch (e) { body.innerHTML = mineEmpty('note', 'הרשימה לא נקראה', mineErr(e)); return; }
+  try { list = await docsOf(kind); if (kind === 'book') await writePubLoad(); } catch (e) { body.innerHTML = mineEmpty('note', 'הרשימה לא נקראה', mineErr(e)); return; }
   if (n !== DOCS.n || !body.isConnected) return;
   const nb = kind === 'notebook';
   const q = DOCS.q[kind] || '';

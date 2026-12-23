@@ -119,6 +119,31 @@ async fn print_now(window: tauri::WebviewWindow, opts: serde_json::Value) -> Res
     }
 }
 
+/// Writes the window's page (its print box), as it is printed, into a PDF file the user chose (print.rs).
+#[tauri::command]
+async fn print_pdf(window: tauri::WebviewWindow, path: String, paper: Option<Vec<f64>>) -> Result<serde_json::Value, String> {
+    #[cfg(windows)]
+    {
+        let opts = serde_json::json!({ "paper": paper });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx2 = tx.clone();
+        window
+            .with_webview(move |wv| {
+                if let Err(e) = print::pdf(wv.controller(), wv.environment(), &path, &opts, tx2.clone()) {
+                    let _ = tx2.send(Err(e));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        drop(tx);
+        tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(900))).await.map_err(|e| e.to_string())?.map_err(|_| "כתיבת הקובץ לא הסתיימה".to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, path, paper);
+        Err("שמירה כ־PDF קיימת רק ב־Windows".to_string())
+    }
+}
+
 /// Turns WebView2's own right-click menu off in this webview (a setting of the webview: once is enough, again is harmless).
 fn no_browser_menu<R: tauri::Runtime>(wv: &tauri::Webview<R>) {
     #[cfg(windows)]
@@ -292,7 +317,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, tray::cal_tray, open_file_arg])
+        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, print_pdf, tray::cal_tray, open_file_arg])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {

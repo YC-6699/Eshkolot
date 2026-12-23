@@ -165,6 +165,9 @@ function mlOutRows(): CtxRow[] {
       await downloadBlob(new Blob(['\ufeff', out], { type: 'text/plain' }), 'ההערות שלי.txt');
     } },
     { t: 'הדפסה', ic: 'printer', run: async () => { const rows = await mlAllRows(); if (!rows.length) { toast('אין מה להדפיס'); return; } minePrint(mlOutHtml(rows)); } },
+    '-',
+    // the notes on a book become a text of their own beside it, each opened by the words it was written on
+    { t: ML.book && LIB.byPath.get(ML.book) ? 'הפיכת ההערות על הספר הזה לחיבור…' : 'הפיכת הערות על ספר לחיבור…', ic: 'pen', run: () => writeOnBook((ML.book && LIB.byPath.get(ML.book)) || null, true) },
   ];
 }
 /** prints a page of the program's own making, in a frame of its own */

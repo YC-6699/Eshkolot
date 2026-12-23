@@ -98,7 +98,7 @@ fn none_if_empty(s: Option<String>) -> Option<String> {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct OfBook {
-    book: String,
+    pub(crate) book: String,
 }
 
 /// The marks of one book, in the order of the book.

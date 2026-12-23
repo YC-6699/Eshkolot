@@ -435,6 +435,15 @@ declare namespace Engine {
    * true = bring a deleted one back; not sent = take it out
    */
   back?: boolean | null, };
+  type DocDocxArgs = { id: number,
+  /**
+   * where the file is written
+   */
+  path: string,
+  /**
+   * the font and the size (points) of the text where the document's styles name none
+   */
+  font?: string | null, size?: number | null, };
   type DocFilePut = { doc: number,
   /**
    * the file's name as the user had it; the answer is the name it was kept under
@@ -483,6 +492,15 @@ declare namespace Engine {
    * only this document
    */
   doc?: number | null, };
+  type DocxReadArgs = {
+  /**
+   * the Word file, which is only read
+   */
+  path: string,
+  /**
+   * "book" (when not said) or "notebook"
+   */
+  kind?: string | null, };
   type Done = { ok: boolean, };
   type Download = { url?: string | null, parts?: Array<DownloadPart> | null, sha256: string, size?: number,
   /**
@@ -575,6 +593,23 @@ declare namespace Engine {
    * read the computer's fonts again (the list is otherwise read once)
    */
   fresh?: boolean | null, };
+  type FromBookArgs = {
+  /**
+   * the book's place in the library: the document is written on it, and the user's notes on it are found by it
+   */
+  lib: string,
+  /**
+   * the document's name (when not said: "ביאור על <the book>")
+   */
+  named?: string | null,
+  /**
+   * the text that is written on the book: "dh" (a commentary by its opening words; when not said) or "notes" (notes with a mark)
+   */
+  text?: string | null,
+  /**
+   * the user's notes on the book become the commentary's first notes, each on its words
+   */
+  marks?: boolean | null, title?: string | null, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type FsHeadsArgs = { paths: Array<string>,
   /**
    * how many bytes of each (1500 when not said)
@@ -976,6 +1011,11 @@ declare namespace Engine {
    * the name the user gave it, "" for one kept by itself
    */
   label: string, size: number, };
+  type MineFromBook = { id: number,
+  /**
+   * how many of the user's notes on the book went in, and how many found no place (they come last, on no words)
+   */
+  notes: number, lost: number, };
   type MineMark = {
   /**
    * its number (0 or absent in a new one)
@@ -1046,6 +1086,25 @@ declare namespace Engine {
    * the colours in use, and the subjects with how many marks each has
    */
   colors: Array<string>, topics: [string, number][], };
+  type MinePublished = {
+  /**
+   * the main book's place among the added books (`folder/name.txt`)
+   */
+  main: string, title: string, author: string, texts: Array<MinePublishedText>,
+  /**
+   * files of an earlier publishing that are no longer there
+   */
+  gone: Array<string>, };
+  type MinePublishedDoc = { id: number, main: string, files: Array<string>, };
+  type MinePublishedText = {
+  /**
+   * its place among the added books
+   */
+  file: string, title: string,
+  /**
+   * "dh" (a commentary by its opening words) or "par" (a parallel text)
+   */
+  kind: string, };
   type MoveArgs = {
   /**
    * the book's path as the marks have it, and its path now
@@ -1070,6 +1129,7 @@ declare namespace Engine {
   type OfBook = { book: string, };
   type OfDoc = { id: number, };
   type OfDocFile = { doc: number, name: string, };
+  type OfDocId = { id: number, };
   type OfDocVer = {
   /**
    * the version's number
@@ -1658,14 +1718,20 @@ declare namespace Engine {
     mine_doc_append: { args: DocAppendArgs; answer: number };
     mine_doc_copy: { args: DocCopyArgs; answer: number };
     mine_doc_del: { args: DocDelArgs; answer: boolean };
+    mine_doc_docx: { args: DocDocxArgs; answer: number };
     mine_doc_file: { args: OfDocFile; answer: MineDocFile };
     mine_doc_file_put: { args: DocFilePut; answer: string };
+    mine_doc_from_book: { args: FromBookArgs; answer: MineFromBook };
     mine_doc_get: { args: OfDoc; answer: MineDoc };
+    mine_doc_publish: { args: OfDocId; answer: MinePublished };
     mine_doc_put: { args: DocPutArgs; answer: MineDocPut };
+    mine_doc_unpublish: { args: OfDocId; answer: Array<string> };
     mine_doc_ver: { args: OfDocVer; answer: string };
     mine_doc_vers: { args: OfDoc; answer: Array<MineDocVer> };
     mine_docs: { args: DocsArgs; answer: Array<MineDocInfo> };
     mine_docs_find: { args: DocsFindArgs; answer: Array<MineDocHit> };
+    mine_docs_published: { args: Nothing; answer: Array<MinePublishedDoc> };
+    mine_docx_read: { args: DocxReadArgs; answer: number };
     mine_mark_del: { args: OfId; answer: boolean };
     mine_mark_put: { args: MineMark; answer: number };
     mine_marks: { args: OfBook; answer: Array<MineMark> };

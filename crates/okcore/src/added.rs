@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-fn dir(data_dir: &Path) -> PathBuf {
+pub(crate) fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("added")
 }
 fn part_dir(data_dir: &Path) -> PathBuf {
@@ -31,7 +31,7 @@ fn safe(name: &str) -> Result<&str> {
     Ok(n)
 }
 /// A place under the folder of the added books, written `folder/folder/name`: every step of it is a [`safe`] name.
-fn place(root: &Path, rel: &str) -> Result<PathBuf> {
+pub(crate) fn place(root: &Path, rel: &str) -> Result<PathBuf> {
     let mut p = root.to_path_buf();
     let mut any = false;
     for seg in rel.split('/') {

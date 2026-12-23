@@ -102,9 +102,10 @@ window.WRITEHOST = {
   changed(id, title) {
     if (WR.titles.get(id) !== title) writeRenamed(id, title);
   },
-  async published() {
-    await mineRescan(false);
-  },
+  word: (id, title) => writeWord(id, title),
+  publish: id => writePublish(id),
+  shown: id => WRPUB.has(id),
+  pages: (how, o) => writePagesOut(how, o),
   print: html => minePrint(html),
   clip: text => { void navigator.clipboard.writeText(text); },
   async bookFind(q) {
@@ -214,14 +215,226 @@ void writeTitles();
 
 /* ---------- what the lists of the Eshkol offer of a document (76-mine-docs.ts) ---------- */
 /** rows of a document's menu in its list */
-function writeDocRows(_d: Engine.MineDocInfo): CtxRow[] {
-  return [];
+/* ---------- the pages of a document: to the printer, or into a PDF file ---------- */
+/** what was printed last (the tests read it where there is no printer) */
+const WRPRINT: { last: { how: string; pages: number; w: number; h: number } | null } = { last: null };
+/** The editor's pages are printed from this window: they are put into a box that only printing shows, and the
+    window's page is printed by the program's own printing (src-tauri/src/print.rs), with no dialog of Windows. */
+async function writePagesOut(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }): Promise<void> {
+  const T = DESK.T;
+  let path = '';
+  let printer = '', copies = 1;
+  if (T && how === 'pdf') {
+    const p: unknown = await DESK.saveAs(wrFileName(o.title) + '.pdf');
+    if (typeof p !== 'string' || !p) return;
+    path = /\.pdf$/i.test(p) ? p : p + '.pdf';
+  }
+  if (T && how === 'print') {
+    const chosen = await writePrinter();
+    if (!chosen) return;
+    printer = chosen.printer; copies = chosen.copies;
+  }
+  const old = $('#wrPrintBox');
+  if (old) old.parentNode?.removeChild(old);
+  const box = document.createElement('div');
+  box.id = 'wrPrintBox'; box.className = 'wpg';
+  box.innerHTML = `<style>${o.css}\n@page{size:${o.w}mm ${o.h}mm;margin:0}</style>${o.html}`;
+  document.body.appendChild(box);
+  document.body.classList.add('wrprinting');
+  const pages = $$('.wpg-page', box).length;
+  WRPRINT.last = { how, pages, w: o.w, h: o.h };
+  try {
+    await Promise.all($$<HTMLImageElement>('img', box).map(i => i.decode().catch(() => undefined)));
+    if (!T) { window.print(); return; }
+    if (how === 'pdf') {
+      await T.invoke('print_pdf', { path, paper: [o.w, o.h] });
+      toast('קובץ ה־PDF נשמר: ' + path, 5000);
+    } else {
+      await T.invoke('print_now', { opts: { printer, copies, paper: [o.w, o.h], color: true } });
+      toast(pages === 1 ? 'העמוד נשלח למדפסת' : `${pages} עמודים נשלחו למדפסת`, 4000);
+    }
+  } catch (e) {
+    toast((how === 'pdf' ? 'שמירת ה־PDF נכשלה: ' : 'ההדפסה נכשלה: ') + mineErr(e), 7000);
+  } finally {
+    box.parentNode?.removeChild(box);
+    document.body.classList.remove('wrprinting');
+  }
 }
-/** the buttons beside "חיבור חדש" */
+/** the printer and the copies, in a small window of the program's → null when the user gave up */
+async function writePrinter(): Promise<{ printer: string; copies: number } | null> {
+  /** the printers' names, the default one first (print.rs) */
+  const list: string[] = [];
+  try {
+    const r: unknown = await DESK.T?.invoke('print_printers');
+    const ps: unknown = r && typeof r === 'object' && 'printers' in r ? r.printers : null;
+    if (Array.isArray(ps)) for (const p of ps) if (typeof p === 'string' && p) list.push(p);
+  } catch (e) { console.warn('printers', e); }
+  if (!list.length) { toast('לא נמצאה מדפסת במחשב. אפשר לשמור את העמודים כקובץ PDF.', 6000); return null; }
+  return new Promise(done => {
+    let answered = false;
+    const body = need(openPanel('הדפסה', `<div class="mnform">
+        <label>מדפסת<select id="wpP">${list.map(p => `<option>${esc(p)}</option>`).join('')}</select></label>
+        <label>עותקים<input id="wpC" type="number" min="1" max="99" value="1"></label>
+        <div class="row"><button class="pbtn pri" id="wpOk">${ICON('printer')}הדפסה</button><button class="pbtn" id="wpNo">ביטול</button></div>
+      </div>`, 'mnpanel'), 'the window');
+    const end = (v: { printer: string; copies: number } | null): void => { if (answered) return; answered = true; closePanel(); done(v); };
+    need($('#wpOk', body), '#wpOk').onclick = () => end({ printer: need($<HTMLSelectElement>('#wpP', body), '#wpP').value, copies: Math.max(1, Math.min(99, Math.round(Number(need($<HTMLInputElement>('#wpC', body), '#wpC').value) || 1))) });
+    need($('#wpNo', body), '#wpNo').onclick = () => end(null);
+    // closed in another way (its own close icon, Esc): the same as giving up
+    const gone = new MutationObserver(() => { if (!body.isConnected) { gone.disconnect(); end(null); } });
+    gone.observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+/* ---------- what leaves a document, and what comes in as one ---------- */
+/** the documents that stand in the library as books: a document's number → its main book's place there */
+const WRPUB = new Map<number, string>();
+async function writePubLoad(): Promise<void> {
+  try {
+    const list = await DESK.call('mine_docs_published', {});
+    WRPUB.clear();
+    for (const p of list) WRPUB.set(p.id, ADDED_ROOT + '/' + p.main);
+  } catch (e) { console.warn('published', e); }
+}
+const wrFileName = (title: string): string => (title || 'חיבור').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'חיבור';
+
+/** A document as a Word file, at the place the user chooses. */
+async function writeWord(id: number, title: string): Promise<void> {
+  await writeFlush(id);
+  const p: unknown = await DESK.saveAs(wrFileName(title) + '.docx');
+  if (typeof p !== 'string' || !p) return;
+  const path = /\.docx$/i.test(p) ? p : p + '.docx';
+  try {
+    await DESK.call('mine_doc_docx', { id, path, font: S.wrFont || WR_FONT });
+    toast('קובץ ה־Word נשמר: ' + path, 5000);
+  } catch (e) { toast('הייצוא נכשל: ' + mineErr(e), 6000); }
+}
+
+/** A Word file as a new document (the file is only read). */
+async function writeFromWord(kind: 'book' | 'notebook'): Promise<void> {
+  const p: unknown = await DESK.pick(false, 'קובץ Word לייבוא', ['docx']);
+  if (typeof p !== 'string' || !p) return;
+  try {
+    const id = await DESK.call('mine_docx_read', { path: p, kind });
+    await writeTitles();
+    docsRedraw();
+    writeOpen(id, WR.titles.get(id) || '');
+    toast('הקובץ יובא כחיבור חדש. הקובץ המקורי לא השתנה.', 5000);
+  } catch (e) { toast('הייבוא נכשל: ' + mineErr(e), 7000); }
+}
+
+/** Shows a document in the library, as a book among the added books (again: the book there is made anew). */
+async function writePublish(id: number): Promise<void> {
+  await writeFlush(id);
+  let p: Engine.MinePublished;
+  try { p = await DESK.call('mine_doc_publish', { id }); } catch (e) { toast(mineErr(e), 7000); return; }
+  const at = (rel: string): string => ADDED_ROOT + '/' + rel;
+  const meta = S.mineMeta = S.mineMeta || {};
+  for (const g of p.gone) { delete S.overrides[at(g)]; delete meta[at(g)]; }
+  if (p.author) meta[at(p.main)] = { author: p.author }; else delete meta[at(p.main)];
+  // a text that stands against the main one is its commentary in the library too: shown beside it, line by line
+  for (const t of p.texts) {
+    S.overrides[at(t.file)] = { path: at(p.main), label: t.title, role: 'comm' };
+    if (p.author) meta[at(t.file)] = { author: p.author };
+  }
+  save();
+  const again = WRPUB.has(id);
+  WRPUB.set(id, at(p.main));
+  await mineRescan(false);
+  docsRedraw();
+  toast(again ? 'הספר שבספרייה עודכן' : `"${p.title}" מוצג עכשיו בספרייה, בתיקייה "${ADDED_ROOT}"`, 6000);
+}
+/** Takes a document's book out of the library; the document itself stays. */
+async function writeUnpublish(id: number): Promise<void> {
+  if (!await okConfirm('הספר יוסר מהספרייה. החיבור עצמו נשאר כאן, ואפשר להציג אותו שוב בכל עת.', { ok: 'הסרה מהספרייה', title: 'הסרה מהספרייה' })) return;
+  try {
+    const gone = await DESK.call('mine_doc_unpublish', { id });
+    for (const g of gone) { delete S.overrides[ADDED_ROOT + '/' + g]; if (S.mineMeta) delete S.mineMeta[ADDED_ROOT + '/' + g]; }
+    save();
+    WRPUB.delete(id);
+    await mineRescan(false);
+    docsRedraw();
+    toast('הספר הוסר מהספרייה');
+  } catch (e) { toast(mineErr(e), 6000); }
+}
+function writeOpenInLibrary(id: number): void {
+  const path = WRPUB.get(id), f = path ? LIB.byPath.get(path) : undefined;
+  if (!f) { toast('הספר אינו בספרייה עכשיו'); return; }
+  openInNewTab({ p: f.path });
+}
+
+/** A new document written on a book of the library: the book's text stays as it is, and beside it the user writes. */
+function writeOnBook(first: Reader.Book | null, marks: boolean): void {
+  let book: Reader.Book | null = first;
+  const body = need(openPanel('כתיבה על ספר מהספרייה', `<div class="mnform">
+      <label>הספר
+        <span class="mdbase"><input id="wbB" placeholder="שם הספר" autocomplete="off"><button class="mbmore" id="wbBx" title="ניקוי" hidden>${ICON('close')}</button></span>
+        <div class="mdlist" id="wbL" hidden></div>
+      </label>
+      <label>מה כותבים עליו
+        <select id="wbK"><option value="dh">ביאור: כל קטע נפתח במילים שעליהן הוא נכתב (דיבור המתחיל)</option><option value="notes">הערות: סימן בטקסט, וההערה לצידו</option></select>
+      </label>
+      <label class="mncheck"><input type="checkbox" id="wbM" ${marks ? 'checked' : ''}><span>להביא את ההערות האישיות שכתבתי על הספר הזה, כל אחת על המילים שלה</span></label>
+      <small class="mnhint">טקסט הספר מועתק לחיבור ואינו משתנה בו; הספר שבספרייה נשאר כמות שהוא. אפשר להוסיף אחר כך טקסטים נוספים.</small>
+      <div class="row"><button class="pbtn pri" id="wbOk">יצירת החיבור</button><button class="pbtn" id="wbNo">ביטול</button></div>
+    </div>`, 'mnpanel'), 'the window');
+  const inp = need($<HTMLInputElement>('#wbB', body), '#wbB'), list = need($('#wbL', body), '#wbL'), clear = need($('#wbBx', body), '#wbBx');
+  const show = (): void => { inp.value = book ? book.title || book.name : ''; inp.classList.toggle('set', !!book); clear.hidden = !book; list.hidden = true; };
+  show();
+  let seq = 0;
+  inp.oninput = () => {
+    book = null; inp.classList.remove('set'); clear.hidden = true;
+    const n = ++seq, q = inp.value.trim();
+    if (q.length < 2) { list.hidden = true; return; }
+    void bookFind(q, 12).then(r => {
+      if (n !== seq || !list.isConnected) return;
+      const found = (r ? r.list : []).filter(x => !/\.pdf$/i.test(x.name));
+      list.hidden = !found.length;
+      list.innerHTML = found.map((x, i) => `<button data-b="${i}"><b>${esc(x.title || x.name)}</b><small>${esc(libTrail(x).map(t => t.label).join(' › '))}</small></button>`).join('');
+      $$('[data-b]', list).forEach(b => b.onclick = ev => { ev.preventDefault(); book = found[+need(b.dataset['b'], 'book')] || null; show(); });
+    });
+  };
+  clear.onclick = ev => { ev.preventDefault(); book = null; show(); inp.focus(); };
+  need($('#wbNo', body), '#wbNo').onclick = closePanel;
+  const ok = need($<HTMLButtonElement>('#wbOk', body), '#wbOk');
+  ok.onclick = async () => {
+    if (!book) { toast('בחרו ספר מהרשימה'); inp.focus(); return; }
+    const src = bookSrc(book);
+    if (!src) { toast('הספר לא נמצא'); return; }
+    const text = need($<HTMLSelectElement>('#wbK', body), '#wbK').value === 'notes' ? 'notes' : 'dh';
+    ok.disabled = true; ok.textContent = 'קורא את הספר…';
+    try {
+      const made = await DESK.call('mine_doc_from_book', { ...src, title: book.title || book.name, lib: book.path, text, marks: need($<HTMLInputElement>('#wbM', body), '#wbM').checked });
+      closePanel();
+      await writeTitles();
+      docsRedraw();
+      writeOpen(made.id, WR.titles.get(made.id) || '');
+      if (made.notes || made.lost) toast(`נכנסו ${made.notes} הערות אישיות` + (made.lost ? `. ${made.lost} לא מצאו את מקומן והן בסוף, עם ציון המקום.` : ''), 7000);
+    } catch (e) { ok.disabled = false; ok.textContent = 'יצירת החיבור'; toast(mineErr(e), 8000); }
+  };
+  if (!book) setTimeout(() => inp.focus(), 0);
+}
+
+/** the rows of a document in the lists' menu that take it out of the program or into the library */
+function writeDocRows(d: Engine.MineDocInfo): CtxRow[] {
+  const rows: CtxRow[] = ['-', { t: 'ייצוא ל־Word…', ic: 'wword', run: () => { void writeWord(d.id, d.title); } }];
+  if (d.kind === 'book') {
+    if (WRPUB.has(d.id)) rows.push(
+      { t: 'פתיחת הספר שבספרייה', ic: 'book', run: () => writeOpenInLibrary(d.id) },
+      { t: 'עדכון הספר שבספרייה', ic: 'download', run: () => { void writePublish(d.id); } },
+      { t: 'הסרה מהספרייה', ic: 'close', run: () => { void writeUnpublish(d.id); } });
+    else rows.push({ t: 'הצגה בספרייה כספר', ic: 'book', run: () => { void writePublish(d.id); } });
+  }
+  return rows;
+}
 function writeNewButtons(): string {
-  return '';
+  return `<button class="pbtn" id="dcOnBook" title="חיבור שנכתב על ספר שבספרייה: ביאור או הערות על הטקסט שלו">${ICON('book')}<span>כתיבה על ספר מהספרייה</span></button>
+    <button class="pbtn" id="dcWord" title="קובץ Word הופך לחיבור חדש, עם הערות השוליים שלו. הקובץ עצמו אינו משתנה.">${ICON('wword')}<span>ייבוא מ־Word</span></button>`;
 }
-function writeNewWire(_body: HTMLElement): void {}
+function writeNewWire(body: HTMLElement): void {
+  need($('#dcOnBook', body), '#dcOnBook').onclick = () => writeOnBook(null, false);
+  need($('#dcWord', body), '#dcWord').onclick = () => { void writeFromWord('book'); };
+}
 
 /* ---------- the settings (הגדרות ← האשכול שלי ← מחברות וכתיבה) ---------- */
 SET_MORE.push(secs => {

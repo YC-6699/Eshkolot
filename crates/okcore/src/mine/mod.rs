@@ -11,7 +11,9 @@ use std::sync::Mutex;
 
 pub mod docs;
 pub mod docx;
+pub mod docx_in;
 pub mod marks;
+pub mod publish;
 
 static LOCK: Mutex<()> = Mutex::new(());
 
