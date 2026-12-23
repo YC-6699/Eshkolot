@@ -15,7 +15,7 @@ async function scanRaw(opts = {}, roots = LIB.roots){
   if (!eng.length) { LIB.scanN = null; return scanByWalk(opts, roots); }
   $('#libstat').textContent = 'סורק את התיקיות…';
   /** @type {Engine.LibRoot[]} */
-  const req = eng.map(r => r.pack ? { name: r.name, kind: 'packs', packs: PACKS.list.map(h => ({ path: h.path })) } : { name: r.name, kind: 'dir', path: r.handle.path });
+  const req = eng.map(r => r.pack ? { name: r.name, kind: 'packs', packs: PACKS.list.map(h => ({ path: h.path })) } : { name: r.name, kind: 'dir', path: r.handle.path, ...(r.only ? { only: r.only } : {}) });
   let res;
   try { res = await DESK.call('lib_scan', { roots: req, exact: S.exactTexts !== false }); }   // exact: the setting "more exact texts" (libscan.rs)
   catch(e) { console.warn('lib_scan', e); LIB.scanN = null; return scanByWalk(opts, roots); }

@@ -395,6 +395,11 @@ declare namespace Reader {
     desks?: Desk[];
     deskCur?: string;
     favs?: string[];
+    /* האשכול שלי (73-mine.ts …) */
+    /** the section of the Eshkol shown last: 'books', 'marks', 'docs' … */
+    mineSec?: string;
+    /** what the user wrote of a book of his own, by the book's path: the name it is shown by, its author (74-mine-books.ts) */
+    mineMeta?: Record<string, { title?: string; author?: string }>;
     /** the home page's box: 'b' a book by its name, 't' the words inside the books */
     homeQ?: string;
     /** the search panel: the library's books or the files */
@@ -597,6 +602,8 @@ declare namespace Reader {
     pack?: boolean;
     /** the books added in the program itself: the engine's folder of them (09-added-store.ts) */
     added?: boolean;
+    /** single files of a folder that the program mirrors (74-mine-books.ts): only they are books of the place */
+    only?: string[];
     /** its files as the last scan listed them (`scanRaw`), kept so an unchanged place is not walked again */
     raw?: RawFile[];
   }

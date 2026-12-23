@@ -149,7 +149,8 @@ function cpLine(ev: MouseEvent): boolean {
 
 /** The rows of a book or a folder in the library list (#tree): open it, in a new tab, favourites, its section. */
 function cpTreeRows(row: HTMLElement): CtxRow[] {
-  const own = (path: string) => !path.startsWith('cat:') && !path.startsWith('set:') && path !== PACKS.root && !path.startsWith(PACKS.root + '/');
+  // (with book packs the user's own books are all in "ספרים שהוספתי", and are arranged in the Eshkol: 61-own-sections.js)
+  const own = (path: string) => !mineTop() && !path.startsWith('cat:') && !path.startsWith('set:') && path !== PACKS.root && !path.startsWith(PACKS.root + '/');
   const dir = row.dataset['dir'];
   if (dir != null) return [
     { t: row.classList.contains('open') ? 'סגירת התיקייה' : 'פתיחת התיקייה', ic: 'folder', run: () => row.click() },

@@ -1,4 +1,4 @@
-// "הוספת ספרים": a book added in the program itself (reader/src/09-added-books.js, 09-added-store.ts) is kept by the
+// A book imported in the program itself (האשכול שלי ← ספרים שהוספתי, reader/src/74-mine-books.ts, 09-added-store.ts) is kept by the
 // engine (crates/okcore/src/added.rs), so it opens and is searched like every book; a file an older version kept in the
 // window's own storage moves there at the start; taking a book out removes the program's copy.
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
@@ -34,9 +34,12 @@ const places = async (page: Page) => { await page.goto('/search.html'); await pa
 test('a book added in the program opens with its own text, is found by the search, and is taken out again', async ({ page, request }) => {
   await places(page);
   await openLibrary(page);
-  await page.evaluate(() => openAddBooks([new File(['<h1>ספר שנוסף</h1>\n<h2>פרק א</h2>\nזה הטקסט של הספר שנוסף, ובו המילה קלמנטינה\n'], 'ספר שנוסף.txt', { type: 'text/plain' })]));
-  await page.locator('#abSave').click();
-  // the program goes to it, and it is a book like any other
+  // a file dropped on the window is imported, and listed in the Eshkol (האשכול שלי ← ספרים שהוספתי)
+  await page.evaluate(() => mineDropped([new File(['<h1>ספר שנוסף</h1>\n<h2>פרק א</h2>\nזה הטקסט של הספר שנוסף, ובו המילה קלמנטינה\n'], 'ספר שנוסף.txt', { type: 'text/plain' })]));
+  const row = page.locator('#mbList .mbrow.book', { hasText: 'ספר שנוסף' });
+  await expect(row.locator('.mbhow')).toContainText('עותק בתוכנה');
+  // a click opens it, and it is a book like any other
+  await row.locator('.mbname').click();
   await expect(page.locator('#content')).toContainText('זה הטקסט של הספר שנוסף');
   expect(await page.evaluate(() => LIB.files[ST.bookId ?? -1]?.path)).toBe('ספרים שהוספתי/ספר שנוסף.txt');
   expect(await added(request)).toEqual(['ספר שנוסף.txt']);
@@ -49,9 +52,10 @@ test('a book added in the program opens with its own text, is found by the searc
   await page.reload();
   await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.path === 'ספרים שהוספתי/ספר שנוסף.txt'));
   // taken out in the same window: the program's copy is gone, and so is its place in the library
-  await page.evaluate(() => openAddBooks());
-  await page.locator('#abMine [data-del]').click();
-  await page.locator('.okdlg button', { hasText: 'מחיקה' }).click();
+  await page.evaluate(() => mineOpen('books'));
+  await page.locator('#mbList .mbrow.book', { hasText: 'ספר שנוסף' }).locator('[data-act=more]').click();
+  await page.locator('#ctx button', { hasText: 'הסרה מהתוכנה' }).click();
+  await page.locator('.okdlg button', { hasText: 'הסרה' }).click();
   await page.waitForFunction(() => LIB.ready && !LIB.files.some(f => f.path.startsWith('ספרים שהוספתי/')) && !LIB.roots.some(r => r.added));
   expect(await added(request)).toEqual([]);
 });
@@ -68,7 +72,7 @@ test('a large file goes to the engine in parts and arrives whole', async ({ page
     return { size: f.size, parts: parts.length };
   });
   expect(size.parts).toBe(3);
-  expect((await api(request, 'added_info')).files).toEqual([{ name: 'ספר גדול.txt', size: size.size }]);
+  expect((await api(request, 'added_info')).files).toMatchObject([{ name: 'ספר גדול.txt', size: size.size }]);
 });
 
 test("a book an older version kept in the window's own storage moves to the engine at the start, and opens", async ({ page, request }) => {

@@ -245,6 +245,7 @@ async function scanLibrary(opts = {}){
         else { rec.title = ext === 'txt' ? await readTitle(file) : rec.name; cache[ck] = rec.title; cacheNew = true; }
       } catch(e) { rec.supported = false; }
     }
+    mineMetaOn(rec); // the name and the author the user gave a book of his own (74-mine-books.ts)
     files.push(rec);
   }
   if (cacheNew) IDB.set('titles', cache);
@@ -1013,7 +1014,7 @@ $('#bGuide').onclick = () => go({ guide: 1 });
 $('#bNb').onclick = openNotebook;
 $('#bTools').onclick = () => calcOpen();
 $('#bLinks').onclick = () => LIB.ready ? openLinks() : toast('יש לפתוח ספרייה קודם');
-$('#bAdd').onclick = () => openAddBooks();
+$('#bAdd').onclick = () => mineOpen('books');
 $('#bNavTop').onclick = () => LIB.ready ? basePanel() : toast('יש לפתוח ספרייה קודם');
 $('#bHelp').onclick = () => openHelp();
 const zoom = d => { if (ST.mode === 'pdf' && $('.pdfv')) { pdfZoomStep(d > 0 ? 1 : -1); return; } S.fs = Math.max(12, Math.min(44, S.fs + d)); S.cfs = Math.max(11, Math.min(34, S.cfs + d * 0.75)); applySettings(); save(); };

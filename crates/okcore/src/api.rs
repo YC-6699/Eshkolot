@@ -16,7 +16,8 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // so that a request that closes the program is known (and refused) after the restart
     const LIGHT: &[&str] = &[
         "fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_find", "qk_find",
-        "who_cites", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close",
+        "who_cites", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close", "mine_marks", "mine_mark_put",
+        "mine_mark_del", "mine_marks_placed", "mine_marks_find", "mine_marks_books",
     ];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);

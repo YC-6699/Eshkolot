@@ -31,6 +31,7 @@ pub mod mamintro;
 pub mod mamplus;
 pub mod measures;
 pub mod mikdash;
+pub mod mine;
 pub mod notes;
 pub mod ocr;
 pub mod okorder;

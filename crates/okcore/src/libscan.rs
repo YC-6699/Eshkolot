@@ -208,6 +208,11 @@ pub enum Root {
         #[serde(default, deserialize_with = "lenient::text")]
         #[cfg_attr(test, ts(type = "string"))]
         path: Option<String>,
+        /// Only these files of the folder itself are books of the place (single files the user attached, "שיקוף"
+        /// of a file: `74-mine-books.ts`); not sent = every file of the folder and of the folders in it.
+        #[serde(default, deserialize_with = "lenient::texts")]
+        #[cfg_attr(test, ts(optional = nullable))]
+        only: Option<Vec<String>>,
     },
     /// The installed packs, together.
     Packs {
@@ -238,7 +243,7 @@ pub(crate) fn lib_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
     EXACT.store(exact, std::sync::atomic::Ordering::Relaxed);
     for r in a.roots {
         let res = match r {
-            Some(Root::Dir { name, path }) => scan_dir(data_dir, name.as_deref().unwrap_or(""), path.as_deref().unwrap_or(""), &mut entries),
+            Some(Root::Dir { name, path, only }) => scan_dir(data_dir, name.as_deref().unwrap_or(""), path.as_deref().unwrap_or(""), only.as_deref(), &mut entries),
             Some(Root::Packs { name, packs }) => scan_packs(name.as_deref().unwrap_or(""), packs.into_iter().filter_map(|p| p?.path).collect(), exact, &mut entries),
             None => Ok(json!({ "g0": entries.len(), "rows": [] })),
         };
@@ -249,8 +254,12 @@ pub(crate) fn lib_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
     Ok(Untyped(json!({ "scan": n, "roots": out_roots })))
 }
 
-fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Arc<Entry>>) -> Result<Value> {
-    let list = fsx::walk(dir)?;
+fn scan_dir(data_dir: &Path, root: &str, dir: &str, only: Option<&[String]>, entries: &mut Vec<Arc<Entry>>) -> Result<Value> {
+    let list = match only {
+        // single files of a folder: only they are looked at, the folder is not walked
+        Some(names) => names.iter().filter(|n| !n.contains(['/', '\\'])).filter_map(|n| fsx::walked_file(dir, n)).collect(),
+        None => fsx::walk(dir)?,
+    };
     let sep = if dir.contains('\\') { "\\" } else { "/" };
     let base = dir.trim_end_matches(['\\', '/']);
     let g0 = entries.len();

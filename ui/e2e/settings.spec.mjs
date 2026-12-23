@@ -322,7 +322,8 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   // the places of the library, while it is open
   await page.evaluate(() => fxSetup());
   expect(await at()).toEqual([true, 'lib', 'places']);
-  await expect(page.locator('#okSet #fxHost #fxAdd')).toBeVisible();
+  await expect(page.locator('#okSet #fxHost #pkAddFile')).toBeVisible();
+  await expect(page.locator('#okSet #fxHost #fxMine')).toBeVisible();   // the user's own books and folders are added in the Eshkol
   await expect(page.locator('#view #welcome')).toHaveCount(0);
   await shut();
   // ספרי יסוד: the choice down to a verse is a button in the panel itself, for each base text apart (the owner's wish)

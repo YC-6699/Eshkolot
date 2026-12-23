@@ -137,6 +137,12 @@ pub fn walk(path: &str) -> Result<Vec<Walked>> {
     Ok(out)
 }
 
+/// One file of a folder as [`walk`] lists it, or nothing when it is not there.
+pub fn walked_file(dir: &str, name: &str) -> Option<Walked> {
+    let m = std::fs::metadata(std::path::Path::new(dir).join(name)).ok()?;
+    m.is_file().then(|| Walked { p: name.to_string(), size: m.len(), mtime: ms(&m), cloud: is_cloud(&m) })
+}
+
 /// The beginning of many files at once (for book titles). Files that are only in the cloud,
 /// or that do not answer within the time limit, come back as null instead of stopping everything.
 pub fn heads(paths: Vec<String>, n: usize) -> Vec<Option<String>> {

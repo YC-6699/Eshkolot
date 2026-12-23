@@ -63,9 +63,15 @@ const DESK = (() => {
     if (T) return T.invoke('plugin:dialog|open', { options: dir ? { directory: true, multiple: false, title } : { directory: false, multiple: false, title, filters: [{ name: title, extensions: exts }] } });
     return prompt(title + ' – נתיב מלא:');
   };
+  /** several files chosen in the system's window → their paths (none when the window was closed)
+      @type {(title: string, exts: string[]) => Promise<string[]>} */
+  const pickMany = async (title, exts) => {
+    const r = T ? await T.invoke('plugin:dialog|open', { options: { directory: false, multiple: true, title, filters: [{ name: title, extensions: exts }] } }) : (prompt(title + ' – נתיבים מלאים, מופרדים ב־|:') || '').split('|').map(s => s.trim());
+    return (Array.isArray(r) ? r : r ? [r] : []).filter(p => typeof p === 'string' && p);
+  };
   const saveAs = async (name) => T ? T.invoke('plugin:dialog|save', { options: { defaultPath: name } }) : prompt('שמירה בשם:', '/tmp/' + name);
   const store = { get: k => { try { return JSON.parse(localStorage.getItem('ok-desk-' + k)); } catch(e) { return null; } }, set: (k, v) => { localStorage.setItem('ok-desk-' + k, JSON.stringify(v)); for (const a of SAVE.after) a(); } };
-  return { T, dev, call, callBin, readRange, BAD, badErr, DDirHandle, DFileHandle, pick, saveAs, store, join, baseName };
+  return { T, dev, call, callBin, readRange, BAD, badErr, DDirHandle, DFileHandle, pick, pickMany, saveAs, store, join, baseName };
 })();
 
 /** Whether this copy of the program is the main window. A work desk opened in another window runs its own copy
