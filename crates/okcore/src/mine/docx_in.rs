@@ -574,17 +574,23 @@ pub(crate) fn mine_docx_read(data: &Path, a: DocxReadArgs) -> Result<i64> {
     }
     let buf = std::fs::read(p).with_context(|| format!("הקובץ לא נקרא: {}", a.path))?;
     let title = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    let _g = writing();
     let db = open(data)?;
     let kind = if a.kind.as_deref() == Some("notebook") { "notebook" } else { "book" };
-    let id = create(&db, kind, &title, "", "", &json!({}))?;
+    // The lock of the writes is held only to make the document and to put its text in: a long Word file is read for
+    // seconds, and a save of the editor must not wait for it. The pictures kept meanwhile are rows of this document alone.
+    let id = {
+        let _g = writing();
+        create(&db, kind, &title, "", "", &json!({}))?
+    };
     match read(&db, id, &buf) {
         Ok(body) => {
+            let _g = writing();
             replace_body(&db, id, &body)?;
             Ok(id)
         }
         Err(e) => {
             // nothing of a file that did not read stays
+            let _g = writing();
             db.execute("DELETE FROM doc_file WHERE doc = ?1", [id])?;
             db.execute("DELETE FROM doc WHERE id = ?1", [id])?;
             Err(e)

@@ -121,6 +121,108 @@ test('a book is written in a tab of its own: saved by itself, with a numbered no
   await expect(again.locator('section.ws-dh .wnote')).toContainText('דברי הביאור על המילים הראשונות.');
 });
 
+test('the numbers of the notes and the opening words of a commentary follow every change of the text', async ({ page, request }) => {
+  const { id } = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור ממוספר', body: JSON.stringify(longBook()) });
+  await start(page);
+  await page.evaluate(id => go({ write: String(id) }), id);
+  const fr = await editor(page);
+  const marks = () => fr.locator('body').evaluate(() => [...document.querySelectorAll('section.ws-main [data-n]')].map(e => e.getAttribute('data-n')).join(' '));
+  const notes = () => fr.locator('body').evaluate(() => [...document.querySelectorAll('section.ws-notes .wnote')].map(e => e.getAttribute('data-n') ?? '-').join(' '));
+  // three chapters, the notes numbered anew in each
+  const first = '1 2 3 4 5 1 2 3 4 1 2 3 4 5';
+  await expect.poll(marks).toBe(first);
+  await expect.poll(notes).toBe(first);
+  // typing inside a paragraph: every number stays drawn, in the text and at its note
+  await words(fr, 1, 0, 0);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type(' מילים שנוספו לפסקה ');
+  await expect(fr.locator('section.ws-main > p').nth(1)).toContainText('מילים שנוספו לפסקה');
+  await expect.poll(marks).toBe(first);
+  await expect.poll(notes).toBe(first);
+  // typing inside the words a commentary opens with: its opening words are these words
+  await fr.locator('body').evaluate(() => {
+    const m = document.querySelector('section.ws-main span.wdh[data-aid="d1"]');
+    const tn = m?.firstChild;
+    if (!(tn instanceof Text)) throw new Error('no commentary words');
+    const r = document.createRange();
+    r.setStart(tn, 2); r.collapse(true);
+    const sel = getSelection();
+    if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+  });
+  await page.keyboard.type('XY');
+  await expect(fr.locator('section.ws-dh .wnote').first()).toHaveAttribute('data-lemma', /XY/);
+  // a note more in the first chapter: the numbers after it move on, and only in that chapter
+  await words(fr, 1, 1, 1);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Control+Alt+f');
+  await page.keyboard.type('הערה שנוספה.');
+  await page.keyboard.press('Escape');
+  const more = '1 2 3 4 5 6 1 2 3 4 1 2 3 4 5';
+  await expect.poll(marks).toBe(more);
+  await expect.poll(notes).toBe(more);
+  // the mark of the new note deleted, and brought back by the undo: the numbers follow both ways
+  await fr.locator('body').evaluate(() => {
+    const m = document.querySelectorAll('section.ws-main [data-n]')[1];
+    if (!m) throw new Error('no mark');
+    const r = document.createRange();
+    r.selectNode(m);
+    const sel = getSelection();
+    if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+  });
+  await page.keyboard.press('Delete');
+  await expect.poll(marks).toBe(first);
+  await page.keyboard.press('Control+z');
+  await expect.poll(marks).toBe(more);
+  await expect.poll(notes).toBe(more);
+});
+
+test('typing that never rests is still saved, and a save over a text another window wrote keeps that text', async ({ page, request }) => {
+  const { id } = await api(request, 'mine_doc_put', { kind: 'notebook', title: 'מחברת נשמרת', body: JSON.stringify(longBook()) });
+  await start(page);
+  // saved a second after the last change, so the longest wait is four seconds
+  await page.evaluate(() => { S.wrSave = 1; save(); });
+  await page.evaluate(id => go({ write: String(id) }), id);
+  const fr = await editor(page);
+  await words(fr, 1, 0, 0);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type(' תחילת ההקלדה ');
+  const kept = async () => (await api(request, 'mine_doc_get', { id })).body;
+  // a key every 300 ms for seven seconds: the text never rests for a second
+  for (let i = 0; i < 23; i++) { await page.keyboard.type('א'); await page.waitForTimeout(300); }
+  expect(await kept()).toContain('תחילת ההקלדה');
+  // another window saves the document meanwhile; the next save of this one goes over it, and that text stays a version
+  await expect.poll(kept, { timeout: 8000 }).toContain('א'.repeat(23));
+  const other = longBook();
+  await api(request, 'mine_doc_put', { id, body: JSON.stringify({ ...other, note: 'מהחלון האחר' }) });
+  await page.keyboard.type(' סיום ההקלדה');
+  await expect.poll(kept, { timeout: 8000 }).toContain('סיום ההקלדה');
+  const vers = await api(request, 'mine_doc_vers', { id });
+  const v = vers.find(x => x.label === 'לפני שמירה מחלון אחר');
+  expect(v).toBeTruthy();
+  expect(JSON.stringify(await api(request, 'mine_doc_ver', { id: v?.id ?? 0 }))).toContain('מהחלון האחר');
+});
+
+test('a backup the program keeps lists the documents by keys, and their text comes back from it', async ({ page, request }) => {
+  const { id } = await api(request, 'mine_doc_put', { kind: 'notebook', title: 'מחברת לגיבוי', body: JSON.stringify(longBook()) });
+  await start(page);
+  const made = await page.evaluate(() => bkKeep('בדיקת גיבוי', false));
+  try {
+    const text = (await api(request, 'settings_backup_read', { name: made.name })).text;
+    const docs: { keys?: string[]; rows?: unknown[] } = JSON.parse(text).extra.docs;
+    // the document itself is not in the backup's text: the engine keeps it, once
+    expect(docs.keys).toHaveLength(1);
+    expect(docs.rows).toBeUndefined();
+    expect(text).not.toContain('של הטקסט הראשי');
+    // the document changed since, and the backup's part is put back: the text of then, the text of now a version
+    await api(request, 'mine_doc_put', { id, body: JSON.stringify({ ...longBook(), note: 'נכתב אחרי הגיבוי' }) });
+    await page.evaluate(v => BK_EXTRA.find(x => x.id === 'docs')?.apply(v), docs);
+    expect((await api(request, 'mine_doc_get', { id })).body).not.toContain('נכתב אחרי הגיבוי');
+    expect((await api(request, 'mine_doc_vers', { id })).some(v => v.label === 'לפני שחזור הגיבוי')).toBe(true);
+  } finally {
+    await api(request, 'settings_backup_remove', { name: made.name });
+  }
+});
+
 test('a document is laid out on pages: each note and each commentary at the foot of the page of its words, and the pages go out to be printed', async ({ page, request }) => {
   await start(page);
   const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור לעימוד', body: JSON.stringify(longBook()) });

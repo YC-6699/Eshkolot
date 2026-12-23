@@ -13,7 +13,9 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::Path;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
 /// a version is kept by itself at most this often
@@ -44,6 +46,10 @@ pub struct Info {
     pub words: i64,
     /// its first words, for the lists
     pub head: String,
+    /// how many times its text was changed: the editor says which text it began from, so a save over a text another
+    /// window wrote meanwhile is known (`mine_doc_put`)
+    #[cfg_attr(test, ts(type = "number"))]
+    pub rev: i64,
 }
 
 /// A document with its text.
@@ -57,11 +63,20 @@ pub struct Doc {
     pub body: String,
 }
 
-const COLS: &str = "id, kind, title, author, base, t, mt, plain";
+/// A list of the documents never reads their whole text: the number of words and the first words are columns of their
+/// own, counted once after the text changed (`words` < 0 = not counted yet: then, and only then, the text is read).
+const COLS: &str = "id, kind, title, author, base, t, mt, words, head, rev, CASE WHEN words < 0 THEN plain END";
+
+fn counted(plain: &str) -> (i64, String) {
+    (plain.split_whitespace().count() as i64, plain.chars().take(160).collect())
+}
 
 fn info(r: &Row) -> rusqlite::Result<Info> {
-    let plain: String = r.get(7)?;
-    Ok(Info { id: r.get(0)?, kind: r.get(1)?, title: r.get(2)?, author: r.get(3)?, base: r.get(4)?, t: r.get(5)?, mt: r.get(6)?, words: plain.split_whitespace().count() as i64, head: plain.chars().take(160).collect() })
+    let (mut words, mut head): (i64, String) = (r.get(7)?, r.get(8)?);
+    if words < 0 {
+        (words, head) = counted(&r.get::<_, Option<String>>(10)?.unwrap_or_default());
+    }
+    Ok(Info { id: r.get(0)?, kind: r.get(1)?, title: r.get(2)?, author: r.get(3)?, base: r.get(4)?, t: r.get(5)?, mt: r.get(6)?, words, head, rev: r.get(9)? })
 }
 
 fn sweep(db: &Connection) -> Result<()> {
@@ -84,8 +99,16 @@ pub(crate) struct DocsArgs {
 /// The documents, the one changed last first.
 pub(crate) fn mine_docs(data: &Path, a: DocsArgs) -> Result<Vec<Info>> {
     let db = open(data)?;
+    let late: Vec<i64> = db.prepare("SELECT id FROM doc WHERE words < 0 AND gone IS NULL")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut st = db.prepare(&format!("SELECT {COLS} FROM doc WHERE gone IS NULL AND (?1 IS NULL OR kind = ?1) ORDER BY mt DESC"))?;
     let rows = st.query_map([a.kind], info)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    // what was counted now is kept, for the text as it was when it was counted
+    if !late.is_empty() {
+        let _g = writing();
+        for i in rows.iter().filter(|i| late.contains(&i.id)) {
+            db.execute("UPDATE doc SET words = ?2, head = ?3 WHERE id = ?1 AND rev = ?4 AND words < 0", params![i.id, i.words, i.head, i.rev])?;
+        }
+    }
     Ok(rows)
 }
 
@@ -97,7 +120,7 @@ pub(crate) struct OfDoc {
 }
 
 pub(crate) fn body_of(db: &Connection, id: i64) -> Result<(Info, String)> {
-    db.query_row(&format!("SELECT {COLS}, body FROM doc WHERE id = ?1 AND gone IS NULL"), [id], |r| Ok((info(r)?, r.get::<_, String>(8)?))).optional()?.context("אין חיבור כזה")
+    db.query_row(&format!("SELECT {COLS}, body FROM doc WHERE id = ?1 AND gone IS NULL"), [id], |r| Ok((info(r)?, r.get::<_, String>(11)?))).optional()?.context("אין חיבור כזה")
 }
 
 /// A document with its text.
@@ -135,6 +158,11 @@ pub(crate) struct DocPutArgs<'a> {
     #[serde(default, deserialize_with = "lenient::text")]
     #[cfg_attr(test, ts(optional = nullable))]
     version: Option<String>,
+    /// the `rev` of the text the editor began from. When the kept text is no longer that one — another window saved the
+    /// document meanwhile — the text about to be written over is kept as a version for good, so neither window's words are lost
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    rev: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -144,7 +172,14 @@ pub struct Put {
     id: i64,
     #[cfg_attr(test, ts(type = "number"))]
     mt: i64,
+    /// the text's `rev` after this save
+    #[cfg_attr(test, ts(type = "number"))]
+    rev: i64,
+    /// this save went over a text another window wrote, which is now among the document's versions
+    over: bool,
 }
+/// the name of the version kept when a window saves over a text another window wrote
+const OTHER_WINDOW: &str = "לפני שמירה מחלון אחר";
 
 fn keep_version(db: &Connection, doc: i64, t: i64, label: &str, body: &str) -> Result<()> {
     let z = zstd::encode_all(body.as_bytes(), 6)?;
@@ -153,11 +188,17 @@ fn keep_version(db: &Connection, doc: i64, t: i64, label: &str, body: &str) -> R
 }
 
 /// The versions kept by themselves thin out as they get old: every one of the last day, one a day of the last
-/// month, one a week before that. A version with a name is never taken away.
+/// month, one a week before that. A version the user named is never taken away. The texts kept when a window
+/// saved over another's thin out the same way, among themselves: two windows typing in turns keep one at every turn.
 fn thin(db: &Connection, doc: i64) -> Result<()> {
+    thin_of(db, doc, "")?;
+    thin_of(db, doc, OTHER_WINDOW)
+}
+
+fn thin_of(db: &Connection, doc: i64, label: &str) -> Result<()> {
     let now = now();
-    let mut st = db.prepare("SELECT id, t FROM doc_ver WHERE doc = ?1 AND label = '' ORDER BY t DESC")?;
-    let rows = st.query_map([doc], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut st = db.prepare("SELECT id, t FROM doc_ver WHERE doc = ?1 AND label = ?2 ORDER BY t DESC")?;
+    let rows = st.query_map(params![doc, label], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut last_slot = i64::MIN;
     for (id, t) in rows {
         let age = now - t;
@@ -183,7 +224,7 @@ fn set_body(db: &Connection, id: i64, old: &str, body: &str, plain: &str, t: i64
         keep_version(db, id, t - 1, "", old)?;
         thin(db, id)?;
     }
-    db.execute("UPDATE doc SET body = ?2, plain = ?3, mt = ?4 WHERE id = ?1", params![id, body, plain, t])?;
+    db.execute("UPDATE doc SET body = ?2, plain = ?3, mt = ?4, words = -1, rev = rev + 1 WHERE id = ?1", params![id, body, plain, t])?;
     Ok(())
 }
 
@@ -287,10 +328,16 @@ pub(crate) fn mine_doc_put(data: &Path, a: DocPutArgs) -> Result<Put> {
             keep_version(&db, id, t, label.trim(), body)?;
         }
         sweep(&db)?;
-        return Ok(Put { id, mt: t });
+        return Ok(Put { id, mt: t, rev: 0, over: false });
     }
-    let (_, old) = body_of(&db, id)?;
+    let (was, old) = body_of(&db, id)?;
+    let mut over = false;
     if let Some(body) = a.body {
+        if a.rev.is_some_and(|r| r != was.rev) && body != old && old.len() > 2 {
+            keep_version(&db, id, t - 1, OTHER_WINDOW, &old)?;
+            thin(&db, id)?;
+            over = true;
+        }
         set_body(&db, id, &old, body, text.as_deref().unwrap_or(""), t)?;
         if let Some(label) = a.version.as_deref().filter(|l| !l.trim().is_empty()) {
             keep_version(&db, id, t, label.trim(), body)?;
@@ -308,7 +355,7 @@ pub(crate) fn mine_doc_put(data: &Path, a: DocPutArgs) -> Result<Put> {
     if let Some(x) = a.kind.as_deref().filter(|k| *k == "book" || *k == "notebook") {
         db.execute("UPDATE doc SET kind = ?2, mt = ?3 WHERE id = ?1", params![id, x, t])?;
     }
-    Ok(Put { id, mt: t })
+    Ok(Put { id, mt: t, rev: db.query_row("SELECT rev FROM doc WHERE id = ?1", [id], |r| r.get(0))?, over })
 }
 
 #[derive(Deserialize)]
@@ -558,10 +605,123 @@ pub(crate) fn mine_docs_all(data: &Path, a: DocsAllArgs) -> Result<Vec<Kept>> {
     Ok(out)
 }
 
+/* ---------- the documents in the backups the program keeps ---------- */
+
+// A backup the program keeps (`backup.rs`) is a JSON text the window makes, and thirty of them are kept: whole documents
+// inside it went through the window at every backup and stood on the disk thirty times over (five long books: 29 MB a
+// backup). So such a backup holds only a list of keys, `{keys: […]}`, and each document is kept once, by the sha256 of
+// its kept form, compressed, in `<data>/backups/mine`: a document that did not change costs nothing in the next backup.
+// The kept documents that no backup lists any more are removed at the next one (as `ykbackup.rs` does for the lesson
+// tool's files). A file the user carries away still holds the documents themselves (`mine_docs_all`).
+
+fn kept_store(data: &Path) -> PathBuf {
+    data.join("backups").join("mine")
+}
+
+fn key_ok(k: &str) -> bool {
+    k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The documents of a backup the program keeps: their keys.
+#[derive(Serialize, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocsKeys"))]
+pub struct Keys {
+    keys: Vec<String>,
+}
+
+/// Keeps every document as it is now (its text, not its pictures, which stay in the program's data) → their keys.
+pub(crate) fn mine_docs_keep(data: &Path, _: Nothing) -> Result<Keys> {
+    let db = open(data)?;
+    let ids: Vec<i64> = db.prepare("SELECT id FROM doc WHERE gone IS NULL ORDER BY t")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let st = kept_store(data);
+    if !ids.is_empty() {
+        std::fs::create_dir_all(&st)?;
+    }
+    let mut keys = Vec::with_capacity(ids.len());
+    // one document at a time: all of them at once may be tens of MB
+    for id in ids {
+        let one = db
+            .query_row("SELECT kind, title, author, base, t, mt, body FROM doc WHERE id = ?1 AND gone IS NULL", [id], |r| {
+                Ok(Kept { kind: r.get(0)?, title: r.get(1)?, author: r.get(2)?, base: r.get(3)?, t: r.get(4)?, mt: r.get(5)?, body: r.get(6)?, files: Vec::new() })
+            })
+            .optional()?;
+        let Some(k) = one else { continue };
+        let text = serde_json::to_vec(&k)?;
+        let key: String = Sha256::digest(&text).iter().map(|b| format!("{b:02x}")).collect();
+        let dst = st.join(&key);
+        if !dst.exists() {
+            let part = st.join(format!("{key}.part"));
+            std::fs::write(&part, zstd::encode_all(&text[..], 6)?)?;
+            std::fs::rename(&part, &dst)?;
+        }
+        keys.push(key);
+    }
+    kept_gc(data, &keys, Duration::from_secs(600));
+    Ok(Keys { keys })
+}
+
+/// Removes the kept documents that neither `keep` nor any backup in `<data>/backups` lists, once they are older than
+/// `spare` (the backup of the keys given a moment ago is not written yet).
+fn kept_gc(data: &Path, keep: &[String], spare: Duration) {
+    // only the list of keys is read of a backup, whatever else it holds
+    #[derive(Deserialize)]
+    struct Backup {
+        #[serde(default)]
+        extra: Option<Extra>,
+    }
+    #[derive(Deserialize)]
+    struct Extra {
+        #[serde(default)]
+        docs: Option<Docs>,
+    }
+    #[derive(Deserialize)]
+    struct Docs {
+        #[serde(default)]
+        keys: Option<Vec<String>>,
+    }
+    let mut used: std::collections::HashSet<String> = keep.iter().cloned().collect();
+    let Ok(rd) = std::fs::read_dir(data.join("backups")) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        // a backup that cannot be read: nothing is removed this time
+        let Ok(bytes) = std::fs::read(&p) else { return };
+        let Ok(b) = serde_json::from_slice::<Backup>(&bytes) else { return };
+        used.extend(b.extra.and_then(|x| x.docs).and_then(|d| d.keys).unwrap_or_default());
+    }
+    let Ok(rd) = std::fs::read_dir(kept_store(data)) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if used.contains(&name) {
+            continue;
+        }
+        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| SystemTime::now().duration_since(t).ok()).is_none_or(|d| d >= spare);
+        if old && (key_ok(&name) || name.strip_suffix(".part").is_some_and(key_ok)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// A kept document, by its key.
+fn kept_read(data: &Path, key: &str) -> Option<Kept> {
+    if !key_ok(key) {
+        return None;
+    }
+    let z = std::fs::read(kept_store(data).join(key)).ok()?;
+    serde_json::from_slice(&zstd::decode_all(&z[..]).ok()?).ok()
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct DocsImportArgs {
+    /// the documents themselves (a file the user carried here)
     rows: Vec<Kept>,
+    /// and the documents a backup the program keeps lists by their keys (`mine_docs_keep`)
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    keys: Option<Vec<String>>,
 }
 
 /// What an import of documents did.
@@ -572,16 +732,26 @@ pub struct Imported {
     added: usize,
     /// documents whose text became the backup's (the text they had is kept as a version of theirs)
     changed: usize,
+    /// documents the backup lists that are no longer kept (the program's folder of backups was emptied by hand)
+    missing: usize,
 }
 
 /// Puts a backup's documents back. A document that is here (the same kind, made at the same moment) gets the
 /// backup's text, name and details, and the text it had stays among its versions, so nothing written is lost; one
 /// that was deleted here comes back; one that is not here is added. Documents the backup does not hold stay.
 pub(crate) fn mine_docs_import(data: &Path, a: DocsImportArgs) -> Result<Imported> {
+    let mut rows = a.rows;
+    let mut missing = 0;
+    for key in a.keys.unwrap_or_default() {
+        match kept_read(data, &key) {
+            Some(k) => rows.push(k),
+            None => missing += 1,
+        }
+    }
     let _g = writing();
     let db = open(data)?;
     let (mut added, mut changed) = (0, 0);
-    for k in &a.rows {
+    for k in &rows {
         if k.kind != "notebook" && k.kind != "book" {
             continue;
         }
@@ -595,7 +765,10 @@ pub(crate) fn mine_docs_import(data: &Path, a: DocsImportArgs) -> Result<Importe
                     }
                     changed += 1;
                 }
-                db.execute("UPDATE doc SET title = ?2, author = ?3, base = ?4, body = ?5, plain = ?6, mt = ?7, gone = NULL WHERE id = ?1", params![id, k.title.trim(), k.author.trim(), k.base, k.body, plain_of(&v), k.mt])?;
+                db.execute(
+                    "UPDATE doc SET title = ?2, author = ?3, base = ?4, body = ?5, plain = ?6, mt = ?7, gone = NULL, words = -1, rev = rev + 1 WHERE id = ?1",
+                    params![id, k.title.trim(), k.author.trim(), k.base, k.body, plain_of(&v), k.mt],
+                )?;
                 id
             }
             None => {
@@ -613,7 +786,7 @@ pub(crate) fn mine_docs_import(data: &Path, a: DocsImportArgs) -> Result<Importe
             db.execute("INSERT OR REPLACE INTO doc_file(doc, name, mime, data) VALUES(?1, ?2, ?3, ?4)", params![id, name, mime, bytes])?;
         }
     }
-    Ok(Imported { added, changed })
+    Ok(Imported { added, changed, missing })
 }
 
 /* ---------- reading the editor's JSON ---------- */
@@ -832,13 +1005,13 @@ mod tests {
 
         // the same documents, put back where nothing changed: nothing is done
         let same = mine_docs_import(d, args(json!({"rows": kept}))).unwrap();
-        assert_eq!(same, Imported { added: 0, changed: 0 });
+        assert_eq!(same, Imported { added: 0, changed: 0, missing: 0 });
 
         // one was changed since and the other deleted: the backup's text comes back, the text of now stays a version
         run(mine_doc_put, d, &json!({"id": a, "body": body("מילים אחרות")})).unwrap();
         run(mine_doc_del, d, &json!({"id": b})).unwrap();
         let back = mine_docs_import(d, args(json!({"rows": kept}))).unwrap();
-        assert_eq!(back, Imported { added: 0, changed: 1 });
+        assert_eq!(back, Imported { added: 0, changed: 1, missing: 0 });
         assert!(run(mine_doc_get, d, &json!({"id": a})).unwrap()["body"].as_str().unwrap().contains("מילים ראשונות"));
         let vers = run(mine_doc_vers, d, &json!({"id": a})).unwrap();
         assert!(vers.as_array().unwrap().iter().any(|v| v["label"] == "לפני שחזור הגיבוי"), "{vers}");
@@ -847,11 +1020,107 @@ mod tests {
         // on another computer: both are added, with the picture
         let other = tempfile::tempdir().unwrap();
         let o = other.path();
-        assert_eq!(mine_docs_import(o, args(json!({"rows": kept}))).unwrap(), Imported { added: 2, changed: 0 });
+        assert_eq!(mine_docs_import(o, args(json!({"rows": kept}))).unwrap(), Imported { added: 2, changed: 0, missing: 0 });
         let there = mine_docs(o, args(json!({"kind": "book"}))).unwrap();
         assert_eq!(there[0].title, "חיבור");
         assert_eq!(file_of(&open(o).unwrap(), there[0].id, "pic.png").unwrap().unwrap().1, b"picture bytes");
-        assert_eq!(mine_docs_import(o, args(json!({"rows": kept}))).unwrap(), Imported { added: 0, changed: 0 });
+        assert_eq!(mine_docs_import(o, args(json!({"rows": kept}))).unwrap(), Imported { added: 0, changed: 0, missing: 0 });
+    }
+
+    #[test]
+    fn a_backup_the_program_keeps_holds_each_document_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let a = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור", "body": body(&["שורה מספר 1"])})).unwrap()["id"].as_i64().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        run(mine_doc_put, d, &json!({"kind": "notebook", "title": "מחברת", "body": body(&["שורה מספר 2"])})).unwrap();
+        let backup = |name: &str, keys: &[String]| std::fs::write(d.join("backups").join(name), json!({"kind": "settings", "reader": {}, "extra": {"docs": {"keys": keys}}}).to_string()).unwrap();
+        let kept_files = || std::fs::read_dir(kept_store(d)).unwrap().count();
+
+        let first = mine_docs_keep(d, Nothing {}).unwrap().keys;
+        assert_eq!((first.len(), kept_files()), (2, 2));
+        backup("auto-1.json", &first);
+        // nothing changed: the next backup keeps nothing more
+        assert_eq!(mine_docs_keep(d, Nothing {}).unwrap().keys, first);
+        assert_eq!(kept_files(), 2);
+        // one document changed: only it is kept again, and what the first backup lists stays
+        run(mine_doc_put, d, &json!({"id": a, "body": body(&["שורה מספר 3"])})).unwrap();
+        let second = mine_docs_keep(d, Nothing {}).unwrap().keys;
+        assert_eq!((second.iter().filter(|k| first.contains(k)).count(), kept_files()), (1, 3));
+        backup("auto-2.json", &second);
+
+        // the first backup put back: the text of then, the text of now among the versions
+        let back = mine_docs_import(d, args(json!({"rows": [], "keys": first}))).unwrap();
+        assert_eq!(back, Imported { added: 0, changed: 1, missing: 0 });
+        assert!(run(mine_doc_get, d, &json!({"id": a})).unwrap()["body"].as_str().unwrap().contains("שורה מספר 1"));
+        // a key that is not kept, or is no key at all, is counted and nothing else
+        let none = mine_docs_import(d, args(json!({"rows": [], "keys": ["0".repeat(64), "../auto-1.json"]}))).unwrap();
+        assert_eq!(none, Imported { added: 0, changed: 0, missing: 2 });
+
+        // a kept document that no backup lists any more is removed, once it is not of this moment
+        std::fs::remove_file(d.join("backups").join("auto-1.json")).unwrap();
+        kept_gc(d, &second, Duration::ZERO);
+        assert_eq!(kept_files(), 2);
+        // and while a backup cannot be read nothing is removed
+        std::fs::write(d.join("backups").join("auto-3.json"), "{").unwrap();
+        kept_gc(d, &[], Duration::ZERO);
+        assert_eq!(kept_files(), 2);
+    }
+
+    #[test]
+    fn a_save_over_a_text_another_window_wrote_keeps_that_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let put = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור", "body": body(&["שורה מספר 1"])})).unwrap();
+        let (id, rev) = (put["id"].as_i64().unwrap(), run(mine_doc_get, d, &json!({"id": put["id"]})).unwrap()["rev"].as_i64().unwrap());
+        // two windows began from the same text; the first saves, and its answer says the text's number of now
+        let one = run(mine_doc_put, d, &json!({"id": id, "rev": rev, "body": body(&["שורה מספר 1", "מהחלון הראשון"])})).unwrap();
+        assert_eq!((one["rev"].as_i64().unwrap(), one["over"].as_bool()), (rev + 1, Some(false)));
+        let labels = || run(mine_doc_vers, d, &json!({"id": id})).unwrap().as_array().unwrap().iter().map(|v| v["label"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>();
+        assert!(!labels().iter().any(|l| l == OTHER_WINDOW));
+        // it saves again, from its own text: nothing to keep
+        let again = run(mine_doc_put, d, &json!({"id": id, "rev": one["rev"], "body": body(&["שורה מספר 1", "מהחלון הראשון", "ועוד"])})).unwrap();
+        assert!(!labels().iter().any(|l| l == OTHER_WINDOW));
+        // the second window saves over it, still from the first text: the text it writes over is kept, for good
+        let two = run(mine_doc_put, d, &json!({"id": id, "rev": rev, "body": body(&["שורה מספר 1", "מהחלון השני"])})).unwrap();
+        assert_eq!((two["rev"].as_i64().unwrap(), two["over"].as_bool()), (again["rev"].as_i64().unwrap() + 1, Some(true)));
+        let vers = run(mine_doc_vers, d, &json!({"id": id})).unwrap();
+        let kept = vers.as_array().unwrap().iter().find(|v| v["label"] == OTHER_WINDOW).expect("the version");
+        let text = run(mine_doc_ver, d, &json!({"id": kept["id"]})).unwrap();
+        assert!(text.to_string().contains("מהחלון הראשון"), "{text}");
+        // a change of the name alone does not count as another text
+        let named = run(mine_doc_put, d, &json!({"id": id, "title": "שם אחר"})).unwrap();
+        assert_eq!(named["rev"], two["rev"]);
+    }
+
+    #[test]
+    fn the_list_of_documents_counts_a_text_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור", "body": body(&["שורה מספר 1", "שורה מספר 2"])})).unwrap()["id"].as_i64().unwrap();
+        let counted = || open(d).unwrap().query_row("SELECT words FROM doc WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(counted(), -1);
+        let list = mine_docs(d, args(json!({}))).unwrap();
+        assert_eq!((list[0].words, list[0].head.split_whitespace().collect::<Vec<_>>().join(" ")), (6, "שורה מספר 1 שורה מספר 2".to_string()));
+        assert_eq!(counted(), 6);
+        assert_eq!(mine_docs(d, args(json!({}))).unwrap()[0].words, 6);
+        // the text changed: counted anew
+        run(mine_doc_put, d, &json!({"id": id, "body": body(&["שורה מספר 1"])})).unwrap();
+        assert_eq!(counted(), -1);
+        assert_eq!(mine_docs(d, args(json!({}))).unwrap()[0].words, 3);
+        // a database of before these columns gets them
+        let old = tempfile::tempdir().unwrap();
+        let o = old.path();
+        rusqlite::Connection::open(o.join("mine.sqlite"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE doc(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
+                   base TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '{}', plain TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL, mt INTEGER NOT NULL, gone INTEGER);
+                 INSERT INTO doc(kind, title, body, plain, t, mt) VALUES('book', 'ישן', '{}', 'שורה מספר 9', 5, 5);",
+            )
+            .unwrap();
+        let list = mine_docs(o, args(json!({}))).unwrap();
+        assert_eq!((list[0].title.as_str(), list[0].words, list[0].rev), ("ישן", 3, 0));
     }
 
     #[test]
@@ -911,7 +1180,18 @@ mod tests {
             db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, '', 1, x'00')", params![id, now() - 3 * DAY_MS - k * 3600 * 1000]).unwrap();
         }
         db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, 'ישנה', 1, x'00')", params![id, now() - 3 * DAY_MS]).unwrap();
+        // and so do the texts kept when a window saved over another's, among themselves
+        for k in 0..6 {
+            db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, ?3, 1, x'00')", params![id, now() - 3 * DAY_MS - k * 3600 * 1000, OTHER_WINDOW]).unwrap();
+        }
+        db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, ?3, 1, x'00')", params![id, now() - 1000, OTHER_WINDOW]).unwrap();
         thin(&db, id).unwrap();
+        let other = |old: bool| {
+            let n: i64 = db.query_row("SELECT COUNT(*) FROM doc_ver WHERE doc = ?1 AND label = ?2 AND (t < ?3) = ?4", params![id, OTHER_WINDOW, now() - DAY_MS, old], |r| r.get(0)).unwrap();
+            n
+        };
+        assert!((1..=2).contains(&other(true)), "{}", other(true));
+        assert_eq!(other(false), 1);
         let left = mine_doc_vers(d, args(json!({ "id": id }))).unwrap();
         assert!(left.iter().any(|v| v.label == "ישנה"));
         assert!(left.iter().filter(|v| v.label.is_empty() && now() - v.t > DAY_MS).count() <= 2, "{}", left.len());

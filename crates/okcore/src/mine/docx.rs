@@ -1009,8 +1009,11 @@ pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<u64> {
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
     let bytes = make(&db, a.id, &v, a.font.as_deref().filter(|f| !f.is_empty()).unwrap_or("Frank Ruehl CLM"), a.size.filter(|s| *s >= 6.0 && *s <= 72.0).unwrap_or(13.0))?;
     let part = format!("{}.part", a.path);
-    std::fs::write(&part, &bytes).with_context(|| format!("לא ניתן לכתוב את הקובץ: {}", a.path))?;
-    std::fs::rename(&part, &a.path)?;
+    if let Err(e) = std::fs::write(&part, &bytes) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e).with_context(|| format!("לא ניתן לכתוב את הקובץ: {}", a.path));
+    }
+    super::put_file(Path::new(&part), Path::new(&a.path))?;
     Ok(bytes.len() as u64)
 }
 
@@ -1095,6 +1098,20 @@ mod tests {
 
     fn entry(buf: &[u8], name: &str) -> String {
         crate::booktext::zip_entry(buf, name).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_word_file_that_cannot_take_its_place_leaves_nothing_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור", "body": super::super::docs::empty_body().to_string()})).unwrap()["id"].as_i64().unwrap();
+        // a file of that name that cannot be replaced (here a folder that holds something; on Windows, a file open in Word)
+        let out = d.join("חיבור.docx");
+        std::fs::create_dir_all(out.join("תפוס")).unwrap();
+        let no = mine_doc_docx(d, args(json!({"id": id, "path": out.to_string_lossy()}))).unwrap_err().to_string();
+        assert!(no.contains("אין אפשרות לשמור את הקובץ \"חיבור.docx\""), "{no}");
+        assert!(!d.join("חיבור.docx.part").exists());
+        assert!(out.join("תפוס").exists());
     }
 
     #[test]

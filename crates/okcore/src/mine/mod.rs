@@ -37,7 +37,8 @@ pub(crate) fn open(data: &Path) -> Result<Connection> {
          CREATE TABLE IF NOT EXISTS doc(
            id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
            base TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '{}', plain TEXT NOT NULL DEFAULT '',
-           t INTEGER NOT NULL, mt INTEGER NOT NULL, gone INTEGER);
+           t INTEGER NOT NULL, mt INTEGER NOT NULL, gone INTEGER,
+           words INTEGER NOT NULL DEFAULT -1, head TEXT NOT NULL DEFAULT '', rev INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE IF NOT EXISTS doc_ver(
            id INTEGER PRIMARY KEY, doc INTEGER NOT NULL, t INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '',
            size INTEGER NOT NULL DEFAULT 0, body BLOB NOT NULL);
@@ -46,7 +47,33 @@ pub(crate) fn open(data: &Path) -> Result<Connection> {
            doc INTEGER NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '', data BLOB NOT NULL, PRIMARY KEY(doc, name));
          CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
+    // a database made before the documents' list had its own columns gets them, once (`user_version` says it has them)
+    // (under a lock of its own: `open` is called by those who hold the lock of the writes)
+    let version = |db: &Connection| db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
+    if version(&db)? < 1 {
+        static ONCE: Mutex<()> = Mutex::new(());
+        let _g = ONCE.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, kind) in [("words", "INTEGER NOT NULL DEFAULT -1"), ("head", "TEXT NOT NULL DEFAULT ''"), ("rev", "INTEGER NOT NULL DEFAULT 0")] {
+            let there: i64 = db.query_row("SELECT count(*) FROM pragma_table_info('doc') WHERE name = ?1", [name], |r| r.get(0))?;
+            if there == 0 {
+                db.execute_batch(&format!("ALTER TABLE doc ADD COLUMN {name} {kind}"))?;
+            }
+        }
+        db.execute_batch("PRAGMA user_version = 1")?;
+    }
     Ok(db)
+}
+
+/// A file made for the user, written as `<out>.part`, takes its place. When it cannot — the file of that name is open in
+/// another program, Word above all — nothing of ours is left beside the user's file, and the reason is said in words
+/// (never the system's own message, which names an error number).
+pub(crate) fn put_file(part: &Path, out: &Path) -> Result<()> {
+    if std::fs::rename(part, out).is_ok() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(part);
+    let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    anyhow::bail!("אין אפשרות לשמור את הקובץ \"{name}\". ייתכן שהוא פתוח בתוכנה אחרת (למשל ב־Word): סגרו אותו ונסו שוב, או בחרו שם אחר.")
 }
 
 pub(crate) fn now() -> i64 {

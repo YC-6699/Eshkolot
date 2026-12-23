@@ -161,14 +161,19 @@ pub fn pdf(
         let s = page_settings(&env, o)?;
         let w = wide(&part.to_string_lossy());
         let handler = PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
+            // however it ends, nothing of ours is left beside the user's file; a file that cannot take its place (one of
+            // that name is open in another program) is said in words, not by the system's error
             let r = match hr {
                 Err(x) => Err(x.message().to_string()),
                 Ok(()) if ok => match std::fs::rename(&part, &out) {
                     Ok(()) => Ok(json!({ "ok": true, "size": std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0) })),
-                    Err(x) => Err(format!("הקובץ לא נשמר: {x}")),
+                    Err(_) => Err(format!("אין אפשרות לשמור את הקובץ \"{}\". ייתכן שהוא פתוח בתוכנה אחרת: סגרו אותו ונסו שוב, או בחרו שם אחר.", out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())),
                 },
                 Ok(()) => Err("קובץ ה־PDF לא נכתב".to_string()),
             };
+            if r.is_err() {
+                let _ = std::fs::remove_file(&part);
+            }
             let _ = done.send(r);
             Ok(())
         }));
