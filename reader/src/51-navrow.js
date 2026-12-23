@@ -29,6 +29,8 @@ function navSubEl(i){
   return null;
 }
 function navSubTitle(b, i){ return stripTags(b.E[i].html || b.E[i].text || '').trim(); }
+/** a heading that is only a number in letters with a dot or a colon after it ("א.") is shown as the letters alone */
+function crPlain(t){ return /^[א-ת][א-ת׳״'"]{0,5}\s*[.:]$/.test(t) && gem(t.replace(/[.:\s]/g, '')) > 0 ? t.replace(/\s*[.:]$/, '') : t; }
 
 /** @param {Reader.Book} f */
 function navCrumbs(f, b){
@@ -38,7 +40,7 @@ function navCrumbs(f, b){
   h += (steps.length ? crSep() : '') + `<button class="cr crbook" data-cb="1" title="${esc(f.title)}">${esc(f.title)}</button>`;
   const u = b && b.units[ST.unit];
   if (b && (b.units.length > 1 || (u && u.title))) {
-    const lbl = (u && u.title) || ('חלק ' + heb(ST.unit + 1));
+    const lbl = u && u.title ? (crIsDaf(f, b.units.map(x => x.ph)) ? u.title : crPlain(u.title)) : ('חלק ' + heb(ST.unit + 1));
     h += crSep() + `<span class="crstep"><button class="crar" data-cs="-1" title="הקודם (→)" ${ST.unit <= 0 ? 'disabled' : ''}>${ICON('prev')}</button><button class="cr crhere" data-cu="1">${esc(lbl)}</button><button class="crar" data-cs="1" title="הבא (←)" ${ST.unit >= b.units.length - 1 ? 'disabled' : ''}>${ICON('next')}</button></span>`;
   }
   if (NAV.subs.length) h += crSep() + `<span class="crstep" id="crSubStep"><button class="crar" data-ss="-1" title="הקודם">${ICON('prev')}</button><button class="cr crhere" data-csub="1" id="crSub"></button><button class="crar" data-ss="1" title="הבא">${ICON('next')}</button></span>`;
@@ -55,7 +57,7 @@ function navCrumbs(f, b){
 }
 function navSubShow(){
   const x = $('#crSub'); if (!x || !NAV.b || NAV.sub < 0) return;
-  x.textContent = navSubTitle(NAV.b, NAV.subs[NAV.sub]);
+  x.textContent = crPlain(navSubTitle(NAV.b, NAV.subs[NAV.sub]));
   const st = $('#crSubStep'); if (!st) return;
   $('[data-ss="-1"]', st).disabled = NAV.sub <= 0 && ST.unit <= 0;
   $('[data-ss="1"]', st).disabled = NAV.sub >= NAV.subs.length - 1 && ST.unit >= NAV.b.units.length - 1;
@@ -127,13 +129,23 @@ function crTens(anchor, list, daf, pick){
   $$('[data-n]', p).forEach(b => b.onclick = () => { crClose(); pick(items.find(y => y.n === +b.dataset.n)); });
   const cur = $('.tc.on', p); if (cur) cur.scrollIntoView({ block: 'center' });
 }
+// the number a heading names: "א.", "(א)", "א)", "סעיף א." are א — a heading of one letter and a dot is a numbered
+// paragraph, not a daf, wherever no heading of the list ends with ":" (the second side of a daf)
+function crNum(t){
+  const s = stripAllMarks(stripTags(t || '')).replace(/\s+/g, ' ').trim().replace(/^[\[(]\s*/, '').replace(/\s*[.:)\]]+$/, '').trim();
+  const ph = parseHeading(s); return ph.kind === 'num' ? ph.val : null;
+}
+/** a list of headings is of dapim when it is the Bavli's, or one of them is a second side ("ב:") */
+function crIsDaf(f, phs){
+  return (!!f && baseOfFile(f) === 'בבלי') || phs.some(p => !!p && p.kind === 'daf' && (+p.val % 2) === 1);
+}
 function crUnits(anchor, b){
-  const daf = NAV.f && baseOfFile(NAV.f) === 'בבלי';
-  const list = b.units.map((u, i) => { const n = numOf(u); return { i, n, on: i === ST.unit, title: u.title || ('חלק ' + heb(i + 1)), label: n == null ? '' : daf ? heb(Math.floor(n / 2)) + (n % 2 ? ':' : '.') : heb(n) }; });
+  const daf = crIsDaf(NAV.f, b.units.map(u => u.ph));
+  const list = b.units.map((u, i) => { const n = daf ? numOf(u) : (u.ph && u.ph.kind === 'num' ? numOf(u) : crNum(u.title)); return { i, n, on: i === ST.unit, title: u.title || ('חלק ' + heb(i + 1)), label: n == null ? '' : daf ? heb(Math.floor(n / 2)) + (n % 2 ? ':' : '.') : heb(n) }; });
   crTens(anchor, list, daf, x => { go(place({ u: x.i, k: null, l: null })); $('#main').scrollTop = 0; });
 }
 function crSubs(anchor, b){
-  const list = NAV.subs.map((i, k) => { const t = navSubTitle(b, i); const ph = parseHeading(b.E[i].html || b.E[i].text || ''); const n = ph.kind === 'num' ? ph.val : null; return { k, n, on: k === NAV.sub, title: t, label: n != null ? heb(n) : '' }; });
+  const list = NAV.subs.map((i, k) => { const t = navSubTitle(b, i); const n = crNum(b.E[i].html || b.E[i].text || ''); return { k, n, on: k === NAV.sub, title: t, label: n != null ? heb(n) : '' }; });
   crTens(anchor, list, false, x => navSubGo(x.k));
 }
 
