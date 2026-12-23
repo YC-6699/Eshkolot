@@ -537,7 +537,7 @@ test('the selection menu: copy with the source, a highlight in colour, a bookmar
   expect(await page.evaluate(() => { S.copyOpt.nik = false; const t = selCopyText(K5.lastSi); S.copyOpt.nik = true; return t; })).toBe('תהו ובהו');
   // a colour marks the words, kept on this computer
   await page.locator('#ctx.ctx2 [data-col]').first().click();
-  await expect(page.locator('#content mark.uhl').first()).toBeVisible();
+  await expect(page.locator('#content mark.um.umh').first()).toBeVisible();
   // a bookmark of the place, listed with the favourites
   await page.evaluate(() => ctxBookmark(K5.lastSi));
   await page.evaluate(() => { S.side = 'lib'; S.sideView = 'fav'; save(); frameApply(); sideDraw(); });
@@ -617,8 +617,9 @@ test('the page is light: PDF.js is loaded only when a PDF is shown, and then wor
   await page.goto(READER);
   await page.waitForFunction(() => typeof ensurePdfJs === 'function');
   const size = await page.evaluate(() => document.documentElement.outerHTML.length);
-  // the page itself grows with the program (1.68M letters, Dec 2026); PDF.js inside it would add far more
-  expect(size).toBeLessThan(1.8 * 1048576);
+  // the page itself grows with the program (1.68M letters, Dec 2026, and ~170K more with האשכול שלי, whose editor is a
+  // page of its own); PDF.js inside it would add far more
+  expect(size).toBeLessThan(2.0 * 1048576);
   expect(await page.evaluate(() => !!PDFW.lib)).toBe(false);
   // a one-page PDF, written here
   const text = await page.evaluate(async () => {
@@ -887,11 +888,15 @@ test('a library file dropped on the window is never added as a book: it goes to 
   await page.getByRole('button', { name: 'בחירת הקובץ' }).click();
   await expect(page.locator('body')).toHaveClass(/set-open/);
   await expect.poll(() => page.evaluate(() => window.__picked && window.__picked[2])).toEqual(['eshkolot', 'okpack', 'okdelta']);
-  // a book with a pack: the book goes to "add books", the pack does not
+  // a book with a pack: the book is imported (האשכול שלי ← ספרים שהוספתי), the pack is not
   await page.keyboard.press('Escape');
-  await drop(['ספר.txt', 'עדכון למאגר.eshkolot']);
-  await expect(page.locator('#abList')).toContainText('ספר.txt');
-  await expect(page.locator('#abList')).not.toContainText('eshkolot');
+  await drop(['ספר שנגרר.txt', 'עדכון למאגר.eshkolot']);
+  await expect(page.locator('#mbList .mbrow.book', { hasText: 'ספר שנגרר' })).toHaveCount(1);
+  await expect(page.locator('#mbList')).not.toContainText('eshkolot');
+  await expect(page.locator('.okdlg').filter({ hasText: 'קובץ עדכון' })).toBeVisible();
+  await page.locator('.okdlg button', { hasText: 'ביטול' }).click();
+  // the engine's data are one for all the tests: the imported book is taken out again
+  await page.request.post('/api/added_remove', { data: { name: 'ספר שנגרר.txt' } });
 });
 
 test('the tip of a button is the program\'s own small window, and the button keeps its title', async ({ page }) => {

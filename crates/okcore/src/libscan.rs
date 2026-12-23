@@ -208,6 +208,16 @@ pub enum Root {
         #[serde(default, deserialize_with = "lenient::text")]
         #[cfg_attr(test, ts(type = "string"))]
         path: Option<String>,
+        /// Only these files of the folder itself are books of the place (single files the user attached, "שיקוף"
+        /// of a file: `74-mine-books.ts`); not sent = every file of the folder and of the folders in it.
+        #[serde(default, deserialize_with = "lenient::texts")]
+        #[cfg_attr(test, ts(optional = nullable))]
+        only: Option<Vec<String>>,
+        /// The names the user gave books of the folder, in pairs: a file's path under the folder, then its name
+        /// (`74-mine-books.ts`, the book's details). The book is known by that name, and by its own as an old name.
+        #[serde(default, deserialize_with = "lenient::texts")]
+        #[cfg_attr(test, ts(optional = nullable))]
+        named: Option<Vec<String>>,
     },
     /// The installed packs, together.
     Packs {
@@ -238,7 +248,7 @@ pub(crate) fn lib_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
     EXACT.store(exact, std::sync::atomic::Ordering::Relaxed);
     for r in a.roots {
         let res = match r {
-            Some(Root::Dir { name, path }) => scan_dir(data_dir, name.as_deref().unwrap_or(""), path.as_deref().unwrap_or(""), &mut entries),
+            Some(Root::Dir { name, path, only, named }) => scan_dir(data_dir, name.as_deref().unwrap_or(""), path.as_deref().unwrap_or(""), only.as_deref(), named.as_deref().unwrap_or(&[]), &mut entries),
             Some(Root::Packs { name, packs }) => scan_packs(name.as_deref().unwrap_or(""), packs.into_iter().filter_map(|p| p?.path).collect(), exact, &mut entries),
             None => Ok(json!({ "g0": entries.len(), "rows": [] })),
         };
@@ -249,8 +259,12 @@ pub(crate) fn lib_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
     Ok(Untyped(json!({ "scan": n, "roots": out_roots })))
 }
 
-fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Arc<Entry>>) -> Result<Value> {
-    let list = fsx::walk(dir)?;
+fn scan_dir(data_dir: &Path, root: &str, dir: &str, only: Option<&[String]>, named: &[String], entries: &mut Vec<Arc<Entry>>) -> Result<Value> {
+    let list = match only {
+        // single files of a folder: only they are looked at, the folder is not walked
+        Some(names) => names.iter().filter(|n| !n.contains(['/', '\\'])).filter_map(|n| fsx::walked_file(dir, n)).collect(),
+        None => fsx::walk(dir)?,
+    };
     let sep = if dir.contains('\\') { "\\" } else { "/" };
     let base = dir.trim_end_matches(['\\', '/']);
     let g0 = entries.len();
@@ -293,7 +307,30 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Arc<Entry>
             }
         }
     }
+    // the names the user gave: the book is known by them, and by its own name as an old one
+    if named.len() >= 2 {
+        let at: HashMap<&str, usize> = rows.iter().enumerate().filter_map(|(i, r)| Some((r[0].as_str()?, i))).collect();
+        for [rel, name] in named.as_chunks::<2>().0 {
+            let (Some(&i), name) = (at.get(rel.as_str()), name.trim()) else { continue };
+            if name.is_empty() {
+                continue;
+            }
+            if let Some(e) = Arc::get_mut(&mut entries[g0 + i]) {
+                let own = if e.title.is_empty() { file_stem(rel) } else { std::mem::take(&mut e.title) };
+                if own != name && !own.is_empty() {
+                    e.aliases.push(own);
+                }
+                e.title = name.to_string();
+            }
+        }
+    }
     Ok(json!({ "g0": g0, "rows": rows }))
+}
+
+/// a file's name without its folders and its ending
+fn file_stem(rel: &str) -> String {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    name.rsplit_once('.').map_or(name, |(a, _)| a).to_string()
 }
 
 /// a pack root's books, kept while the packs are unchanged: compact rows for the window, and the entries
@@ -618,6 +655,17 @@ mod tests {
         let g = r["roots"][0]["g0"].as_u64().unwrap() + rows.iter().position(|e| e[0] == "תנך/בראשית.txt").unwrap() as u64;
         let f = links_files(&get(n).unwrap(), &[g], &[7]);
         assert_eq!((f.len(), f[0].id, f[0].path.as_str(), f[0].title.as_str(), f[0].base), (1, 7, "שלי/תנך/בראשית.txt", "ספר בראשית", None));
+        // a name the user gave a book: the engine knows the book by it, and by its own name as an old one;
+        // a file with no title of its own is known by its file's name
+        let r2 = scan(&data, &json!({ "roots": [{ "name": "שלי", "kind": "dir", "path": lib.to_string_lossy(), "named": ["תנך/בראשית.txt", "חומש ראשון", "הערות.docx", "הערות שלי", "אין כזה.txt", "x", 5] }] }));
+        let n2 = r2["scan"].as_u64().unwrap();
+        let rows2 = r2["roots"][0]["rows"].as_array().unwrap();
+        let at = |rel: &str| r2["roots"][0]["g0"].as_u64().unwrap() + rows2.iter().position(|e| e[0] == rel).unwrap() as u64;
+        let f2 = links_files(&get(n2).unwrap(), &[at("תנך/בראשית.txt"), at("הערות.docx")], &[1, 2]);
+        assert_eq!((f2[0].title.as_str(), f2[0].aliases.clone()), ("חומש ראשון", vec!["ספר בראשית".to_string()]));
+        assert_eq!((f2[1].title.as_str(), f2[1].aliases.clone()), ("הערות שלי", vec!["הערות".to_string()]));
+        // (the row still tells the file's own title)
+        assert_eq!(rows2[at("תנך/בראשית.txt") as usize - r2["roots"][0]["g0"].as_u64().unwrap() as usize][4], json!("ספר בראשית"));
         // the dates of a book named by its number are those of the same book given in full (its name and
         // folders are its path's): Rashi, by the folder of the commentaries it is in
         let by_num = crate::contract::run(lib_dates, data.as_path(), &json!({ "scan": n, "rows": [[g, "", "ספר בראשית", 0, null]] })).unwrap();

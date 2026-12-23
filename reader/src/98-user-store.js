@@ -10,7 +10,7 @@
 const USTORE = (() => {
   const KEY = 'ohalei-kedem', TK = 'ohalei-kedem-t';
   // the desktop keys that are the user's own (not caches, marks or test overrides): '@name'
-  const DK = ['extra', 'fixed', 'cleared', 'extraBak', 'fixedBak', 'libKey', 'packTokens', 'packs', 'open'];
+  const DK = ['extra', 'fixed', 'cleared', 'extraBak', 'fixedBak', 'libKey', 'packTokens', 'packs', 'open', 'mineFiles'];
   const lsKey = n => n === 'open' ? 'ok-open' : 'ok-desk-' + n;
   const sent = new Map();   // key → the JSON text the engine has
   let chain = Promise.resolve(), timer = 0, ready = false;

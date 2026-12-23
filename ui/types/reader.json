@@ -27,6 +27,7 @@
     "../../reader/src/*.js",
     "../../reader/src/*.ts",
     "reader.d.ts",
-    "engine.d.ts"
+    "engine.d.ts",
+    "write-host.d.ts"
   ]
 }

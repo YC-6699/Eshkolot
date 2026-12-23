@@ -412,6 +412,28 @@ declare namespace Reader {
     desks?: Desk[];
     deskCur?: string;
     favs?: string[];
+    /* האשכול שלי (73-mine.ts …) */
+    /** the section of the Eshkol shown last: 'books', 'marks', 'docs' … */
+    mineSec?: string;
+    /** what the user wrote of a book of his own, by the book's path: the name it is shown by, its author (74-mine-books.ts) */
+    mineMeta?: Record<string, { title?: string; author?: string }>;
+    /** the size the user gave the floating window of a note, in pixels (75-mine-marks.ts) */
+    mineNote?: { w?: number; h?: number };
+    /** the notebook "הוספה למחברת" adds to: the document's number (76-mine-docs.ts) */
+    mineNb?: number;
+    /** the notebooks of the old tool (`nb`) were made documents of the Eshkol (76-mine-docs.ts) */
+    nbMoved?: boolean;
+    /* the editor of the notebooks and the books the user writes (78-mine-write.ts, ui/src/write) */
+    /** the font of the written text ('' = Frank Ruehl CLM), and of the texts beside it ('' = the same font) */
+    wrFont?: string;
+    wrNFont?: string;
+    /** the size of the written text, px; of the texts beside it, percent of it */
+    wrSize?: number;
+    wrNSize?: number;
+    /** the width of the written column, cm (0 = the whole pane) */
+    wrWidth?: number;
+    /** seconds between a change and its saving */
+    wrSave?: number;
     /** the home page's box: 'b' a book by its name, 't' the words inside the books */
     homeQ?: string;
     /** the search panel: the library's books or the files */
@@ -614,6 +636,8 @@ declare namespace Reader {
     pack?: boolean;
     /** the books added in the program itself: the engine's folder of them (09-added-store.ts) */
     added?: boolean;
+    /** single files of a folder that the program mirrors (74-mine-books.ts): only they are books of the place */
+    only?: string[];
     /** its files as the last scan listed them (`scanRaw`), kept so an unchanged place is not walked again */
     raw?: RawFile[];
   }

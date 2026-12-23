@@ -30,7 +30,7 @@ const TOOLS = {
 if (!Array.isArray(S.toolsOff)) S.toolsOff = [];
 
 // the tools the program has had until now (the menu of 50-frame.js, in its order)
-TOOLS.add({ id: 'nb', icon: 'notebook', name: 'מחברת', about: 'קטעים שאספתם מהספרים, עם המקורות', open: () => openNotebook() });
+TOOLS.add({ id: 'nb', icon: 'notebook', name: 'מחברות', about: 'מחברת לכל נושא: מקורות שאספתם מהספרים, ומה שכתבתם ביניהם', open: () => mineOpen('notebooks') });
 TOOLS.add({ id: 'links', icon: 'link', name: 'קישורים בין ספרים', about: 'מפרשים, תרגומים ומהדורות של כל ספר', open: () => openOtzPanel() });
 TOOLS.add({ id: 'dups', icon: 'dups', name: 'ספרים כפולים', about: 'אותו ספר ביותר ממקום אחד', open: () => go({ dups: 1 }) });
 TOOLS.add({ id: 'gloss', icon: 'abc', name: 'המילון האישי', about: 'מילים ופירושים שהוספתם', open: () => openGlossary() });

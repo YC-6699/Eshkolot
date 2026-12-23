@@ -30,18 +30,10 @@ function ctxCopyBib(si){
   return clipWrite(citeJoin(selCopyText(si), bib), 'הועתק עם מידע ביבליוגרפי');
 }
 
-/* ---------- highlighting, kept on this computer ---------- */
-function hlKey(si){ return si.k || (si.i != null ? 'i' + si.i : null); }
-function ctxMark(si, color){
-  const f = ST.bookId != null ? LIB.files[ST.bookId] : null; const k = hlKey(si); if (!f || !k) { toast('אפשר להזריח רק בתוך טקסט של ספר'); return; }
-  addUserMark(f.path, k, { text: si.text, color }); window.getSelection().removeAllRanges(); rerender();
-}
-function ctxErase(si){
-  const f = ST.bookId != null ? LIB.files[ST.bookId] : null; const k = hlKey(si); if (!f || !k) return;
-  const list = userMarks(f.path, k); const keep = list.filter(m => !m.text || !(m.text.includes(si.text) || si.text.includes(m.text)));
-  if (keep.length === list.length) { toast('אין כאן הזרחה'); return; }
-  S.notes[f.path][k] = keep; save(); window.getSelection().removeAllRanges(); rerender();
-}
+/* ---------- highlighting and notes: kept by the engine, drawn by 75-mine-marks.ts ---------- */
+function hlKey(si){ return si.k || (si.i != null ? 'i' + si.i : si.cid != null ? 'c' + si.cid : null); }
+function ctxMark(si, color){ umColorFromSel(color); }
+function ctxErase(si){ umEraseFromSel(); }
 
 /* ---------- bookmarks of a place ---------- */
 function ctxBookmark(si){
@@ -69,8 +61,10 @@ const CTX_ITEMS = {
   copyalt: { t: () => S.copyOpt.nik ? 'העתקה בלי ניקוד' : 'העתקה עם ניקוד', ic: 'copy', when: si => hasNikud(si.text) || hasNikud(window.getSelection().toString()),
     run: si => { const was = S.copyOpt.nik; S.copyOpt.nik = !was; try { return ctxCopy(si); } finally { S.copyOpt.nik = was; } } },
   bm: { t: 'הוספת סימניה', ic: 'bookmark', run: si => ctxBookmark(si) },
-  note: { t: 'הערה אישית', ic: 'note', when: si => !!hlKey(si), run: ctxRun((si, f) => f && editNote(f.path, hlKey(si), si.text)) },
-  clip: { t: 'הוספה למחברת', ic: 'notebook', run: ctxRun((si, f) => addClip(selCopyText(si), { cite: selCite(si), p: f && f.path, u: ST.unit, k: si.k })) },
+  note: { t: () => UM.attach ? 'הצמדת ההערה למילים אלה' : 'הערה אישית', ic: 'note', when: si => !!hlKey(si), run: () => umNoteFromSel() },
+  // into the notebook used last, or one chosen now (76-mine-docs.ts)
+  clip: { t: () => mineClipName(), ic: 'notebook', run: si => mineClip(si, false) },
+  clipto: { t: 'הוספה למחברת אחרת או לחיבור…', ic: 'pen', run: si => mineClip(si, true) },
   searchbook: { t: 'בספר', ic: 'find', run: si => { openSearch('family'); $('#sq').value = si.text; runSearch(); } },
   search: { t: 'בספרייה', ic: 'library', run: si => { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
   parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
@@ -84,7 +78,7 @@ const CTX_ITEMS = {
   mesorat: { t: 'מסורת התלמוד', ic: 'link', when: si => mesoretCtxHas(si, 'mesorat'), run: si => mesoretCtxOpen(si, 'mesorat') },
   einm: { t: 'עין משפט', ic: 'list', when: si => mesoretCtxHas(si, 'ein_mishpat'), run: si => mesoretCtxOpen(si, 'ein_mishpat') },
 };
-const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', '-',
+const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', 'clipto', '-',
   { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc'] },
   { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
   { g: 'more', t: 'מראי מקום', ic: 'quote', items: ['cited', 'mesorat', 'einm'] },
@@ -111,6 +105,7 @@ function ctxClose(){ const m = $('#ctx'); if (m) m.style.display = 'none'; ctxSu
 function ctxSubClose(){ const s = $('#ctxSub'); if (s) s.remove(); $$('#ctx [data-g].open').forEach(x => x.classList.remove('open')); }
 function showCtx(x, y, si){
   const m = $('#ctx'); m.className = 'ctx2'; K5.lastSi = si; ctxSubClose();
+  umSelKeep();   // the words chosen now, for a note or a highlight made from the menu (75-mine-marks.ts)
   const ok = id => { const it = CTX_ITEMS[id]; try { return it && (!it.when || it.when(si)); } catch(e) { return false; } };
   const lbl = it => typeof it.t === 'function' ? it.t() : it.t;
   const row = id => { const it = CTX_ITEMS[id]; return `<button data-a="${id}">${ICON(it.ic)}<span>${esc(lbl(it))}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</button>`; };

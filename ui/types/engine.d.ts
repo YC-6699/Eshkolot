@@ -33,18 +33,43 @@ declare namespace Engine {
    * the pack is never exported whole (meta `export` = "no"); its books are, unless its meta `export_block` names them
    */
   no_export: boolean, about: string | null, url: string | null, };
-  type AddedFile = { name: string, size: number, };
+  type AddedFile = { name: string, size: number,
+  /**
+   * when the copy was made or replaced (ms)
+   */
+  mtime: number, };
   type AddedInfo = {
   /**
    * the folder of the added books (made when it is not there yet)
    */
   dir: string,
   /**
-   * the books in it, by name
+   * the books in it and in its folders, by their place (`folder/name`)
    */
-  files: Array<AddedFile>, };
-  type AddedName = { name: string, };
-  type AddedPutArgs = { name: string,
+  files: Array<AddedFile>,
+  /**
+   * the folders in it, the empty ones too (`folder/folder`)
+   */
+  dirs: Array<string>, };
+  type AddedMove = {
+  /**
+   * the book or the folder as it is now (`folder/name`)
+   */
+  from: string,
+  /**
+   * the folder it goes into (`""` = the top), under the name `name`
+   */
+  dir: string, name: string, };
+  type AddedName = {
+  /**
+   * a book's place (`folder/name`), or a folder's (`folder/folder`)
+   */
+  name: string, };
+  type AddedPutArgs = {
+  /**
+   * the book's place among the added books: its name, or `folder/name`
+   */
+  name: string,
   /**
    * this part of the file, as base64 (a book may be a PDF of hundreds of MB: it stays in the request)
    */
@@ -57,6 +82,20 @@ declare namespace Engine {
    * this is the file's last part: the book is put in its place
    */
   last: boolean, };
+  type AddedTake = {
+  /**
+   * the file on the computer (only read)
+   */
+  src: string,
+  /**
+   * its place among the added books (`folder/name`)
+   */
+  name: string,
+  /**
+   * a book that is there under this name is replaced by this file ("update from a new file"); without it the new
+   * book gets a name of its own, "name (2).ext"
+   */
+  replace?: boolean | null, };
   type AlignPar = { text: string, mtext?: boolean, };
   type AlignParsArgs = {
   /**
@@ -373,6 +412,107 @@ declare namespace Engine {
    * The title of the book it comments on.
    */
   target: string | null, };
+  type DocAppendArgs = { id: number,
+  /**
+   * the lines brought from the book, as plain text
+   */
+  lines: Array<string>,
+  /**
+   * the book's path, the line and its key there
+   */
+  path: string, i?: number | null, k?: string | null,
+  /**
+   * the source as it is written: "בראשית א, ג"
+   */
+  label: string, };
+  type DocCopyArgs = { id: number,
+  /**
+   * the copy's title (the same when not sent) and kind (a notebook that goes on as a book)
+   */
+  title?: string | null, kind?: string | null, };
+  type DocDelArgs = { id: number,
+  /**
+   * true = bring a deleted one back; not sent = take it out
+   */
+  back?: boolean | null, };
+  type DocDocxArgs = { id: number,
+  /**
+   * where the file is written
+   */
+  path: string,
+  /**
+   * the font and the size (points) of the text where the document's styles name none
+   */
+  font?: string | null, size?: number | null, };
+  type DocFilePut = { doc: number,
+  /**
+   * the file's name as the user had it; the answer is the name it was kept under
+   */
+  name: string, mime?: string | null,
+  /**
+   * the file, as base64 (a picture pasted or dropped: the window has only its bytes)
+   */
+  b64?: string | null,
+  /**
+   * … or the path of a file of the computer, which is only read
+   */
+  path?: string | null, };
+  type DocPackArgs = { id: number,
+  /**
+   * the file to write (a library file of the program's)
+   */
+  path: string, };
+  type DocPutArgs = {
+  /**
+   * its number; 0 or not sent = a new document
+   */
+  id?: number | null,
+  /**
+   * "notebook" or "book" (of a new one; a kept one keeps its kind unless this says otherwise)
+   */
+  kind?: string | null, title?: string | null, author?: string | null,
+  /**
+   * the library book it is written on
+   */
+  base?: string | null,
+  /**
+   * the editor's JSON; not sent = only the details above change
+   */
+  body?: string,
+  /**
+   * keep the text as it is after this save as a version of this name, for good
+   */
+  version?: string | null, };
+  type DocsAllArgs = {
+  /**
+   * with the documents' pictures (a file the user carries away; a backup the program keeps has the text only,
+   * as the pictures stay in the program's data)
+   */
+  files?: boolean, };
+  type DocsArgs = {
+  /**
+   * only notebooks, or only books
+   */
+  kind?: string | null, };
+  type DocsFindArgs = {
+  /**
+   * words: every one of them must be in the line
+   */
+  q: string, kind?: string | null,
+  /**
+   * only this document
+   */
+  doc?: number | null, };
+  type DocsImportArgs = { rows: Array<MineDocKept>, };
+  type DocxReadArgs = {
+  /**
+   * the Word file, which is only read
+   */
+  path: string,
+  /**
+   * "book" (when not said) or "notebook"
+   */
+  kind?: string | null, };
   type Done = { ok: boolean, };
   type Download = { url?: string | null, parts?: Array<DownloadPart> | null, sha256: string, size?: number,
   /**
@@ -433,12 +573,55 @@ declare namespace Engine {
    */
   images?: Array<string> | null, };
   type FeedbackSent = { ok: boolean, number?: number, queued?: boolean, error?: string, };
+  type FindArgs = {
+  /**
+   * words to find in the notes and in the words they were written on
+   */
+  q?: string | null,
+  /**
+   * `note` = only marks with a note, `hl` = only highlights without one, `lost` = only those whose words were not
+   * found, `none` = no rows (only what the filters need); else all
+   */
+  kind?: string | null,
+  /**
+   * only this colour
+   */
+  color?: string | null,
+  /**
+   * only this subject
+   */
+  topic?: string | null,
+  /**
+   * only this book
+   */
+  book?: string | null,
+  /**
+   * `time` = the newest first; else by book, in the order of the book
+   */
+  sort?: string | null, };
   type Font = { family: string, niqqud: boolean, teamim: boolean, };
   type FontsListArgs = {
   /**
    * read the computer's fonts again (the list is otherwise read once)
    */
   fresh?: boolean | null, };
+  type FromBookArgs = {
+  /**
+   * the book's place in the library: the document is written on it, and the user's notes on it are found by it
+   */
+  lib: string,
+  /**
+   * the document's name (when not said: "ביאור על <the book>")
+   */
+  named?: string | null,
+  /**
+   * the text that is written on the book: "dh" (a commentary by its opening words; when not said) or "notes" (notes with a mark)
+   */
+  text?: string | null,
+  /**
+   * the user's notes on the book become the commentary's first notes, each on its words
+   */
+  marks?: boolean | null, title?: string | null, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type FsHeadsArgs = { paths: Array<string>,
   /**
    * how many bytes of each (1500 when not said)
@@ -601,6 +784,15 @@ declare namespace Engine {
    */
   opts?: Untyped | null, };
   type Hit = { path: string, name: string, root: string, dir: string, ext: string, mtime: number, size: number, status: string, score: number, snippet: string, matches: number, };
+  type ImportArgs = {
+  /**
+   * marks of an older version (the settings' `notes`), or of a backup
+   */
+  rows: Array<MineMark>,
+  /**
+   * replace everything kept by them (a backup loaded), instead of adding those that are not here yet
+   */
+  replace?: boolean | null, };
   type JobStarted = { job: number, };
   type JobStatus = {
   /**
@@ -642,7 +834,17 @@ declare namespace Engine {
    * The Otzaria links folder, or the installed packs as their source (`@packs` …), when the library has links.
    */
   otz?: string | null, };
-  type LibRoot = { "kind": "dir", name: string, path: string, } | { "kind": "packs", name: string, packs: Array<PackAt | null>, };
+  type LibRoot = { "kind": "dir", name: string, path: string,
+  /**
+   * Only these files of the folder itself are books of the place (single files the user attached, "שיקוף"
+   * of a file: `74-mine-books.ts`); not sent = every file of the folder and of the folders in it.
+   */
+  only?: Array<string> | null,
+  /**
+   * The names the user gave books of the folder, in pairs: a file's path under the folder, then its name
+   * (`74-mine-books.ts`, the book's details). The book is known by that name, and by its own as an old name.
+   */
+  named?: Array<string> | null, } | { "kind": "packs", name: string, packs: Array<PackAt | null>, };
   type LibScanArgs = {
   /**
    * The library's places, in the reader's order (one of a kind the engine does not know has no books).
@@ -688,6 +890,11 @@ declare namespace Engine {
    */
   edition?: boolean | null, };
   type Loose = number | string | null;
+  type MarkPlaces = {
+  /**
+   * [id, i, lost] of each mark whose place the window found anew, or did not find
+   */
+  rows: [number, number, boolean][], };
   type MarkRangesArgs = {
   /**
    * the preview's text nodes
@@ -757,6 +964,191 @@ declare namespace Engine {
    */
   source?: Untyped | null, };
   type MikdashModel = { id: string, };
+  type MineCounts = { notebooks: number, books: number, notes: number, highlights: number, };
+  type MineDoc = {
+  /**
+   * the editor's JSON
+   */
+  body: string, id: number,
+  /**
+   * "notebook" or "book"
+   */
+  kind: string, title: string, author: string,
+  /**
+   * the library book it is written on (its path), "" when it stands by itself
+   */
+  base: string,
+  /**
+   * made, and last changed (ms)
+   */
+  t: number, mt: number,
+  /**
+   * how many words it has
+   */
+  words: number,
+  /**
+   * its first words, for the lists
+   */
+  head: string, };
+  type MineDocFile = { mime: string, b64: string, };
+  type MineDocHit = { doc: number, kind: string, title: string,
+  /**
+   * the line found (shortened around the words), and its number among the document's lines
+   */
+  text: string, line: number, };
+  type MineDocInfo = { id: number,
+  /**
+   * "notebook" or "book"
+   */
+  kind: string, title: string, author: string,
+  /**
+   * the library book it is written on (its path), "" when it stands by itself
+   */
+  base: string,
+  /**
+   * made, and last changed (ms)
+   */
+  t: number, mt: number,
+  /**
+   * how many words it has
+   */
+  words: number,
+  /**
+   * its first words, for the lists
+   */
+  head: string, };
+  type MineDocKept = { kind: string, title: string, author: string, base: string, t: number, mt: number,
+  /**
+   * the editor's JSON
+   */
+  body: string,
+  /**
+   * its pictures: [name, mime, base64]
+   */
+  files: Array<[string, string, string]>, };
+  type MineDocPack = {
+  /**
+   * the books in the file: the main one, and one for each text that stands against it
+   */
+  books: number, size: number, };
+  type MineDocPut = { id: number, mt: number, };
+  type MineDocVer = { id: number, t: number,
+  /**
+   * the name the user gave it, "" for one kept by itself
+   */
+  label: string, size: number, };
+  type MineDocsImported = {
+  /**
+   * documents that were not here
+   */
+  added: number,
+  /**
+   * documents whose text became the backup's (the text they had is kept as a version of theirs)
+   */
+  changed: number, };
+  type MineFromBook = { id: number,
+  /**
+   * how many of the user's notes on the book went in, and how many found no place (they come last, on no words)
+   */
+  notes: number, lost: number, };
+  type MineMark = {
+  /**
+   * its number (0 or absent in a new one)
+   */
+  id: number,
+  /**
+   * the book, by its path in the library
+   */
+  book: string,
+  /**
+   * the book's title when the mark was made (shown when the book is not in the library now)
+   */
+  title: string,
+  /**
+   * the key of the passage (a verse, a halacha), "" when it has none
+   */
+  k: string,
+  /**
+   * the passage's number in the book when the mark was made or last found
+   */
+  i: number,
+  /**
+   * the place in words ("בראשית א, ג")
+   */
+  place: string,
+  /**
+   * the words marked, as they were shown
+   */
+  quote: string,
+  /**
+   * up to a few tens of letters before them in the passage, and after
+   */
+  pre: string, post: string,
+  /**
+   * a highlight's colour
+   */
+  color?: string | null,
+  /**
+   * the note written on the words
+   */
+  note?: string | null,
+  /**
+   * the subject the user gave it
+   */
+  topic?: string | null,
+  /**
+   * its words were not found in the book as it is now
+   */
+  lost: boolean,
+  /**
+   * made, and last changed (ms)
+   */
+  t: number, mt: number, };
+  type MineMarksFound = {
+  /**
+   * the marks that answer, at most [`MAX_ROWS`]
+   */
+  rows: Array<MineMark>,
+  /**
+   * how many answer in all
+   */
+  total: number,
+  /**
+   * every book that has marks (whatever was asked): [path, title, notes, highlights]
+   */
+  books: [string, string, number, number][],
+  /**
+   * the colours in use, and the subjects with how many marks each has
+   */
+  colors: Array<string>, topics: [string, number][], };
+  type MinePublished = {
+  /**
+   * the main book's place among the added books (`folder/name.txt`)
+   */
+  main: string, title: string, author: string, texts: Array<MinePublishedText>,
+  /**
+   * files of an earlier publishing that are no longer there
+   */
+  gone: Array<string>, };
+  type MinePublishedDoc = { id: number, main: string, files: Array<string>, };
+  type MinePublishedText = {
+  /**
+   * its place among the added books
+   */
+  file: string, title: string,
+  /**
+   * "dh" (a commentary by its opening words) or "par" (a parallel text)
+   */
+  kind: string, };
+  type MoveArgs = {
+  /**
+   * the book's path as the marks have it, and its path now
+   */
+  from: string, to: string,
+  /**
+   * its title now
+   */
+  title?: string | null, };
   type NetJsonArgs = { url: string,
   /**
    * the key of a private library
@@ -769,6 +1161,24 @@ declare namespace Engine {
    * a page's picture drawn by the viewer: PNG, base64
    */
   png: string, };
+  type OfBook = { book: string, };
+  type OfDoc = { id: number, };
+  type OfDocFile = { doc: number, name: string, };
+  type OfDocId = { id: number, };
+  type OfDocVer = {
+  /**
+   * the version's number
+   */
+  id: number,
+  /**
+   * true = take the version away
+   */
+  del?: boolean | null, };
+  type OfId = { id: number,
+  /**
+   * true = bring a deleted one back; not sent = take it out
+   */
+  back?: boolean | null, };
   type OfJob = { job: number, };
   type OfName = { name: string, };
   type OfPacks = { packs: Array<string>, };
@@ -1261,8 +1671,11 @@ declare namespace Engine {
 
   interface Commands {
     added_info: { args: Nothing; answer: AddedInfo };
+    added_mkdir: { args: AddedName; answer: boolean };
+    added_move: { args: AddedMove; answer: string };
     added_put: { args: AddedPutArgs; answer: number };
     added_remove: { args: AddedName; answer: boolean };
+    added_take: { args: AddedTake; answer: string };
     align_pars: { args: AlignParsArgs; answer: Array<Array<[[number, number], [number, number]]>> };
     align_rows: { args: AlignRowsArgs; answer: Untyped };
     bad_files: { args: Nothing; answer: Array<string> };
@@ -1336,6 +1749,36 @@ declare namespace Engine {
     mikdash_check: { args: MikdashCheckArgs; answer: Untyped };
     mikdash_remove: { args: MikdashModel; answer: null };
     mikdash_status: { args: Nothing; answer: Untyped };
+    mine_counts: { args: Nothing; answer: MineCounts };
+    mine_doc_append: { args: DocAppendArgs; answer: number };
+    mine_doc_copy: { args: DocCopyArgs; answer: number };
+    mine_doc_del: { args: DocDelArgs; answer: boolean };
+    mine_doc_docx: { args: DocDocxArgs; answer: number };
+    mine_doc_file: { args: OfDocFile; answer: MineDocFile };
+    mine_doc_file_put: { args: DocFilePut; answer: string };
+    mine_doc_from_book: { args: FromBookArgs; answer: MineFromBook };
+    mine_doc_get: { args: OfDoc; answer: MineDoc };
+    mine_doc_pack: { args: DocPackArgs; answer: MineDocPack };
+    mine_doc_publish: { args: OfDocId; answer: MinePublished };
+    mine_doc_put: { args: DocPutArgs; answer: MineDocPut };
+    mine_doc_unpublish: { args: OfDocId; answer: Array<string> };
+    mine_doc_ver: { args: OfDocVer; answer: string };
+    mine_doc_vers: { args: OfDoc; answer: Array<MineDocVer> };
+    mine_docs: { args: DocsArgs; answer: Array<MineDocInfo> };
+    mine_docs_all: { args: DocsAllArgs; answer: Array<MineDocKept> };
+    mine_docs_find: { args: DocsFindArgs; answer: Array<MineDocHit> };
+    mine_docs_import: { args: DocsImportArgs; answer: MineDocsImported };
+    mine_docs_published: { args: Nothing; answer: Array<MinePublishedDoc> };
+    mine_docx_read: { args: DocxReadArgs; answer: number };
+    mine_mark_del: { args: OfId; answer: boolean };
+    mine_mark_put: { args: MineMark; answer: number };
+    mine_marks: { args: OfBook; answer: Array<MineMark> };
+    mine_marks_all: { args: Nothing; answer: Array<MineMark> };
+    mine_marks_books: { args: Nothing; answer: Array<string> };
+    mine_marks_find: { args: FindArgs; answer: MineMarksFound };
+    mine_marks_import: { args: ImportArgs; answer: number };
+    mine_marks_move: { args: MoveArgs; answer: number };
+    mine_marks_placed: { args: MarkPlaces; answer: number };
     net_json: { args: NetJsonArgs; answer: Untyped };
     ocr_available: { args: Nothing; answer: OcrAvailable };
     ocr_image: { args: OcrImageArgs; answer: string };

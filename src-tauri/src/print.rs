@@ -5,7 +5,8 @@
 //! asks WebView2 to print it with the settings chosen (`ICoreWebView2_16::Print`): it goes to the printer
 //! without the browser's print dialog. `print_printers` lists the printers (the default first), and
 //! `print_caps` what one of them can do (both sides, colour, its paper sizes), asked only for the printer
-//! chosen, as a network printer may take a while to answer.
+//! chosen, as a network printer may take a while to answer. `print_pdf` writes the same page into a PDF file
+//! instead (`ICoreWebView2_7::PrintToPdf`): the pages of a document written in the program (האשכול שלי).
 
 use serde_json::{json, Value};
 
@@ -105,6 +106,77 @@ pub fn caps(_printer: &str) -> Value {
     json!({ "duplex": false, "color": true, "papers": [] })
 }
 
+#[cfg(windows)]
+const OLD: &str = "רכיב התצוגה של Windows (WebView2) ישן מדי להדפסה ישירה";
+
+/// The settings every printing of ours has: the page as it is (backgrounds, no header or footer of the browser's,
+/// no margins: the page has its own), on the paper `o.paper` = `[w mm, h mm]` when one is given.
+#[cfg(windows)]
+unsafe fn page_settings(env: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment, o: &Value) -> Result<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2PrintSettings, String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use windows_core::Interface;
+    let e = |x: windows_core::Error| x.message().to_string();
+    let env6: ICoreWebView2Environment6 = env.cast().map_err(|_| OLD.to_string())?;
+    let s = env6.CreatePrintSettings().map_err(e)?;
+    s.SetShouldPrintBackgrounds(true).map_err(e)?;
+    s.SetShouldPrintHeaderAndFooter(false).map_err(e)?;
+    s.SetShouldPrintSelectionOnly(false).map_err(e)?;
+    s.SetScaleFactor(1.0).map_err(e)?;
+    s.SetMarginTop(0.0).map_err(e)?;
+    s.SetMarginBottom(0.0).map_err(e)?;
+    s.SetMarginLeft(0.0).map_err(e)?;
+    s.SetMarginRight(0.0).map_err(e)?;
+    if let Some(p) = o["paper"].as_array() {
+        let (w, h) = (p.first().and_then(|v| v.as_f64()).unwrap_or(0.0), p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        if w > 0.0 && h > 0.0 {
+            s.SetPageWidth(w / 25.4).map_err(e)?;
+            s.SetPageHeight(h / 25.4).map_err(e)?;
+        }
+    }
+    Ok(s)
+}
+
+/// Writes the window's own page, as it is printed, into the PDF file `path` (`ICoreWebView2_7::PrintToPdf`),
+/// with the settings `o`: `{paper?: [w mm, h mm]}`. The file is written beside its place and put there when it
+/// is whole, so a file that was there is never left half written. The answer comes by `done`.
+#[cfg(windows)]
+pub fn pdf(
+    ctl: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    env: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+    path: &str,
+    o: &Value,
+    done: std::sync::mpsc::Sender<Result<Value, String>>,
+) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::PrintToPdfCompletedHandler;
+    use windows_core::Interface;
+    let e = |x: windows_core::Error| x.message().to_string();
+    let out = std::path::PathBuf::from(path);
+    let mut part = out.clone().into_os_string();
+    part.push(".part");
+    let part = std::path::PathBuf::from(part);
+    unsafe {
+        let wv = ctl.CoreWebView2().map_err(e)?;
+        let wv7: ICoreWebView2_7 = wv.cast().map_err(|_| OLD.to_string())?;
+        let s = page_settings(&env, o)?;
+        let w = wide(&part.to_string_lossy());
+        let handler = PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
+            let r = match hr {
+                Err(x) => Err(x.message().to_string()),
+                Ok(()) if ok => match std::fs::rename(&part, &out) {
+                    Ok(()) => Ok(json!({ "ok": true, "size": std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0) })),
+                    Err(x) => Err(format!("הקובץ לא נשמר: {x}")),
+                },
+                Ok(()) => Err("קובץ ה־PDF לא נכתב".to_string()),
+            };
+            let _ = done.send(r);
+            Ok(())
+        }));
+        wv7.PrintToPdf(windows_core::PCWSTR(w.as_ptr()), &s, &handler).map_err(e)?;
+    }
+    Ok(())
+}
+
 /// Prints the window's own page (only `#pdfPrintBox` is shown in print) with the settings `o`:
 /// `{printer?, copies?, duplex?: "one"|"long"|"short", color?: bool, paper?: [w mm, h mm]}`.
 /// The answer comes by `done` once WebView2 says how it went.
@@ -121,25 +193,9 @@ pub fn start(
     let e = |x: windows_core::Error| x.message().to_string();
     unsafe {
         let wv = ctl.CoreWebView2().map_err(e)?;
-        let old = |_| "רכיב התצוגה של Windows (WebView2) ישן מדי להדפסה ישירה".to_string();
+        let old = |_| OLD.to_string();
         let wv16: ICoreWebView2_16 = wv.cast().map_err(old)?;
-        let env6: ICoreWebView2Environment6 = env.cast().map_err(old)?;
-        let s = env6.CreatePrintSettings().map_err(e)?;
-        s.SetShouldPrintBackgrounds(true).map_err(e)?;
-        s.SetShouldPrintHeaderAndFooter(false).map_err(e)?;
-        s.SetShouldPrintSelectionOnly(false).map_err(e)?;
-        s.SetScaleFactor(1.0).map_err(e)?;
-        s.SetMarginTop(0.0).map_err(e)?;
-        s.SetMarginBottom(0.0).map_err(e)?;
-        s.SetMarginLeft(0.0).map_err(e)?;
-        s.SetMarginRight(0.0).map_err(e)?;
-        if let Some(p) = o["paper"].as_array() {
-            let (w, h) = (p.first().and_then(|v| v.as_f64()).unwrap_or(0.0), p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0));
-            if w > 0.0 && h > 0.0 {
-                s.SetPageWidth(w / 25.4).map_err(e)?;
-                s.SetPageHeight(h / 25.4).map_err(e)?;
-            }
-        }
+        let s = page_settings(&env, o)?;
         let s2: ICoreWebView2PrintSettings2 = s.cast().map_err(old)?;
         if let Some(p) = o["printer"].as_str().filter(|p| !p.is_empty()) {
             let w = wide(p);

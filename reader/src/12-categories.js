@@ -28,14 +28,17 @@ const CAT_RULES = [
 ];
 /** @returns {Reader.Cat[]} the old fixed sections, in the user's order */
 function catOrder(){ const list = (S.cats && S.cats.length) ? S.cats.slice() : CAT_DEFAULT.map(n => ({ name: n })); for (const n of CAT_DEFAULT) if (!list.some(c => c.name === n)) list.push({ name: n }); for (const n of Object.values(S.catMap || {})) if (!list.some(c => c.name === n)) list.push({ name: n }); return list; }
-/** the top section of a book: a pack's book where its pack puts it; a book of the user's folders by the user's own choice
-    (S.catMap), else by the old fixed sections (catByRules), and from there into the library's own section when the installed
-    packs have it (61-own-sections.js)
+/** the top section of a book: a pack's book where its pack puts it; with packs installed, a book the user added in
+    "ספרים שהוספתי" (61-own-sections.js); else by the user's own choice (S.catMap) or the old fixed sections (catByRules),
+    and from there into the library's own section when the installed packs have it
     @param {Reader.Book} f */
 function categoryOf(f){
   const c = f.packCat ? (f._cat = f.packCat) : f._cat || (f._cat = catByRules(f));
   if (f.pack || f.dirs[0] === MACHON) return c;
-  const tops = OWN.tops(); if (!tops.size || tops.has(c)) return c;
+  const tops = OWN.tops();
+  // with book packs, every book the user added is in one top folder of its own (61-own-sections.js)
+  if (tops.size && mineBook(f)) return MINE_CAT;
+  if (!tops.size || tops.has(c)) return c;
   // the user's own choice stays
   for (const p in S.catMap || {}) if (f.path === p || f.path.startsWith(p + '/')) return c;
   let to = OWN_MAP[c]; if (typeof to === 'function') to = to(f);

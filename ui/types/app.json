@@ -25,6 +25,8 @@
   },
   "include": [
     "../src/*.ts",
-    "engine.d.ts"
+    "engine.d.ts",
+    "../src/write/*.ts",
+    "write-host.d.ts"
   ]
 }

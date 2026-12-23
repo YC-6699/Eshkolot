@@ -209,7 +209,7 @@ function setSections(){
       P('places', 'ספריות ותיקיות', [
         G('', []),                                                // 61-settings-moved.js: the places screen itself
         G('עוד', [
-          act('הוספת ספרים', 'קובצי Word, PDF או טקסט. אפשר גם לגרור אותם לחלון.', 'הוספה', () => openAddBooks()),
+          act('ספרים משלכם', 'ספרים, קבצים ותיקיות משלכם מוסיפים באשכול שלי.', 'לאשכול שלי', () => { setClose(); mineOpen('books'); }),
           act('סריקה מחדש', 'קריאה מחדש של כל התיקיות.', 'סריקה', async () => { await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); }),
           htm('תיקיות קליטה', 'קובץ שמועתק לתיקייה מסומנת נקלט מעצמו.', () => {
             const rs = LIB.roots.filter(r => r.handle && r.handle.kind !== 'file' && !r.added);
@@ -253,6 +253,8 @@ function setSections(){
         ]),
       ], { kw: 'תפריט ההקשר' }),
     ] },
+    // האשכול שלי: the user's own books, notes, notebooks and writing (73-mine.ts, 74-mine-books.ts … put their rows here)
+    { id: 'mine', name: 'האשכול שלי', icon: 'mine', flat: true, subs: [P('books', 'ספרים שהוספתי', [G('', [])]), P('marks', 'הערות והדגשות', [G('', [])]), P('docs', 'מחברות וכתיבה', [G('', [])])] },
     { id: 'tools', name: 'כלים', icon: 'tools', flat: true, note: 'כלי כבוי לא מופיע ברשימה של הכפתור "כלים". ההגדרות של כל כלי נפתחות מהשורה שלו.', subs: [P('list', 'כלים', [G('', [])])] },   // 70-tools.js
     { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', subs: [] },   // 80-shortcuts.js: every action and its keys, chosen by the user
     { id: 'help', name: 'עזרה', icon: 'help', end: true, flat: true, subs: [P('help', 'עזרה', [G('', [

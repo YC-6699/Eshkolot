@@ -207,7 +207,7 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
   // the categories, as the side bar lists them: help and About last, apart (the owner's order, Dec 2026)
-  expect(r.secs).toEqual(['כללי', 'תצוגת הספרים', 'ספרייה', 'חיפוש', 'העתקה וסימון', 'כלים', 'קיצורי מקשים', 'עזרה', 'אודות']);
+  expect(r.secs).toEqual(['כללי', 'תצוגת הספרים', 'ספרייה', 'חיפוש', 'העתקה וסימון', 'האשכול שלי', 'כלים', 'קיצורי מקשים', 'עזרה', 'אודות']);
   // every part of every category has rows, and no row's explanation is a scroll (the owner's rule: a line or two behind the (i))
   expect(await page.evaluate(() => setSections().flatMap(s => s.subs.filter(p => !setAllRows(s).some(x => x.part === p.id)).map(p => s.id + '/' + p.id)))).toEqual([]);
   expect(await page.evaluate(() => setSections().flatMap(s => setAllRows(s).filter(x => String(x.row.d || '').replace(/<[^>]*>/g, '').length > 130).map(x => x.where + '|' + x.row.t)))).toEqual([]);
@@ -322,7 +322,8 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   // the places of the library, while it is open
   await page.evaluate(() => fxSetup());
   expect(await at()).toEqual([true, 'lib', 'places']);
-  await expect(page.locator('#okSet #fxHost #fxAdd')).toBeVisible();
+  await expect(page.locator('#okSet #fxHost #pkAddFile')).toBeVisible();
+  await expect(page.locator('#okSet #fxHost #fxMine')).toBeVisible();   // the user's own books and folders are added in the Eshkol
   await expect(page.locator('#view #welcome')).toHaveCount(0);
   await shut();
   // ספרי יסוד: the choice down to a verse is a button in the panel itself, for each base text apart (the owner's wish)
