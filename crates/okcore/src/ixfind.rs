@@ -367,6 +367,34 @@ pub(crate) struct SegFound {
     pub found: Vec<HashMap<String, u32>>,
 }
 
+impl SegFound {
+    /// More lines, found by another wording of the search (`abbr.rs`): those not found yet come in, in the
+    /// documents' order, each answering a little less well than that wording says (`less`).
+    pub fn join(&mut self, docs: &[u32], rel: &[u8], less: u8) {
+        if docs.is_empty() {
+            return;
+        }
+        let (mut d, mut r) = (Vec::with_capacity(self.docs.len() + docs.len()), Vec::with_capacity(self.docs.len() + docs.len()));
+        let (mut i, mut j) = (0, 0);
+        while i < self.docs.len() || j < docs.len() {
+            if j >= docs.len() || (i < self.docs.len() && self.docs[i] <= docs[j]) {
+                if j < docs.len() && self.docs[i] == docs[j] {
+                    j += 1;
+                }
+                d.push(self.docs[i]);
+                r.push(self.rel[i]);
+                i += 1;
+            } else {
+                d.push(docs[j]);
+                r.push(rel[j].saturating_sub(less));
+                j += 1;
+            }
+        }
+        self.docs = d;
+        self.rel = r;
+    }
+}
+
 /// a form's place in a document: (document, place, the form's number among its word's)
 type At = (u32, u32, u32);
 
@@ -437,8 +465,9 @@ fn field_found(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, s: &S
         }
     } else {
         // the smart search: the lines that have `need` of the words at least — how many of the words each line
-        // has is counted in binary, a bit of the count in each of `planes`
-        let mut planes: Vec<Bits> = vec![Bits::new(max_doc); 4];
+        // has is counted in binary, a bit of the count in each of `planes`: as many as the number of the words
+        // takes (four of them counted to 15, and a line that had all of 16 words counted as one that has none)
+        let mut planes: Vec<Bits> = vec![Bits::new(max_doc); (usize::BITS - nt.leading_zeros()) as usize];
         for i in 0..nt {
             let mut carry = word_docs(i)?;
             for p in planes.iter_mut() {

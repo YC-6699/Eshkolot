@@ -99,7 +99,7 @@ pub(crate) struct DocsArgs {
 /// The documents, the one changed last first.
 pub(crate) fn mine_docs(data: &Path, a: DocsArgs) -> Result<Vec<Info>> {
     let db = open(data)?;
-    let late: Vec<i64> = db.prepare("SELECT id FROM doc WHERE words < 0")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let late: Vec<i64> = db.prepare("SELECT id FROM doc WHERE words < 0 AND gone IS NULL")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut st = db.prepare(&format!("SELECT {COLS} FROM doc WHERE gone IS NULL AND (?1 IS NULL OR kind = ?1) ORDER BY mt DESC"))?;
     let rows = st.query_map([a.kind], info)?.collect::<rusqlite::Result<Vec<_>>>()?;
     // what was counted now is kept, for the text as it was when it was counted
@@ -188,11 +188,17 @@ fn keep_version(db: &Connection, doc: i64, t: i64, label: &str, body: &str) -> R
 }
 
 /// The versions kept by themselves thin out as they get old: every one of the last day, one a day of the last
-/// month, one a week before that. A version with a name is never taken away.
+/// month, one a week before that. A version the user named is never taken away. The texts kept when a window
+/// saved over another's thin out the same way, among themselves: two windows typing in turns keep one at every turn.
 fn thin(db: &Connection, doc: i64) -> Result<()> {
+    thin_of(db, doc, "")?;
+    thin_of(db, doc, OTHER_WINDOW)
+}
+
+fn thin_of(db: &Connection, doc: i64, label: &str) -> Result<()> {
     let now = now();
-    let mut st = db.prepare("SELECT id, t FROM doc_ver WHERE doc = ?1 AND label = '' ORDER BY t DESC")?;
-    let rows = st.query_map([doc], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut st = db.prepare("SELECT id, t FROM doc_ver WHERE doc = ?1 AND label = ?2 ORDER BY t DESC")?;
+    let rows = st.query_map(params![doc, label], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut last_slot = i64::MIN;
     for (id, t) in rows {
         let age = now - t;
@@ -329,6 +335,7 @@ pub(crate) fn mine_doc_put(data: &Path, a: DocPutArgs) -> Result<Put> {
     if let Some(body) = a.body {
         if a.rev.is_some_and(|r| r != was.rev) && body != old && old.len() > 2 {
             keep_version(&db, id, t - 1, OTHER_WINDOW, &old)?;
+            thin(&db, id)?;
             over = true;
         }
         set_body(&db, id, &old, body, text.as_deref().unwrap_or(""), t)?;
@@ -1173,7 +1180,18 @@ mod tests {
             db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, '', 1, x'00')", params![id, now() - 3 * DAY_MS - k * 3600 * 1000]).unwrap();
         }
         db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, 'ישנה', 1, x'00')", params![id, now() - 3 * DAY_MS]).unwrap();
+        // and so do the texts kept when a window saved over another's, among themselves
+        for k in 0..6 {
+            db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, ?3, 1, x'00')", params![id, now() - 3 * DAY_MS - k * 3600 * 1000, OTHER_WINDOW]).unwrap();
+        }
+        db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, ?3, 1, x'00')", params![id, now() - 1000, OTHER_WINDOW]).unwrap();
         thin(&db, id).unwrap();
+        let other = |old: bool| {
+            let n: i64 = db.query_row("SELECT COUNT(*) FROM doc_ver WHERE doc = ?1 AND label = ?2 AND (t < ?3) = ?4", params![id, OTHER_WINDOW, now() - DAY_MS, old], |r| r.get(0)).unwrap();
+            n
+        };
+        assert!((1..=2).contains(&other(true)), "{}", other(true));
+        assert_eq!(other(false), 1);
         let left = mine_doc_vers(d, args(json!({ "id": id }))).unwrap();
         assert!(left.iter().any(|v| v.label == "ישנה"));
         assert!(left.iter().filter(|v| v.label.is_empty() && now() - v.t > DAY_MS).count() <= 2, "{}", left.len());

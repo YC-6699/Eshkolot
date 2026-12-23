@@ -43,6 +43,12 @@ function sbTermsOf(q: Reader.Search): Engine.SearchTerm[] {
     return Object.assign({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf, stem: smart && !!t.stem }, less && less.length ? { less } : {});
   });
 }
+/** the other wordings of the words that the user chose to search too (the forms window), as the engine gets them */
+function sbOpenOf(q: Reader.Search): string[] {
+  if (!sbSmart(q)) return [];
+  const open = q.open || {};
+  return sbSought(q).flatMap(t => open[t.text] || []);
+}
 /** the basic box's words, each with its additions (readSearchForm, 13-search-engine.js) */
 function sbReadBasic(q: Reader.Search): void {
   const box = $<HTMLInputElement>('#sBasic');
@@ -53,6 +59,7 @@ function sbReadBasic(q: Reader.Search): void {
   q.flip = (q.flip || []).filter(w => words.includes(w));
   // (the forms taken out of a word's forms go with the word)
   if (q.less) { const less: Record<string, string[]> = {}; for (const w of words) { const l = q.less[w]; if (l && l.length) less[w] = l; } q.less = less; }
+  if (q.open) { const open: Record<string, string[]> = {}; for (const w of words) { const l = q.open[w]; if (l && l.length) open[w] = l; } q.open = open; }
   const add = q.add;
   const term = (w: string): Reader.SearchTerm => sbPlain(q, w) ? { text: w, pre: false, plene: false, suf: false }
     : q.smart ? { text: w, pre: true, plene: true, suf: true, stem: true } : { text: w, pre: add.pre, plene: add.plene, suf: add.suf };
@@ -261,11 +268,16 @@ function sbFoundLine(key?: string): boolean {
   // (the answer on the screen is of other words: the box was changed since)
   if (key != null && key !== now) return false;
   if (L.forms.length !== sought.length || JSON.stringify(L.args.q.terms.map(t => t.text)) !== JSON.stringify(sought.map(t => t.text))) return false;
-  const parts = L.forms.map(fs => fs.filter(f => f.g < 3).slice(0, 3).map(f => sbAsRead(f.w))).filter(x => x.length);
+  // (ראשי תיבות: the readings and abbreviations found come first, each with the word it stands for)
+  const abbr = (i: number) => L.abbr.filter(a => a.at === i && a.on && a.lines > 0).map(a => a.form);
+  const parts = L.forms.map((fs, i) => [...abbr(i), ...fs.filter(f => f.g < 3).map(f => sbAsRead(f.w))].slice(0, 3)).filter(x => x.length);
+  // (readings the dictionary is not sure of are only offered: the forms window has them)
+  const offer = L.abbr.some(a => !a.on);
   clearTimeout(SB.formsT); SB.formsKey = now;
   exl.classList.add('found');
-  exl.innerHTML = parts.length ? `<span class="sbexh">נמצא גם:</span> ${parts.map(x => `<span class="sbexw">${x.map(esc).join(', ')}</span>`).join('<span class="sbexsep">·</span>')}` : '<span class="sbexh">נמצאו רק המילים כפי שהוקלדו</span>';
-  exl.title = 'הצורות שהחיפוש החכם מצא. לחיצה: כל הצורות, ואפשר להוציא צורה שאינה רצויה';
+  exl.innerHTML = (parts.length ? `<span class="sbexh">נמצא גם:</span> ${parts.map(x => `<span class="sbexw">${x.map(esc).join(', ')}</span>`).join('<span class="sbexsep">·</span>')}` : '<span class="sbexh">נמצאו רק המילים כפי שהוקלדו</span>')
+    + (offer ? '<span class="sbexsep">·</span><span class="sbexh">יש פענוחים נוספים לראשי התיבות</span>' : '');
+  exl.title = offer ? 'לחיצה: כל הצורות והפענוחים. פענוח שאינו ודאי מחופש רק אם מסמנים אותו שם' : 'הצורות שהחיפוש החכם מצא. לחיצה: כל הצורות, ואפשר להוציא צורה שאינה רצויה';
   exl.onclick = () => { if (exl.classList.contains('found')) mineFormsOpen(); };
   return true;
 }
