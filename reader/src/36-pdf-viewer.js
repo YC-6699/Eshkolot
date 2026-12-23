@@ -916,6 +916,13 @@ function pdfGoPage(n){
   pdfSetCur(n);
 }
 /* ---------- zoom: the pictures stretch at once, then are drawn again sharp ---------- */
+/* The size of the pages is each tab's own (the owner's rule, Dec 2026: a zoom in one tab never changes another): kept
+   in the tab, `pz` (syncTab carries it on, 10-navigation.js; the split view's pane is a tab too). `S.pdfZoom` is only
+   the size chosen last, which a tab takes the first time it shows a document (`pdfZKeep`) and then keeps. */
+const pdfZTab = () => S.tabs && S.tabs[S.tabIdx];
+function pdfZ(){ const t = pdfZTab(); return (t && t.pz) || S.pdfZoom || 'fit'; }
+function pdfZPut(z){ const t = pdfZTab(); if (t) t.pz = z; S.pdfZoom = z; }
+function pdfZKeep(){ const t = pdfZTab(); if (t && !t.pz) t.pz = S.pdfZoom || 'fit'; }
 function pdfSetZoom(z, at){
   const main = $('#main'); const keep = PDFV.cur; const el = PDFV.pages[keep - 1];
   // the point that stays in place: the mouse (zoom with the wheel), or the top of the current page
@@ -924,7 +931,7 @@ function pdfSetZoom(z, at){
   let ax, ay, fx, fy;
   if (at && el) { const r = main.getBoundingClientRect(); ax = at.x - r.left; ay = at.y - r.top; fx = (x0() + ax) / Math.max(1, main.scrollWidth); fy = (main.scrollTop + ay) / Math.max(1, main.scrollHeight); }
   const rel = el ? (main.scrollTop + pdfBarH() - pdfTop(el)) / Math.max(1, el.offsetHeight) : 0;
-  S.pdfZoom = z; save();
+  pdfZPut(z); save();
   PDFV.scale = pdfScaleOf(z); pdfLayout(); pdfDrawZoom();
   if (at) { main.scrollTop = fy * main.scrollHeight - ay; main.scrollLeft = fx * main.scrollWidth - ax - (x0() - main.scrollLeft); }
   else { const el2 = PDFV.pages[keep - 1]; if (el2) main.scrollTop = Math.max(0, pdfTop(el2) + rel * el2.offsetHeight - pdfBarH()); }
@@ -942,7 +949,7 @@ function pdfZoomStep(dir, at){
 /** the size box shows the size now (also of fit width / whole page), unless the user is typing in it; the three size buttons show which is chosen */
 function pdfDrawZoom(force){
   const zin = $('#pZoom'); if (!zin) return;
-  const z = String(S.pdfZoom || 'fit');
+  const z = String(pdfZ());
   if (force || document.activeElement !== zin) zin.value = pdfPct();
   for (const k of ['fit', 'page', 'actual']) { const b = $('#pZ-' + k); if (b) { b.classList.toggle('on', z === k); b.setAttribute('aria-pressed', z === k); } }
 }
@@ -955,7 +962,7 @@ function pdfRotate(d){
   save();
   const keep = PDFV.cur; for (const n of [...PDFV.rendered.keys()]) pdfUnrender(n);
   PDFV.token++; $$('.pdfth canvas').forEach(c => { pdfFree(c); c.remove(); }); for (const c of PDFV.small.values()) pdfFree(c); PDFV.thumbs.clear(); PDFV.small.clear(); PDFV.smallBusy.clear();
-  PDFV.scale = pdfScaleOf(S.pdfZoom || 'fit'); pdfLayout(); pdfThumbSizes(); pdfDrawZoom(); pdfGoPage(keep); pdfObserve(); pdfThumbObserve();
+  PDFV.scale = pdfScaleOf(pdfZ()); pdfLayout(); pdfThumbSizes(); pdfDrawZoom(); pdfGoPage(keep); pdfObserve(); pdfThumbObserve();
 }
 /** change the page display: { two, cover, rtl, gaps } (any of them); the page in front stays in front */
 function pdfSetLayout(ch){
@@ -966,7 +973,7 @@ function pdfSetLayout(ch){
   // (the observer keeps watching the same pages wherever they stand, so it is not made anew)
   if (was.two !== o.two || was.cover !== o.cover) pdfArrange();
   else { const v = $('#pdfv'); if (v) { v.classList.toggle('nogap', o.two && !o.gaps); $$('.pdfrow', v).forEach(r => r.style.direction = o.rtl ? 'rtl' : 'ltr'); } }
-  const sc = pdfScaleOf(S.pdfZoom || 'fit');
+  const sc = pdfScaleOf(pdfZ());
   if (sc !== PDFV.scale) { PDFV.scale = sc; pdfLayout(); pdfDrawZoom(); }
   pdfGoPage(keep);
   if (PDFV.nat) pdfPump(); else for (const n of PDFV.vis) pdfRenderPage(n);
@@ -1001,7 +1008,7 @@ function pdfSideOpen(which, now){
   const o = pdfOpt(), side = $('.pdfside'), v = $('#pdfv');
   const calm = now || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const closing = which === o.side;
-  const z = S.pdfZoom || 'fit', fit = z === 'fit' || z === 'page';
+  const z = pdfZ(), fit = z === 'fit' || z === 'page';
   pdfSideStop(); // a slide still under way ends at once: every click is answered in its own moment
   // The new place of everything is set at once, in this very click; then the panel and the pages SLIDE from where
   // they stood to it, as moves the compositor draws by itself (transforms), so the slide runs whole and smooth
@@ -1210,7 +1217,7 @@ function pdfMenuAt(btn, of, html, pick){
 /* ---------- the menu "תצוגה": every way of showing the document, in one place ---------- */
 function pdfViewMenu(btn){
   const old = $('#pdfMenu'); if (old) { old.remove(); if (old.dataset.of !== 'more') return; }
-  const o = pdfOpt(); const z = String(S.pdfZoom || 'fit');
+  const o = pdfOpt(); const z = String(pdfZ());
   const it = (id, label, on, key) => `<button data-pm="${id}" class="${on ? 'on' : ''}">${ICON('check') || ''}<span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
   const m = document.createElement('div'); m.id = 'pdfMenu'; m.className = 'pdfmenu';
   // what the bar shows is not repeated here (the owner's rule); what a narrow bar folded away (pdfBarFit) is
@@ -1307,7 +1314,8 @@ async function renderPdfView(f, token){
   v.innerHTML = Array.from({ length: n }, (_, k) => `<div class="pdfp" data-n="${k + 1}"><span class="pdfnum">${k + 1}</span></div>`).join('');
   PDFV.pages = $$('.pdfp', v);
   pdfArrange();
-  PDFV.scale = pdfScaleOf(S.pdfZoom || 'fit'); pdfLayout(); pdfDrawZoom(); pdfDrawTools();
+  pdfZKeep();
+  PDFV.scale = pdfScaleOf(pdfZ()); pdfLayout(); pdfDrawZoom(); pdfDrawTools();
   // wiring
   $('#pFirst').onclick = () => pdfGoPage(1); $('#pLast').onclick = () => pdfGoPage(n);
   $('#pPrev').onclick = () => pdfGoPage(pdfStepPage(-1));
@@ -1372,11 +1380,11 @@ async function renderPdfView(f, token){
     if (PDFV.nat && pdfBig(PDFV.cur - 1)) { clearTimeout(PDFV._dt); PDFV._dt = setTimeout(pdfPump, 70); }
   };
   main.addEventListener('scroll', PDFV.onScroll, { passive: true });
-  PDFV.onResize = () => { clearTimeout(PDFV._rz); PDFV._rz = setTimeout(() => { pdfSideHeight(); const z = S.pdfZoom || 'fit'; if (z === 'fit' || z === 'page') pdfSetZoom(z); }, 150); };
+  PDFV.onResize = () => { clearTimeout(PDFV._rz); PDFV._rz = setTimeout(() => { pdfSideHeight(); const z = pdfZ(); if (z === 'fit' || z === 'page') pdfSetZoom(z); }, 150); };
   window.addEventListener('resize', PDFV.onResize);
   main.onscroll = null;
   pdfSideDraw(); pdfNavTools(f);
-  if (o.side) { PDFV.scale = pdfScaleOf(S.pdfZoom || 'fit'); pdfLayout(); pdfDrawZoom(); }
+  if (o.side) { PDFV.scale = pdfScaleOf(pdfZ()); pdfLayout(); pdfDrawZoom(); }
   pdfGoPage(pg);
   // back in a tab (or the book opened again) at the page it was left at: the very place inside the page too
   const pos = PDFN.pos.get(f.path), el0 = PDFV.pages[pg - 1];
@@ -1408,7 +1416,7 @@ document.addEventListener('keydown', e => {
   if (k === 'Home') { stop(); pdfGoPage(1); return; }
   if (k === 'End') { stop(); pdfGoPage(PDFV.pages.length); return; }
 }, true);
-document.addEventListener('fullscreenchange', () => { if ($('#pdfv')) { pdfSideHeight(); const z = S.pdfZoom || 'fit'; if (z === 'fit' || z === 'page') setTimeout(() => pdfSetZoom(z), 60); } });
+document.addEventListener('fullscreenchange', () => { if ($('#pdfv')) { pdfSideHeight(); const z = pdfZ(); if (z === 'fit' || z === 'page') setTimeout(() => pdfSetZoom(z), 60); } });
 
 /* ---------- names are normalised once, not on every click ---------- */
 

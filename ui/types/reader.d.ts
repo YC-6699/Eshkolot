@@ -26,6 +26,8 @@ declare namespace Reader {
     color?: string;
     /** pinned: first in the row, small, left by "close all"; Ctrl+W closes it at a second press (59-tabs-more.ts) */
     pin?: boolean;
+    /** the size of a PDF's pages in this tab, as `Settings.pdfZoom` (36-pdf-viewer.js): each tab has its own */
+    pz?: string | number;
     /** split view: the place shown beside the tab's own, a tab of its own (57-split-view.ts) */
     split?: Tab;
     /** a pane's mark, so the pane knows which tab's pane it shows (57-split-view.ts) */

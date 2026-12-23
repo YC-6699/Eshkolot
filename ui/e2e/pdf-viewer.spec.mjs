@@ -328,6 +328,56 @@ test(mode + ': ' + 'a tab keeps its page and its place in the page: to another t
   // nor do Ctrl + = / − / 0 (the window lets them zoom unless the page cancels them, as its pinch must be on)
   expect(await page.evaluate(() => ['Equal', 'Minus', 'Digit0'].map(code => { const e = new KeyboardEvent('keydown', { code, key: code, ctrlKey: true, bubbles: true, cancelable: true }); document.querySelector('#tabs').dispatchEvent(e); return e.defaultPrevented; }))).toEqual([true, true, true]);
 });
+test(mode + ': ' + 'each tab has its own size of the pages: a zoom in one tab never changes another', async ({ page }) => {
+  await openDoc(page, mode, 'מסמך ארוך', 300);
+  const pct = () => page.evaluate(() => Math.round(pdfPct()));
+  const shown = n => page.waitForFunction(n => document.querySelector('.pdfp canvas') && S.tabIdx === n && document.activeElement !== document.querySelector('#pZoom'), n);
+  await page.evaluate(() => pdfSetZoom(150));
+  expect(await pct()).toBe(150);
+  // the same book in a second tab: it starts at the size chosen last, and from then on its size is its own
+  await page.evaluate(() => openInNewTab({ p: S.tabs[0].params.p, pg: 40 }));
+  await shown(1);
+  expect(await pct()).toBe(150);
+  await page.evaluate(() => pdfSetZoom(80));
+  expect(await pct()).toBe(80);
+  await page.locator('#tabs .tab[data-t="0"]').click(); await shown(0);
+  expect(await pct()).toBe(150);
+  await expect(page.locator('#pZoom')).toHaveValue('150');
+  // Ctrl + the wheel in the first tab, and the second still has its own
+  { const r = await page.locator('#main').boundingBox(); await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); }
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
+  await expect.poll(pct).toBeGreaterThan(150);
+  const first = await page.evaluate(() => S.tabs[0].pz);
+  expect(first).toBeGreaterThan(150);
+  await page.locator('#tabs .tab[data-t="1"]').click(); await shown(1);
+  expect(await pct()).toBe(80);
+  // fit width in the second tab; the first keeps its percent, also after its place is written again (syncTab)
+  await page.evaluate(() => pdfSetZoom('fit'));
+  await page.locator('#tabs .tab[data-t="0"]').click(); await shown(0);
+  await page.evaluate(() => pdfGoPage(60)); await page.waitForTimeout(1000);
+  expect(await pct()).toBe(Math.round(first));
+  expect(await page.evaluate(() => [S.tabs[0].pz, S.tabs[1].pz])).toEqual([first, 'fit']);
+  // and a tab read again from the saved settings (the program opened again) still has its own
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ohalei-kedem')).tabs.map(t => t.pz))).toEqual([first, 'fit']);
+  // a copy of a tab (its right click) begins at that tab's size, not at the size chosen last (fit width, in the other tab)
+  await page.locator('#tabs .tab[data-t="0"]').click({ button: 'right' });
+  await page.locator('#ctx.ctx2 button').filter({ hasText: 'שכפול הלשונית' }).click();
+  await shown(2);
+  expect(await pct()).toBe(Math.round(first));
+  expect(await page.evaluate(() => S.tabs.map(t => t.pz))).toEqual([first, 'fit', first]);
+  // the split view: the side beside the tab is a tab too, and its size is its own
+  await page.evaluate(() => splitJoin(1));
+  const pane = page.frameLocator('#splitFrame');
+  await expect(pane.locator('.pdfp canvas').first()).toBeVisible({ timeout: 20_000 });
+  const side = page.frame({ url: /split=1/ });
+  await side.waitForFunction(() => PDFV.pages.length > 0 && !!S.tabs[0].pz);
+  await side.evaluate(() => pdfSetZoom(60));
+  await expect.poll(() => page.evaluate(() => { const t = S.tabs[S.tabIdx]; return t.split && t.split.pz; })).toBe(60);
+  expect(await page.evaluate(() => [S.tabs[S.tabIdx].pz, Math.round(pdfPct())])).toEqual([first, Math.round(first)]);
+  await page.evaluate(() => pdfSetZoom(120));
+  await page.waitForTimeout(600);
+  expect(await side.evaluate(() => [S.tabs[0].pz, Math.round(pdfPct())])).toEqual([60, 60]);
+});
 test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {
   await openDoc(page, mode);
   await expect(page.locator('#pRot')).toHaveCount(0); // (in the menu ⋯ only)
