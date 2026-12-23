@@ -411,7 +411,7 @@ function writeOnBook(first: Reader.Book | null, marks: boolean): void {
       await writeTitles();
       docsRedraw();
       writeOpen(made.id, WR.titles.get(made.id) || '');
-      if (made.notes || made.lost) toast(`נכנסו ${made.notes} הערות אישיות` + (made.lost ? `. ${made.lost} לא מצאו את מקומן והן בסוף, עם ציון המקום.` : ''), 7000);
+      if (made.notes || made.lost) toast((made.notes === 1 ? 'נכנסה הערה אישית אחת' : `נכנסו ${made.notes} הערות אישיות`) + (made.lost ? `. ${made.lost} לא מצאו את מקומן והן בסוף, עם ציון המקום.` : ''), 7000);
     } catch (e) { ok.disabled = false; ok.textContent = 'יצירת החיבור'; toast(mineErr(e), 8000); }
   };
   if (!book) setTimeout(() => inp.focus(), 0);
