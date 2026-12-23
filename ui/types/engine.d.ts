@@ -478,6 +478,12 @@ declare namespace Engine {
    * keep the text as it is after this save as a version of this name, for good
    */
   version?: string | null, };
+  type DocsAllArgs = {
+  /**
+   * with the documents' pictures (a file the user carries away; a backup the program keeps has the text only,
+   * as the pictures stay in the program's data)
+   */
+  files?: boolean, };
   type DocsArgs = {
   /**
    * only notebooks, or only books
@@ -492,6 +498,7 @@ declare namespace Engine {
    * only this document
    */
   doc?: number | null, };
+  type DocsImportArgs = { rows: Array<MineDocKept>, };
   type DocxReadArgs = {
   /**
    * the Word file, which is only read
@@ -1005,12 +1012,30 @@ declare namespace Engine {
    * its first words, for the lists
    */
   head: string, };
+  type MineDocKept = { kind: string, title: string, author: string, base: string, t: number, mt: number,
+  /**
+   * the editor's JSON
+   */
+  body: string,
+  /**
+   * its pictures: [name, mime, base64]
+   */
+  files: Array<[string, string, string]>, };
   type MineDocPut = { id: number, mt: number, };
   type MineDocVer = { id: number, t: number,
   /**
    * the name the user gave it, "" for one kept by itself
    */
   label: string, size: number, };
+  type MineDocsImported = {
+  /**
+   * documents that were not here
+   */
+  added: number,
+  /**
+   * documents whose text became the backup's (the text they had is kept as a version of theirs)
+   */
+  changed: number, };
   type MineFromBook = { id: number,
   /**
    * how many of the user's notes on the book went in, and how many found no place (they come last, on no words)
@@ -1729,7 +1754,9 @@ declare namespace Engine {
     mine_doc_ver: { args: OfDocVer; answer: string };
     mine_doc_vers: { args: OfDoc; answer: Array<MineDocVer> };
     mine_docs: { args: DocsArgs; answer: Array<MineDocInfo> };
+    mine_docs_all: { args: DocsAllArgs; answer: Array<MineDocKept> };
     mine_docs_find: { args: DocsFindArgs; answer: Array<MineDocHit> };
+    mine_docs_import: { args: DocsImportArgs; answer: MineDocsImported };
     mine_docs_published: { args: Nothing; answer: Array<MinePublishedDoc> };
     mine_docx_read: { args: DocxReadArgs; answer: number };
     mine_mark_del: { args: OfId; answer: boolean };

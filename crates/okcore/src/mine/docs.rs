@@ -506,6 +506,116 @@ pub(crate) fn mine_doc_file(data: &Path, a: OfDocFile) -> Result<FileOut> {
     Ok(FileOut { mime, b64: crate::feedback::b64(&bytes) })
 }
 
+/* ---------- the documents in a backup ---------- */
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DocsAllArgs {
+    /// with the documents' pictures (a file the user carries away; a backup the program keeps has the text only,
+    /// as the pictures stay in the program's data)
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional))]
+    files: Option<bool>,
+}
+
+/// A whole document as a backup holds it. A document is known by the moment it was made (`t`) and its kind:
+/// its number is only its place in this computer's data.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocKept"))]
+pub struct Kept {
+    pub kind: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub base: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub t: i64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub mt: i64,
+    /// the editor's JSON
+    pub body: String,
+    /// its pictures: [name, mime, base64]
+    #[serde(default)]
+    pub files: Vec<(String, String, String)>,
+}
+
+/// Every document (not the deleted ones), whole, for a backup.
+pub(crate) fn mine_docs_all(data: &Path, a: DocsAllArgs) -> Result<Vec<Kept>> {
+    let db = open(data)?;
+    let mut st = db.prepare("SELECT id, kind, title, author, base, t, mt, body FROM doc WHERE gone IS NULL ORDER BY t")?;
+    let rows = st
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, Kept { kind: r.get(1)?, title: r.get(2)?, author: r.get(3)?, base: r.get(4)?, t: r.get(5)?, mt: r.get(6)?, body: r.get(7)?, files: Vec::new() })))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut out = Vec::with_capacity(rows.len());
+    for (id, mut k) in rows {
+        if a.files == Some(true) {
+            let mut fs = db.prepare("SELECT name, mime, data FROM doc_file WHERE doc = ?1 ORDER BY name")?;
+            k.files = fs.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, crate::feedback::b64(&r.get::<_, Vec<u8>>(2)?))))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        }
+        out.push(k);
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DocsImportArgs {
+    rows: Vec<Kept>,
+}
+
+/// What an import of documents did.
+#[derive(Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocsImported"))]
+pub struct Imported {
+    /// documents that were not here
+    added: usize,
+    /// documents whose text became the backup's (the text they had is kept as a version of theirs)
+    changed: usize,
+}
+
+/// Puts a backup's documents back. A document that is here (the same kind, made at the same moment) gets the
+/// backup's text, name and details, and the text it had stays among its versions, so nothing written is lost; one
+/// that was deleted here comes back; one that is not here is added. Documents the backup does not hold stay.
+pub(crate) fn mine_docs_import(data: &Path, a: DocsImportArgs) -> Result<Imported> {
+    let _g = writing();
+    let db = open(data)?;
+    let (mut added, mut changed) = (0, 0);
+    for k in &a.rows {
+        if k.kind != "notebook" && k.kind != "book" {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(&k.body) else { continue };
+        let have: Option<(i64, String)> = db.query_row("SELECT id, body FROM doc WHERE kind = ?1 AND t = ?2 ORDER BY id LIMIT 1", params![k.kind, k.t], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let id = match have {
+            Some((id, old)) => {
+                if old != k.body {
+                    if old.len() > 2 {
+                        keep_version(&db, id, now(), "לפני שחזור הגיבוי", &old)?;
+                    }
+                    changed += 1;
+                }
+                db.execute("UPDATE doc SET title = ?2, author = ?3, base = ?4, body = ?5, plain = ?6, mt = ?7, gone = NULL WHERE id = ?1", params![id, k.title.trim(), k.author.trim(), k.base, k.body, plain_of(&v), k.mt])?;
+                id
+            }
+            None => {
+                db.execute("INSERT INTO doc(kind, title, author, base, body, plain, t, mt) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", params![k.kind, k.title.trim(), k.author.trim(), k.base, k.body, plain_of(&v), k.t, k.mt])?;
+                added += 1;
+                db.last_insert_rowid()
+            }
+        };
+        for (name, mime, b64) in &k.files {
+            let Ok(bytes) = crate::api::b64_decode(b64) else { continue };
+            if bytes.is_empty() || bytes.len() > FILE_MAX {
+                continue;
+            }
+            // under the very name the text calls it by
+            db.execute("INSERT OR REPLACE INTO doc_file(doc, name, mime, data) VALUES(?1, ?2, ?3, ?4)", params![id, name, mime, bytes])?;
+        }
+    }
+    Ok(Imported { added, changed })
+}
+
 /* ---------- reading the editor's JSON ---------- */
 
 /// The editor's document inside the kept JSON (`{v, doc, …}`), or the JSON itself when it is the document.
@@ -702,6 +812,46 @@ mod tests {
     fn body(lines: &[&str]) -> String {
         let pars: Vec<Value> = lines.iter().map(|l| json!({ "type": "paragraph", "content": [{ "type": "text", "text": l }] })).collect();
         json!({ "v": 1, "doc": { "type": "doc", "content": [{ "type": "stream", "attrs": { "id": "main", "kind": "main" }, "content": pars }] } }).to_string()
+    }
+
+    #[test]
+    fn the_documents_go_into_a_backup_and_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let body = |w: &str| json!({"v": 1, "doc": {"type": "doc", "content": [{"type": "stream", "attrs": {"id": "main", "kind": "main"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": w}]}]}]}}).to_string();
+        let a = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור", "author": "פלוני", "body": body("מילים ראשונות")})).unwrap()["id"].as_i64().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let b = run(mine_doc_put, d, &json!({"kind": "notebook", "title": "מחברת", "body": body("דברי המחברת")})).unwrap()["id"].as_i64().unwrap();
+        run(mine_doc_file_put, d, &json!({"doc": a, "name": "pic.png", "b64": crate::feedback::b64(b"picture bytes")})).unwrap();
+        let light = mine_docs_all(d, args(json!({}))).unwrap();
+        assert_eq!(light.len(), 2);
+        assert!(light[0].files.is_empty());
+        let kept = mine_docs_all(d, args(json!({"files": true}))).unwrap();
+        assert_eq!(kept[0].files.len(), 1);
+        assert_eq!(kept[0].files[0].0, "pic.png");
+
+        // the same documents, put back where nothing changed: nothing is done
+        let same = mine_docs_import(d, args(json!({"rows": kept}))).unwrap();
+        assert_eq!(same, Imported { added: 0, changed: 0 });
+
+        // one was changed since and the other deleted: the backup's text comes back, the text of now stays a version
+        run(mine_doc_put, d, &json!({"id": a, "body": body("מילים אחרות")})).unwrap();
+        run(mine_doc_del, d, &json!({"id": b})).unwrap();
+        let back = mine_docs_import(d, args(json!({"rows": kept}))).unwrap();
+        assert_eq!(back, Imported { added: 0, changed: 1 });
+        assert!(run(mine_doc_get, d, &json!({"id": a})).unwrap()["body"].as_str().unwrap().contains("מילים ראשונות"));
+        let vers = run(mine_doc_vers, d, &json!({"id": a})).unwrap();
+        assert!(vers.as_array().unwrap().iter().any(|v| v["label"] == "לפני שחזור הגיבוי"), "{vers}");
+        assert_eq!(mine_docs(d, args(json!({}))).unwrap().len(), 2);
+
+        // on another computer: both are added, with the picture
+        let other = tempfile::tempdir().unwrap();
+        let o = other.path();
+        assert_eq!(mine_docs_import(o, args(json!({"rows": kept}))).unwrap(), Imported { added: 2, changed: 0 });
+        let there = mine_docs(o, args(json!({"kind": "book"}))).unwrap();
+        assert_eq!(there[0].title, "חיבור");
+        assert_eq!(file_of(&open(o).unwrap(), there[0].id, "pic.png").unwrap().unwrap().1, b"picture bytes");
+        assert_eq!(mine_docs_import(o, args(json!({"rows": kept}))).unwrap(), Imported { added: 0, changed: 0 });
     }
 
     #[test]

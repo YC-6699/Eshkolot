@@ -1,0 +1,291 @@
+// האשכול שלי, the writing (reader/src/76-mine-docs.ts, 78-mine-write.ts, 79-mine-kept.ts; the editor ui/src/write; the
+// engine crates/okcore/src/mine): a notebook and a book are documents of the editor, each in a tab of its own, saved by
+// themselves. A book has several texts tied to its main one: notes with a mark, a commentary by its opening words. A
+// document leaves the program as a Word file and comes in from one, is shown in the library as a book with its
+// commentary beside it, is written ON a book of the library whose text stays as it is, and is laid out on pages,
+// its notes at the foot of the page of their mark.
+import { test, expect, type APIRequestContext, type FrameLocator, type Page } from '@playwright/test';
+import { existsSync, statSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+
+const lib: { base: string; openPack: string } = JSON.parse(process.env.OK_E2E ?? '');
+const READER = '/index.html?desk=1';
+
+async function api<K extends keyof Engine.Commands>(request: APIRequestContext, cmd: K, args?: Engine.Commands[K]['args']): Promise<Engine.Commands[K]['answer']> {
+  return (await request.post('/api/' + cmd, { data: args ?? {} })).json();
+}
+// the engine's data are one for all the tests of the run: each test leaves them as it found them
+test.afterEach(async ({ request }) => {
+  for (const p of await api(request, 'mine_docs_published')) await api(request, 'mine_doc_unpublish', { id: p.id });
+  for (const d of await api(request, 'mine_docs', {})) await api(request, 'mine_doc_del', { id: d.id });
+  for (const m of await api(request, 'mine_marks_all')) await api(request, 'mine_mark_del', { id: m.id });
+});
+
+/** the library opens with one book pack, and the answers the file windows will give */
+async function start(page: Page, answers: string[] = []) {
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(([pack]) => {
+    localStorage.clear();
+    localStorage.setItem('ok-desk-places2', 'true');
+    localStorage.setItem('ok-desk-packs', JSON.stringify([pack]));
+    localStorage.setItem('ok-desk-packsIndex', JSON.stringify(''));
+  }, [lib.openPack]);
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+}
+/** the editor of the document shown */
+async function editor(page: Page): Promise<FrameLocator> {
+  const fr = page.frameLocator('iframe.wrFrame >> visible=true');
+  await fr.locator('.ProseMirror').waitFor();
+  return fr;
+}
+/** chooses words of a paragraph of the main text, by their numbers */
+async function words(fr: FrameLocator, par: number, from: number, to: number) {
+  await fr.locator('body').evaluate((_, [par, from, to]) => {
+    const p = document.querySelectorAll('.ProseMirror > section.ws-main > p')[par];
+    const tn = p ? [...p.childNodes].find(n => n.nodeType === 3) : null;
+    if (!(tn instanceof Text)) throw new Error('no text in paragraph ' + par);
+    const ws = [...tn.data.matchAll(/\S+/g)];
+    const a = ws[from], b = ws[to];
+    if (!a || !b) throw new Error('no such words');
+    const r = document.createRange();
+    r.setStart(tn, a.index); r.setEnd(tn, b.index + b[0].length);
+    const s = getSelection();
+    if (s) { s.removeAllRanges(); s.addRange(r); }
+  }, [par, from, to] as const);
+}
+const saved = async (request: APIRequestContext, id: number, has: string) => expect(async () => { expect((await api(request, 'mine_doc_get', { id })).body).toContain(has); }).toPass({ timeout: 15000 });
+
+const t = (s: string) => ({ type: 'text', text: s });
+const p = (kids: unknown[]) => ({ type: 'paragraph', attrs: { align: '', style: '', indent: 0 }, content: kids });
+/** a book of three chapters: every paragraph has words a commentary is written on, every other one a note */
+function longBook() {
+  const main: unknown[] = [{ type: 'toc' }], notes: unknown[] = [], dhs: unknown[] = [];
+  let n = 0, a = 0;
+  ['פרק ראשון', 'פרק שני', 'פרק שלישי'].forEach((name, c) => {
+    main.push({ type: 'heading', attrs: { level: 1, align: '', style: '', indent: 0, id: 'h' + c }, content: [t(name)] });
+    for (let i = 1; i <= 9; i++) {
+      n++;
+      const kids: unknown[] = [t(`פסקה מספר ${n} של הטקסט הראשי. `), { type: 'text', text: 'מילים לפירוש', marks: [{ type: 'dh', attrs: { aid: 'd' + n, sid: 'c1' } }] }, t(' ' + 'משפט מילוי לניסיון של עימוד העמודים בתוכנה. '.repeat(3 + (n % 4)))];
+      dhs.push({ type: 'note', attrs: { aid: 'd' + n }, content: [p([t(`פירוש מספר ${n}: ` + 'דברי הפירוש נמשכים כאן לאורך כמה שורות. '.repeat(1 + (n % 3)))])] });
+      if (n % 2) { a++; kids.push({ type: 'fnref', attrs: { aid: 'a' + a, sid: 'n1' } }); notes.push({ type: 'note', attrs: { aid: 'a' + a }, content: [p([t(`הערה מספר ${a}. ` + 'מילות ההערה לניסיון. '.repeat(1 + (a % 5)))])] }); }
+      kids.push(t(' סוף הפסקה.'));
+      main.push(p(kids));
+    }
+  });
+  return { v: 1, styles: {}, doc: { type: 'doc', content: [
+    { type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: main },
+    { type: 'stream', attrs: { id: 'n1', kind: 'notes', name: 'הערות', mark: 'num', restart: 'chapter', place: 'foot' }, content: notes },
+    { type: 'stream', attrs: { id: 'c1', kind: 'dh', name: 'ביאור', mark: 'none', at: 'below' }, content: dhs },
+  ] } };
+}
+
+test('a book is written in a tab of its own: saved by itself, with a numbered note and a commentary by its opening words', async ({ page, request }) => {
+  await start(page);
+  await page.locator('#tbMine').click();
+  await page.locator('.mnsec[data-sec=write]').click();
+  await page.locator('#dcNew').click();
+  await page.locator('.okdlg input').fill('חיבור לבדיקה');
+  await page.locator('.okdlg button', { hasText: 'יצירה' }).click();
+  const fr = await editor(page);
+  const id = (await api(request, 'mine_docs', { kind: 'book' }))[0]?.id ?? 0;
+  expect(id).toBeGreaterThan(0);
+  await fr.locator('.ProseMirror').click();
+  await page.keyboard.type('פסקה מספר 1 של הטקסט הראשי, עם כמה מילים.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('פסקה מספר 2 של הטקסט הראשי, עם עוד מילים.');
+  await saved(request, id, 'פסקה מספר 2');
+  // a note with a mark, at the cursor
+  await page.keyboard.press('Control+Alt+f');
+  await expect(fr.locator('section.ws-notes .wnote')).toHaveCount(1);
+  await page.keyboard.type('זו הערה על הפסקה השנייה.');
+  await page.keyboard.press('Escape');
+  await expect(fr.locator('section.ws-main .wfn, section.ws-main [data-aid]').first()).toBeVisible();
+  // a commentary on chosen words: they open it, with no mark in the text
+  await words(fr, 0, 0, 2);
+  await page.keyboard.press('Control+Alt+d');
+  await expect(fr.locator('section.ws-dh .wnote')).toHaveCount(1);
+  await page.keyboard.type('דברי הביאור על המילים הראשונות.');
+  await page.keyboard.press('Escape');
+  await expect(fr.locator('section.ws-dh .wnote').first()).toHaveAttribute('data-lemma', /פסקה מספר 1/);
+  await saved(request, id, 'דברי הביאור על המילים הראשונות');
+  const body = JSON.parse((await api(request, 'mine_doc_get', { id })).body);
+  expect(body.doc.content.map((s: { attrs: { kind: string } }) => s.attrs.kind)).toEqual(['main', 'notes', 'dh']);
+  // the tab closed and the document opened again from the list: all of it is there
+  await page.evaluate(id => writeClose(id), id);
+  await page.evaluate(() => mineOpen('write'));
+  await page.locator('#dcList .mdrow', { hasText: 'חיבור לבדיקה' }).click();
+  const again = await editor(page);
+  await expect(again.locator('section.ws-notes .wnote')).toContainText('זו הערה על הפסקה השנייה.');
+  await expect(again.locator('section.ws-dh .wnote')).toContainText('דברי הביאור על המילים הראשונות.');
+});
+
+test('a document is laid out on pages: each note and each commentary at the foot of the page of its words, and the pages go out to be printed', async ({ page, request }) => {
+  await start(page);
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור לעימוד', body: JSON.stringify(longBook()) });
+  await page.evaluate(id => writeOpen(id, 'חיבור לעימוד'), made.id);
+  const fr = await editor(page);
+  await fr.locator('#wbar [data-c="more"]').click();
+  await fr.getByText('תצוגת עמודים', { exact: false }).first().click();
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  const pages = await fr.locator('body').evaluate(() => [...document.querySelectorAll('#wpgPages .wpg-page')].map(pg => {
+    const body = pg.querySelector('.wpg-body');
+    let low = 0;
+    if (body) for (const el of body.querySelectorAll('*')) { const q = el.getBoundingClientRect(); if (q.height && q.bottom > low) low = q.bottom; }
+    return {
+      over: body ? Math.round(low - body.getBoundingClientRect().bottom) : 999,
+      marks: [...pg.querySelectorAll('.wpg-main .pfn')].map(x => x.textContent).join(','),
+      notes: [...pg.querySelectorAll('.wpg-area.notes .pnl')].map(x => x.textContent).join(','),
+      dh: pg.querySelectorAll('.wpg-area.dh .pdl').length,
+      lemmas: (pg.querySelector('.wpg-main')?.textContent ?? '').split('מילים לפירוש').length - 1,
+    };
+  }));
+  expect(pages.length).toBeGreaterThan(3);
+  for (const pg of pages) {
+    // nothing runs out of its page, and a page's notes are those of the marks on it
+    expect(pg.over).toBeLessThanOrEqual(1);
+    expect(pg.notes).toBe(pg.marks);
+  }
+  // every note and every piece of the commentary is on some page
+  expect(pages.reduce((s, pg) => s + (pg.marks ? pg.marks.split(',').length : 0), 0)).toBe(14);
+  expect(pages.reduce((s, pg) => s + pg.dh, 0)).toBeGreaterThanOrEqual(27);
+  // the notes are numbered anew in every chapter
+  expect(pages.map(pg => pg.marks).join(',').split(',').filter(m => m === '1')).toHaveLength(3);
+  // the table of contents names the page each chapter begins on
+  const toc = await fr.locator('#wpgPages .ptoc .ptn').allTextContents();
+  expect(toc).toHaveLength(3);
+  expect(toc.every(x => x.trim().length > 0)).toBe(true);
+  // another paper: the pages are set again
+  await fr.locator('#wpages select').first().selectOption('a5');
+  await expect(async () => { expect(await fr.locator('#wpgPages .wpg-page').count()).toBeGreaterThan(pages.length); }).toPass({ timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  // to the printer: the pages are handed to the window, which prints them from a box only printing shows
+  await page.evaluate(() => { window.print = () => undefined; });
+  await fr.locator('#wpages [data-out="print"]').click();
+  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.pages ?? 0)).toBeGreaterThan(pages.length); }).toPass();
+  expect(await page.evaluate(() => WRPRINT.last)).toMatchObject({ how: 'print', w: 148, h: 210 });
+  await expect(page.locator('#wrPrintBox')).toHaveCount(0);
+  // back to the writing; the paper chosen is kept with the document
+  await page.keyboard.press('Escape');
+  await expect(fr.locator('#wpages')).toHaveCount(0);
+  await saved(request, made.id, '"paper":"a5"');
+});
+
+test('a document goes out as a Word file and a Word file comes in as a document, with its notes', async ({ page, request }) => {
+  const out = join(lib.base, 'האשכול שלי - חיבור.docx');
+  rmSync(out, { force: true });
+  await start(page, [out, out]);
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור ל־Word', body: JSON.stringify(longBook()) });
+  await page.locator('#tbMine').click();
+  await page.locator('.mnsec[data-sec=write]').click();
+  await page.locator('#dcList .mdrow', { hasText: 'חיבור ל־Word' }).locator('.mbmore').click();
+  await page.locator('#ctx button', { hasText: 'ייצוא ל־Word' }).click();
+  await expect(async () => { expect(existsSync(out) && statSync(out).size > 2000).toBe(true); }).toPass();
+  // the file read back: a new document, the file itself untouched
+  const size = statSync(out).size;
+  await page.locator('#dcWord').click();
+  const fr = await editor(page);
+  await expect(fr.locator('section.ws-main h1')).toHaveText(['פרק ראשון', 'פרק שני', 'פרק שלישי', 'ביאור']);
+  await expect(fr.locator('section.ws-notes .wnote')).toHaveCount(14);
+  await expect(fr.locator('section.ws-notes .wnote').first()).toContainText('הערה מספר 1.');
+  expect(statSync(out).size).toBe(size);
+  const docs = await api(request, 'mine_docs', { kind: 'book' });
+  expect(docs.map(d => d.title).sort()).toEqual(['האשכול שלי - חיבור', 'חיבור ל־Word'].sort());
+  expect(docs.find(d => d.id === made.id)?.words).toBeGreaterThan(500);
+  rmSync(out, { force: true });
+});
+
+test('a document is shown in the library as a book, its commentary beside it, and taken out again', async ({ page, request }) => {
+  await start(page);
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור לספרייה', author: 'פלוני', body: JSON.stringify(longBook()) });
+  await page.locator('#tbMine').click();
+  await page.locator('.mnsec[data-sec=write]').click();
+  const row = page.locator('#dcList .mdrow', { hasText: 'חיבור לספרייה' });
+  await row.locator('.mbmore').click();
+  await page.locator('#ctx button', { hasText: 'הצגה בספרייה כספר' }).click();
+  const main = 'ספרים שהוספתי/החיבורים שלי/חיבור לספרייה/חיבור לספרייה.txt';
+  await page.waitForFunction(path => LIB.byPath.has(path), main);
+  await expect(row.locator('.mdlib')).toBeVisible();
+  // the commentary is a book of its own, tied to the main one as its commentary
+  const kids = await page.evaluate(path => { const f = LIB.byPath.get(path); return f ? childMetas(f).map(c => c?.label ?? '') : []; }, main);
+  expect(kids).toEqual(['ביאור על חיבור לספרייה']);
+  expect(await page.evaluate(path => S.mineMeta?.[path]?.author, main)).toBe('פלוני');
+  // the book as the reader shows it
+  await row.locator('.mbmore').click();
+  await page.locator('#ctx button', { hasText: 'פתיחת הספר שבספרייה' }).click();
+  await expect(page.locator('#content')).toContainText('פסקה מספר 1 של הטקסט הראשי');
+  // changed and shown again: the book in the library is the document of now
+  const body = longBook();
+  body.doc.content[0]?.content.push(p([t('פסקה שנוספה אחרי ההצגה בספרייה.')]));
+  await api(request, 'mine_doc_put', { id: made.id, body: JSON.stringify(body) });
+  await page.evaluate(id => writePublish(id), made.id);
+  await page.evaluate(() => mineOpen('write'));
+  // taken out: the books leave the library, the document stays
+  await row.locator('.mbmore').click();
+  await page.locator('#ctx button', { hasText: 'הסרה מהספרייה' }).click();
+  await page.locator('.okdlg button', { hasText: 'הסרה מהספרייה' }).click();
+  await page.waitForFunction(path => !LIB.byPath.has(path), main);
+  expect(await page.evaluate(() => LIB.files.filter(f => f.path.includes('החיבורים שלי')).length)).toBe(0);
+  expect((await api(request, 'mine_docs', { kind: 'book' })).map(d => d.title)).toEqual(['חיבור לספרייה']);
+});
+
+test('writing on a book of the library: its text stays as it is, and the note the user wrote on it comes in on its words', async ({ page, request }) => {
+  await start(page);
+  const book = await page.evaluate(async () => {
+    const f = LIB.files.find(x => x.pack && x.supported && !/\.pdf$/i.test(x.name));
+    if (!f) throw new Error('no book');
+    const b = await loadBook(f.id);
+    const at = b.E.findIndex((e: { html?: string }) => (e.html ?? '').replace(/<[^>]+>/g, '').trim().split(/\s+/).length > 6);
+    const div = document.createElement('div');
+    div.innerHTML = b.E[at].html;
+    return { path: f.path, title: f.title || f.name, i: at, raw: b.E[at].raw as number, text: div.textContent ?? '' };
+  });
+  const ws = book.text.split(/\s+/).filter(Boolean);
+  const quote = ws.slice(2, 5).join(' ');
+  await api(request, 'mine_mark_put', { id: 0, book: book.path, title: book.title, k: '', i: book.raw, place: book.title, quote, pre: ws.slice(0, 2).join(' ') + ' ', post: '', note: 'הערה אישית על המילים האלה.', lost: false, t: Date.now(), mt: Date.now() });
+  await page.locator('#tbMine').click();
+  await page.locator('.mnsec[data-sec=write]').click();
+  await page.locator('#dcOnBook').click();
+  await page.locator('#wbB').fill(book.title);
+  await page.locator('#wbL button').first().waitFor();
+  await page.evaluate(title => { const bs = [...document.querySelectorAll<HTMLElement>('#wbL button')]; (bs.find(x => x.querySelector('b')?.textContent === title) ?? bs[0])?.click(); }, book.title);
+  await page.locator('#wbM').check();
+  await page.locator('#wbOk').click();
+  const fr = await editor(page);
+  await expect(fr.locator('section.ws-main')).toHaveClass(/locked/);
+  // the user's note is a piece of the commentary, opened by the words it was written on
+  await expect(fr.locator('section.ws-dh .wnote')).toHaveCount(1);
+  await expect(fr.locator('section.ws-dh .wnote')).toContainText('הערה אישית על המילים האלה.');
+  // the book's text does not change under the keys
+  const before = await fr.locator('section.ws-main').evaluate(s => s.textContent?.length ?? 0);
+  await fr.locator('section.ws-main > p').first().click();
+  await page.keyboard.type('מילים שלא ייכנסו');
+  expect(await fr.locator('section.ws-main').evaluate(s => s.textContent?.length ?? 0)).toBe(before);
+  const docs = await api(request, 'mine_docs', { kind: 'book' });
+  expect(docs[0]?.base).toBe(book.path);
+});
+
+test('the bookmarks and the favourites are listed in the Eshkol, and one taken away comes back', async ({ page }) => {
+  await start(page);
+  const book = await page.evaluate(() => {
+    const f = LIB.files.find(x => x.pack && x.supported);
+    if (!f) throw new Error('no book');
+    S.favs = [f.path];
+    S.bookmarks = [{ title: f.title || f.name, label: 'מקום שמור', params: { p: f.path }, t: Date.now() }];
+    save();
+    return f.title || f.name;
+  });
+  await page.evaluate(() => mineOpen('kept'));
+  await expect(page.locator('.mkk .mkrow')).toHaveCount(2);
+  await expect(page.locator('.mkk .mkrow').nth(1)).toContainText('מקום שמור');
+  await page.locator('.mkk .mkrow').nth(1).locator('[data-del]').click();
+  await expect(page.locator('.mkk .mkrow')).toHaveCount(1);
+  expect(await page.evaluate(() => S.bookmarks.length)).toBe(0);
+  await page.locator('#umUndo button').click();
+  await expect(page.locator('.mkk .mkrow')).toHaveCount(2);
+  expect(await page.evaluate(() => S.bookmarks[0]?.label)).toBe('מקום שמור');
+  // a favourite opens its book
+  await page.locator('.mkk .mkrow').first().click();
+  await expect(page.locator('#navrow')).toContainText(book);
+});

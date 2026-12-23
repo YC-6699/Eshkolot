@@ -74,8 +74,8 @@ function docRowHtml(d: MineDocInfo): string {
   const words = d.words ? `${d.words.toLocaleString('he-IL')} מילים` : 'ריק';
   return `<div class="mdrow" data-id="${d.id}" tabindex="0" role="button">
     <span class="mdic">${ICON(d.kind === 'notebook' ? 'notebook' : 'pen')}</span>
-    <div class="mbname"><b>${esc(d.title || 'ללא שם')}</b><small>${d.author ? `<bdi>${esc(d.author)}</bdi><i>·</i>` : ''}${d.base ? `<bdi>על ${esc(LIB.byPath.get(d.base)?.title || 'ספר מהספרייה')}</bdi><i>·</i>` : ''}<bdi>${esc(d.head || '')}</bdi></small></div>
-    ${WRPUB.has(d.id) ? '<span class="mdlib" title="החיבור מוצג בספרייה כספר">בספרייה</span>' : ''}<span class="mbmeta">${words}</span><span class="mbmeta mbdate">${mineDate(d.mt)}</span>
+    <div class="mbname"><b>${esc(d.title || 'ללא שם')}${WRPUB.has(d.id) ? '<span class="mdlib" title="החיבור מוצג בספרייה כספר">בספרייה</span>' : ''}</b><small>${d.author ? `<bdi>${esc(d.author)}</bdi><i>·</i>` : ''}${d.base ? `<bdi>על ${esc(LIB.byPath.get(d.base)?.title || 'ספר מהספרייה')}</bdi><i>·</i>` : ''}<bdi>${esc(d.head || '')}</bdi></small></div>
+    <span class="mbmeta">${words}</span><span class="mbmeta mbdate">${mineDate(d.mt)}</span>
     <button class="mbmore" title="עוד" aria-label="עוד">${ICON('more')}</button></div>`;
 }
 /** A section's page: its buttons, a box that searches inside its documents, and the list (the one changed last first). */
@@ -222,4 +222,16 @@ SET_MORE.push(secs => {
     act('המחברות', 'מחברת לכל נושא, עם המקורות שאספתם.', 'פתיחה', () => { setClose(); mineOpen('notebooks'); }),
     act('כתיבת ספר', 'החיבורים שאתם כותבים בתוכנה.', 'פתיחה', () => { setClose(); mineOpen('write'); }),
   );
+});
+
+/* the notebooks and the books the user writes, in the program's backups and in a settings file (59-settings-backup.js):
+   a backup the program keeps holds their text (the pictures stay in the program's data), a file the user carries
+   away holds the pictures too. Putting a backup back never loses what was written since: the text a document had
+   stays among its versions. */
+BK_EXTRA.push({
+  id: 'docs', name: 'המחברות והחיבורים שלי', def: true,
+  d: 'כל מה שכתבתם באשכול שלי: המחברות והספרים, עם הטקסטים המקושרים שלהם',
+  make: async (local: boolean) => { const rows = await DESK.call('mine_docs_all', { files: !local }); return rows.length ? { rows } : null; },
+  count: (v: { rows?: unknown[] } | null) => (v && Array.isArray(v.rows) ? v.rows.length : 0),
+  apply: async (v: { rows?: Engine.MineDocKept[] } | null) => { if (v && Array.isArray(v.rows)) { await DESK.call('mine_docs_import', { rows: v.rows }); await writeTitles(); } },
 });

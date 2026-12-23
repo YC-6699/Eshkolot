@@ -209,7 +209,7 @@ struct BookOut {
 }
 
 /// The books a document becomes: the main one first.
-fn books(title: &str, author: &str, body: &Value) -> Result<Vec<BookOut>> {
+fn books(title: &str, body: &Value) -> Result<Vec<BookOut>> {
     let pm = pm_doc(body);
     let streams = kids(pm);
     let main = streams.first().context("the document has no text")?;
@@ -266,13 +266,9 @@ fn books(title: &str, author: &str, body: &Value) -> Result<Vec<BookOut>> {
     }
     let p = Pub { notes, label };
     let name = file_name(title);
-    let head = |t: &str| {
-        let mut v = vec![format!("<h1>{}</h1>", esc(t))];
-        if !author.trim().is_empty() {
-            v.push(esc(author.trim()));
-        }
-        v
-    };
+    // (the author is no line of the book: a book that opened on a page holding only a name was a poor opening;
+    // the window keeps the author with the book's details, from the answer)
+    let head = |t: &str| vec![format!("<h1>{}</h1>", esc(t))];
     let shown = if title.trim().is_empty() { "ללא שם" } else { title.trim() };
 
     let mut lines = head(shown);
@@ -418,8 +414,8 @@ pub(crate) fn mine_doc_publish(data: &Path, a: OfDocId) -> Result<Published> {
     let db = open(data)?;
     let (info, body) = body_of(&db, a.id)?;
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
-    let made = books(&info.title, &info.author, &v)?;
-    if made[0].text.lines().count() <= 1 + usize::from(!info.author.trim().is_empty()) {
+    let made = books(&info.title, &v)?;
+    if made[0].text.lines().count() <= 1 {
         bail!("אין עדיין מה להציג בספרייה: הטקסט הראשי ריק");
     }
     let root = crate::added::dir(data);
@@ -589,11 +585,63 @@ fn line_nodes(html: &str, notes: &mut Vec<Value>, seq: &mut usize) -> Vec<Value>
     out
 }
 
+/// The text of a book's line with its HTML entities read: the named ones the books use, and the numbered ones.
+/// One it does not know stays as it is written.
 fn unescape(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
     }
-    quick_xml::escape::unescape(&s.replace("&nbsp;", "\u{a0}")).map(|c| c.into_owned()).unwrap_or_else(|_| s.to_string())
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(a) = rest.find('&') {
+        out.push_str(&rest[..a]);
+        rest = &rest[a..];
+        let end = rest[1..].find(|c: char| !(c.is_ascii_alphanumeric() || c == '#')).map(|e| e + 1);
+        let read = match end {
+            Some(e) if rest.as_bytes()[e] == b';' => {
+                let name = &rest[1..e];
+                let c = match name {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some('\u{a0}'),
+                    "thinsp" => Some('\u{2009}'),
+                    "ensp" => Some('\u{2002}'),
+                    "emsp" => Some('\u{2003}'),
+                    "ndash" => Some('\u{2013}'),
+                    "mdash" => Some('\u{2014}'),
+                    "lrm" => Some('\u{200e}'),
+                    "rlm" => Some('\u{200f}'),
+                    "zwj" => Some('\u{200d}'),
+                    "zwnj" => Some('\u{200c}'),
+                    _ => match name.strip_prefix('#') {
+                        Some(n) => match n.strip_prefix(['x', 'X']) {
+                            Some(h) => u32::from_str_radix(h, 16).ok(),
+                            None => n.parse::<u32>().ok(),
+                        }
+                        .and_then(char::from_u32),
+                        None => None,
+                    },
+                };
+                c.map(|c| (c, e + 1))
+            }
+            _ => None,
+        };
+        match read {
+            Some((c, n)) => {
+                out.push(c);
+                rest = &rest[n..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A letter that is no part of a word's letters: niqqud, cantillation and the marks between words.
@@ -912,14 +960,14 @@ mod tests {
         let read = |f: &str| std::fs::read_to_string(d.join("added").join(f)).unwrap();
         let main = read(&p.main);
         let lines: Vec<&str> = main.lines().collect();
-        assert_eq!(&lines[..3], ["<h1>חיבור: ניסיון</h1>", "פלוני", "<h2>פרק א</h2>"]);
+        assert_eq!(&lines[..2], ["<h1>חיבור: ניסיון</h1>", "<h2>פרק א</h2>"]);
         // a note with a mark is the reader's footnote at its place; the marks begin again at a chapter
-        assert_eq!(lines[3], "פסקה מספר אחת מילים ראשונות, והמשך<sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה ראשונה</i> ועוד מילים שניות.");
-        assert_eq!(lines[5], "<b>פסקה &lt;מספר&gt; שתיים</b><sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה שנייה</i>");
-        assert_eq!(&lines[6..], ["• פריט", "<table><tr><td>תא</td></tr></table>", "<h2>נספח</h2>", "דברי הנספח"]);
+        assert_eq!(lines[2], "פסקה מספר אחת מילים ראשונות, והמשך<sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה ראשונה</i> ועוד מילים שניות.");
+        assert_eq!(lines[4], "<b>פסקה &lt;מספר&gt; שתיים</b><sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה שנייה</i>");
+        assert_eq!(&lines[5..], ["• פריט", "<table><tr><td>תא</td></tr></table>", "<h2>נספח</h2>", "דברי הנספח"]);
         // the commentary: the main text's headings, and each note a line opened by its words
-        assert_eq!(read(&p.texts[0].file).lines().collect::<Vec<_>>(), ["<h1>ביאור על חיבור: ניסיון</h1>", "פלוני", "<h2>פרק א</h2>", "<b>מילים ראשונות.</b> דברי הביאור הראשון", "<b>מילים שניות.</b> דברי הביאור השני", "<h2>פרק ב</h2>"]);
-        assert_eq!(read(&p.texts[1].file).lines().skip(2).collect::<Vec<_>>(), ["<h2>פרק א</h2>", "מקבילה אחת", "<h2>פרק ב</h2>", "מקבילה שתיים"]);
+        assert_eq!(read(&p.texts[0].file).lines().collect::<Vec<_>>(), ["<h1>ביאור על חיבור: ניסיון</h1>", "<h2>פרק א</h2>", "<b>מילים ראשונות.</b> דברי הביאור הראשון", "<b>מילים שניות.</b> דברי הביאור השני", "<h2>פרק ב</h2>"]);
+        assert_eq!(read(&p.texts[1].file).lines().skip(1).collect::<Vec<_>>(), ["<h2>פרק א</h2>", "מקבילה אחת", "<h2>פרק ב</h2>", "מקבילה שתיים"]);
         // the reader's own parser reads the main book as a book with two chapters
         let parsed = crate::bookparse::parse_book(&main, "חיבור: ניסיון");
         assert_eq!(parsed.e.iter().filter(|e| e.h == Some(2)).map(|e| crate::hebnum::strip_tags(&e.html)).collect::<Vec<_>>(), ["פרק א", "פרק ב", "נספח"]);
@@ -1000,6 +1048,11 @@ mod tests {
         let first = kids(&kids(&kids(pm_doc(&v))[0])[1]).to_vec();
         let at = first.iter().position(|n| kind(n) == "fnref" && attr(n, "aid") == "u1").unwrap();
         assert!(first[at - 1]["text"].as_str().unwrap().ends_with("רִאשׁוֹנָה שֶׁל"));
+    }
+
+    #[test]
+    fn the_entities_of_a_books_line_are_read() {
+        assert_eq!(unescape("א&thinsp;׀ ב&nbsp;ג &amp; &lt;ד&gt; &#1488;&#x5d1; &unknown; & סוף"), "א\u{2009}׀ ב\u{a0}ג & <ד> אב &unknown; & סוף");
     }
 
     #[test]

@@ -101,7 +101,7 @@
 .mnform .row{display:flex;gap:9px;margin-top:4px}
 .mnform label.mncheck{flex-direction:row;align-items:flex-start;gap:8px;font-weight:400;cursor:pointer}
 .mnform label.mncheck input{margin-top:3px;padding:0;accent-color:var(--brand)}
-.mdlib{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:99px;background:var(--brandSoft);color:var(--brand);font:600 11.5px var(--ui);white-space:nowrap}
+.mdlib{display:inline-flex;align-items:center;gap:4px;margin-inline-start:9px;vertical-align:middle;padding:1px 8px;border-radius:99px;background:var(--brandSoft);color:var(--brand);font:600 11.5px var(--ui);white-space:nowrap}
 .mnhint{color:var(--muted);font-size:12.5px;line-height:1.55}
 .mdbase{position:relative;display:flex}
 .mdbase input{flex:1}
@@ -222,3 +222,14 @@ body.wr #view{display:none}
   #wrPrintBox .wpg-page{break-after:page;break-inside:avoid;margin:0;box-shadow:none}
   #wrPrintBox .wpg-page:last-child{break-after:auto}
 }
+
+/* סימניות ומועדפים (79-mine-kept.ts) */
+.mkk{display:flex;flex-direction:column;gap:6px}
+.mkh{display:flex;align-items:baseline;gap:12px;margin:16px 2px 4px;font:600 15px var(--ui);color:var(--brand)}
+.mkh:first-child{margin-top:2px}
+.mkh small{font:400 12.5px var(--ui);color:var(--muted)}
+.mknone{margin:0 2px 6px;color:var(--muted);font-size:13.5px}
+.mkrow{min-height:48px}
+.mkrow .mkgo{color:var(--muted);pointer-events:none}
+.mkrow .mkgo svg.ic{width:14px;height:14px;transform:scaleX(-1)}
+.mklink{border:0;background:transparent;padding:0;margin-inline-start:6px;color:var(--brand);font:inherit;text-decoration:underline;cursor:pointer}
