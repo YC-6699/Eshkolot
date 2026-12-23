@@ -130,6 +130,31 @@ fn esc_into(o: &mut String, c: char) {
         c => o.push(c),
     }
 }
+/// The part of a found word that is marked, as a range of its bytes: the quotation marks around it are not the
+/// word. Those that open it, and gershayim that close it, are left out; a geresh at its end is its own (ר', וכו')
+/// unless a geresh opened the quotation — this word's own, or `opened`, one of a word before it ('שלום עליכם').
+/// A word of such marks alone is marked whole.
+pub fn marked_part(w: &str, opened: bool) -> (usize, usize) {
+    let quote = |c: char| matches!(c, '"' | '\'' | '׳' | '״');
+    let a = w.find(|c: char| !quote(c)).unwrap_or(w.len());
+    let opened = opened || w[..a].chars().any(is_geresh);
+    let mut b = w.len();
+    while let Some(c) = w[a..b].chars().next_back() {
+        if quote(c) && (!is_geresh(c) || opened) {
+            b -= c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if a >= b {
+        (0, w.len())
+    } else {
+        (a, b)
+    }
+}
+fn is_geresh(c: char) -> bool {
+    matches!(c, '\'' | '׳')
+}
 pub fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
@@ -845,16 +870,45 @@ impl Search {
             }
         };
         let mut cur = start;
+        // a mark is open: the word before was found too. Found words that stand side by side are ONE mark, with the
+        // space between them, and the quotation marks around a found word stay outside its mark (the owner's wish)
+        let mut open = false;
+        // a quotation opened by a geresh is still open: the geresh that ends a word then closes it
+        let mut quoted = false;
         for k in lo..hi {
-            between(&mut snip, &plain[cur..at(k)]);
-            if hs.contains(&k) {
-                snip.push_str("<mark>");
-                snip.push_str(&esc(words[k]));
-                snip.push_str("</mark>");
-            } else {
-                snip.push_str(&esc(words[k]));
+            let gap = &plain[cur..at(k)];
+            let w = words[k];
+            let found = hs.contains(&k);
+            quoted = quoted || w.starts_with(is_geresh);
+            let (a, b) = if found { marked_part(w, quoted) } else { (0, w.len()) };
+            if quoted && w.len() > 1 && w.ends_with(is_geresh) {
+                quoted = false;
             }
-            cur = at(k) + words[k].len();
+            let joined = open && found && a == 0 && gap.chars().all(|c| c.is_whitespace() || c == '\u{05BE}');
+            if open && !joined {
+                snip.push_str("</mark>");
+                open = false;
+            }
+            between(&mut snip, gap);
+            if found {
+                snip.push_str(&esc(&w[..a]));
+                if !open {
+                    snip.push_str("<mark>");
+                    open = true;
+                }
+                snip.push_str(&esc(&w[a..b]));
+                if b < w.len() {
+                    snip.push_str("</mark>");
+                    open = false;
+                    snip.push_str(&esc(&w[b..]));
+                }
+            } else {
+                snip.push_str(&esc(w));
+            }
+            cur = at(k) + w.len();
+        }
+        if open {
+            snip.push_str("</mark>");
         }
         between(&mut snip, &plain[cur..end]);
         let kept = snip.trim_end().len();
@@ -975,6 +1029,32 @@ mod tests {
         assert!(exact > rel("מצות הנר של חנוכה"));
         assert!(rel("מצות הנר של חנוכה") > rel("הנר הזה שאנו מדליקים לכבוד ימי חנוכת"));
         assert!(rel("חנוכה נר") < exact);
+    }
+
+    #[test]
+    fn found_words_side_by_side_are_one_mark_and_quotation_marks_stay_outside() {
+        let t = |x: &str| TermIn { text: x.into(), pre: false, plene: false, suf: false, approx: false };
+        let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![t("שלום"), t("עליכם")], dist: 5, ..Default::default() }).unwrap();
+        let snip = |line: &str| s.test_line(line).unwrap().snip;
+        // side by side: one mark, with the space between them
+        assert_eq!(snip("אמר להם שלום עליכם חכמי ישראל"), "אמר להם <mark>שלום עליכם</mark> חכמי ישראל");
+        assert_eq!(snip("אמר שלום־עליכם לכולם"), "אמר <mark>שלום־עליכם</mark> לכולם");
+        // the quotation marks around them are not marked
+        assert_eq!(snip("אומרים \"שלום עליכם\" למלאכים"), "אומרים &quot;<mark>שלום עליכם</mark>&quot; למלאכים");
+        assert_eq!(snip("אומרים 'שלום עליכם' למלאכים"), "אומרים &#39;<mark>שלום עליכם</mark>&#39; למלאכים");
+        assert_eq!(snip("אומרים \"שלום\" \"עליכם\" למלאכים"), "אומרים &quot;<mark>שלום</mark>&quot; &quot;<mark>עליכם</mark>&quot; למלאכים");
+        // apart: a mark each
+        assert_eq!(snip("שלום רב עליכם"), "<mark>שלום</mark> רב <mark>עליכם</mark>");
+        assert_eq!(snip("שלום, עליכם"), "<mark>שלום</mark>, <mark>עליכם</mark>");
+        // the marks that are the word's own stay in its mark: an acronym, a geresh at its end
+        assert_eq!(marked_part("רש\"י", false), (0, "רש\"י".len()));
+        assert_eq!(marked_part("וכו'", false), (0, "וכו'".len()));
+        assert_eq!(marked_part("\"שלום", false), (1, "\"שלום".len()));
+        assert_eq!(marked_part("'שלום'", false), (1, "'שלום".len()));
+        assert_eq!(marked_part("״עליכם״", false), ("״".len(), "״עליכם".len()));
+        assert_eq!(marked_part("\"", false), (0, 1));
+        assert_eq!(marked_part("עליכם'", true), (0, "עליכם".len()));
+        assert_eq!(snip("אמר ר' שלום עליכם'"), "אמר ר&#39; <mark>שלום עליכם&#39;</mark>");
     }
 
     #[test]

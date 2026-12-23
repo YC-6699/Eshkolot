@@ -13,7 +13,7 @@ function folder(): string {
   const dir = join(lib.base, 'חלונית החיפוש');
   mkdirSync(join(dir, 'הלכה'), { recursive: true });
   writeFileSync(join(dir, 'הלכה', 'הלכות חנוכה.txt'), '<h1>הלכות חנוכה</h1>\n<h2>סימן א</h2>\nמצות נר חנוכה איש וביתו.\nשורה שנייה בלי כלום.\nוהמהדרין נר לכל אחד ואחד.\n<h2>סימן ב</h2>\nהנר הזה שאנו מדליקים לכבוד ימי חנוכת הבית.\nשאלה אם יש חיוב לתרום כליה לאחר.\n');
-  writeFileSync(join(dir, 'ספר שני.txt'), '<h1>ספר שני</h1>\n<h2>פרק א</h2>\nבזמן הזה מדליקים נר חנוכה על פתח הבית.\nבראשית ברא אלהים.\n');
+  writeFileSync(join(dir, 'ספר שני.txt'), '<h1>ספר שני</h1>\n<h2>פרק א</h2>\nבזמן הזה מדליקים נר חנוכה על פתח הבית.\nבראשית ברא אלהים.\nאומרים "שלום עליכם" למלאכי השרת.\n');
   return dir;
 }
 async function openLibrary(page: Page, dir: string) {
@@ -158,7 +158,8 @@ test('a result opened marks only the words it found: from the list and from the 
   const onlyWords = async () => {
     await page.waitForFunction(() => !!parseHash().p && !!document.querySelector('#content .hitw'));
     await expect(page.locator('#content .hit')).toHaveCount(0);
-    await expect(page.locator('#content .hitw mark.fbm')).toHaveText(['נר', 'חנוכה']);
+    // (the two words stand side by side: one mark, with the space between them)
+    await expect(page.locator('#content .hitw mark.fbm')).toHaveText(['נר חנוכה']);
     expect(await page.evaluate(() => { const p = document.querySelector('#content .hitw'); return p ? getComputedStyle(p).backgroundColor : ''; })).toBe('rgba(0, 0, 0, 0)');
   };
   // the list of the panel
@@ -176,4 +177,27 @@ test('a result opened marks only the words it found: from the list and from the 
   await page.locator('#view .srwide .kwic tr').first().click();
   await onlyWords();
   expect(await page.evaluate(() => (S.tabs ?? []).some(t => !!t.params?.sres))).toBe(true);
+});
+
+// The owner's wish (Dec 23 2026): two found words side by side are marked together, with the space between them,
+// and the quotation marks around them are not marked.
+test('found words side by side are one mark, and the quotation marks around them stay outside it', async ({ page }) => {
+  await openLibrary(page, folder());
+  await search(page, 'שלום עליכם');
+  // in the result
+  await expect(page.locator('#sMain .sr .srs mark')).toHaveText(['שלום עליכם']);
+  await expect(page.locator('#sMain .sr .srs')).toContainText('"שלום עליכם"');
+  // in the lines around it
+  await page.locator('#sMain .sr').first().hover();
+  await page.locator('#sMain .sr .srpv').first().click();
+  await expect(page.locator('#srPeek .pvtext p.hit mark')).toHaveText(['שלום עליכם']);
+  await page.keyboard.press('Escape');
+  // in the book
+  await page.locator('#sMain .sr').first().click();
+  await page.waitForFunction(() => !!document.querySelector('#content .hitw'));
+  await expect(page.locator('#content .hitw mark.fbm')).toHaveText(['שלום עליכם']);
+  await expect(page.locator('#content .hitw')).toContainText('"שלום עליכם"');
+  // and in the lines view the words found are its middle column
+  await page.locator('#sKwicT').click();
+  await expect(page.locator('#sMain .kwic tr .kk')).toHaveText(['שלום עליכם']);
 });

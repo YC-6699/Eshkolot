@@ -446,7 +446,9 @@ function srCtxRows(d: HTMLElement): CtxRow[] {
 function srHl(d: HTMLElement): Reader.View['hl'] {
   // a row of the lines view (24-concordance.js) has no marks of its own: its found words are its `data-w`
   const found = d.dataset.w != null ? d.dataset.w.split('|') : Array.from(d.querySelectorAll('mark')).map(m => m.textContent || '');
-  const words = [...new Set(found.map(w => w.trim()).filter(Boolean))];
+  // (words found side by side come as one mark, with the space between them: each is marked in the book by itself,
+  // and marksJoin joins them there again)
+  const words = [...new Set(found.flatMap(w => w.split(/[\s\u05BE]+/)).filter(Boolean))];
   return words.length ? { text: words[0] || '', words, opts: { ignoreMarks: true }, path: d.dataset.p || '' } : null;
 }
 /** the lines around a result, from the engine */
@@ -455,23 +457,52 @@ async function srAround(d: HTMLElement, n: number): Promise<Engine.BookAround | 
   const src = bookSrc(f); if (!src) return null;
   try { return await DESK.call('book_around', { c: Object.assign({ title: f.title }, src), line: +(d.dataset.l || 0), n }); } catch(e) { return null; }
 }
-/** the found words marked in a line of the preview */
+/** Found words that stand side by side are ONE mark, with the space between them (the owner's wish, Dec 2026): marks
+    of one kind with nothing but spaces or a maqaf between them are joined. The engine's snippet comes so already
+    (rsearch.rs); this is for the marks the window makes word by word — the opened book, the lines around a result. */
+function marksJoin(root: ParentNode): void {
+  root.normalize();   // (making the marks leaves empty pieces of text between them)
+  for (const m of Array.from(root.querySelectorAll('mark'))) {
+    for (;;) {
+      const gap = m.nextSibling; const next = gap ? gap.nextSibling : null;
+      if (!gap || gap.nodeType !== 3 || !(next instanceof Element) || next.tagName !== 'MARK' || next.className !== m.className) break;
+      if (!/^[\s\u05BE]+$/.test(gap.nodeValue || '')) break;
+      m.append(gap, ...Array.from(next.childNodes)); next.remove();
+    }
+  }
+}
+/** a written word in its three parts: what stands before it (a bracket, a quotation mark), the word, and what stands
+    after it — a geresh that ends it is its own (ר', וכו') unless a geresh opens it too */
+function srWordParts(p: string): [string, string, string] {
+  const m = /^([^א-ת\u0591-\u05C7A-Za-z0-9]*)([\s\S]*?)([^א-ת\u0591-\u05C7A-Za-z0-9]*)$/.exec(p);
+  const a = m ? m[1] || '' : ''; let w = m ? m[2] || '' : p, b = m ? m[3] || '' : '';
+  const g = b.charAt(0);
+  if (w && (g === "'" || g === '׳') && !/['׳]/.test(a)) { w += g; b = b.slice(1); }
+  return [a, w, b];
+}
+/** the found words marked in a line of the preview: the word itself, never the marks around it */
 function srMarkIn(html: string, words: string[]): string {
   const el = document.createElement('div'); el.innerHTML = html;
   const ws = new Set(words.map(w => normW(w)).filter(Boolean)); if (!ws.size) return el.innerHTML;
+  const is = (p: string): boolean => ws.has(normW(p.replace(/[^\u0590-\u05FF"']/g, '')));
   const walk = (n: Node) => {
     if (n.nodeType === 3) {
       const txt = n.textContent || ''; const parts = txt.split(/(\s+)/);
-      if (!parts.some(p => ws.has(normW(p.replace(/[^\u0590-\u05FF"']/g, ''))))) return;
+      if (!parts.some(is)) return;
       const frag = document.createDocumentFragment();
       for (const p of parts) {
-        if (ws.has(normW(p.replace(/[^\u0590-\u05FF"']/g, '')))) { const m = document.createElement('mark'); m.textContent = p; frag.appendChild(m); }
+        if (is(p)) {
+          const [a, w, b] = srWordParts(p);
+          const m = document.createElement('mark'); m.textContent = w;
+          frag.append(a, m, b);
+        }
         else frag.appendChild(document.createTextNode(p));
       }
       n.parentNode && n.parentNode.replaceChild(frag, n);
     } else Array.from(n.childNodes).forEach(walk);
   };
   walk(el);
+  marksJoin(el);
   return el.innerHTML;
 }
 /** a line around the result, as plain text cut to its part nearest the result (before it: its end; after it: its start) */
@@ -483,7 +514,7 @@ function srCut(html: string, before: boolean, max: number): string {
   const c = t.slice(0, max); return esc(c.slice(0, c.lastIndexOf(' '))) + ' …';
 }
 function srAroundHtml(a: Engine.BookAround, d: HTMLElement, max: number): string {
-  const words = Array.from(d.querySelectorAll('.srs mark')).map(m => m.textContent || '');
+  const hl = srHl(d); const words = hl && hl.words ? hl.words : [];
   const clean = (h: string) => h.replace(/<(script|style|iframe)[\s\S]*?<\/\1>/gi, '').replace(/\son\w+="[^"]*"/gi, '');
   const at = a.lines.findIndex(l => l.hit);
   return `${a.heads.length ? `<div class="pvhead">${a.heads.map(h => esc(h.replace(/<[^>]+>/g, ''))).join(' › ')}</div>` : ''}<div class="pvtext">${a.lines.map((l, i) => `<p class="${l.hit ? 'hit' : ''}">${l.hit ? srMarkIn(clean(l.html), words) : srCut(l.html, i < at, max)}</p>`).join('')}</div>`;
