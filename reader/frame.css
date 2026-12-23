@@ -421,11 +421,7 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .sbtag{flex:none;white-space:nowrap;border:1px solid var(--brand);background:var(--brandSoft);color:var(--ink);border-radius:12px;padding:1px 10px;font:13px var(--ui);cursor:pointer;line-height:1.6}
 .sbtag.exact{background:var(--bg);border-color:var(--line);color:var(--muted)}
 .sbtag:hover{border-color:var(--brand)}
-.sbsw{flex:none;display:inline-flex;align-items:center;gap:5px;font:12px var(--ui);color:var(--muted);cursor:pointer;white-space:nowrap}
-.sbsw input{appearance:none;-webkit-appearance:none;width:30px;height:17px;border-radius:9px;background:var(--line);position:relative;margin:0;cursor:pointer;transition:background .15s}
-.sbsw input::after{content:'';position:absolute;top:2px;right:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:right .15s}
-.sbsw input:checked{background:var(--brand)}
-.sbsw input:checked::after{right:15px}
+.sbtag.out,.sbtag.out:hover{background:none;border:1px dashed var(--line);color:var(--muted);text-decoration:line-through;cursor:default}
 /* the bar of a search under way lies over the line under the results' head: it takes no room, and a search that is
    answered at once never shows it */
 .srbar{position:absolute;inset-inline:12px;bottom:0;height:2px;background:color-mix(in srgb,var(--brand) 15%,transparent);border-radius:2px;overflow:hidden;margin:0;opacity:0;pointer-events:none;transition:opacity .15s}
@@ -438,6 +434,11 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .sbadd.off{opacity:.4}
 .sbadd.off .spchk{cursor:default}
 .sbadd .spchk{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.sbhow{flex:none;display:inline-flex;gap:1px;background:var(--sel);border-radius:7px;padding:2px;height:22px;box-sizing:border-box}
+.sbhow button{border:0;background:none;padding:0 8px;border-radius:5px;font:11.5px/18px var(--ui);color:var(--muted);cursor:pointer;white-space:nowrap}
+.sbhow button.on{background:var(--bg);color:var(--brand);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.sbex.found{cursor:pointer}
+.srlack,.mineroot{font:11px var(--ui);color:var(--muted);background:var(--sel);border-radius:8px;padding:0 6px;white-space:nowrap}
 .sbex{font:12px/18px var(--ui);color:var(--muted);height:18px;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sbex a{color:var(--brand);cursor:pointer}
 .sbexh{color:var(--muted)}
@@ -1248,7 +1249,8 @@ mark.fbm.cur{background:var(--brand2);color:#fff;box-shadow:0 0 0 2px color-mix(
 /* a narrow search panel: the same rows, each still at one height of its own (two lines where one cannot hold it) */
 @container (max-width:300px){
   .spopts{height:46px;flex-wrap:wrap;gap:2px 10px;align-content:space-between}
-  .sbsw>span:first-child{display:none}
+  .sbhow .sbhl{display:none}
+  .sbhow button{padding:0 6px}
   .sbadd{gap:6px;font-size:11.5px}
   .srtools{height:54px;flex-wrap:wrap;align-content:space-between}
   .sppick .sbscope{padding-inline:7px}

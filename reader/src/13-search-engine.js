@@ -51,7 +51,9 @@ async function runCorpusSearch(how){
   const was = SRCH.stat || (SRCH.live || (SRCH.results || []).length ? SRCH_SHOWN : '');
   SRCH_SHOWN = was;
   SRCH.stat = '';   // the last search's line is not this one's (a test waiting for the line waits for this search)
-  if (!typing) await sbPrep(q);   // Hebrew typed with the English keyboard, a question written freely (92-search-basic.ts)
+  // Hebrew typed with the English keyboard, a question written freely; the smart search while typing leaves out
+  // the words that ask and join (92-search-basic.ts)
+  if (!typing) await sbPrep(q); else await sbPrepTyping(q);
   if (!mine()) return;
   if (!(await advPrepare(q))) { if (mine()) { SRCH.running = false; srStat(); srchGoIcon(); } return; }   // a search in the syntax: the engine reads it (95-search-adv.ts)
   if (!mine()) return;
@@ -86,6 +88,7 @@ async function runCorpusSearch(how){
   SRCH.stat = `${total.toLocaleString()}${SRCH.max ? '+' : ''} תוצאות ב־${groups.reduce((a, g) => a + g.books.length, 0).toLocaleString()} חיבורים ב־${groups.length} מאגרים · ${ms < 950 ? Math.max(1, Math.round(ms)) + ' אלפיות שנייה' : (ms / 1000).toFixed(1) + ' שנ׳'}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && !SRCH.max ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
   srStat();
   drawSearchResults();
+  sbFoundLine();   // the forms the smart search found, in the form's line of forms
   if (!total && !SRCH.stop && !typing) { const sc = fastScope(pick); sbSuggest(q, sc.skip, sc.only); }
 }
 /** the results, drawn by 93-search-results.ts (the side panel or their tab) */

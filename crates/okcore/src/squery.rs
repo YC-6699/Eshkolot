@@ -112,6 +112,10 @@ fn in_list(n: &str, list: &[&str]) -> bool {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SearchPrepArgs {
     text: String,
+    /// The smart search: the words that ask and join are left out of any text, not only of a question.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    smart: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -129,10 +133,14 @@ pub struct SearchPrep {
 
 /// `search_prep`: the text typed in the search box → what is searched.
 pub(crate) fn search_prep(_: &std::path::Path, a: SearchPrepArgs) -> anyhow::Result<SearchPrep> {
-    Ok(prep(&a.text))
+    Ok(prep_as(&a.text, a.smart))
 }
 
 pub fn prep(text: &str) -> SearchPrep {
+    prep_as(text, false)
+}
+/// `prep`; `smart` = the smart search, whose every text is read as a question is.
+pub fn prep_as(text: &str, smart: bool) -> SearchPrep {
     let words: Vec<&str> = text.split_whitespace().collect();
     // the English keyboard: a text with no Hebrew letter at all, whose words are Hebrew keys (an English word
     // among Hebrew ones was meant so)
@@ -148,7 +156,7 @@ pub fn prep(text: &str) -> SearchPrep {
     let asks = ws.last().map(|w| w.ends_with('?')).unwrap_or(false) || in_list(&first, QUESTION_WORDS);
     let mut dropped = vec![];
     let mut question = false;
-    if asks && ws.len() >= 3 {
+    if (asks && ws.len() >= 3) || (smart && ws.len() >= 2) {
         let mut kept = vec![];
         for w in &ws {
             let bare: String = w.trim_matches(|c: char| !(is_heb(c) || c.is_alphanumeric() || c == '"' || c == '\'' || c == '*' || c == '|')).to_string();
@@ -162,8 +170,10 @@ pub fn prep(text: &str) -> SearchPrep {
                 kept.push(bare);
             }
         }
-        // a question of joining words only is searched as it is
-        if !kept.is_empty() && !dropped.is_empty() {
+        // a question of joining words only is searched as it is, and words that do not ask keep two words at
+        // least (מה נשתנה, על הניסים are what is sought)
+        let asked = asks && ws.len() >= 3;
+        if !kept.is_empty() && !dropped.is_empty() && (asked || kept.len() >= 2) {
             question = true;
             ws = kept;
         } else {
@@ -259,11 +269,23 @@ mod tests {
         // words alone are no question
         assert!(!prep("נר חנוכה").question);
         assert!(!prep("מה נשתנה").question);
+        assert_eq!(prep("נר של שבת").text, "נר של שבת");
+    }
+
+    #[test]
+    fn the_smart_search_leaves_joining_words_out_of_any_text() {
+        let p = prep_as("נר של שבת", true);
+        assert_eq!((p.text.as_str(), p.dropped.clone()), ("נר שבת", vec!["של".to_string()]));
+        assert_eq!(prep_as("אסור להדליק נר בשמן שריפה", true).text, "להדליק נר בשמן שריפה");
+        // what is left must be two words at least: these are what is sought
+        assert_eq!(prep_as("מה נשתנה", true).text, "מה נשתנה");
+        assert_eq!(prep_as("על הניסים", true).text, "על הניסים");
+        assert_eq!(prep_as("חנוכה", true).text, "חנוכה");
     }
 
     #[test]
     fn the_forms_shown_are_forms_the_search_finds() {
-        let t = |text: &str, on: bool| TermIn { text: text.into(), pre: on, plene: on, suf: on, approx: false };
+        let t = |text: &str, on: bool| TermIn { text: text.into(), pre: on, plene: on, suf: on, approx: false, stem: false, less: vec![] };
         let f = forms(&t("חנוכה", true));
         assert!(f.contains(&"וחנוכה".to_string()), "{f:?}");
         assert!(f.contains(&"חנוכת".to_string()), "{f:?}");

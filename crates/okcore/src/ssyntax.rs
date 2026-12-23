@@ -449,7 +449,7 @@ pub fn query_with(sx: &Syntax, known: &Known) -> QueryIn {
         // a family: any of its forms
         if let Some(f) = fam_name(&w.w).and_then(|n| known.fams.get(n)) {
             let forms: Vec<&str> = f.iter().map(|x| x.trim()).filter(|x| !x.is_empty()).collect();
-            return TermIn { text: forms.join("|"), pre: w.pre, plene: w.plene, suf: w.suf, approx: w.approx };
+            return TermIn { text: forms.join("|"), pre: w.pre, plene: w.plene, suf: w.suf, approx: w.approx, stem: false, less: vec![] };
         }
         // whole-word alternatives (outside parentheses) become the matcher's |
         let mut text = String::new();
@@ -462,7 +462,7 @@ pub fn query_with(sx: &Syntax, known: &Known) -> QueryIn {
             }
             text.push(if c == '/' && depth == 0 { '|' } else { c });
         }
-        TermIn { text, pre: w.pre, plene: w.plene, suf: w.suf, approx: w.approx }
+        TermIn { text, pre: w.pre, plene: w.plene, suf: w.suf, approx: w.approx, stem: false, less: vec![] }
     };
     let words: Vec<&Word> = sx.words.iter().filter(|w| !w.w.trim().is_empty()).collect();
     let pos: Vec<&&Word> = words.iter().filter(|w| !w.neg).collect();

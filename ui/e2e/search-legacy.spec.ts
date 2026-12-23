@@ -58,7 +58,7 @@ test('with an index of the format before, typing waits for Enter; Enter and a ch
 
   // a change of the form is asked for by the user too: it searches again
   const before = slow;
-  await page.locator('#sExact').click();
+  await page.locator('#sHow [data-how=exact]').click();
   await expect.poll(() => slow).toBeGreaterThan(before);
   await page.waitForFunction(() => !SRCH.running && /תוצאות/.test(SRCH.stat || ''), null, { timeout: 30_000 });
 

@@ -60,6 +60,35 @@ pub fn plene_w(w: &str) -> String {
     w.chars().enumerate().filter(|&(i, c)| i == 0 || i == n - 1 || (c != 'ו' && c != 'י')).map(|(_, c)| c).collect()
 }
 
+/// Are two words one word in full or defective spelling? They are the same without the ו and י inside them
+/// (`plene_w`), and one has every such letter the other has, at its place: a ו or י may be missing or added, never
+/// moved (אהרן is אהרון; נרות is not נורת, which a prefix once made of מנורת).
+pub fn plene_same(a: &str, b: &str) -> bool {
+    // the letters that count, and after each how many ו and how many י stand
+    fn parts(w: &str) -> (Vec<char>, Vec<(u8, u8)>) {
+        let n = len(w);
+        let mut core = vec![];
+        let mut at: Vec<(u8, u8)> = vec![];
+        for (i, c) in w.chars().enumerate() {
+            if n > 2 && i > 0 && i < n - 1 && (c == 'ו' || c == 'י') {
+                if let Some(x) = at.last_mut() {
+                    if c == 'ו' {
+                        x.0 = x.0.saturating_add(1);
+                    } else {
+                        x.1 = x.1.saturating_add(1);
+                    }
+                }
+            } else {
+                core.push(c);
+                at.push((0, 0));
+            }
+        }
+        (core, at)
+    }
+    let ((ca, ma), (cb, mb)) = (parts(a), parts(b));
+    ca == cb && (ma.iter().zip(&mb).all(|(x, y)| x.0 <= y.0 && x.1 <= y.1) || ma.iter().zip(&mb).all(|(x, y)| x.0 >= y.0 && x.1 >= y.1))
+}
+
 fn strip_tags(s: &str) -> String {
     tags().replace_all(s, "").into_owned()
 }
@@ -183,6 +212,15 @@ pub struct TermIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub approx: bool,
+    /// Other forms of the word's root too, by the grammar's rules (`stem.rs`): the smart search.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub stem: bool,
+    /// Forms of the word that are not wanted (the user took them out of the forms found): a line's word that is
+    /// one of them is not the word.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub less: Vec<String>,
 }
 
 /// What the words may be apart, from one word of the search to the next: the next stands `lo`..`hi` words after
@@ -237,6 +275,10 @@ pub struct Term {
     plene: bool,
     pub suf: bool,
     pub approx: bool,
+    /// the roots the word may be of, when other forms of its root are taken too (`TermIn::stem`)
+    roots: Vec<String>,
+    /// the forms not wanted (`TermIn::less`), normalised and in their order
+    less: Vec<String>,
     /// the word as it was given (`spec`)
     src: TermIn,
     memo: RefCell<HashMap<String, bool>>,
@@ -275,7 +317,26 @@ impl Term {
                 }
             })
             .collect();
-        Term { alts, m, pre: t.pre, plene: t.plene, suf: t.suf, approx: t.approx, src: t.clone(), memo: RefCell::new(HashMap::new()) }
+        let mut m: Vec<Alt> = m;
+        let mut roots: Vec<String> = vec![];
+        if t.stem {
+            for a in alts.iter().filter(|a| !is_pattern(a)) {
+                // the word typed in the plural is sought in the singular too, with the additions (נרות: נר, הנר,
+                // בנרו): the additions take endings off the books' words only
+                if let Some(one) = crate::stem::singular(a) {
+                    m.push(Alt::Word { core: if t.plene { plene_w(&one) } else { one.clone() }, a: one });
+                }
+                for r in crate::stem::of_query(a) {
+                    if !roots.contains(&r) {
+                        roots.push(r);
+                    }
+                }
+            }
+        }
+        let mut less: Vec<String> = t.less.iter().map(|w| norm_w(w.trim())).filter(|w| !w.is_empty()).collect();
+        less.sort_unstable();
+        less.dedup();
+        Term { alts, m, pre: t.pre, plene: t.plene, suf: t.suf, approx: t.approx, roots, less, src: t.clone(), memo: RefCell::new(HashMap::new()) }
     }
     /// The word as it was given: another thread makes its own matcher of it (a matcher keeps what it tested, and
     /// so serves one thread).
@@ -283,7 +344,7 @@ impl Term {
         self.src.clone()
     }
     fn sig(&self) -> String {
-        format!("{}|{}{}{}{}", self.alts.join("\u{1}"), self.pre as u8, self.plene as u8, self.suf as u8, self.approx as u8)
+        format!("{}|{}{}{}{}{}|{}", self.alts.join("\u{1}"), self.pre as u8, self.plene as u8, self.suf as u8, self.approx as u8, self.src.stem as u8, self.less.join("\u{1}"))
     }
     pub fn has_wildcard(&self) -> bool {
         self.alts.iter().any(|a| is_pattern(a))
@@ -315,24 +376,29 @@ impl Term {
                         continue;
                     }
                     let cl = len(c);
-                    let mut forms: Vec<&str> = vec![c];
+                    // the word, and the word without each ending (with the ending)
+                    let mut forms: Vec<(&str, &str)> = vec![(c, "")];
                     if self.suf {
                         for s in SUFFIXES {
                             if cl > len(s) + 1 && c.ends_with(s) {
-                                forms.push(&c[..c.len() - s.len()]);
+                                forms.push((&c[..c.len() - s.len()], s));
                             }
                         }
                     }
-                    for fm in forms {
-                        let same = if self.plene { plene_w(fm) == *core } else { fm == a };
+                    for (fm, ending) in forms {
+                        let same = if self.plene { plene_w(fm) == *core && plene_same(fm, a) } else { fm == a };
                         if same {
                             return true;
                         }
                         if self.approx && self.near(fm, a) {
                             return true;
                         }
+                        // a word that ends with ה takes another ending in its place when that begins with ת, ו or
+                        // י (חנוכה: חנוכת, חנוכות; שנה: שנים), one that ends with ת the plural's (חטאת: חטאות). Any
+                        // ending once fitted, and the cut word by itself: שבת found שב, שבו, שבא, שבהם
                         if let Some(cut) = a_cut {
-                            if fm == cut {
+                            let fits = if a.ends_with('ה') { ending.starts_with(['ת', 'ו', 'י']) } else { ending.starts_with("ות") };
+                            if fm == cut && fits {
                                 return true;
                             }
                         }
@@ -351,6 +417,7 @@ impl Term {
         }
         let pre = if self.pre { format!("(?:{})?", PREFIXES.join("|")) } else { String::new() };
         let suf = if self.suf { format!("(?:{})?", SUFFIXES.join("|")) } else { String::new() };
+        let roots = self.roots.iter().map(|r| crate::stem::dict_pattern(r));
         Some(
             self.m
                 .iter()
@@ -377,8 +444,20 @@ impl Term {
                         format!("{pre}{x}{suf}")
                     }
                 })
+                .chain(roots)
                 .collect(),
         )
+    }
+    /// How near a (normalised) word the term takes is to the word typed: 3 = letter for letter, 2 = by the
+    /// additions (prefixes, spelling, endings, a pattern), 1 = only another form of its root.
+    pub fn grade(&self, w: &str) -> u8 {
+        if self.typed(w) {
+            3
+        } else if self.roots.is_empty() || self.m.iter().any(|alt| self.test_alt(alt, w)) {
+            2
+        } else {
+            1
+        }
     }
     /// Is this (normalised) word the word as it was typed (one of the alternatives, letter for letter)?
     pub fn typed(&self, w: &str) -> bool {
@@ -399,7 +478,7 @@ impl Term {
         if let Some(r) = self.memo.borrow().get(w) {
             return *r;
         }
-        let r = self.m.iter().any(|alt| self.test_alt(alt, w));
+        let r = self.less.binary_search_by(|x| x.as_str().cmp(w)).is_err() && (self.m.iter().any(|alt| self.test_alt(alt, w)) || (!self.roots.is_empty() && crate::stem::same(&self.roots, w)));
         let mut memo = self.memo.borrow_mut();
         if memo.len() < 300_000 {
             memo.insert(w.to_string(), r);
@@ -408,7 +487,9 @@ impl Term {
     }
 }
 
-/// The reader's proximity(): one place per word, all within `dist` words of each other (in order, if asked).
+/// One place per word, each word at most `dist` words from the word found next to it (in order, if asked); the
+/// places closest together. (Until Dec 2026 the rule was the whole span: `dist` times the gaps between the words,
+/// so four words at "20" could stand 56 words from one another.)
 pub fn proximity(pos: &[Vec<usize>], dist: usize, order: bool) -> Option<Vec<usize>> {
     let n = pos.len();
     if n == 1 {
@@ -427,8 +508,11 @@ pub fn proximity(pos: &[Vec<usize>], dist: usize, order: bool) -> Option<Vec<usi
             let mn = *picked.iter().min().unwrap() as i64;
             let mx = *picked.iter().max().unwrap() as i64;
             let span = mx - mn - (n as i64 - 1);
-            let uniq: HashSet<&usize> = picked.iter().collect();
-            if span <= (dist * (n - 1)) as i64 && span < best.span && uniq.len() == n {
+            let mut by_place = picked.clone();
+            by_place.sort_unstable();
+            // each word within `dist` words of the word found next to it (words between them), each at its own place
+            let near = by_place.windows(2).all(|p| p[1] > p[0] && p[1] - p[0] - 1 <= dist);
+            if near && span < best.span {
                 best.span = span;
                 best.pick = Some(picked.clone());
             }
@@ -565,6 +649,116 @@ pub struct QueryIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub range: String,
+    /// The smart search: not every word must be found (`smart_need`), the words stand near one another in the
+    /// line (`SMART_GAP`), and a line answers better the more of the words it has, the nearer each is to the word
+    /// typed (`Term::grade`) and the closer they stand (`Search::relevance_smart`).
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub smart: bool,
+    /// The smart search: what each word weighs (a rare word more than a common one), so the word left out is the
+    /// common one. The engine fills it from the index (`Corpus::found`); without it the words weigh alike.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<u8>>"))]
+    pub weights: Vec<u8>,
+    /// The smart search: only lines that have every word. The engine searches so first, and adds the lines that
+    /// lack a word only where these are few (`SMART_PLENTY`, `Corpus::found`).
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub whole: bool,
+}
+
+/// The place of a word of the search that the line does not have (the smart search).
+pub const MISSING: usize = usize::MAX;
+/// The smart search: how many words may stand between two words found next to each other.
+pub const SMART_GAP: usize = 30;
+/// With this many lines that have every word of a smart search, lines that lack a word are not added.
+pub const SMART_PLENTY: u64 = 200;
+/// The smart search: how many of `n` words a line must have. One or two words: both; up to five: all but one;
+/// more: all but two.
+pub fn smart_need(n: usize) -> usize {
+    match n {
+        0..=2 => n,
+        3..=5 => n - 1,
+        _ => n - 2,
+    }
+}
+
+/// The smart search's weights of the words, from the number of lines each stands in: the commonest word weighs
+/// 1, a word in half as many lines 2, a quarter 3 … up to 6 (and 1 for a word no line has).
+pub fn smart_weights(lines: &[u64]) -> Vec<u8> {
+    let most = lines.iter().copied().max().unwrap_or(0);
+    lines.iter().map(|&n| if n == 0 { 1 } else { (1.0 + ((most + 1) as f64 / (n + 1) as f64).log2().round()).clamp(1.0, 6.0) as u8 }).collect()
+}
+
+/// The smart search's places: `pos` = where each word of the search stands in the line (none for a word the line
+/// lacks) → one place for each word found, `MISSING` for the others. The words found stand in one stretch of the
+/// line (no more than `SMART_GAP` words between neighbours); of the stretches, the one whose words weigh most,
+/// and in it the places closest together.
+pub fn place_smart(pos: &[Vec<usize>], need: usize, weights: &[u8]) -> Option<Vec<usize>> {
+    let n = pos.len();
+    let wt = |i: usize| -> u32 {
+        if weights.len() == n {
+            weights[i].max(1) as u32
+        } else {
+            1
+        }
+    };
+    let mut ev: Vec<(usize, usize)> = pos.iter().enumerate().flat_map(|(i, ps)| ps.iter().map(move |&p| (p, i))).collect();
+    if ev.is_empty() {
+        return None;
+    }
+    ev.sort_unstable();
+    // the best stretch: (its words' weight, how many words, where it begins and ends among `ev`)
+    let mut best: Option<(u32, usize, usize, usize)> = None;
+    let mut a = 0;
+    for b in 1..=ev.len() {
+        if b < ev.len() && ev[b].0 - ev[b - 1].0 <= SMART_GAP + 1 {
+            continue;
+        }
+        let mut has = vec![false; n];
+        for e in &ev[a..b] {
+            has[e.1] = true;
+        }
+        let cnt = has.iter().filter(|x| **x).count();
+        let w: u32 = (0..n).filter(|&i| has[i]).map(wt).sum();
+        if cnt >= need && best.is_none_or(|x| (w, cnt) > (x.0, x.1)) {
+            best = Some((w, cnt, a, b));
+        }
+        a = b;
+    }
+    let (_, cnt, a, b) = best?;
+    let ev = &ev[a..b];
+    // the shortest run of the stretch that has all its words
+    let mut have = vec![0usize; n];
+    let mut kinds = 0;
+    let mut run = (0, ev.len() - 1);
+    let mut l = 0;
+    for r in 0..ev.len() {
+        have[ev[r].1] += 1;
+        if have[ev[r].1] == 1 {
+            kinds += 1;
+        }
+        while kinds == cnt {
+            if ev[r].0 - ev[l].0 < ev[run.1].0 - ev[run.0].0 {
+                run = (l, r);
+            }
+            have[ev[l].1] -= 1;
+            if have[ev[l].1] == 0 {
+                kinds -= 1;
+            }
+            l += 1;
+        }
+    }
+    // a place for each word, each its own (two words of the search may be one word of the line: one of them has it)
+    let mut hit = vec![MISSING; n];
+    let mut taken: Vec<usize> = vec![];
+    for &(p, i) in &ev[run.0..=run.1] {
+        if hit[i] == MISSING && !taken.contains(&p) {
+            hit[i] = p;
+            taken.push(p);
+        }
+    }
+    (taken.len() >= need).then_some(hit)
 }
 
 /// A search, ready to test lines.
@@ -595,6 +789,8 @@ fn idx_words(plain: &str) -> Vec<String> {
 pub struct Hit {
     pub snip: String,
     pub score: usize,
+    /// The word found for each word of the search, in their order (empty: the line lacks that word, the smart
+    /// search); for parallels, the words found.
     pub words: Vec<String>,
     /// How well the line answers the search, for sorting by relevance: the words as they were typed (not only
     /// by their additions) and close together score higher; for parallels, the words in the parallel.
@@ -784,7 +980,7 @@ impl Search {
         if terms.is_empty() {
             return Err("לא הוקלדו מילים".into());
         }
-        let mut not: Vec<Term> = q.not.split_whitespace().map(|w| Term::new(&TermIn { text: w.into(), pre: true, plene: true, suf: true, approx: false })).collect();
+        let mut not: Vec<Term> = q.not.split_whitespace().map(|w| Term::new(&TermIn { text: w.into(), pre: true, plene: true, suf: true, approx: false, stem: false, less: vec![] })).collect();
         not.extend(q.nots.iter().filter(|t| !t.text.trim().is_empty()).map(Term::new));
         Ok(Search { q, terms, not, par_words: vec![], par: None, nw: Default::default() })
     }
@@ -823,7 +1019,7 @@ impl Search {
             (hit, score, score as u32)
         } else {
             let pos: Vec<Vec<usize>> = self.terms.iter().map(|t| (0..nw.len()).filter(|&k| t.test(&nw[k])).collect()).collect();
-            if pos.iter().any(|a| a.is_empty()) {
+            if pos.iter().filter(|a| !a.is_empty()).count() < self.need() {
                 return None;
             }
             if !self.not.is_empty() && nw.iter().any(|w| self.not.iter().any(|t| t.test(w))) {
@@ -832,14 +1028,19 @@ impl Search {
             let mut hit = self.place(&pos, &|p| sent[p])?;
             // one word: the place it stands as it was typed, when it does (the line is ranked by it)
             if self.terms.len() == 1 {
-                if let Some(&k) = pos[0].iter().find(|&&k| self.terms[0].typed(&nw[k])) {
+                let t = &self.terms[0];
+                if let Some(&k) = pos[0].iter().find(|&&k| t.typed(&nw[k])).or_else(|| if self.q.smart { pos[0].iter().find(|&&k| t.grade(&nw[k]) == 2) } else { None }) {
                     hit[0] = k;
                 }
             }
-            let exact = hit.iter().zip(&self.terms).filter(|&(&k, t)| t.typed(&nw[k])).count();
-            let rel = Search::relevance(&hit, exact);
+            let grades: Vec<u8> = hit.iter().zip(&self.terms).map(|(&k, t)| if k == MISSING { 0 } else { t.grade(&nw[k]) }).collect();
+            let rel = self.rel_of(&hit, &grades);
             (hit, 0, rel)
         };
+        // (the smart search: a word the line lacks has no place; among the words found it is an empty one, so each
+        // word found still stands at the place of its word of the search)
+        let all = hit;
+        let hit: Vec<usize> = all.iter().copied().filter(|&k| k != MISSING).collect();
         let lo = hit.iter().min().unwrap().saturating_sub(12);
         let hi = (hit.iter().max().unwrap() + 13).min(words.len());
         let hs: HashSet<usize> = hit.iter().copied().collect();
@@ -924,7 +1125,7 @@ impl Search {
         if hi < words.len() {
             snip.push_str(" …");
         }
-        Some(Hit { snip, score, words: hit.iter().map(|&k| words[k].to_string()).collect(), rel })
+        Some(Hit { snip, score, words: all.iter().map(|&k| if k == MISSING { String::new() } else { words[k].to_string() }).collect(), rel })
     }
     /// The places of the search's words in a line, one a word, by the search's rule (their distance and order, the
     /// gaps between them, one sentence, or anywhere in the line): `pos` = the places each word of the search stands
@@ -952,6 +1153,66 @@ impl Search {
         let order = if hit.len() > 1 && hit.windows(2).all(|p| p[0] < p[1]) { 2 } else { 0 };
         exact as u32 * 10 / n + near + order
     }
+    /// How many of the search's words a line must have: all of them, but for the smart search (`smart_need`).
+    pub fn need(&self) -> usize {
+        if self.q.smart && !self.q.whole {
+            smart_need(self.terms.len())
+        } else {
+            self.terms.len()
+        }
+    }
+    /// How well the words found at `hit` (`MISSING` = the line lacks the word) answer the search, `grades` = how
+    /// near each word found is to the word typed (`Term::grade`): by the search's kind.
+    pub fn rel_of(&self, hit: &[usize], grades: &[u8]) -> u32 {
+        self.placer().rel_of(hit, grades)
+    }
+    /// The smart search's relevance, 0–195: up to 100 for the words found, each by its weight and by how near it
+    /// is to the word typed (as typed whole, by the additions nine tenths, another form of the root three); 50
+    /// more for a line that has every word as typed or by the additions — so those lines, the results of the
+    /// search with additions, always come before a line that lacks a word or has one only by its root —; up to
+    /// 40 for how close they stand (side by side 40, a word or two between 30, up to six 20, up to fifteen 10;
+    /// half of it with a word found by its root); 5 more in the order typed. A line that lacks a common word
+    /// comes before one that lacks a rare word.
+    pub fn relevance_smart(hit: &[usize], grades: &[u8], weights: &[u8]) -> u32 {
+        let n = hit.len();
+        let wt = |i: usize| -> u32 {
+            if weights.len() == n {
+                weights[i].max(1) as u32
+            } else {
+                1
+            }
+        };
+        let all: u32 = (0..n).map(wt).sum::<u32>().max(1);
+        let mut got = 0u32;
+        let mut at: Vec<usize> = vec![];
+        for i in 0..n {
+            if hit[i] == MISSING {
+                continue;
+            }
+            got += wt(i)
+                * match grades.get(i) {
+                    Some(3) => 10,
+                    Some(2) => 9,
+                    _ => 3,
+                };
+            at.push(hit[i]);
+        }
+        let found = 100 * got / (all * 10);
+        let by_root = (0..n).any(|i| hit[i] != MISSING && grades.get(i).is_none_or(|&g| g < 2));
+        let whole = if at.len() == n && !by_root { 50 } else { 0 };
+        let (lo, hi) = (*at.iter().min().unwrap_or(&0), *at.iter().max().unwrap_or(&0));
+        let span = (hi - lo + 1).saturating_sub(at.len());
+        let near = match span {
+            _ if at.len() < 2 => 0,
+            0 => 40,
+            1..=2 => 30,
+            3..=6 => 20,
+            7..=15 => 10,
+            _ => 0,
+        } / if by_root { 2 } else { 1 };
+        let order = if at.len() > 1 && at.windows(2).all(|p| p[0] < p[1]) { 5 } else { 0 };
+        found + whole + near + order
+    }
     /// The words that must not be in the line.
     pub fn nots(&self) -> &[Term] {
         &self.not
@@ -971,8 +1232,17 @@ pub struct Placer<'a> {
     q: &'a QueryIn,
 }
 impl Placer<'_> {
+    /// `Search::rel_of`
+    pub fn rel_of(&self, hit: &[usize], grades: &[u8]) -> u32 {
+        if self.q.smart {
+            Search::relevance_smart(hit, grades, &self.q.weights)
+        } else {
+            Search::relevance(hit, grades.iter().filter(|&&g| g == 3).count())
+        }
+    }
     pub fn place(&self, pos: &[Vec<usize>], sent: &dyn Fn(usize) -> usize) -> Option<Vec<usize>> {
         match self.q.range.as_str() {
+            _ if self.q.smart => place_smart(pos, if self.q.whole { pos.len() } else { smart_need(pos.len()) }, &self.q.weights),
             "sent" => in_one_sentence(pos, sent),
             "line" => anywhere(pos),
             _ if !self.q.gaps.is_empty() => chain(pos, &self.q.gaps),
@@ -990,7 +1260,7 @@ mod tests {
     use super::*;
 
     fn t(text: &str, pre: bool, plene: bool, suf: bool) -> Term {
-        Term::new(&TermIn { text: text.into(), pre, plene, suf, approx: false })
+        Term::new(&TermIn { text: text.into(), pre, plene, suf, approx: false, stem: false, less: vec![] })
     }
 
     #[test]
@@ -1020,8 +1290,94 @@ mod tests {
     }
 
     #[test]
+    fn every_word_found_is_near_the_one_beside_it() {
+        // three words, each `dist` words at most from the next one found: 20 words of distance are not 40
+        assert_eq!(proximity(&[vec![0], vec![4], vec![8]], 5, false), Some(vec![0, 4, 8]));
+        assert_eq!(proximity(&[vec![0], vec![2], vec![9]], 5, false), None);
+        assert_eq!(proximity(&[vec![9], vec![0], vec![2]], 5, false), None);
+        assert_eq!(proximity(&[vec![0], vec![20], vec![40], vec![60]], 20, false), Some(vec![0, 20, 40, 60]));
+        assert_eq!(proximity(&[vec![0], vec![1], vec![2], vec![40]], 20, false), None);
+        // another place of a word answers where the first does not
+        assert_eq!(proximity(&[vec![0, 30], vec![33], vec![36]], 5, false), Some(vec![30, 33, 36]));
+    }
+
+    #[test]
+    fn full_and_defective_spelling_never_moves_a_letter() {
+        assert!(plene_same("אהרנ", "אהרונ") && plene_same("שלומ", "שלמ") && plene_same("דויד", "דוד"));
+        assert!(!plene_same("נרות", "נורת") && !plene_same("מקומ", "מקימ"));
+        let x = t("נרות", true, true, true);
+        assert!(x.test(&norm_w("הנרות")) && x.test(&norm_w("נירות")));
+        assert!(!x.test(&norm_w("מנורת")) && !x.test(&norm_w("נורת")));
+        // an ending in place of the word's own ה or ת, never any ending
+        let y = t("שבת", true, true, true);
+        assert!(y.test(&norm_w("שבתות")) && y.test(&norm_w("בשבת")));
+        assert!(!y.test(&norm_w("שבא")) && !y.test(&norm_w("שבו")) && !y.test(&norm_w("שב")));
+        let z = t("חנוכה", true, true, true);
+        assert!(z.test(&norm_w("חנוכת")) && z.test(&norm_w("חנוכות")) && !z.test(&norm_w("חנוך")));
+    }
+
+    fn smart(words: &[&str]) -> Search {
+        let t = |x: &&str| TermIn { text: x.to_string(), pre: true, plene: true, suf: true, approx: false, stem: true, less: vec![] };
+        Search::new(QueryIn { mode: "basic".into(), terms: words.iter().map(t).collect(), smart: true, ..Default::default() }).unwrap()
+    }
+
+    #[test]
+    fn the_smart_search_finds_other_forms_and_does_without_a_word() {
+        let s = smart(&["להדליק", "נרות", "חנוכה", "ברחוב"]);
+        // every word as typed, side by side
+        let found = |h: &Hit| h.words.iter().filter(|w| !w.is_empty()).count();
+        let whole = s.test_line("מצוה להדליק נרות חנוכה ברחוב העיר").unwrap();
+        assert_eq!((whole.rel, found(&whole)), (195, 4));
+        // the singular of a plural typed is the word with an addition; another form of the root is not
+        let forms = s.test_line("אי אפשר להדליק נר חנוכה ברחוב העיר").unwrap();
+        assert!(forms.rel < whole.rel && forms.rel > 180, "{}", forms.rel);
+        let root = s.test_line("מדליקין נרות של חנוכה ברחוב").unwrap();
+        assert_eq!(found(&root), 4);
+        assert!(root.rel < 150, "{}", root.rel);
+        assert!(root.snip.contains("<mark>מדליקין נרות</mark>"), "{}", root.snip);
+        // one word of four may be missing: only the words found are marked and counted
+        let three = s.test_line("יוצא להדליק נרות חנוכה בחוץ").unwrap();
+        assert_eq!(three.words, vec!["להדליק", "נרות", "חנוכה", ""]);
+        assert!(three.rel < root.rel.max(150) && three.snip.contains("<mark>להדליק נרות חנוכה</mark>"), "{} {}", three.rel, three.snip);
+        // two of four are not enough, and words far apart are not one place
+        assert!(s.test_line("להדליק נרות של שבת").is_none());
+        let far = format!("להדליק נרות {} חנוכה ברחוב", "מילה ".repeat(SMART_GAP + 2));
+        assert!(s.test_line(&far).is_none());
+        // a line that has every word comes before any line that lacks one, however its words stand
+        let spread = format!("ברחוב {}חנוכה {}להדליק {}נרות", "כך ".repeat(20), "כך ".repeat(20), "כך ".repeat(20));
+        assert!(s.test_line(&spread).unwrap().rel >= three.rel);
+        // only lines that have every word, when that is asked
+        let mut q = s.q.clone();
+        q.whole = true;
+        let w = Search::new(q).unwrap();
+        assert!(w.test_line("יוצא להדליק נרות חנוכה בחוץ").is_none() && w.test_line("מצוה להדליק נרות חנוכה ברחוב העיר").is_some());
+        // two words: both are needed
+        let two = smart(&["נר", "שבת"]);
+        assert!(two.test_line("מדליק נר של חול").is_none() && two.test_line("נר של שבת").is_some());
+        // a form the user took out is not the word any more
+        let t = |x: &str, less: &[&str]| TermIn { text: x.into(), pre: true, plene: true, suf: true, approx: false, stem: true, less: less.iter().map(|w| w.to_string()).collect() };
+        let q = QueryIn { mode: "basic".into(), terms: vec![t("נר", &["מנורה", "הַנֵּרוֹת"]), t("שבת", &[])], smart: true, ..Default::default() };
+        let less = Search::new(q).unwrap();
+        assert!(two.test_line("מנורה של שבת").is_some() && less.test_line("מנורה של שבת").is_none());
+        assert!(less.test_line("הנרות של שבת").is_none() && less.test_line("נרות של שבת").is_some());
+    }
+
+    #[test]
+    fn the_word_left_out_is_the_common_one() {
+        assert_eq!(smart_weights(&[1000, 500, 10, 0]), vec![1, 2, 6, 1]);
+        assert_eq!(smart_weights(&[7, 7]), vec![1, 1]);
+        // (לספר, ספר, תורה) with the weights of a library where ספר is everywhere
+        let lacks_common = Search::relevance_smart(&[MISSING, 4, 5], &[0, 3, 3], &[1, 3, 3]);
+        let lacks_rare = Search::relevance_smart(&[3, 4, MISSING], &[3, 3, 0], &[1, 3, 3]);
+        assert!(lacks_common > lacks_rare, "{lacks_common} {lacks_rare}");
+        // a stretch is chosen by what its words weigh
+        assert_eq!(place_smart(&[vec![0, 100], vec![1], vec![101], vec![102]], 3, &[1, 1, 3, 3]), Some(vec![100, MISSING, 101, 102]));
+        assert_eq!(place_smart(&[vec![0], vec![1], vec![101]], 3, &[]), None);
+    }
+
+    #[test]
     fn relevance_prefers_the_words_as_typed_and_side_by_side() {
-        let t = |x: &str| TermIn { text: x.into(), pre: true, plene: true, suf: true, approx: false };
+        let t = |x: &str| TermIn { text: x.into(), pre: true, plene: true, suf: true, approx: false, stem: false, less: vec![] };
         let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![t("נר"), t("חנוכה")], dist: 5, ..Default::default() }).unwrap();
         let rel = |line: &str| s.test_line(line).unwrap().rel;
         let exact = rel("מצות נר חנוכה איש וביתו");
@@ -1033,7 +1389,7 @@ mod tests {
 
     #[test]
     fn found_words_side_by_side_are_one_mark_and_quotation_marks_stay_outside() {
-        let t = |x: &str| TermIn { text: x.into(), pre: false, plene: false, suf: false, approx: false };
+        let t = |x: &str| TermIn { text: x.into(), pre: false, plene: false, suf: false, approx: false, stem: false, less: vec![] };
         let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![t("שלום"), t("עליכם")], dist: 5, ..Default::default() }).unwrap();
         let snip = |line: &str| s.test_line(line).unwrap().snip;
         // side by side: one mark, with the space between them
@@ -1071,7 +1427,7 @@ mod tests {
 
     #[test]
     fn a_line_with_a_snippet() {
-        let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![TermIn { text: "ארץ".into(), pre: true, plene: true, suf: true, approx: false }], dist: 5, ..Default::default() }).unwrap();
+        let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![TermIn { text: "ארץ".into(), pre: true, plene: true, suf: true, approx: false, stem: false, less: vec![] }], dist: 5, ..Default::default() }).unwrap();
         let h = s.test_line("בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ<i class=\"footnote\">ארץ</i>").unwrap();
         assert_eq!(h.snip, "בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת <mark>הָאָרֶץ</mark>");
         assert!(s.test_line("<i class=\"footnote\">ארץ</i>").is_none());

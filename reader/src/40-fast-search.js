@@ -46,7 +46,7 @@ async function fastSearch(q, list, pick, MAX, progress, fresh, mine, keys){
   const s = FAST.st; const useIndex = !!(s && s.ready && s.ok);
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
   // a search in the syntax runs as the engine read it (q.eq, 95-search-adv.ts)
-  const qq = q.eq ? Object.assign({}, q.eq, { notes: !!q.notes, heads: !!q.heads }) : { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, heads: !!q.heads, par: q.par || '' };
+  const qq = q.eq ? Object.assign({}, q.eq, { notes: !!q.notes, heads: !!q.heads }) : { mode: q.mode, terms: sbTermsOf(q), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, heads: !!q.heads, par: q.par || '', smart: sbSmart(q) };
   const stale = new Set();
   let total = 0, read = 0, from = 0, last = performance.now(), begun = false;
   const begin = () => { if (!begun) { begun = true; fresh(); } };

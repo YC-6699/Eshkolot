@@ -292,7 +292,12 @@ declare namespace Engine {
   /**
    * Packs whose ready index is still of the format before are in use: their books are searched by `corpus_find`.
    */
-  legacy: boolean, ms: number,
+  legacy: boolean,
+  /**
+   * The smart search found plenty of lines that have every word, and took no line that lacks one
+   * (`SearchQuery::whole`): the books the index does not hold are to be read so too.
+   */
+  whole: boolean, ms: number,
   /**
    * The search cannot be made (no words were typed).
    */
@@ -323,7 +328,12 @@ declare namespace Engine {
   /**
    * in how many of the lines found
    */
-  n: number, };
+  n: number,
+  /**
+   * how near the form is to the word typed: 3 the word itself, 2 by its additions, 1 only another form of
+   * its root (`rsearch::Term::grade`)
+   */
+  g: number, };
   type CorpusRow = { k: string,
   /**
    * its number among the book's results in the order asked
@@ -1454,7 +1464,11 @@ declare namespace Engine {
    * The words of the question that were left out.
    */
   dropped: Array<string>, };
-  type SearchPrepArgs = { text: string, };
+  type SearchPrepArgs = { text: string,
+  /**
+   * The smart search: the words that ask and join are left out of any text, not only of a question.
+   */
+  smart?: boolean, };
   type SearchQuery = {
   /**
    * 'par' = lines like the passage `par` (parallels); any other = the words of `terms`.
@@ -1491,13 +1505,38 @@ declare namespace Engine {
   /**
    * 'sent' = all the words in one sentence, 'line' = anywhere in the line, in any order; '' = by the gaps.
    */
-  range?: string, };
+  range?: string,
+  /**
+   * The smart search: not every word must be found (`smart_need`), the words stand near one another in the
+   * line (`SMART_GAP`), and a line answers better the more of the words it has, the nearer each is to the word
+   * typed (`Term::grade`) and the closer they stand (`Search::relevance_smart`).
+   */
+  smart?: boolean,
+  /**
+   * The smart search: what each word weighs (a rare word more than a common one), so the word left out is the
+   * common one. The engine fills it from the index (`Corpus::found`); without it the words weigh alike.
+   */
+  weights?: Array<number>,
+  /**
+   * The smart search: only lines that have every word. The engine searches so first, and adds the lines that
+   * lack a word only where these are few (`SMART_PLENTY`, `Corpus::found`).
+   */
+  whole?: boolean, };
   type SearchResult = { total: number, hits: Array<Hit>, took_ms: number, highlight: Highlight, prefixes: boolean, error: string | null, };
   type SearchTerm = { text: string, pre?: boolean, plene?: boolean, suf?: boolean,
   /**
    * Approximately: a letter or two otherwise (a misprint, a misread scan) still finds it (`=` of the syntax).
    */
-  approx?: boolean, };
+  approx?: boolean,
+  /**
+   * Other forms of the word's root too, by the grammar's rules (`stem.rs`): the smart search.
+   */
+  stem?: boolean,
+  /**
+   * Forms of the word that are not wanted (the user took them out of the forms found): a line's word that is
+   * one of them is not the word.
+   */
+  less?: Array<string>, };
   type SearchWord = {
   /**
    * The word: letters and * ? ~ (ס/ש) @; alternatives apart by / (עץ/אילן).

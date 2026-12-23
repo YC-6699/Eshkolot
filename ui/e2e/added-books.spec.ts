@@ -45,7 +45,7 @@ test('a book added in the program opens with its own text, is found by the searc
   expect(await added(request)).toEqual(['ספר שנוסף.txt']);
   // found by the library's search
   await page.goto(READER + '#search=1');
-  await page.getByPlaceholder('הקלידו מילים לחיפוש').fill('קלמנטינה');
+  await page.getByPlaceholder('מילים או שאלה').fill('קלמנטינה');
   await page.locator('#sGo').click();
   await expect(page.locator('#sMain .sbook .sbt')).toContainText('ספר שנוסף', { timeout: 30_000 });
   // it is there after the program starts again

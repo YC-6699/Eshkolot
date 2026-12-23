@@ -1,12 +1,14 @@
 /* =====================================================================
    החלונית הבסיסית של החיפוש בספרים (תוכנית החיפוש, שלב 2): תיבה אחת,
-   מתג "מדויק / עם תוספות", המילים כתגיות מתחת לתיבה (לחיצה על מילה
+   מתג משולש "מדויק / עם תוספות / חכם" (חכם: מילים או שאלה, קודם התוצאות
+   המדויקות ואחריהן נטיות, מילים מאותו שורש ושורות שחסרה בהן מילה;
+   המנוע: stem.rs, rsearch.rs), המילים כתגיות מתחת לתיבה (לחיצה על מילה
    הופכת אותה), שורת דוגמה של הצורות שיימצאו, היסטוריה בחץ למטה ושמירה
    בכוכב, כפתורי היקף מוכנים (הספר הזה ומפרשיו, התיקייה שלו, התנ"ך),
    תיקון מקלדת אנגלית ושאלה חופשית לפני החיפוש (המנוע: squery.rs),
    והצעות עם מספר תוצאות כשלא נמצא דבר.
    ===================================================================== */
-const SB = { formsT: 0, formsKey: '', hist: false, rerunT: 0, typeT: 0 };
+const SB: { formsT: number; formsKey: string; hist: boolean; rerunT: number; typeT: number; drop: Set<string> } = { formsT: 0, formsKey: '', hist: false, rerunT: 0, typeT: 0, drop: new Set() };
 
 /** the additions a word that is not exact gets (the options under the box) */
 function sbAdd(q: Reader.Search): { pre: boolean; plene: boolean; suf: boolean } {
@@ -18,15 +20,43 @@ function sbAdd(q: Reader.Search): { pre: boolean; plene: boolean; suf: boolean }
 function sbWords(text: string): string[] { return text.trim().split(/\s+/).filter(Boolean); }
 /** is this word searched exactly as typed? */
 function sbPlain(q: Reader.Search, w: string): boolean { return !!q.exact !== (q.flip || []).includes(w); }
+/** how the box's words are searched: as typed, with the additions, or the smart search */
+function sbHow(q: Reader.Search): 'exact' | 'add' | 'smart' { return q.smart ? 'smart' : q.exact ? 'exact' : 'add'; }
+/** is the search the box's smart one? (a search written in the syntax runs as its marks say, 95-search-adv.ts) */
+function sbSmart(q: Reader.Search): boolean {
+  if ((q.mode || 'basic') !== 'basic' || !q.smart || q.eq) return false;
+  return !advIsSyntax((q.terms || []).map(t => t.text).join(' '));
+}
+/** a word without the marks around it: so the engine names a word it left out (squery.rs) */
+function sbBare(w: string): string { return w.replace(/^[^\u05D0-\u05EAa-zA-Z0-9"'*|]+|[^\u05D0-\u05EAa-zA-Z0-9"'*|]+$/g, ''); }
+/** the words of the box that are searched: all of them, but for the words that ask and join, which the smart search
+    leaves out while they are typed (`sbPrepTyping`; on Enter the box itself is written without them) */
+function sbSought(q: Reader.Search): Reader.SearchTerm[] {
+  const smart = sbSmart(q);
+  return (q.terms || []).filter(t => !(smart && SB.drop.has(sbBare(t.text))));
+}
+/** the search's words as the engine gets them (fastSearch, 40-fast-search.js) */
+function sbTermsOf(q: Reader.Search): Engine.SearchTerm[] {
+  const smart = sbSmart(q);
+  return sbSought(q).map(t => {
+    const less = smart ? (q.less || {})[t.text] : undefined;
+    return Object.assign({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf, stem: smart && !!t.stem }, less && less.length ? { less } : {});
+  });
+}
 /** the basic box's words, each with its additions (readSearchForm, 13-search-engine.js) */
 function sbReadBasic(q: Reader.Search): void {
   const box = $<HTMLInputElement>('#sBasic');
   const words = sbWords(box ? box.value : '');
   q.add = sbAdd(q);
-  const sw = $<HTMLInputElement>('#sExact'); if (sw) q.exact = !sw.checked;   // the switch is on with the additions
+  const on = $<HTMLButtonElement>('#sHow button.on');
+  if (on) { q.exact = on.dataset.how === 'exact'; q.smart = on.dataset.how === 'smart'; }
   q.flip = (q.flip || []).filter(w => words.includes(w));
+  // (the forms taken out of a word's forms go with the word)
+  if (q.less) { const less: Record<string, string[]> = {}; for (const w of words) { const l = q.less[w]; if (l && l.length) less[w] = l; } q.less = less; }
   const add = q.add;
-  q.terms = words.length ? words.map(w => sbPlain(q, w) ? { text: w, pre: false, plene: false, suf: false } : { text: w, pre: add.pre, plene: add.plene, suf: add.suf }) : [{ text: '', pre: add.pre, plene: add.plene, suf: add.suf }];
+  const term = (w: string): Reader.SearchTerm => sbPlain(q, w) ? { text: w, pre: false, plene: false, suf: false }
+    : q.smart ? { text: w, pre: true, plene: true, suf: true, stem: true } : { text: w, pre: add.pre, plene: add.plene, suf: add.suf };
+  q.terms = words.length ? words.map(term) : [{ text: '', pre: add.pre, plene: add.plene, suf: add.suf }];
 }
 
 /** the basic form's words (spFormHtml, 57-search-pane.js): the box, the words as tags beside the switch, the
@@ -35,21 +65,27 @@ function sbFormHtml(q: Reader.Search): string {
   const text = (q.terms || []).map(t => t.text).join(' ');
   const saved = sbSavedOf(q) >= 0;
   return `<div class="spq sbq"><button class="sbstar ${saved ? 'on' : ''}" id="sStar" title="${saved ? 'הסרה מהחיפושים השמורים' : 'שמירת החיפוש'}">${ICON('star')}</button>
-      <input id="sBasic" value="${esc(text)}" placeholder="הקלידו מילים לחיפוש" autocomplete="off" spellcheck="false" aria-label="מילים לחיפוש">
+      <input id="sBasic" value="${esc(text)}" placeholder="מילים או שאלה" autocomplete="off" spellcheck="false" aria-label="מילים לחיפוש, או שאלה">
       <button class="sbhist" id="sHist" title="חיפושים קודמים ושמורים (חץ למטה)">${ICON('chev')}</button>
       <button class="spgo" id="sGo" title="חיפוש (Enter)">${SRCH.running ? ICON('stop') : ICON('search')}</button></div>
     <div class="sbrow"><div class="sbtags" id="sTags"></div>
-      <label class="sbsw" title="מדויק: כל מילה בדיוק כפי שהוקלדה. עם תוספות: גם עם אותיות שימוש, בכתיב מלא וחסר ועם סיומות">
-        <span>מדויק</span><input type="checkbox" role="switch" id="sExact" ${q.exact ? '' : 'checked'}><span>עם תוספות</span></label></div>
+      ${sbHowHtml(q)}</div>
     ${sbAddHtml(q)}
     <div class="sbex" id="sEx"></div>`;
 }
+/** the switch of three: how the words are searched. Always the same three, at one width. */
+function sbHowHtml(q: Reader.Search): string {
+  const how = sbHow(q);
+  const b = (k: string, name: string, tip: string) => `<button role="radio" data-how="${k}" class="${how === k ? 'on' : ''}" aria-checked="${how === k}" title="${esc(tip)}">${name}</button>`;
+  return `<div class="sbhow" id="sHow" role="radiogroup" aria-label="איך לחפש את המילים">${b('exact', 'מדויק', 'כל מילה בדיוק כפי שהוקלדה')}${b('add', '<span class="sbhl">עם </span>תוספות', 'גם עם אותיות שימוש, בכתיב מלא וחסר ועם סיומות')}${b('smart', 'חכם', 'מילים או שאלה. קודם התוצאות המדויקות, ואחריהן נטיות של המילים, מילים מאותו שורש ושורות שחסרה בהן מילה')}</div>`;
+}
 /** which additions "עם תוספות" means, right under its switch (the owner's wish: together with it). The row is always
-    there; while every word is exact the additions do nothing, so they rest, dimmed (`sbTags`). */
+    there; while every word is exact the additions do nothing, so they rest, dimmed (`sbTags`); the smart search has
+    them all. */
 function sbAddHtml(q: Reader.Search): string {
   const a = q.add || { pre: true, plene: true, suf: true };
   const chk = (id: string, on: boolean, t: string, tip: string) => `<label class="spchk" title="${esc(tip)}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${esc(t)}</label>`;
-  return `<div class="sbadd${q.exact ? ' off' : ''}" id="sAdd">${chk('sPre', a.pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', a.plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', a.suf !== false, 'סיומות', 'גם עם סיומות')}</div>`;
+  return `<div class="sbadd${q.exact || q.smart ? ' off' : ''}" id="sAdd">${chk('sPre', a.pre !== false, 'אותיות שימוש', 'גם עם ו, ה, ב, כ, ל, מ, ש בתחילת המילה')}${chk('sPle', a.plene !== false, 'מלא וחסר', 'כתיב מלא וחסר')}${chk('sSuf', a.suf !== false, 'סיומות', 'גם עם סיומות')}</div>`;
 }
 /** the scope row: where to search (67-search-pick.js) and the ready buttons — always the same three, the two that are
     about the open book resting while no book is open */
@@ -119,8 +155,11 @@ function sbWire(box: HTMLElement): void {
     if (e.key === 'ArrowDown' && !$('#sbHistPop')) { e.preventDefault(); sbHistOpen(); }
     else if (e.key === 'Escape' && $('#sbHistPop')) { e.stopPropagation(); sbHistClose(); }
   });
-  const ex = $<HTMLInputElement>('#sExact', box);
-  if (ex) ex.onchange = () => { q.exact = !ex.checked; q.flip = []; sbReadBasic(q); sbTags(); sbRerun(); };
+  $$<HTMLButtonElement>('#sHow button', box).forEach(b => b.onclick = () => {
+    if (b.classList.contains('on')) return;
+    $$<HTMLButtonElement>('#sHow button', box).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+    q.flip = []; sbReadBasic(q); sbOptsRest(q); sbTags(); sbRerun();
+  });
   $$<HTMLInputElement>('#sAdd input', box).forEach(c => c.addEventListener('change', () => { q.add = sbAdd(q); sbReadBasic(q); sbTags(); sbRerun(); }));
   const st = $<HTMLButtonElement>('#sStar', box); if (st) st.onclick = () => sbStar();
   const hi = $<HTMLButtonElement>('#sHist', box); if (hi) hi.onclick = () => { $('#sbHistPop') ? sbHistClose() : sbHistOpen(); };
@@ -143,6 +182,15 @@ function sbScopeRefresh(): void {
 }
 window.addEventListener('hashchange', () => sbScopeRefresh());
 
+/** the distance and the order rest in the smart search, in their places: it looks for the words anywhere near one
+    another in the passage, and the closer they stand the better the passage answers */
+function sbOptsRest(q: Reader.Search): void {
+  const rest = (q.mode || 'basic') !== 'basic' || !!q.smart;
+  for (const id of ['#sDist', '#sOrd']) {
+    const i = $<HTMLInputElement>(id); const l = i ? i.closest('label') : null; if (!i || !l) continue;
+    i.disabled = rest; l.classList.toggle('off', rest);
+  }
+}
 /** the additions rest (dimmed, not to be clicked) while no word is searched with them */
 function sbAddRest(rest: boolean): void {
   const ad = $('#sAdd'); if (!ad) return;
@@ -159,26 +207,32 @@ function sbTags(): void {
   if (advIsSyntax(sx)) {
     host.innerHTML = ''; SB.formsKey = ''; clearTimeout(SB.formsT);
     sbAddRest(true);
+    exl.classList.remove('found');
     exl.title = 'נכתב בתחביר החיפוש: כל מילה נמצאת כפי שהסימנים שלה אומרים';
     exl.innerHTML = `<span class="sbexh">בתחביר, לפי הסימנים.</span> <a id="sAdvFull">החלון המתקדם</a>`;
     const a = $('#sAdvFull', exl); if (a) a.onclick = () => advOpen(sx);
     return;
   }
   // the additions count while some word is searched with them (the switch on, or a word flipped to them)
-  sbAddRest(!terms.some(t => !sbPlain(q, t.text)) && !!q.exact);
-  host.innerHTML = terms.map(t => { const plain = sbPlain(q, t.text); return `<button class="sbtag ${plain ? 'exact' : ''}" data-w="${esc(t.text)}" title="${plain ? 'בדיוק כפי שהוקלדה. לחיצה: גם עם תוספות' : 'עם תוספות. לחיצה: בדיוק כפי שהוקלדה'}">${esc(t.text)}</button>`; }).join('');
+  sbAddRest((!terms.some(t => !sbPlain(q, t.text)) && !!q.exact) || !!q.smart);
+  const other = q.smart ? 'חכם: גם נטיות שלה ומילים מאותו שורש' : 'עם תוספות';
+  host.innerHTML = terms.map(t => { const plain = sbPlain(q, t.text); return `<button class="sbtag ${plain ? 'exact' : ''}" data-w="${esc(t.text)}" title="${plain ? `בדיוק כפי שהוקלדה. לחיצה: ${other}` : `${other}. לחיצה: בדיוק כפי שהוקלדה`}">${esc(t.text)}</button>`; }).join('');
   // (a click on a tag leaves the cursor in the box, and never scrolls the row of tags)
   $$<HTMLButtonElement>('.sbtag', host).forEach(b => { b.onmousedown = e => e.preventDefault(); });
   $$<HTMLButtonElement>('.sbtag', host).forEach(b => b.onclick = () => {
+    if (b.classList.contains('out')) return;
     const w = b.dataset.w || ''; const fl = new Set(q.flip || []);
     fl.has(w) ? fl.delete(w) : fl.add(w); q.flip = [...fl];
     sbReadBasic(q); sbTags(); sbRerun();
   });
+  sbDropPaint();
   // the forms: asked of the engine when the words rest a moment
   const key = JSON.stringify(terms);
+  if (sbFoundLine(key)) return;
   if (key === SB.formsKey) return;
   SB.formsKey = key;
   clearTimeout(SB.formsT);
+  exl.classList.remove('found');
   if (!terms.length) { exl.innerHTML = ''; exl.title = ''; return; }
   SB.formsT = window.setTimeout(async () => {
     let forms: string[][] = [];
@@ -190,15 +244,41 @@ function sbTags(): void {
   }, 180);
 }
 
+/** the index keeps a word without its final letter's form: here it is written as it is read */
+function sbAsRead(w: string): string {
+  const fin: Record<string, string> = { 'כ': 'ך', 'מ': 'ם', 'נ': 'ן', 'פ': 'ף', 'צ': 'ץ' };
+  return w.length > 1 ? w.slice(0, -1) + (fin[w.slice(-1)] || w.slice(-1)) : w;
+}
+/** The line of forms after a smart search: the forms it really found beside the words typed, the commonest of each
+    word (the search's own answer, `corpus_hits`), and a click opens them all, where a form can be taken out
+    (97-search-mine.ts). false = there is no such answer for these words, and the line says what the engine expects.
+    `key` = the words the line is asked for (sbTags), none = the search just ended (runCorpusSearch). */
+function sbFoundLine(key?: string): boolean {
+  const exl = $('#sEx'); const q = SRCH.q; const L = SRCH.live;
+  if (!exl || !q || !sbSmart(q) || !L || SRCH.running) return false;
+  const sought = sbSought(q).filter(t => t.text.trim());
+  const now = JSON.stringify((q.terms || []).filter(t => t.text.trim()));
+  // (the answer on the screen is of other words: the box was changed since)
+  if (key != null && key !== now) return false;
+  if (L.forms.length !== sought.length || JSON.stringify(L.args.q.terms.map(t => t.text)) !== JSON.stringify(sought.map(t => t.text))) return false;
+  const parts = L.forms.map(fs => fs.filter(f => f.g < 3).slice(0, 3).map(f => sbAsRead(f.w))).filter(x => x.length);
+  clearTimeout(SB.formsT); SB.formsKey = now;
+  exl.classList.add('found');
+  exl.innerHTML = parts.length ? `<span class="sbexh">נמצא גם:</span> ${parts.map(x => `<span class="sbexw">${x.map(esc).join(', ')}</span>`).join('<span class="sbexsep">·</span>')}` : '<span class="sbexh">נמצאו רק המילים כפי שהוקלדו</span>';
+  exl.title = 'הצורות שהחיפוש החכם מצא. לחיצה: כל הצורות, ואפשר להוציא צורה שאינה רצויה';
+  exl.onclick = () => { if (exl.classList.contains('found')) mineFormsOpen(); };
+  return true;
+}
+
 /* ---- before the search: the English keyboard, and a question made into words ---- */
 /** runCorpusSearch (13-search-engine.js) asks this first; true = the box was changed and the words are searched so */
 async function sbPrep(q: Reader.Search): Promise<void> {
-  SRCH.prep = null;
+  SRCH.prep = null; SB.drop.clear();
   if ((q.mode || 'basic') !== 'basic' || q.asTyped) { q.asTyped = false; return; }
   const text = (q.terms || []).map(t => t.text).join(' ').trim();
   if (!text || advIsSyntax(text)) return;   // the syntax is searched as it is written (95-search-adv.ts)
   let p: Engine.SearchPrep;
-  try { p = await DESK.call('search_prep', { text }); } catch(e) { return; }
+  try { p = await DESK.call('search_prep', { text, smart: sbSmart(q) }); } catch(e) { return; }
   if (p.text === text) return;
   SRCH.prep = { text: p.text, keyboard: p.keyboard, question: p.question, dropped: p.dropped };
   const box = $<HTMLInputElement>('#sBasic'); if (box) box.value = p.text;
@@ -206,10 +286,34 @@ async function sbPrep(q: Reader.Search): Promise<void> {
   else { const add = q.add || { pre: true, plene: true, suf: true }; q.terms = sbWords(p.text).map(w => sbPlain(q, w) ? { text: w } : Object.assign({ text: w }, add)); }
   sbTags();
 }
+/** The smart search while its words are typed: the words that ask and join are left out of the search, and the box
+    stays as it is typed (Enter writes it without them, `sbPrep`). runCorpusSearch asks this for a search of the typing. */
+async function sbPrepTyping(q: Reader.Search): Promise<void> {
+  const drop = new Set<string>();
+  const text = (q.terms || []).map(t => t.text).join(' ').trim();
+  if (sbSmart(q) && text) {
+    let p: Engine.SearchPrep;
+    try { p = await DESK.call('search_prep', { text, smart: true }); } catch(e) { return; }
+    if (SRCH.q !== q) return;
+    if (!p.keyboard && p.question) for (const w of p.dropped) drop.add(w);
+  }
+  SB.drop = drop;
+  sbDropPaint();
+}
+/** the tags of the words the smart search leaves out are drawn so (in their places: nothing is drawn again) */
+function sbDropPaint(): void {
+  const q = SRCH.q; const smart = !!q && sbSmart(q);
+  $$<HTMLButtonElement>('#sTags .sbtag').forEach(b => {
+    const out = smart && SB.drop.has(sbBare(b.dataset.w || ''));
+    if (out === b.classList.contains('out')) return;
+    b.classList.toggle('out', out);
+    if (out) { b.dataset.t = b.title; b.title = 'מילת שאלה או קישור: החיפוש החכם מחפש בלעדיה'; } else if (b.dataset.t) b.title = b.dataset.t;
+  });
+}
 /** the line over the results that says what was searched instead of what was typed */
 function sbPrepNote(): string {
   const p = SRCH.prep; if (!p) return '';
-  const was = p.keyboard ? `הוקלד במקלדת אנגלית: <bdi>${esc(p.keyboard)}</bdi>` : `השאלה הפכה לחיפוש, בלי: ${p.dropped.map(esc).join(', ')}`;
+  const was = p.keyboard ? `הוקלד במקלדת אנגלית: <bdi>${esc(p.keyboard)}</bdi>` : `בלי מילות השאלה והקישור: ${p.dropped.map(esc).join(', ')}`;
   return `<div class="sbnote">חיפשתי <b>${esc(p.text)}</b> (${was}). <a id="sAsTyped">לחפש כפי שהוקלד</a></div>`;
 }
 function sbPrepWire(): void {
