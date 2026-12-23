@@ -207,7 +207,7 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
   // the categories, as the side bar lists them: help and About last, apart (the owner's order, Dec 2026)
-  expect(r.secs).toEqual(['כללי', 'תצוגת הספרים', 'ספרייה', 'חיפוש', 'העתקה וסימון', 'כלים', 'קיצורי מקשים', 'עזרה', 'אודות']);
+  expect(r.secs).toEqual(['כללי', 'תצוגת הספרים', 'ספרייה', 'חיפוש', 'העתקה וסימון', 'האשכול שלי', 'כלים', 'קיצורי מקשים', 'עזרה', 'אודות']);
   // every part of every category has rows, and no row's explanation is a scroll (the owner's rule: a line or two behind the (i))
   expect(await page.evaluate(() => setSections().flatMap(s => s.subs.filter(p => !setAllRows(s).some(x => x.part === p.id)).map(p => s.id + '/' + p.id)))).toEqual([]);
   expect(await page.evaluate(() => setSections().flatMap(s => setAllRows(s).filter(x => String(x.row.d || '').replace(/<[^>]*>/g, '').length > 130).map(x => x.where + '|' + x.row.t)))).toEqual([]);
