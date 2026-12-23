@@ -167,6 +167,9 @@ declare namespace Reader {
     smart?: boolean;
     /** the smart search: for a word of the box, the forms found that the user took out (97-search-mine.ts) */
     less?: Record<string, string[]>;
+    /** the smart search: for a word of the box, the other wordings the user chose to search too — a doubtful
+        reading of an abbreviation, or the abbreviation of words typed (97-search-mine.ts, the engine's abbr.rs) */
+    open?: Record<string, string[]>;
     /** the words of the basic box clicked to be the other way round from `exact` */
     flip?: string[];
     /** the additions of a word that is not exact (the options under the box) */
@@ -214,6 +217,9 @@ declare namespace Reader {
     /** for each word of the search, the forms it was found in (`g`: 3 the word typed, 2 by its additions, 1 only
         another form of its root) */
     forms: { w: string; n: number; g: number }[][];
+    /** the smart search: the other wordings the abbreviations dictionary knows for the words (`on`: searched,
+        with the lines found; else only offered) */
+    abbr: Engine.SearchAbbr[];
     /** the order the lines are asked in: 'rel' (the best first) or '' (as they stand in the book) */
     by: string;
     /** packs whose ready index is still of the format before are in use: their books are asked of `corpus_find` */

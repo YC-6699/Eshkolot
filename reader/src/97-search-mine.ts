@@ -51,7 +51,9 @@ async function mineSaveBooks(): Promise<void> {
 
 /* ---- the forms window ---- */
 /** a form a word was found in: `g` = 1 when it is only another form of the word's root (the smart search), `on` = wanted */
-type MineForm = { form: string; n: number; on: boolean; g: number };
+/** `ab`: another wording of the word from the abbreviations dictionary (1 an abbreviation's reading, 2 the
+    abbreviation of the words), `sure`: how sure the dictionary is of it (3 sure … 1 doubtful) */
+type MineForm = { form: string; n: number; on: boolean; g: number; ab?: 1 | 2; sure?: number };
 const MINE: { el: HTMLElement | null; words: { term: string; forms: MineForm[] }[] } = { el: null, words: [] };
 /** the letters of a form, without niqqud, cantillation or quotes, for counting */
 function mineBare(w: string): string { return w.replace(/[\u0591-\u05C7"'׳״]/g, '').trim(); }
@@ -76,8 +78,12 @@ function mineCount(): { term: string; forms: MineForm[] }[] {
   const less = sbSmart(q) ? q.less || {} : {};
   return terms.map((term, i) => {
     const forms: MineForm[] = [...(maps[i] || new Map<string, { n: number; g: number }>()).entries()].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0], 'he')).slice(0, 300).map(([form, x]) => ({ form, n: x.n, on: true, g: x.g }));
-    for (const form of less[term] || []) if (!forms.some(f => f.form === form)) forms.push({ form, n: 0, on: false, g: 0 });
-    return { term, forms };
+    // ראשי תיבות: the other wordings the dictionary knows for the word, those searched first; one that is not
+    // searched is listed unticked, to be chosen
+    const ab: MineForm[] = (L && sbSmart(q) ? L.abbr : []).filter(a => a.at === i).map(a => ({ form: a.form, n: a.lines, on: a.on, g: 2, ab: a.short ? 2 : 1, sure: a.grade }));
+    ab.sort((a, b) => +b.on - +a.on || b.n - a.n);
+    for (const form of less[term] || []) if (!forms.some(f => f.form === form) && !ab.some(f => f.form === form)) forms.push({ form, n: 0, on: false, g: 0 });
+    return { term, forms: [...ab, ...forms] };
   });
 }
 function mineFormsOpen(): void {
@@ -103,7 +109,7 @@ function mineFormsDraw(): void {
     const on = w.forms.filter(f => f.on).length;
     return `<section class="minecol"><h3>${esc(w.term)}</h3>
       <div class="minebar"><button class="spsmall" data-all="${i}">${on === w.forms.length ? 'ביטול הכל' : 'סימון הכל'}</button>${w.forms.some(f => f.g === 1) ? `<button class="spsmall" data-noroot="${i}" title="ביטול הסימון של הצורות שנמצאו רק לפי השורש של המילה">בלי צורות השורש</button>` : ''}<button class="spsmall" data-fam="${i}" ${on ? '' : 'disabled'}>${ICON('star')}שמירה כמשפחה</button></div>
-      <div class="minelist">${w.forms.length ? w.forms.map((f, k) => `<label class="mineform"><input type="checkbox" data-w="${i}" data-k="${k}" ${f.on ? 'checked' : ''}><span>${esc(f.form)}</span>${f.g === 1 ? '<small class="mineroot" title="נמצאה לפי השורש של המילה, לא כנטייה שלה">שורש</small>' : ''}<small>${f.n ? f.n.toLocaleString() : 'הוסרה'}</small></label>`).join('') : '<div class="setmuted">לא נמצאו צורות</div>'}</div></section>`;
+      <div class="minelist">${w.forms.length ? w.forms.map((f, k) => `<label class="mineform"><input type="checkbox" data-w="${i}" data-k="${k}" ${f.on ? 'checked' : ''}><span>${esc(f.form)}</span>${f.g === 1 ? '<small class="mineroot" title="נמצאה לפי השורש של המילה, לא כנטייה שלה">שורש</small>' : ''}${f.ab ? `<small class="mineroot" title="${f.ab === 1 ? 'פענוח של ראשי התיבות, מתוך מילון ראשי התיבות' : 'ראשי התיבות של המילים, מתוך מילון ראשי התיבות'}${f.sure === 3 ? '' : '. הפענוח אינו ודאי: הוא מחופש רק אם מסמנים אותו'}">${f.ab === 1 ? 'פענוח' : 'ר״ת'}${f.sure === 3 ? '' : ' מסופק'}</small>` : ''}<small>${f.n ? f.n.toLocaleString() : f.ab ? (f.on ? '0' : '') : 'הוסרה'}</small></label>`).join('') : '<div class="setmuted">לא נמצאו צורות</div>'}</div></section>`;
   }).join('');
   $$<HTMLInputElement>('input[data-w]', host).forEach(c => c.onchange = () => {
     const f = MINE.words[+(c.dataset.w || 0)]?.forms[+(c.dataset.k || 0)]; if (f) f.on = c.checked; mineFormsDraw();
@@ -134,8 +140,12 @@ async function mineFormsRun(): Promise<void> {
   // and what it would find beyond the forms listed — stay
   if (sbSmart(q)) {
     const less: Record<string, string[]> = {};
-    for (const w of MINE.words) { const off = w.forms.filter(f => !f.on).map(f => f.form); if (off.length) less[w.term] = off; }
-    q.less = less;
+    const open: Record<string, string[]> = {};
+    for (const w of MINE.words) {
+      const off = w.forms.filter(f => !f.on).map(f => f.form); if (off.length) less[w.term] = off;
+      const on = w.forms.filter(f => f.ab && f.on).map(f => f.form); if (on.length) open[w.term] = on;
+    }
+    q.less = less; q.open = open;
     mineFormsClose();
     S.lastSearch = q; save();
     renderSearchPage(true);

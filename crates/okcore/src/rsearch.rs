@@ -286,6 +286,15 @@ pub struct Term {
 
 impl Term {
     pub fn new(t: &TermIn) -> Term {
+        // ראשי תיבות in the smart search: letters that stand for words have no root, spelling or endings of their
+        // own (ר"ח is not רוח, כרחו) — only a letter joined before them
+        let own;
+        let t = if t.stem && crate::abbr::is_abbr(&t.text) {
+            own = TermIn { stem: false, suf: false, plene: false, ..t.clone() };
+            &own
+        } else {
+            t
+        };
         let alts: Vec<String> = alt_split().split(&t.text).map(|x| norm_w(x.trim())).filter(|x| !x.is_empty()).collect();
         let m = alts
             .iter()
@@ -665,6 +674,11 @@ pub struct QueryIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub whole: bool,
+    /// The smart search: other wordings of the words that the user chose to search too — a reading of an
+    /// abbreviation typed, or the abbreviation of words typed (`abbr.rs`; the sure ones are searched by themselves).
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub open: Vec<String>,
 }
 
 /// The place of a word of the search that the line does not have (the smart search).
@@ -1234,7 +1248,8 @@ pub struct Placer<'a> {
 impl Placer<'_> {
     /// `Search::rel_of`
     pub fn rel_of(&self, hit: &[usize], grades: &[u8]) -> u32 {
-        if self.q.smart {
+        // (another wording of a smart search, `abbr.rs`, is graded as the smart search grades)
+        if self.q.smart || self.q.mode == crate::abbr::MODE {
             Search::relevance_smart(hit, grades, &self.q.weights)
         } else {
             Search::relevance(hit, grades.iter().filter(|&&g| g == 3).count())

@@ -31,7 +31,7 @@ async function liveFind(q: Engine.SearchQuery, skip: string[], only: string[] | 
   for (const b of h.books) books.set(b.k, { n: b.n, best: b.best, rows: [] });
   // (the smart search took only whole lines, as plenty were found: the books read line by line are read so too)
   if (h.whole) q.whole = true;
-  return { id: h.id, total: h.total, books, forms: h.forms, by: liveBy(), legacy: h.legacy, args, ms: h.ms };
+  return { id: h.id, total: h.total, books, forms: h.forms, abbr: h.abbr, by: liveBy(), legacy: h.legacy, args, ms: h.ms };
 }
 
 /** The lines `from`… of some books come from the engine into the answer (those that are not there yet).
