@@ -189,6 +189,9 @@ function srGroups(): SrGroup[] {
   for (const [cat, books] of cats) { sortBooks(books); out.push({ cat, n: books.reduce((a, b) => a + b.n, 0), books }); }
   if (par) out.sort((a, b) => srLayer(a.cat) - srLayer(b.cat) || order.indexOf(a.cat) - order.indexOf(b.cat));
   else if (sort === 'count') out.sort((a, b) => b.n - a.n);
+  // the smart search by relevance: the section that holds the best result first, so the lines that have every word as
+  // it was typed are met before the other forms and the lines that lack a word
+  else if (sort === 'rel' && SRCH.q && sbSmart(SRCH.q)) out.sort((a, b) => (b.books[0] ? b.books[0].best : 0) - (a.books[0] ? a.books[0].best : 0) || order.indexOf(a.cat) - order.indexOf(b.cat));
   else out.sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
   if (extra.length) { sortBooks(extra); out.push({ cat: SR_EXTRA, n: extra.reduce((a, b) => a + b.n, 0), books: extra }); }
   SR.memo = { key, val: out };
@@ -224,11 +227,26 @@ function srShown(groups: SrGroup[]): SrGroup[] {
   return groups.filter(g => !only || only.cat == null || g.cat === only.cat || only.book != null)
     .map(g => ({ cat: g.cat, n: g.n, books: g.books.filter(b => !only || only.book == null || b.id === only.book) })).filter(g => g.books.length);
 }
+/** a result of the smart search that lacks some of the words says how many it has ("3 מתוך 4 מילים"; short, "3/4",
+    in the lines view), and its tip names the words it lacks: a word the line lacks is an empty one among its words
+    (rsearch.rs), which stand in the order of the search's own */
+function srLacksText(r: Reader.SearchHit, short?: boolean): string {
+  const ws = r.words || []; const got = ws.filter(Boolean).length;
+  if (ws.length < 2 || got === ws.length) return '';
+  return short ? `${got}/${ws.length}` : `${got} מתוך ${ws.length} מילים`;
+}
+function srLacks(r: Reader.SearchHit, short?: boolean): string {
+  const t = srLacksText(r, short); if (!t) return '';
+  const ws = r.words || []; const ts = SRCH.q ? sbTermsOf(SRCH.q) : [];
+  const no = ts.length === ws.length ? ts.filter((_, i) => !ws[i]).map(x => x.text) : [];
+  const tip = no.length ? `לא ${no.length > 1 ? 'נמצאו' : 'נמצאה'} בשורה: ${no.join(', ')}` : 'בשורה הזאת לא נמצאו כל מילות החיפוש';
+  return ` <small class="srlack" title="${esc(tip)}">${t}</small>`;
+}
 /** one result */
 function srHitRow(f: Reader.Book, r: Reader.SearchHit): string {
   const tab = srWhere() === 'tab' && !!$('.srwide');
   const snip = tab ? r.snip : srSnipNear(r.snip, 28);
-  return `<div class="sr" data-p="${esc(f.path)}" data-l="${r.i}" tabindex="0"><div class="srh"><a class="srref">${esc(r.ref || f.title)}</a>${r.score ? ` <small>(${r.score} מילים משותפות)</small>` : ''}${tab ? '' : `<button class="srpv" title="תצוגה מקדימה: מה שלפני התוצאה ואחריה">${ICON('chev')}</button>`}</div><div class="srs">${snip}</div></div>`;
+  return `<div class="sr" data-p="${esc(f.path)}" data-l="${r.i}" tabindex="0"><div class="srh"><a class="srref">${esc(r.ref || f.title)}</a>${r.score ? ` <small>(${r.score} מילים משותפות)</small>` : ''}${srLacks(r)}${tab ? '' : `<button class="srpv" title="תצוגה מקדימה: מה שלפני התוצאה ואחריה">${ICON('chev')}</button>`}</div><div class="srs">${snip}</div></div>`;
 }
 /** a result's words as the narrow panel shows them: two lines, so what stands before the first word found is cut to
     its last words — the word found is then always in sight */

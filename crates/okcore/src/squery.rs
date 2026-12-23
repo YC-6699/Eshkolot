@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn the_forms_shown_are_forms_the_search_finds() {
-        let t = |text: &str, on: bool| TermIn { text: text.into(), pre: on, plene: on, suf: on, approx: false, stem: false };
+        let t = |text: &str, on: bool| TermIn { text: text.into(), pre: on, plene: on, suf: on, approx: false, stem: false, less: vec![] };
         let f = forms(&t("חנוכה", true));
         assert!(f.contains(&"וחנוכה".to_string()), "{f:?}");
         assert!(f.contains(&"חנוכת".to_string()), "{f:?}");

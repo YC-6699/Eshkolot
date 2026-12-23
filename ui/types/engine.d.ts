@@ -1085,7 +1085,12 @@ declare namespace Engine {
   /**
    * Other forms of the word's root too, by the grammar's rules (`stem.rs`): the smart search.
    */
-  stem?: boolean, };
+  stem?: boolean,
+  /**
+   * Forms of the word that are not wanted (the user took them out of the forms found): a line's word that is
+   * one of them is not the word.
+   */
+  less?: Array<string>, };
   type SearchWord = {
   /**
    * The word: letters and * ? ~ (ס/ש) @; alternatives apart by / (עץ/אילן).

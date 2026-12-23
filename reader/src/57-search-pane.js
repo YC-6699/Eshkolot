@@ -41,16 +41,18 @@ function spFormHtml(){
   const q = SRCH.q || { mode: 'basic', terms: [{ text: '', pre: true, plene: true, suf: true }], not: '', dist: 5, order: false, notes: false, cats: null };
   if (!q.terms || !q.terms.length) q.terms = [{ text: '', pre: true, plene: true, suf: true }];
   const mode = q.mode || 'basic';
+  // the distance and the order count for words searched as they are; the smart search has its own (sbOptsRest)
+  const words5 = mode === 'basic' && !q.smart;
   const chk = (id, on, t, tip, off) => `<label class="spchk${off ? ' off' : ''}" title="${tip}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}>${t}</label>`;
   const words = mode === 'basic'
     ? sbFormHtml(q)   // the box, its tags and the example line (92-search-basic.ts)
     : mode === 'adv'
     ? advPaneHtml(q)   // the line in the syntax, and the full window (95-search-adv.ts)
     : `<textarea id="sPar" placeholder="הדביקו קטע של 4 מילים לפחות: נמצא ציטוטים ומקבילות שלו בכל הספרייה, גם בשינויי נוסח">${esc(q.par || '')}</textarea><div class="spline spparl"><span class="sbexh grow">ציטוטים ומקבילות של הקטע</span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div>`;
-  return `<div class="sptop"><div class="spmodes" role="tablist">${[['basic', 'מילים'], ['adv', 'מתקדם'], ['par', 'מקבילות']].map(([m, n]) => `<button data-smode="${m}" class="${mode === m ? 'on' : ''}">${n}</button>`).join('')}</div><span class="grow"></span><button class="spsmall" id="sClear" title="ניקוי הטופס והתוצאות">ניקוי</button></div>
+  return `<div class="sptop"><div class="spmodes" role="tablist">${[['basic', 'בסיסי'], ['adv', 'מתקדם'], ['par', 'מקבילות']].map(([m, n]) => `<button data-smode="${m}" class="${mode === m ? 'on' : ''}">${n}</button>`).join('')}</div><span class="grow"></span><button class="spsmall" id="sClear" title="ניקוי הטופס והתוצאות">ניקוי</button></div>
     <div class="spbody ${mode}">${words}</div>
     ${sbScopeHtml(q)}
-    <div class="spopts"><label class="spdist${mode === 'basic' ? '' : ' off'}" title="כמה מילים לכל היותר בין מילה למילה שאחריה">מרחק<input type="number" id="sDist" min="0" max="50" value="${q.dist == null ? 5 : q.dist}" ${mode === 'basic' ? '' : 'disabled'}></label>${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר שבו הוקלדו', mode !== 'basic')}${chk('sNotes', q.notes, 'בהערות', 'לחפש גם בהערות השוליים של הספרים', false)}${chk('sHeads', q.heads, 'בכותרות', 'לחפש גם בכותרות שבספרים: שמות פרקים, סימנים וכדומה', mode === 'par')}</div>`;
+    <div class="spopts"><label class="spdist${words5 ? '' : ' off'}" title="כמה מילים לכל היותר בין מילה למילה שאחריה">מרחק<input type="number" id="sDist" min="0" max="50" value="${q.dist == null ? 5 : q.dist}" ${words5 ? '' : 'disabled'}></label>${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר שבו הוקלדו', !words5)}${chk('sNotes', q.notes, 'בהערות', 'לחפש גם בהערות השוליים של הספרים', false)}${chk('sHeads', q.heads, 'בכותרות', 'לחפש גם בכותרות שבספרים: שמות פרקים, סימנים וכדומה', mode === 'par')}</div>`;
 }
 function renderSearchPage(run){
   if (!SRCH.q) SRCH.q = S.lastSearch || null;

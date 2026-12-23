@@ -150,7 +150,7 @@ test('search in the library finds pack books through the fast index, the same as
   await page.goto(READER + '#search=1');
   await page.waitForFunction(() => FAST.st && FAST.st.ready, null, { timeout: 60_000 });
   const run = async (words) => {
-    await page.getByPlaceholder('הקלידו מילים לחיפוש').fill(words);
+    await page.getByPlaceholder('מילים או שאלה').fill(words);
     await page.locator('#sGo').click();
     await page.waitForFunction(() => !SRCH.running && SRCH.stat);
     const r = await page.evaluate(async () => ({ live: !!SRCH.live && !SRCH.groups.size, hits: (await srAllHits(20000)).flatMap(b => b.hits.map(x => b.f.title + ':' + x.i + ':' + x.ref)).sort() }));

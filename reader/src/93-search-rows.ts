@@ -29,6 +29,8 @@ async function liveFind(q: Engine.SearchQuery, skip: string[], only: string[] | 
   if (h.error) return { error: h.error };
   const books = new Map<string, Reader.SearchLiveBook>();
   for (const b of h.books) books.set(b.k, { n: b.n, best: b.best, rows: [] });
+  // (the smart search took only whole lines, as plenty were found: the books read line by line are read so too)
+  if (h.whole) q.whole = true;
   return { id: h.id, total: h.total, books, forms: h.forms, by: liveBy(), legacy: h.legacy, args, ms: h.ms };
 }
 

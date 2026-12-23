@@ -119,7 +119,7 @@ test('a folder can be removed, and its books leave the library', async ({ page }
 test('search in the library finds a word', async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.goto(READER + '#search=1');
-  await page.getByPlaceholder('הקלידו מילים לחיפוש').fill('רימונית');
+  await page.getByPlaceholder('מילים או שאלה').fill('רימונית');
   await page.locator('#sGo').click();
   await expect(page.locator('#srchPane')).toContainText('ספר נוסף', { timeout: 30_000 });
 });
@@ -155,7 +155,7 @@ test('where to search: the library tree with checkboxes, a box for a book\'s nam
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => FAST.st && FAST.st.ready, null, { timeout: 60_000 });
   await page.goto(READER + '#search=1');
-  await page.getByPlaceholder('הקלידו מילים לחיפוש').fill('ארץ');
+  await page.getByPlaceholder('מילים או שאלה').fill('ארץ');
   await page.locator('#sCats').click();
   const pk = page.locator('#panelbody .pk');
   await expect(pk.locator('#pkN')).toContainText('נבחרו 3 מתוך 3');

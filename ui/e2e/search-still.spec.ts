@@ -79,10 +79,14 @@ test('typing searches at once, and nothing of the panel moves for any click', as
   // the form
   await step('a tag made exact', () => page.locator('#sTags .sbtag', { hasText: 'חנוכה' }).click(), RESULTS);
   await step('the tag back', () => page.locator('#sTags .sbtag', { hasText: 'חנוכה' }).click(), RESULTS);
-  await step('the switch to exact', () => page.locator('#sExact').uncheck(), RESULTS);
+  await step('the switch to exact', () => page.locator('#sHow [data-how=exact]').click(), RESULTS);
   await expect(page.locator('#sAdd')).toBeVisible();   // (the additions rest in their place: never hidden)
   await expect(page.locator('#sAdd')).toHaveClass(/off/);
-  await step('the switch back', () => page.locator('#sExact').check(), RESULTS);
+  await step('the switch back', () => page.locator('#sHow [data-how=add]').click(), RESULTS);
+  // the smart search: the switch, and the fields that rest in it, stay where they are
+  await step('the switch to smart', () => page.locator('#sHow [data-how=smart]').click(), RESULTS);
+  await expect(page.locator('#sDist')).toBeDisabled();
+  await step('the switch back from smart', () => page.locator('#sHow [data-how=add]').click(), RESULTS);
   await step('an addition off', () => page.locator('#sSuf').uncheck(), RESULTS);
   await step('the addition on', () => page.locator('#sSuf').check(), RESULTS);
   for (const id of ['#sOrd', '#sNotes', '#sHeads']) {

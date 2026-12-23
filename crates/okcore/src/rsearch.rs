@@ -216,6 +216,11 @@ pub struct TermIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub stem: bool,
+    /// Forms of the word that are not wanted (the user took them out of the forms found): a line's word that is
+    /// one of them is not the word.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub less: Vec<String>,
 }
 
 /// What the words may be apart, from one word of the search to the next: the next stands `lo`..`hi` words after
@@ -272,6 +277,8 @@ pub struct Term {
     pub approx: bool,
     /// the roots the word may be of, when other forms of its root are taken too (`TermIn::stem`)
     roots: Vec<String>,
+    /// the forms not wanted (`TermIn::less`), normalised and in their order
+    less: Vec<String>,
     /// the word as it was given (`spec`)
     src: TermIn,
     memo: RefCell<HashMap<String, bool>>,
@@ -326,7 +333,10 @@ impl Term {
                 }
             }
         }
-        Term { alts, m, pre: t.pre, plene: t.plene, suf: t.suf, approx: t.approx, roots, src: t.clone(), memo: RefCell::new(HashMap::new()) }
+        let mut less: Vec<String> = t.less.iter().map(|w| norm_w(w.trim())).filter(|w| !w.is_empty()).collect();
+        less.sort_unstable();
+        less.dedup();
+        Term { alts, m, pre: t.pre, plene: t.plene, suf: t.suf, approx: t.approx, roots, less, src: t.clone(), memo: RefCell::new(HashMap::new()) }
     }
     /// The word as it was given: another thread makes its own matcher of it (a matcher keeps what it tested, and
     /// so serves one thread).
@@ -334,7 +344,7 @@ impl Term {
         self.src.clone()
     }
     fn sig(&self) -> String {
-        format!("{}|{}{}{}{}{}", self.alts.join("\u{1}"), self.pre as u8, self.plene as u8, self.suf as u8, self.approx as u8, self.src.stem as u8)
+        format!("{}|{}{}{}{}{}|{}", self.alts.join("\u{1}"), self.pre as u8, self.plene as u8, self.suf as u8, self.approx as u8, self.src.stem as u8, self.less.join("\u{1}"))
     }
     pub fn has_wildcard(&self) -> bool {
         self.alts.iter().any(|a| is_pattern(a))
@@ -468,7 +478,7 @@ impl Term {
         if let Some(r) = self.memo.borrow().get(w) {
             return *r;
         }
-        let r = self.m.iter().any(|alt| self.test_alt(alt, w)) || (!self.roots.is_empty() && crate::stem::same(&self.roots, w));
+        let r = self.less.binary_search_by(|x| x.as_str().cmp(w)).is_err() && (self.m.iter().any(|alt| self.test_alt(alt, w)) || (!self.roots.is_empty() && crate::stem::same(&self.roots, w)));
         let mut memo = self.memo.borrow_mut();
         if memo.len() < 300_000 {
             memo.insert(w.to_string(), r);
@@ -779,6 +789,8 @@ fn idx_words(plain: &str) -> Vec<String> {
 pub struct Hit {
     pub snip: String,
     pub score: usize,
+    /// The word found for each word of the search, in their order (empty: the line lacks that word, the smart
+    /// search); for parallels, the words found.
     pub words: Vec<String>,
     /// How well the line answers the search, for sorting by relevance: the words as they were typed (not only
     /// by their additions) and close together score higher; for parallels, the words in the parallel.
@@ -968,7 +980,7 @@ impl Search {
         if terms.is_empty() {
             return Err("לא הוקלדו מילים".into());
         }
-        let mut not: Vec<Term> = q.not.split_whitespace().map(|w| Term::new(&TermIn { text: w.into(), pre: true, plene: true, suf: true, approx: false, stem: false })).collect();
+        let mut not: Vec<Term> = q.not.split_whitespace().map(|w| Term::new(&TermIn { text: w.into(), pre: true, plene: true, suf: true, approx: false, stem: false, less: vec![] })).collect();
         not.extend(q.nots.iter().filter(|t| !t.text.trim().is_empty()).map(Term::new));
         Ok(Search { q, terms, not, par_words: vec![], par: None, nw: Default::default() })
     }
@@ -1025,8 +1037,10 @@ impl Search {
             let rel = self.rel_of(&hit, &grades);
             (hit, 0, rel)
         };
-        // (the smart search: a word the line lacks has no place)
-        let hit: Vec<usize> = hit.into_iter().filter(|&k| k != MISSING).collect();
+        // (the smart search: a word the line lacks has no place; among the words found it is an empty one, so each
+        // word found still stands at the place of its word of the search)
+        let all = hit;
+        let hit: Vec<usize> = all.iter().copied().filter(|&k| k != MISSING).collect();
         let lo = hit.iter().min().unwrap().saturating_sub(12);
         let hi = (hit.iter().max().unwrap() + 13).min(words.len());
         let hs: HashSet<usize> = hit.iter().copied().collect();
@@ -1111,7 +1125,7 @@ impl Search {
         if hi < words.len() {
             snip.push_str(" …");
         }
-        Some(Hit { snip, score, words: hit.iter().map(|&k| words[k].to_string()).collect(), rel })
+        Some(Hit { snip, score, words: all.iter().map(|&k| if k == MISSING { String::new() } else { words[k].to_string() }).collect(), rel })
     }
     /// The places of the search's words in a line, one a word, by the search's rule (their distance and order, the
     /// gaps between them, one sentence, or anywhere in the line): `pos` = the places each word of the search stands
@@ -1246,7 +1260,7 @@ mod tests {
     use super::*;
 
     fn t(text: &str, pre: bool, plene: bool, suf: bool) -> Term {
-        Term::new(&TermIn { text: text.into(), pre, plene, suf, approx: false, stem: false })
+        Term::new(&TermIn { text: text.into(), pre, plene, suf, approx: false, stem: false, less: vec![] })
     }
 
     #[test]
@@ -1303,7 +1317,7 @@ mod tests {
     }
 
     fn smart(words: &[&str]) -> Search {
-        let t = |x: &&str| TermIn { text: x.to_string(), pre: true, plene: true, suf: true, approx: false, stem: true };
+        let t = |x: &&str| TermIn { text: x.to_string(), pre: true, plene: true, suf: true, approx: false, stem: true, less: vec![] };
         Search::new(QueryIn { mode: "basic".into(), terms: words.iter().map(t).collect(), smart: true, ..Default::default() }).unwrap()
     }
 
@@ -1311,18 +1325,19 @@ mod tests {
     fn the_smart_search_finds_other_forms_and_does_without_a_word() {
         let s = smart(&["להדליק", "נרות", "חנוכה", "ברחוב"]);
         // every word as typed, side by side
+        let found = |h: &Hit| h.words.iter().filter(|w| !w.is_empty()).count();
         let whole = s.test_line("מצוה להדליק נרות חנוכה ברחוב העיר").unwrap();
-        assert_eq!((whole.rel, whole.words.len()), (195, 4));
+        assert_eq!((whole.rel, found(&whole)), (195, 4));
         // the singular of a plural typed is the word with an addition; another form of the root is not
         let forms = s.test_line("אי אפשר להדליק נר חנוכה ברחוב העיר").unwrap();
         assert!(forms.rel < whole.rel && forms.rel > 180, "{}", forms.rel);
         let root = s.test_line("מדליקין נרות של חנוכה ברחוב").unwrap();
-        assert_eq!(root.words.len(), 4);
+        assert_eq!(found(&root), 4);
         assert!(root.rel < 150, "{}", root.rel);
         assert!(root.snip.contains("<mark>מדליקין נרות</mark>"), "{}", root.snip);
         // one word of four may be missing: only the words found are marked and counted
         let three = s.test_line("יוצא להדליק נרות חנוכה בחוץ").unwrap();
-        assert_eq!(three.words.len(), 3);
+        assert_eq!(three.words, vec!["להדליק", "נרות", "חנוכה", ""]);
         assert!(three.rel < root.rel.max(150) && three.snip.contains("<mark>להדליק נרות חנוכה</mark>"), "{} {}", three.rel, three.snip);
         // two of four are not enough, and words far apart are not one place
         assert!(s.test_line("להדליק נרות של שבת").is_none());
@@ -1339,6 +1354,12 @@ mod tests {
         // two words: both are needed
         let two = smart(&["נר", "שבת"]);
         assert!(two.test_line("מדליק נר של חול").is_none() && two.test_line("נר של שבת").is_some());
+        // a form the user took out is not the word any more
+        let t = |x: &str, less: &[&str]| TermIn { text: x.into(), pre: true, plene: true, suf: true, approx: false, stem: true, less: less.iter().map(|w| w.to_string()).collect() };
+        let q = QueryIn { mode: "basic".into(), terms: vec![t("נר", &["מנורה", "הַנֵּרוֹת"]), t("שבת", &[])], smart: true, ..Default::default() };
+        let less = Search::new(q).unwrap();
+        assert!(two.test_line("מנורה של שבת").is_some() && less.test_line("מנורה של שבת").is_none());
+        assert!(less.test_line("הנרות של שבת").is_none() && less.test_line("נרות של שבת").is_some());
     }
 
     #[test]
@@ -1356,7 +1377,7 @@ mod tests {
 
     #[test]
     fn relevance_prefers_the_words_as_typed_and_side_by_side() {
-        let t = |x: &str| TermIn { text: x.into(), pre: true, plene: true, suf: true, approx: false, stem: false };
+        let t = |x: &str| TermIn { text: x.into(), pre: true, plene: true, suf: true, approx: false, stem: false, less: vec![] };
         let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![t("נר"), t("חנוכה")], dist: 5, ..Default::default() }).unwrap();
         let rel = |line: &str| s.test_line(line).unwrap().rel;
         let exact = rel("מצות נר חנוכה איש וביתו");
@@ -1368,7 +1389,7 @@ mod tests {
 
     #[test]
     fn found_words_side_by_side_are_one_mark_and_quotation_marks_stay_outside() {
-        let t = |x: &str| TermIn { text: x.into(), pre: false, plene: false, suf: false, approx: false, stem: false };
+        let t = |x: &str| TermIn { text: x.into(), pre: false, plene: false, suf: false, approx: false, stem: false, less: vec![] };
         let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![t("שלום"), t("עליכם")], dist: 5, ..Default::default() }).unwrap();
         let snip = |line: &str| s.test_line(line).unwrap().snip;
         // side by side: one mark, with the space between them
@@ -1406,7 +1427,7 @@ mod tests {
 
     #[test]
     fn a_line_with_a_snippet() {
-        let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![TermIn { text: "ארץ".into(), pre: true, plene: true, suf: true, approx: false, stem: false }], dist: 5, ..Default::default() }).unwrap();
+        let s = Search::new(QueryIn { mode: "basic".into(), terms: vec![TermIn { text: "ארץ".into(), pre: true, plene: true, suf: true, approx: false, stem: false, less: vec![] }], dist: 5, ..Default::default() }).unwrap();
         let h = s.test_line("בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ<i class=\"footnote\">ארץ</i>").unwrap();
         assert_eq!(h.snip, "בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת <mark>הָאָרֶץ</mark>");
         assert!(s.test_line("<i class=\"footnote\">ארץ</i>").is_none());

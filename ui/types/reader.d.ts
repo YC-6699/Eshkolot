@@ -133,6 +133,8 @@ declare namespace Reader {
     pre?: boolean;
     plene?: boolean;
     suf?: boolean;
+    /** the smart search: other forms of the word's root are found too (92-search-basic.ts) */
+    stem?: boolean;
   }
   /** A search in the library's books, as the form keeps it (13-search-engine.js, 57-search-pane.js, 67-search-pick.js). */
   interface Search {
@@ -150,6 +152,11 @@ declare namespace Reader {
     cats?: string[] | null;
     /** the basic box: every word exactly as typed (no prefixes, spelling or endings) */
     exact?: boolean;
+    /** the basic box's switch on "חכם": the words with every addition, their inflections and the other forms of
+        their roots, a line may lack a word, and the joining words are left out (the engine's smart search) */
+    smart?: boolean;
+    /** the smart search: for a word of the box, the forms found that the user took out (97-search-mine.ts) */
+    less?: Record<string, string[]>;
     /** the words of the basic box clicked to be the other way round from `exact` */
     flip?: string[];
     /** the additions of a word that is not exact (the options under the box) */
@@ -194,8 +201,9 @@ declare namespace Reader {
     id: string;
     total: number;
     books: Map<string, SearchLiveBook>;
-    /** for each word of the search, the forms it was found in */
-    forms: { w: string; n: number }[][];
+    /** for each word of the search, the forms it was found in (`g`: 3 the word typed, 2 by its additions, 1 only
+        another form of its root) */
+    forms: { w: string; n: number; g: number }[][];
     /** the order the lines are asked in: 'rel' (the best first) or '' (as they stand in the book) */
     by: string;
     /** packs whose ready index is still of the format before are in use: their books are asked of `corpus_find` */

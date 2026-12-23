@@ -50,7 +50,8 @@ async function mineSaveBooks(): Promise<void> {
 }
 
 /* ---- the forms window ---- */
-type MineForm = { form: string; n: number; on: boolean };
+/** a form a word was found in: `g` = 1 when it is only another form of the word's root (the smart search), `on` = wanted */
+type MineForm = { form: string; n: number; on: boolean; g: number };
 const MINE: { el: HTMLElement | null; words: { term: string; forms: MineForm[] }[] } = { el: null, words: [] };
 /** the letters of a form, without niqqud, cantillation or quotes, for counting */
 function mineBare(w: string): string { return w.replace(/[\u0591-\u05C7"'׳״]/g, '').trim(); }
@@ -58,18 +59,26 @@ function mineBare(w: string): string { return w.replace(/[\u0591-\u05C7"'׳״]/g
     that were read line by line, by their words (a hit holds its words in the order of the search's words) */
 function mineCount(): { term: string; forms: MineForm[] }[] {
   const q = SRCH.q; if (!q) return [];
-  const terms = q.eq ? q.eq.terms.map(t => t.text.replace(/\|/g, '/')) : (q.terms || []).filter(t => t.text.trim()).map(t => t.text);
-  const maps = terms.map(() => new Map<string, number>());
+  const terms = q.eq ? q.eq.terms.map(t => t.text.replace(/\|/g, '/')) : sbSought(q).filter(t => t.text.trim()).map(t => t.text);
+  const maps = terms.map(() => new Map<string, { n: number; g: number }>());
+  const add = (i: number, form: string, n: number, g: number) => {
+    const m = maps[i]; if (!m || !form) return;
+    const was = m.get(form);
+    if (was) { was.n += n; was.g = Math.max(was.g, g); } else m.set(form, { n, g });
+  };
   const L = SRCH.live;
-  // (the index keeps a word without its final letter's form: it is written here as it is read)
-  const fin: Record<string, string> = { 'כ': 'ך', 'מ': 'ם', 'נ': 'ן', 'פ': 'ף', 'צ': 'ץ' };
-  const asRead = (w: string) => w.length > 1 ? w.slice(0, -1) + (fin[w.slice(-1)] || w.slice(-1)) : w;
-  if (L) L.forms.forEach((fs, i) => { const m = maps[i]; if (m) for (const f of fs) { const b = asRead(mineBare(f.w)); if (b) m.set(b, (m.get(b) || 0) + f.n); } });
+  if (L) L.forms.forEach((fs, i) => { for (const f of fs) add(i, sbAsRead(mineBare(f.w)), f.n, f.g); });
   for (const g of SRCH.groups ? SRCH.groups.values() : []) for (const [id, arr] of g) {
     const f = LIB.files[id]; if (L && f && L.books.has(f.path)) continue;
-    for (const r of arr) (r.words || []).forEach((w, i) => { const m = maps[i]; const b = mineBare(w); if (m && b) m.set(b, (m.get(b) || 0) + 1); });
+    for (const r of arr) (r.words || []).forEach((w, i) => add(i, mineBare(w), 1, 2));
   }
-  return terms.map((term, i) => ({ term, forms: [...(maps[i] || new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'he')).slice(0, 300).map(([form, n]) => ({ form, n, on: true })) }));
+  // the forms the user took out of a smart search are found no more: they are listed, unticked, to be taken back
+  const less = sbSmart(q) ? q.less || {} : {};
+  return terms.map((term, i) => {
+    const forms: MineForm[] = [...(maps[i] || new Map<string, { n: number; g: number }>()).entries()].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0], 'he')).slice(0, 300).map(([form, x]) => ({ form, n: x.n, on: true, g: x.g }));
+    for (const form of less[term] || []) if (!forms.some(f => f.form === form)) forms.push({ form, n: 0, on: false, g: 0 });
+    return { term, forms };
+  });
 }
 function mineFormsOpen(): void {
   mineFormsClose();
@@ -93,8 +102,8 @@ function mineFormsDraw(): void {
   host.innerHTML = MINE.words.map((w, i) => {
     const on = w.forms.filter(f => f.on).length;
     return `<section class="minecol"><h3>${esc(w.term)}</h3>
-      <div class="minebar"><button class="spsmall" data-all="${i}">${on === w.forms.length ? 'ביטול הכל' : 'סימון הכל'}</button><button class="spsmall" data-fam="${i}" ${on ? '' : 'disabled'}>${ICON('star')}שמירה כמשפחה</button></div>
-      <div class="minelist">${w.forms.length ? w.forms.map((f, k) => `<label class="mineform"><input type="checkbox" data-w="${i}" data-k="${k}" ${f.on ? 'checked' : ''}><span>${esc(f.form)}</span><small>${f.n.toLocaleString()}</small></label>`).join('') : '<div class="setmuted">לא נמצאו צורות</div>'}</div></section>`;
+      <div class="minebar"><button class="spsmall" data-all="${i}">${on === w.forms.length ? 'ביטול הכל' : 'סימון הכל'}</button>${w.forms.some(f => f.g === 1) ? `<button class="spsmall" data-noroot="${i}" title="ביטול הסימון של הצורות שנמצאו רק לפי השורש של המילה">בלי צורות השורש</button>` : ''}<button class="spsmall" data-fam="${i}" ${on ? '' : 'disabled'}>${ICON('star')}שמירה כמשפחה</button></div>
+      <div class="minelist">${w.forms.length ? w.forms.map((f, k) => `<label class="mineform"><input type="checkbox" data-w="${i}" data-k="${k}" ${f.on ? 'checked' : ''}><span>${esc(f.form)}</span>${f.g === 1 ? '<small class="mineroot" title="נמצאה לפי השורש של המילה, לא כנטייה שלה">שורש</small>' : ''}<small>${f.n ? f.n.toLocaleString() : 'הוסרה'}</small></label>`).join('') : '<div class="setmuted">לא נמצאו צורות</div>'}</div></section>`;
   }).join('');
   $$<HTMLInputElement>('input[data-w]', host).forEach(c => c.onchange = () => {
     const f = MINE.words[+(c.dataset.w || 0)]?.forms[+(c.dataset.k || 0)]; if (f) f.on = c.checked; mineFormsDraw();
@@ -102,6 +111,10 @@ function mineFormsDraw(): void {
   $$<HTMLButtonElement>('[data-all]', host).forEach(b => b.onclick = () => {
     const w = MINE.words[+(b.dataset.all || 0)]; if (!w) return;
     const to = !w.forms.every(f => f.on); w.forms.forEach(f => { f.on = to; }); mineFormsDraw();
+  });
+  $$<HTMLButtonElement>('[data-noroot]', host).forEach(b => b.onclick = () => {
+    const w = MINE.words[+(b.dataset.noroot || 0)]; if (!w) return;
+    w.forms.forEach(f => { if (f.g === 1) f.on = false; }); mineFormsDraw();
   });
   $$<HTMLButtonElement>('[data-fam]', host).forEach(b => b.onclick = () => { mineFamFrom(+(b.dataset.fam || 0)); });
 }
@@ -117,6 +130,17 @@ async function mineFamFrom(i: number): Promise<void> {
 /** the search again, each word only in the forms ticked (a word whose forms are all ticked stays as it was) */
 async function mineFormsRun(): Promise<void> {
   const q = SRCH.q; if (!q) return;
+  // the smart search stays what it is: the forms unticked are taken out of each word's forms (`less`), the rest —
+  // and what it would find beyond the forms listed — stay
+  if (sbSmart(q)) {
+    const less: Record<string, string[]> = {};
+    for (const w of MINE.words) { const off = w.forms.filter(f => !f.on).map(f => f.form); if (off.length) less[w.term] = off; }
+    q.less = less;
+    mineFormsClose();
+    S.lastSearch = q; save();
+    renderSearchPage(true);
+    return;
+  }
   const known = mineKnown();
   let p: Engine.SearchParsed;
   try { p = await DESK.call('search_parse', Object.assign({ text: mineLine(q) }, known)); } catch(e) { return; }

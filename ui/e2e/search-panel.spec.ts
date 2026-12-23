@@ -46,7 +46,7 @@ test('the box: words as tags, the switch, the forms found, and a tag turned to e
   await expect(page.locator('#sEx')).not.toContainText('חנוכת');
   expect(await page.evaluate(() => (SRCH.q?.terms ?? []).map(t => [t.text, !!t.pre]))).toEqual([['נר', true], ['חנוכה', false]]);
   // the switch: every word exact
-  await page.locator('#sExact').uncheck();
+  await page.locator('#sHow [data-how=exact]').click();
   await expect(page.locator('#sTags .sbtag.exact')).toHaveCount(2);
   // the additions belong to the switch: they rest (dimmed, in their place) while every word is exact, and count
   // again when a word is searched with them
@@ -54,7 +54,7 @@ test('the box: words as tags, the switch, the forms found, and a tag turned to e
   await expect(page.locator('#sPre')).toBeDisabled();
   await page.locator('#sTags .sbtag', { hasText: 'נר' }).click();
   await expect(page.locator('#sAdd')).not.toHaveClass(/off/);
-  await page.locator('#sExact').check();
+  await page.locator('#sHow [data-how=add]').click();
   await expect(page.locator('#sTags .sbtag.exact')).toHaveCount(0);
   await page.locator('#sAdd input#sPre').uncheck();
   expect(await page.evaluate(() => (SRCH.q?.terms ?? []).map(t => [t.text, !!t.pre, !!t.plene]))).toEqual([['נר', false, true], ['חנוכה', false, true]]);
@@ -68,13 +68,13 @@ test('Hebrew typed with the English keyboard and a free question are searched as
   await expect(page.locator('#sMain .sbook .sbt')).toHaveCount(2);
   await search(page, 'האם יש חיוב לתרום כליה?');
   await expect(page.locator('#sBasic')).toHaveValue('חיוב לתרום כליה');
-  await expect(page.locator('#sPrep .sbnote')).toContainText('השאלה הפכה לחיפוש');
+  await expect(page.locator('#sPrep .sbnote')).toContainText('בלי מילות השאלה והקישור');
   await expect(page.locator('#sMain .sbook .sbt')).toContainText('הלכות חנוכה');
 });
 
 test('nothing found: other searches are offered with how many they find', async ({ page }) => {
   await openLibrary(page, folder());
-  await page.locator('#sExact').uncheck();
+  await page.locator('#sHow [data-how=exact]').click();
   await search(page, 'נר חנוכת');
   await expect(page.locator('#sSug .sbsugit').first()).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('#sSug')).toContainText('כל המילים עם תוספות');

@@ -2770,7 +2770,7 @@ mod tests {
             assert!(qin.smart || serde_json::to_string(&f.q).unwrap() == serde_json::to_string(&qin).unwrap());
             let partial = s.need() < s.terms.len();
             let want: Vec<(u64, u8)> = lines.iter().enumerate().filter(|(_, l)| qin.heads || heading(l).is_none()).filter_map(|(i, l)| s.test_line(l).map(|h| (i as u64, h.rel.min(255) as u8))).collect();
-            if partial && lines.iter().filter_map(|l| s.test_line(l)).any(|h| h.words.len() < s.terms.len()) {
+            if partial && lines.iter().filter_map(|l| s.test_line(l)).any(|h| h.words.iter().any(|w| w.is_empty())) {
                 smart_partial += 1;
             }
             let r = c.rows(&f, &[RowsWant::all("b", 1000)]).unwrap();
