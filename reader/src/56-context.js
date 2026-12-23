@@ -74,11 +74,14 @@ const CTX_ITEMS = {
   gloss: { t: 'הוספה למילון האישי', ic: 'plus', run: si => addGloss(si.text.trim().split(/\s+/)[0]) },
   cited: { t: 'מצוטט ב… / מי מביא', ic: 'quote', when: si => { const p = selPlace(si); const e = p && p.b.E[p.i1]; return !!(e && e.addr && e.addr.length); },
     run: si => { const p = selPlace(si); if (p) openSources(p.f, p.b, p.b.E[p.i1]); } },
+  // the Talmud's own references of the passage (88-mesoret.ts): never written in the text (the owner's rule), only here
+  mesorat: { t: 'מסורת התלמוד', ic: 'link', when: si => mesoretCtxHas(si, 'mesorat'), run: si => mesoretCtxOpen(si, 'mesorat') },
+  einm: { t: 'עין משפט', ic: 'list', when: si => mesoretCtxHas(si, 'ein_mishpat'), run: si => mesoretCtxOpen(si, 'ein_mishpat') },
 };
 const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', 'clipto', '-',
   { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc'] },
   { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
-  { g: 'more', t: 'עוד', ic: 'more', items: ['cited'] },
+  { g: 'more', t: 'מראי מקום', ic: 'quote', items: ['cited', 'mesorat', 'einm'] },
   '-', 'hl'];
 // the layout in force: the saved one, cleaned, and every item it does not name (and that is not hidden) in 'more'
 function ctxLayout(){

@@ -617,8 +617,9 @@ test('the page is light: PDF.js is loaded only when a PDF is shown, and then wor
   await page.goto(READER);
   await page.waitForFunction(() => typeof ensurePdfJs === 'function');
   const size = await page.evaluate(() => document.documentElement.outerHTML.length);
-  // (האשכול שלי added its lists, the notes' window and their styles, ~170K letters; its editor is a page of its own)
-  expect(size).toBeLessThan(1.9 * 1048576);
+  // the page itself grows with the program (1.68M letters, Dec 2026, and ~170K more with האשכול שלי, whose editor is a
+  // page of its own); PDF.js inside it would add far more
+  expect(size).toBeLessThan(2.0 * 1048576);
   expect(await page.evaluate(() => !!PDFW.lib)).toBe(false);
   // a one-page PDF, written here
   const text = await page.evaluate(async () => {

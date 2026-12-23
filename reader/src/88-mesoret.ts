@@ -1,7 +1,8 @@
 /* מסורת התלמוד and עין משפט of a passage of the Talmud (the owner's wish, Dec 2026: "clickable, without the letters"):
    the line links Otzaria's library keeps for them (kinds `mesorat_hashas` and `ein_mishpat`, apart from the other
    references since packlinks.rs gives them classes of their own) are offered beside the passage chosen in the view of
-   many texts, after "מצוטט ב…" (`mgCite`, 82-mg-view.js): a button for each, which opens the list of the places —
+   many texts — at first as buttons at its end; since Dec 23 2026 only in the right click's menu (the owner's rule: the text
+   stays clean; `mesoretCtxHas` / `mesoretCtxOpen`, items of 56-context.js), each opening the list of the places —
    the book, its place (the headings over the line, `book_around`) and the line's opening words — and a click opens one
    (with Ctrl, in a new tab). No letter is put into the text. */
 
@@ -28,21 +29,40 @@ function mesoretOf(f: Reader.Book, b: unknown, e: unknown, kind: string): { id: 
   return out;
 }
 
-/** The buttons beside the passage chosen (from `mgCite`). */
-function mesoretButtons(f: Reader.Book, b: unknown, e: unknown, v: Element): void {
-  for (const [kind, name, about] of MESORET_KINDS) {
-    const l = mesoretOf(f, b, e, kind);
-    if (!l.length) continue;
-    const bt = document.createElement('button');
-    bt.className = 'mgcite mesoret';
-    bt.title = about;
-    bt.textContent = name;
-    bt.onclick = ev => { ev.stopPropagation(); void mesoretPop(bt, name, l); };
-    v.appendChild(bt);
+/** The places of a kind for the passage a right click chose (`56-context.js`): the lines the selection holds — in the
+    Bavli of אשכולות our paragraph (`cpLine`) —, each place once; `el` = the passage's start, where the list opens. */
+function mesoretCtx(si: unknown, kind: string): { el: HTMLElement; list: { id: number; raw: number }[] } | null {
+  const p: unknown = selPlace(si);
+  if (!p || typeof p !== 'object' || !('f' in p) || !('b' in p) || !('i1' in p)) return null;
+  const f = p.f as Reader.Book;
+  const b = p.b as { E?: unknown[] } | null;
+  const i1 = Number(p.i1), i2 = 'i2' in p && p.i2 != null ? Number(p.i2) : i1;
+  if (!b || !Array.isArray(b.E) || !Number.isInteger(i1)) return null;
+  const list: { id: number; raw: number }[] = [];
+  const seen = new Set<string>();
+  for (let i = i1; i <= Math.max(i1, i2); i++) {
+    const e = b.E[i];
+    if (!e) continue;
+    for (const x of mesoretOf(f, b, e, kind)) {
+      const k = x.id + ':' + x.raw;
+      if (!seen.has(k)) { seen.add(k); list.push(x); }
+    }
   }
+  const el = document.querySelector<HTMLElement>(`#view [data-i="${i1}"]`);
+  return el && list.length ? { el, list } : null;
+}
+/** Whether the menu offers a kind for the passage. */
+function mesoretCtxHas(si: unknown, kind: string): boolean {
+  return mesoretCtx(si, kind) != null;
+}
+/** The menu's item: the list of the places, at the passage. */
+function mesoretCtxOpen(si: unknown, kind: string): void {
+  const at = mesoretCtx(si, kind);
+  const k = MESORET_KINDS.find(x => x[0] === kind);
+  if (at && k) void mesoretPop(at.el, k[1], at.list);
 }
 
-/** The list of the places, beside its button. */
+/** The list of the places, at the passage. */
 async function mesoretPop(bt: HTMLElement, name: string, l: { id: number; raw: number }[]): Promise<void> {
   const p = grPopAt(bt, `<h4>${esc(name)}</h4><div class="mesl"><div class="loading">טוען…</div></div>`);
   const rows = await Promise.all(l.slice(0, 60).map(async x => {

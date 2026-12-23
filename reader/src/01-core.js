@@ -425,7 +425,9 @@ function render(html, opt = {}){
   walk(tpl.content);
   if (opt.hl) highlightIn(tpl.content, opt.hl);
   // the punctuation marks hidden (the setting): out of the text shown, never out of the book (81-book-view.js)
-  return S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
+  const out = S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
+  // the commentaries' marks hidden (the setting; 83-look-menu.ts)
+  return S.refMarks === false ? refMarksStrip(out) : out;
 }
 function highlightIn(root, q){
   // a search result: each word it found, marked as the find bar marks (94-find-bar.ts)
@@ -691,6 +693,7 @@ function renderPlain(f, b){
   }
   const notice = isComm ? `<div class="notice">זהו ${f.role === 'version' ? 'נוסח מקביל של' : 'פירוש על'} <b>${esc(LIB.files[f.target].title)}</b>. לחיצה על קטע תפתח את המקום בספר המקורי במקראות גדולות.</div>` : '';
   $('#content').innerHTML = notice + `<div class="plain">${out.join('') || '<div class="empty">אין טקסט</div>'}</div>`;
+  caretHosts();   // a click puts a caret in the text (86-caret.ts)
   layoutRest($('.plain'));
   if (S.infinite) {
     let next = ST.unit + 1; const main = $('#main');
