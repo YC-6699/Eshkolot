@@ -30,7 +30,7 @@ Object.assign(ICONS, {
 });
 if (S.mgSplit == null) S.mgSplit = 44;
 
-const MG = { f: null, b: null, u: null, kids: [], maps: new Map(), cur: -1, token: 0, follow: true };
+const MG = { f: null, b: null, u: null, kids: [], maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null };
 const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'מחברי זמננו'];
 function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
 
@@ -779,25 +779,43 @@ async function renderMG(f, b, token){
 /** @param {Reader.Book} f */
 function mgPickDraw(f, b){
   const tools = $('#nvTools'); if (!tools) return;
-  $$('#mg2pick, .mgone5', tools).forEach(x => x.remove());
   const m5 = $('.modes5', tools); if (!m5 || !b || !['mg', 'one', 'dbl'].includes(ST.mode)) return;
   const all = mgAll(f, b); const sel = mgSelKids(f, b); const one = sel.length === 1 ? sel[0] : null;
   const notesOnly = !all.length && bookHasNotes(b);
-  let after = m5;
-  if (all.length) {
-    const bt = document.createElement('button'); bt.className = 'mg2pick'; bt.id = 'mg2pick'; bt.dataset.popkeep = '';
-    bt.title = 'בחירת המפרשים';
-    bt.innerHTML = `${ICON('list')}<b>${sel.length}</b><span class="car">▾</span>`;
+  // the button "מפרשים" is also the one that chooses them: in this view a click on it opens the list
+  const bt = $('[data-m5="mg"]', m5);
+  if (all.length && bt) {
+    bt.id = 'mg2pick'; bt.dataset.popkeep = ''; bt.title = 'בחירת המפרשים';
+    let n = $('b', bt); if (!n) { n = document.createElement('b'); ($('.car', bt) || bt.lastChild).before(n); }
+    n.textContent = sel.length;
     bt.onclick = e => { e.stopPropagation(); mgPicker(bt); };
-    m5.after(bt); after = bt;
   }
-  if (one || notesOnly) {
-    const sub = document.createElement('span'); sub.className = 'modes5 mgone5';
-    const O = MG_ONE(corpOfFile(f) === 'tanakh'); const h = mgOneHow();
-    sub.innerHTML = Object.keys(O).map(k => `<button data-one="${k}" class="${h === k ? 'on' : ''}" title="${O[k][1]}: ${O[k][2]}">${ICON(O[k][0])}</button>`).join('');
-    after.after(sub);
-    $$('[data-one]', sub).forEach(x => x.onclick = () => { S.oneHow = x.dataset.one; save(); rerender(); });
+  // with ONE text beside the book: where it is. Nothing is added to the row (the owner's rule: a button must not
+  // make others appear and move the row) — the three ways open as a small list when the mouse rests on the button
+  const hb = bt || $('[data-m5="mg"]', m5);
+  if (hb) { hb.onmouseenter = null; hb.onmouseleave = null; }
+  if (hb && (one || notesOnly)) {
+    hb.dataset.popkeep = ''; hb.removeAttribute('title');   // its list says it all: no tip over the list
+    hb.onmouseenter = () => { clearTimeout(MG.oneT); MG.oneT = setTimeout(() => mgOnePop(hb, f), 140); };
+    hb.onmouseleave = () => { clearTimeout(MG.oneT); MG.oneT = setTimeout(mgOneClose, 320); };
   }
+}
+function mgOneClose(){
+  clearTimeout(MG.oneT);
+  if (MG.onePop && MG.onePop.isConnected) closePops();
+  MG.onePop = null;
+}
+/** @param {HTMLElement} bt @param {Reader.Book} f */
+function mgOnePop(bt, f){
+  clearTimeout(MG.oneT);
+  if ((MG.onePop && MG.onePop.isConnected) || $('.mgpick')) return;
+  const O = MG_ONE(corpOfFile(f) === 'tanakh'); const h = mgOneHow();
+  const p = popAt(bt, `<div class="mgonehd">מקום הפירוש</div>` + Object.keys(O).map(k =>
+    `<button data-one="${k}" class="${h === k ? 'on' : ''}" title="${O[k][2]}">${ICON(O[k][0])}<span>${O[k][1]}</span></button>`).join(''), 'mgonepop');
+  MG.onePop = p;
+  $$('[data-one]', p).forEach(x => x.onclick = () => { S.oneHow = x.dataset.one; save(); mgOneClose(); rerender(); });
+  p.onmouseenter = () => clearTimeout(MG.oneT);
+  p.onmouseleave = () => { clearTimeout(MG.oneT); MG.oneT = setTimeout(mgOneClose, 320); };
 }
 // ↑ ↓: the next / previous verse or passage of the chapter shown, here and not by opening the place again
 // (stepVerse, 02-mikraot-view.js, asks first; false = there is none in this chapter)
@@ -837,7 +855,7 @@ function mgBarViews(f, b, hasMG){
       const cur = ST.mode === 'plain' ? 'plain' : 'mg';
       const nm = m => m === 'mg' && !kids ? ['vDbl', 'הערות', 'הטקסט עם ההערות שלו'] : MG_VIEWS[m];
       m5.classList.add('lab');
-      m5.innerHTML = views.map(m => `<button data-m5="${m}" class="${cur === m ? 'on' : ''}" title="${nm(m)[2]}">${ICON(nm(m)[0])}<span>${nm(m)[1]}</span></button>`).join('');
+      m5.innerHTML = views.map(m => `<button data-m5="${m}" class="${cur === m ? 'on' : ''}" title="${nm(m)[2]}">${ICON(nm(m)[0])}<span>${nm(m)[1]}</span>${m === 'mg' && kids ? '<span class="car">▾</span>' : ''}</button>`).join('');
       const goMode = m => {
         const same = (ST.mode === 'plain') === (m === 'plain'); ST.mode = m; S.mode[corpusOf(f)] = m; save();
         if (same) rerender(); else go(place({ m }));

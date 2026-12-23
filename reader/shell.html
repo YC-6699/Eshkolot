@@ -128,6 +128,7 @@ i.footnote{display:none}
 body.fninline i.footnote{display:inline;font-style:normal;font-size:.7em;color:var(--muted);background:var(--box);border-radius:4px;padding:0 3px;margin:0 2px}
 sup.footnote-marker{color:var(--accent2);cursor:pointer;font-size:.6em;font-family:var(--ui);padding:0 1px}
 body.nofn sup.footnote-marker{display:none}
+sup.footnote-marker .fng{display:none}
 openabb{display:none}
 body.expandabb abb{display:none}
 body.expandabb openabb{display:inline}
@@ -242,8 +243,11 @@ body.eshshas #baseText .unit-h+.v::before,body.eshshas .plain>.ph2:first-child+p
 .mgl.es-pgx,.mgl.es-pgx+br{display:none}
 /* the Bavli as one run (85-eshkolot-flow.ts): the amudim one after another, a small mark where each begins */
 #baseText>.mgu{display:contents}
-.es-daf{display:inline-block;font-family:var(--ui);font-size:.56em;line-height:1.6;color:#fff;background:var(--muted);border-radius:6px;padding:0 .5em;margin:0 .3em;vertical-align:middle;position:relative;top:-.12em;user-select:none;cursor:default}
+.es-daf{display:inline;font-family:var(--ui);font-size:.56em;line-height:1.6;color:#fff;background:var(--muted);border-radius:6px;padding:0 .5em;margin:0;vertical-align:middle;position:relative;top:-.12em;user-select:none;cursor:default}
 .es-daf::before{content:attr(data-d)}
+.es-dafw{white-space:nowrap}
+/* the lines flow into one another: a line has no room of its own at its ends (it widened the space between two lines) */
+body.eshshas .mg2:not(.inline) #baseText:not(.grid) .v{padding-inline:0}
 body.eshshas #baseText>.mgu:first-child>.v:first-child::before{display:none!important}
 body #view .mg2 .mgc.es-pgnone{display:none!important}
 /* the caret in a book's text (86-caret.ts): a click paints nothing, the caret stands there */
@@ -308,6 +312,8 @@ table.par td{width:48%}
 table.par p{margin:.2em 0}
 
 body.justify .base:not(.flow) .v,body.justify .plain p,body.justify .vcpanel .vc,body.justify .cb{text-align:justify;text-align-last:start}
+/* the Bavli of אשכולות: its lines flow into one another (inline), so the block that holds them is the one justified */
+body.justify.eshshas .mg2:not(.inline) #baseText:not(.grid),body.justify.eshshas .plain{text-align:justify;text-align-last:start}
 .spage{max-width:1250px;margin:0 auto;padding:14px 20px 60px}
 .shead{display:flex;align-items:center;justify-content:space-between;gap:10px}.shead h2{margin:0;color:var(--accent);font-family:var(--font)}
 .seg .pbtn{border-radius:14px}

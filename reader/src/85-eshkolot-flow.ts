@@ -32,8 +32,14 @@ function eshFlowUnit(b: FlowBook, n: number): HTMLElement {
   mark.dataset.d = (u.title || '').replace(/^דף\s+/, '').trim();
   const v = box.querySelector('.v[data-i]');
   if (v) {
+    // the mark and the space after it are one piece that never breaks from the word after it; the space is as the
+    // one before it (the space between the lines), so the mark stands evenly between two words of a justified line.
+    // A space is no word, so the words of the line are counted as before.
+    const wrap = document.createElement('span');
+    wrap.className = 'es-dafw';
+    wrap.append(mark, ' ');
     const first = v.firstElementChild;
-    if (first && first.classList.contains('es-kj') && first === v.firstChild) first.after(mark); else v.prepend(mark);
+    if (first && first.classList.contains('es-kj') && first === v.firstChild) first.after(wrap); else v.prepend(wrap);
   }
   return box;
 }

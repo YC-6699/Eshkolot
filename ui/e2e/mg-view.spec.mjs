@@ -191,7 +191,8 @@ test("a book's own notes are shown beside it, and its mark shows the note", asyn
   await expect(page.locator('#nvTools .modes5.lab [data-m5]')).toHaveText(['טקסט', 'הערות']);
   await page.locator('#nvTools [data-m5="mg"]').click();
   await expect(page.locator('#mg2.single')).toBeVisible();
-  await page.locator('#nvTools [data-one="one"]').click();
+  await page.locator('#nvTools [data-m5="mg"]').hover();
+  await page.locator('.mgonepop [data-one="one"]').click();
   await expect(page.locator('#mg2.inline')).toBeVisible();
   await expect(page.locator('#baseText .mgin.mgnotes').first()).toContainText('הערה ראשונה לשורה');
   await page.evaluate(() => { delete S.oneHow; save(); });
@@ -202,7 +203,7 @@ test('two views; with one commentary chosen: under every verse, or in its window
   const path = await page.evaluate(() => { const f = LIB.files.find(f => f.title === 'בראשית'); S.sel[corpusOf(f)] = ['רש"י', 'רמב"ן'].map(norm); S.mgBack = {}; S.oneHow = 'one'; S.mgSideAt = 'left'; S.mgLowAt = 'below'; save(); return f.path; });
   await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=mg');
   // two views, each with its name; with two commentaries chosen the ways of one are not offered
-  await expect(page.locator('#nvTools .modes5.lab [data-m5]')).toHaveText(['טקסט', 'מפרשים']);
+  await expect(page.locator('#nvTools .modes5.lab [data-m5]')).toHaveText(['טקסט', /^מפרשים/]);
   await expect(page.locator('#nvTools #mg2pick b')).toHaveText('2');
   await expect(page.locator('#nvTools [data-one]')).toHaveCount(0);
   await expect(page.locator('#mg2:not(.single)')).toBeVisible();
@@ -214,13 +215,16 @@ test('two views; with one commentary chosen: under every verse, or in its window
   // under every verse: the commentary right under the verse it speaks on, and no window beside
   await expect(page.locator('#mg2.inline')).toBeVisible();
   await expect(page.locator('#nvTools #mg2pick b')).toHaveText('1');
-  await expect(page.locator('#nvTools .mgone5 [data-one]')).toHaveCount(3);
-  await expect(page.locator('#nvTools .mgone5 [data-one="one"]')).toHaveClass(/on/);
+  await page.locator('#nvTools [data-m5="mg"]').hover();
+  await expect(page.locator('.mgonepop [data-one]')).toHaveText([/בין/, 'בצד', /למטה|למעלה/]);
+  await expect(page.locator('.mgonepop [data-one="one"]')).toHaveClass(/on/);
+  await expect(page.locator('#nvTools [data-one]')).toHaveCount(0);
   await expect(page.locator('#baseText .mgin')).toHaveCount(2);
   const first = page.locator('#baseText .v', { hasText: 'בראשית ברא' });
   await expect(first.locator('xpath=following-sibling::*[1]')).toContainText('פירוש ראשון של המפרש הראשון');
   // in a window beside the text: on the left, or on the right by the settings
-  await page.locator('#nvTools [data-one="side"]').click();
+  await page.locator('#nvTools [data-m5="mg"]').hover();
+  await page.locator('.mgonepop [data-one="side"]').click();
   await expect(page.locator('#mg2.side.single')).toBeVisible();
   await page.locator('#baseText .v', { hasText: 'בראשית ברא' }).click();
   await expect(page.locator('#mg2cb .mgc.tile')).toHaveCount(1);
@@ -233,7 +237,8 @@ test('two views; with one commentary chosen: under every verse, or in its window
   [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];
   expect(c.x).toBeGreaterThan(t.x);
   // below the text, or above it
-  await page.locator('#nvTools [data-one="low"]').click();
+  await page.locator('#nvTools [data-m5="mg"]').hover();
+  await page.locator('.mgonepop [data-one="low"]').click();
   await expect(page.locator('#mg2.below.single')).toBeVisible();
   [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];
   expect(c.y).toBeGreaterThan(t.y);

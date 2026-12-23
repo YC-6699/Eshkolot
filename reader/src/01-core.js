@@ -424,8 +424,11 @@ function render(html, opt = {}){
   walk(tpl.content);
   if (opt.hl) highlightIn(tpl.content, opt.hl);
   // the punctuation marks hidden (the setting): out of the text shown, never out of the book (81-book-view.js)
-  const out = S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
+  let out = S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
   // the commentaries' marks hidden (the setting; 83-look-menu.ts)
+  // a note's mark in the text is its letters alone, without the geresh (the owner's wish); the geresh stays in the
+  // mark's text, hidden, as the mark is found by its text
+  if (out.includes('footnote-marker')) out = out.replace(/(<sup class="footnote-marker"[^>]*>)([^<]*)(?=<\/sup>)/g, (m, a, t) => a + t.replace(/[׳״'"]/g, '<span class="fng">$&</span>'));
   return S.refMarks === false ? refMarksStrip(out) : out;
 }
 function highlightIn(root, q){
