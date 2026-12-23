@@ -214,7 +214,10 @@ function parRows(doc: PMNode): Rows | null {
 }
 
 /* ---------- the plugin ---------- */
+/** What is drawn over the document: `deco`, made of `count` decorations that say `sig` (see `drawn`). */
 interface LinkState {
+  sig: string;
+  count: number;
   an: Analysis;
   deco: DecorationSet;
   /** the last place of the cursor in the main text: where a note that lost its place is given one */
@@ -234,9 +237,15 @@ function orphanBar(aid: string): HTMLElement {
   return el;
 }
 
-function decorate(doc: PMNode, an: Analysis): DecorationSet {
+/** The decorations of a document, and a line that says everything they say except their places (`sig`). */
+function drawn(doc: PMNode, an: Analysis): { list: Decoration[]; sig: string } {
   const out: Decoration[] = [];
-  for (const a of an.anchors.values()) if (a.how === 'ref') out.push(Decoration.node(a.pos, a.pos + 1, { 'data-n': a.label }));
+  const sig: string[] = [];
+  for (const [aid, a] of an.anchors) {
+    if (a.how !== 'ref') continue;
+    out.push(Decoration.node(a.pos, a.pos + 1, { 'data-n': a.label }));
+    sig.push('r', aid, a.label);
+  }
   for (const n of an.notes.values()) {
     const a = an.anchors.get(n.aid);
     const orphan = an.orphans.has(n.aid);
@@ -246,16 +255,33 @@ function decorate(doc: PMNode, an: Analysis): DecorationSet {
       else attrs['data-lemma'] = a.lemma.replace(/\s+/g, ' ').trim().replace(/[\s,.;:!?\-–]+$/, '');
     }
     out.push(Decoration.node(n.pos, n.pos + n.node.nodeSize, attrs));
+    sig.push('n', n.aid, attrs['class'] ?? '', attrs['data-n'] ?? '', attrs['data-lemma'] ?? '');
     if (orphan) out.push(Decoration.widget(n.pos + 1, () => orphanBar(n.aid), { side: -1, key: 'orph-' + n.aid, ignoreSelection: true }));
   }
   const rows = parRows(doc);
   if (rows) {
     for (const [pos, [row, span]] of rows.at) {
       const node = doc.nodeAt(pos);
-      if (node) out.push(Decoration.node(pos, pos + node.nodeSize, { style: `grid-row:${row}/span ${span}` }));
+      if (!node) continue;
+      out.push(Decoration.node(pos, pos + node.nodeSize, { style: `grid-row:${row}/span ${span}` }));
+      sig.push('g', String(row), String(span));
     }
   }
-  return DecorationSet.create(doc, out);
+  return { list: out, sig: sig.join('\u0001') };
+}
+
+/** The plugin's state for a document. A set of decorations is made from nothing in a time that grows with the square
+    of what a text holds (ProseMirror looks through all of them for every paragraph: 84 ms a key were measured in a book
+    of 4,500 paragraphs with their notes), so while a change leaves every decoration saying what it said — typing
+    inside a paragraph, nearly always — the set of before is only moved to the new places. It is made anew when
+    anything they say changed, or when one of them lost its node (a note or a mark deleted, moved or put in again). */
+function linkState(doc: PMNode, an: Analysis, mainSel: LinkState['mainSel'], old: LinkState | null, tr: Transaction | null): LinkState {
+  const { list, sig } = drawn(doc, an);
+  if (old && tr && sig === old.sig && list.length === old.count) {
+    const deco = old.deco.map(tr.mapping, doc);
+    if (deco.find().length === old.count) return { an, deco, sig, count: old.count, mainSel };
+  }
+  return { an, deco: DecorationSet.create(doc, list), sig, count: list.length, mainSel };
 }
 
 /** where a place of the document is inside a top-level block of a stream: [stream's place, child's number, offset inside the child] */
@@ -296,7 +322,8 @@ function reorder(tr: Transaction, streamPos: number, order: number[], nodes: PMN
 /** One round of repairs of what a change left wrong; null when the document is right. */
 function repair(state: EditorState): Transaction | null {
   const doc = state.doc;
-  const an = analyse(doc);
+  // the plugin's state already read this very document (`apply` runs before `appendTransaction`): it is not read twice
+  const an = analysisOf(state);
   const tr = state.tr;
   // anchors that lead nowhere
   if (an.deadRefs.length || an.deadMarks.length) {
@@ -432,7 +459,7 @@ export function linksPlugin(): Plugin<LinkState> {
     state: {
       init: (_, state) => {
         const an = analyse(state.doc);
-        return { an, deco: decorate(state.doc, an), mainSel: null };
+        return linkState(state.doc, an, null, null, null);
       },
       apply(tr, old, _before, state) {
         let mainSel = old.mainSel ? { from: tr.mapping.map(old.mainSel.from), to: tr.mapping.map(old.mainSel.to) } : null;
@@ -441,7 +468,7 @@ export function linksPlugin(): Plugin<LinkState> {
         if (main && s.from >= 1 && s.to <= main.nodeSize - 1) mainSel = { from: s.from, to: s.to };
         if (!tr.docChanged) return mainSel === old.mainSel ? old : { ...old, mainSel };
         const an = analyse(state.doc);
-        return { an, deco: decorate(state.doc, an), mainSel };
+        return linkState(state.doc, an, mainSel, old, tr);
       },
     },
     props: {
