@@ -546,7 +546,7 @@ function renderBar(f, b, hasMG){
   barToRow(f, b);                 // all of it into the row under the tabs, beside the breadcrumb (51-navrow.js)
   grBarButton(f, b);              // נוסחאות (76-garsinan.js)
   sgBarButton(f, b);              // מבנה הסוגיה, and its side panel (88-sugya.ts)
-  mgBarViews(f, b, hasMG);        // the views טקסט / מפרש אחד / מפרשים, and the menu of niqqud and notes (82-mg-view.js)
+  mgBarViews(f, b, hasMG);        // the views טקסט / מפרשים, and the menu of niqqud and notes (82-mg-view.js)
   bmBarMenu(f);                   // the menu ⋯ as the owner designed it (83-book-menu.js)
   if (ST.mode !== 'pdf') tourOffer('book', 1200);   // the first book opened: the short tour (87-tour.js)
 }
