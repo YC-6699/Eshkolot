@@ -428,7 +428,8 @@ function render(html, opt = {}){
 }
 function highlightIn(root, q){
   // a search result: each word it found, marked as the find bar marks (94-find-bar.ts)
-  if (q.words) { for (const w of q.words) highlightIn(root, { text: w, opts: Object.assign({ whole: true }, q.opts), cls: 'fbm' }); return; }
+  // (words found side by side are one mark, with the space between them: marksJoin, 93-search-results.ts)
+  if (q.words) { for (const w of q.words) highlightIn(root, { text: w, opts: Object.assign({ whole: true }, q.opts), cls: 'fbm' }); marksJoin(root); return; }
   const re = makeSearchRe(q.text, q.opts); if (!re) return;
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = []; while (tw.nextNode()) nodes.push(tw.currentNode);
