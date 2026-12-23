@@ -2,7 +2,9 @@
 //!
 //! `abbr.tsv` is the dictionary made from the library itself: every abbreviation written in Otzaria's books with
 //! its readings, each graded — 3 sure, 2 nearly sure, 1 doubtful — a line an abbreviation:
-//! `abbreviation ⇥ flags ⇥ how often it is written ⇥ reading:grade|reading:grade…`. The flags: `n` = its letters are also a number (ט"ז,
+//! `abbreviation ⇥ flags ⇥ how often it is written ⇥ reading:grade|reading:grade… ⇥ the letters safe before it`
+//! (those that, joined before it, still give a word nearly always written with its mark: מ of מב"ד, never ל:
+//! לבד — counted in Otzaria; an abbreviation is searched with these only, `alone`). The flags: `n` = its letters are also a number (ט"ז,
 //! ק"ו), `p` = it is nearly always written with its mark (the index keeps a word without its marks, so an
 //! abbreviation that is also a plain word — א"ל, אל — would find that word).
 //!
@@ -28,6 +30,8 @@ pub struct Entry {
     pub n: u32,
     /// its readings, the likeliest first, each with its grade (3 sure … 1 doubtful)
     pub reads: Vec<(String, u8)>,
+    /// the letters joined before it that are safe: so written, the word nearly always has its mark
+    pub pre: Vec<String>,
 }
 
 struct Dict {
@@ -51,7 +55,8 @@ fn dict() -> &'static Dict {
                     e.push((k.to_string(), *g));
                 }
             }
-            abbr.insert(k.to_string(), Entry { num: fl.contains('n'), pure: fl.contains('p'), n: n.parse().unwrap_or(0), reads });
+            let pre = it.next().unwrap_or("").split(',').filter(|p| !p.is_empty()).map(str::to_string).collect();
+            abbr.insert(k.to_string(), Entry { num: fl.contains('n'), pure: fl.contains('p'), n: n.parse().unwrap_or(0), reads, pre });
         }
         Dict { abbr, rev }
     })
@@ -117,6 +122,16 @@ pub fn lookup(w: &str) -> Option<(String, &'static Entry)> {
         }
     }
     None
+}
+
+/// The abbreviation as it is searched, with no letter joined before it by rule: the index keeps a word without
+/// its marks, so a letter before ב"ד would find לבד and כבד, before מ"ע — שמע. Itself, and with the letters the
+/// dictionary counted as safe before it (מב"ד, שאע"פ), as alternatives of one word (`a|b`). None when the
+/// dictionary does not know the abbreviation.
+pub fn alone(w: &str) -> Option<String> {
+    let t = as_abbr(w)?;
+    let e = dict().abbr.get(&t)?;
+    Some(std::iter::once(t.clone()).chain(e.pre.iter().map(|p| format!("{p}{t}"))).collect::<Vec<_>>().join("|"))
 }
 
 /// Another wording a word or a run of words of the search may be searched in.
@@ -226,7 +241,8 @@ pub fn variants(q: &QueryIn, sites: &[Site]) -> Vec<Variant> {
     let mut out = vec![];
     for (si, s) in sites.iter().enumerate().filter(|(_, s)| s.on) {
         let word = |text: &str, first: bool, plene: bool| TermIn { text: text.to_string(), pre: first, plene, ..Default::default() };
-        let put: Vec<TermIn> = if s.short { vec![word(&s.form, true, false)] } else { s.form.split(' ').enumerate().map(|(j, w)| word(w, j == 0, true)).collect() };
+        // (the abbreviation without a letter joined by rule, see `alone`)
+        let put: Vec<TermIn> = if s.short { vec![word(&alone(&s.form).unwrap_or_else(|| s.form.clone()), false, false)] } else { s.form.split(' ').enumerate().map(|(j, w)| word(w, j == 0, true)).collect() };
         let mut ts: Vec<TermIn> = vec![];
         let mut map = vec![];
         // (which words of the wording are the reading's: they stand side by side)
@@ -336,6 +352,10 @@ mod tests {
         assert_eq!(v.map, [(0, 1), (0, 1), (0, 1), (1, 1)]);
         let m = Search::new(v.q.clone()).unwrap();
         assert!(m.test_line("ישראל ואע\"פ שחטא ישראל הוא").is_some());
+        // only a letter the dictionary counted as safe before it: ב"ד is never לבד, כבד
+        assert!(alone("ב\"ד").unwrap().split('|').any(|x| x == "מב\"ד"));
+        assert!(!alone("ב\"ד").unwrap().split('|').any(|x| x == "לב\"ד" || x == "כב\"ד"));
+        assert!(!alone("מ\"ע").unwrap().split('|').any(|x| x == "שמ\"ע"));
         assert!(m.test_line("ישראל שחטא ישראל הוא").is_none());
     }
 }
