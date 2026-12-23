@@ -437,8 +437,9 @@ fn field_found(seg: &SegmentReader, inv: &InvertedIndexReader, field: u32, s: &S
         }
     } else {
         // the smart search: the lines that have `need` of the words at least — how many of the words each line
-        // has is counted in binary, a bit of the count in each of `planes`
-        let mut planes: Vec<Bits> = vec![Bits::new(max_doc); 4];
+        // has is counted in binary, a bit of the count in each of `planes`: as many as the number of the words
+        // takes (four of them counted to 15, and a line that had all of 16 words counted as one that has none)
+        let mut planes: Vec<Bits> = vec![Bits::new(max_doc); (usize::BITS - nt.leading_zeros()) as usize];
         for i in 0..nt {
             let mut carry = word_docs(i)?;
             for p in planes.iter_mut() {

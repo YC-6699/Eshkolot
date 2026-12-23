@@ -41,8 +41,16 @@ fn a_file_that_closed_the_program_is_skipped() {
         c.execute("DELETE FROM files WHERE path = ?1", [&bad_s]).unwrap();
     }
 
-    // second run
-    let e = Engine::open(&data).unwrap();
+    // second run. (In the program the first run's process is gone; here its indexing thread may still be ending,
+    // and it holds the index's lock until it has: the open waits for it.)
+    let t0 = Instant::now();
+    let e = loop {
+        match Engine::open(&data) {
+            Ok(e) => break e,
+            Err(err) if format!("{err:#}").contains("LockBusy") && t0.elapsed() < Duration::from_secs(20) => std::thread::sleep(Duration::from_millis(50)),
+            Err(err) => panic!("{err:#}"),
+        }
+    };
     let rep = e.guard.take_report();
     assert_eq!(rep["items"][0]["item"], bad_s.as_str(), "{rep}");
     let info = e.file_info(&bad_s).unwrap();

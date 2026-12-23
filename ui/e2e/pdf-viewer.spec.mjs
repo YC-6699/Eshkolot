@@ -33,8 +33,12 @@ async function openDoc(page, mode, name = 'מסמך לבדיקה', pages = 6) {
   await page.goto(READER);
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
   await page.locator('#fxAdd').click(); await page.locator('#fxAdd').click();
+  // a folder is in the list a moment after its click (the engine is asked about it first): the library is opened only
+  // with both there. Opened a moment sooner, it was opened without the second one, and nothing added it later — so
+  // the wait below ran out on the build's machine, twice in Dec 2026 (the error said: two folders, one of them a root)
+  await page.waitForFunction(() => FX.dirs.length === 2);
   await page.locator('#fxGo').click();
-  // (this wait once ran out on the build's machine, Dec 2026: if it does again, the error says how far the library came)
+  // (if this wait runs out, the error says how far the library came)
   await page.waitForFunction(name => LIB.ready && LIB.files.some(x => x.path.includes(name)), name, { timeout: 40_000 }).catch(async e => {
     const at = await page.evaluate(() => JSON.stringify({ ready: LIB.ready, files: LIB.files.length, roots: LIB.roots.map(r => r.name), dirs: FX.dirs.map(d => d.path),
       stat: document.querySelector('#libstat')?.textContent, welcome: !!document.querySelector('#welcome') })).catch(() => 'the page does not answer');
