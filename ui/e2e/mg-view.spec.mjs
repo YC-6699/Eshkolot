@@ -22,7 +22,7 @@ test.beforeAll(() => {
   mkdirSync(join(dir, 'תורה', 'תרגומים'), { recursive: true });
   writeFileSync(join(dir, 'תורה', 'תרגומים', 'תרגום ערבי על בראשית.txt'),
     '<h1>תרגום ערבי על בראשית</h1>\n<h2>פרק א</h2>\n<h3>פסוק א</h3>\n<b>(א) מקור ערבי לפסוק הראשון</b>\n<small>תרגום:</small> תרגום עברי לפסוק הראשון\n<h3>פסוק ב</h3>\n<b>(ב) מקור ערבי לפסוק השני</b>\n<small>תרגום:</small> תרגום עברי לפסוק השני\n<h3>פסוק ג</h3>\n<b>(ג) מקור ערבי לפסוק השלישי</b>\n<small>תרגום:</small> תרגום עברי לפסוק השלישי\n');
-  // a book that cites a verse: "מצוטט ב…" stands at the end of that verse
+  // a book that cites a verse ("מצוטט ב…", from the right click's menu)
   writeFileSync(join(dir, 'דרשה על הפסוק.txt'), '<h1>דרשה על הפסוק</h1>\n<h2>א</h2>\nכמו שנאמר (בראשית א, ג) בתחילת הבריאה\n');
   writeFileSync(join(dir, 'ספר עם הערות.txt'),
     '<h1>ספר עם הערות</h1>\n<h2>סימן א</h2>\nשורה ראשונה<sup class="footnote-marker">א</sup><i class="footnote">הערה ראשונה לשורה</i> של הספר\nשורה שנייה בלי הערה\nשורה שלישית<sup class="footnote-marker">ב</sup><i class="footnote">הערה שנייה לשורה</i>\n');
@@ -239,19 +239,17 @@ test('one commentary: under every verse, or in its window beside the text or bel
   await page.evaluate(() => { S.mgSideAt = 'left'; S.mgLowAt = 'below'; save(); });
 });
 
-test('"cited in" belongs to the verse: it stands at the end of the verse chosen, not among the commentaries', async ({ page }) => {
+test('"cited in" is never written in the text: the right click on a verse opens it', async ({ page }) => {
   await openLibrary(page);
   const path = await page.evaluate(() => { const f = LIB.files.find(f => f.title === 'בראשית'); S.sel[corpusOf(f)] = ['רש"י', 'רמב"ן'].map(norm); S.mgPos = 'around'; save(); return f.path; });
   await page.waitForFunction(() => FAST.st && FAST.st.ready, null, { timeout: 60_000 });
   await page.evaluate(async p => { await BOOKENG.citedLoad(LIB.byPath.get(p)); }, path);
   await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=mg');
+  // nothing is written in the text for it (the owner's rule, Dec 23 2026): only the right click's menu opens it
   await page.locator('#baseText .v', { hasText: 'יהי אור' }).click();
-  await expect(page.locator('#baseText .v.cur .mgcite')).toHaveText('מצוטט במקום אחד');
-  await expect(page.locator('#mg2cb #mg2src, #mg2cb2 #mg2src')).toHaveCount(0);
-  // another verse, cited nowhere: no mark
-  await page.locator('#baseText .v', { hasText: 'תהו ובהו' }).click();
-  await expect(page.locator('#baseText .mgcite')).toHaveCount(0);
-  await page.locator('#baseText .v', { hasText: 'יהי אור' }).click();
-  await page.locator('#baseText .mgcite').click();
+  await expect(page.locator('#baseText .mgcite, #mg2src')).toHaveCount(0);
+  await page.locator('#baseText .v', { hasText: 'יהי אור' }).click({ button: 'right' });
+  await page.locator('#ctx button', { hasText: 'מראי מקום' }).hover();
+  await page.locator('[data-a="cited"]').click();
   await expect(page.locator('#panel.open #ptitle')).toContainText('מצוטט במקום אחד');
 });

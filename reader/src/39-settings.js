@@ -51,7 +51,7 @@ async function setFontsLoad(){
   $$('select[data-font]').forEach(el => { el.innerHTML = setFontOpts(el.dataset.font); });
 }
 // settings that need the open book drawn again
-const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'vn', 'flow', 'hashem', 'hashemV', 'elokim', 'fnMode', 'fn', 'mgSideAt', 'mgLowAt']);
+const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'refMarks', 'vn', 'flow', 'hashem', 'hashemV', 'elokim', 'fnMode', 'fn', 'mgSideAt', 'mgLowAt']);
 
 /* ---------- row kinds ---------- */
 /** @returns {Reader.Row} */
@@ -153,6 +153,7 @@ function setSections(){
           eshSdsRow(),   // one switch, and the Bible of אשכולות in its font (85-eshkolot-tanakh.ts)
           // shown unless turned off (81-book-view.js takes them out of the text shown)
           Object.assign(sw('punct', 'סימני פיסוק', 'פסיק, נקודה, נקודתיים, סימן שאלה וסימן קריאה. הספר עצמו לא משתנה.'), { on: () => S.punct !== false, kw: 'פיסוק נקודות פסיקים' }),
+          Object.assign(sw('refMarks', 'ציוני המפרשים', 'אותיות הציון שבתוך הטקסט, כמו (א). הספר עצמו לא משתנה.'), { on: () => S.refMarks !== false, kw: 'ציונים אותיות מפרשים סוגריים' }),
         ]),
       ]),
       P('signs', 'סימונים', [

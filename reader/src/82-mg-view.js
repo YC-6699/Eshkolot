@@ -183,11 +183,12 @@ async function mgRender(f, b, token){
   mgFit();
   mgDrawText();
   const base = $('#baseText');
+  caretHosts();
   base.addEventListener('click', ev => {
     if (ev.target.closest('a.ref,.noteic,.mgth,.mgin,button')) return;
     const v = ev.target.closest('.mgr, .v'); if (!v) return;
     if (getSelection().toString()) return;
-    mgSelect(+v.dataset.i, { user: true });
+    mgSelect(+v.dataset.i, { user: true, pg: eshPgAt(ev.target) });
   }, true);
   base.addEventListener('scroll', mgOnScroll, { passive: true });
   mgGutter($('#mg2gut'), false); mgGutter($('#mg2vgut'), true);
@@ -287,7 +288,8 @@ function mgDrawText(){
     $$('[data-rm]', t).forEach(x => x.onclick = () => mgToggle(LIB.files[+x.dataset.rm], false));
     $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); mgComms(); });
   }
-  if (MG.cur >= 0) { $$(`#baseText [data-i="${MG.cur}"]`).forEach(x => x.classList.add('cur')); mgCite(); }
+  eshPgWrap();
+  if (MG.cur >= 0) $$(`#baseText [data-i="${MG.cur}"]`).forEach(x => x.classList.add('cur'));
   if (anchor != null) { const v = $(`#baseText .v[data-i="${anchor}"]`); if (v) { MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - off; } }
 }
 
@@ -337,17 +339,6 @@ window.addEventListener('click', ev => {
   mgSelect(+v.dataset.i, { user: true }); mgFlashNote(fm.textContent.trim());
 }, true);
 
-// "מצוטט ב…" belongs to the passage, not to the commentaries (the owner's wish): a small mark at the end of the passage at hand
-function mgCite(){
-  $$('#baseText .mgcite').forEach(x => x.remove());
-  const { f, b } = MG; const e = b && b.E[MG.cur]; if (!e || !lineKey(b, e)) return;
-  const v = $(`#baseText .v[data-i="${MG.cur}"]`); if (!v) return;
-  const nr = refsFor(f, b, e).length; if (!nr) return;
-  v.insertAdjacentHTML('beforeend', `<button class="mgcite" id="mg2src" title="המקומות בספרייה שמביאים את ה${b.kind0 === 'daf' ? 'קטע' : 'פסוק'} הזה">${nr === 1 ? "מצוטט במקום אחד" : `מצוטט ב־${nr} מקומות`}</button>`);
-  $('#mg2src').onclick = ev => { ev.stopPropagation(); openSources(f, b, e); };
-  mesoretButtons(f, b, e, v);
-}
-
 /* the place the reader is at */
 function mgSelect(i, o = {}){
   const b = MG.b; if (!b || !$('#mg2')) return;
@@ -355,13 +346,15 @@ function mgSelect(i, o = {}){
   $$('#baseText .cur').forEach(x => x.classList.remove('cur'));
   const v = i >= 0 ? $(`#baseText .v[data-i="${i}"]`) : null;
   if (v) { v.classList.add('cur'); const r = v.closest('.mgr'); if (r) r.classList.add('cur'); }
+  eshPgSelect(i, o.pg);   // in the Bavli of אשכולות the passage is our paragraph, not the line (85-eshkolot-para.ts)
   const e = b.E[i]; const key = e ? lineKey(b, e) : null;
   if (o.user || o.follow) {
     ST.sel = key;
     if (key) history.replaceState(null, '', '#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
   }
   if (o.user) MG.follow = false, setTimeout(() => MG.follow = true, 500);
-  if (v && o.scroll) { const t = $('#baseText'); MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - t.clientHeight * 0.25; }
+  if (v && o.scroll && eshPgScroll()) MG.lock = performance.now();
+  else if (v && o.scroll) { const t = $('#baseText'); MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - t.clientHeight * 0.25; }
   mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
 }
 // when the book is scrolled, the other texts follow the passage at the top
@@ -423,7 +416,6 @@ function mgCommsSoon(){
 const mgWhere = k => (S.mgWhere || {})[norm(mgLab(k))] || '';
 function mgComms(){
   const box = $('#mg2cb'); if (!box || !MG.b) return;
-  mgCite();
   if (MG.inline) return;
   const { f, b } = MG; const e = b.E[MG.cur];
   const key = e ? lineKey(b, e) : null;
@@ -435,7 +427,9 @@ function mgComms(){
   if (fn.length) parts.push({ key: '@notes', where: around ? (S.mgWhere || {})['@notes'] || '' : '', html: `<article class="mgc tile mgnotes" data-key="@notes"><h4 title="גרירה מזיזה את החלונית"><span class="mgcn">${eshBook(f) ? 'הערות הנוסח (אשכולות)' : 'הערות'}</span></h4><div class="mgtb"><div class="mgcb">${mgNotesHtml(fn)}</div></div></article>` });
   const kids = MG.kids.filter(k => !(mgTrSide() && mgIsTr(k)));
   if (key) {
-    const cov = covers5(key);
+    // what is written on the passage: on the line, or on every line our paragraph has a piece of
+    const keys = eshPgLines().map(i => lineKey(b, b.E[i])).filter(Boolean); const covs = (keys.length ? keys : [key]).map(covers5);
+    const cov = bl => covs.some(c => c(bl));
     for (const k of kids) {
       const r = MG.maps.get(k.id);
       if (!r) { wait.push(k); continue; }
@@ -469,6 +463,7 @@ function mgComms(){
   }
   mgOneTools(kids[0]);
   mgDnD();
+  eshPgTrim();
   eshAnAfter();
   if ($('#mg2pick2')) $('#mg2pick2').onclick = ev => { ev.stopPropagation(); mgPicker($('#mg2pick') || ev.currentTarget); };
 }
@@ -695,6 +690,8 @@ async function renderMG(f, b, token){ if (!['one', 'dbl'].includes(ST.mode)) ST.
 // ↑ ↓: the next / previous verse or passage of the chapter shown, here and not by opening the place again
 // (stepVerse, 02-mikraot-view.js, asks first; false = there is none in this chapter)
 function mgStep(d){
+  const pg = eshPgStep(d);
+  if (pg !== null) { if (pg) mgSelect(pg.i, { user: true, scroll: true, pg: pg.pg }); return !!pg; }
   const vs = $$('#baseText .v[data-i]'); const i = vs.findIndex(v => +v.dataset.i === MG.cur);
   const n = vs[i < 0 ? 0 : i + d];
   if (n) mgSelect(+n.dataset.i, { user: true, scroll: true });
@@ -744,23 +741,7 @@ function mgBarViews(f, b, hasMG){
       }
     }
   }
-  // niqqud, cantillation and notes: one small menu instead of three buttons
-  const tg = ['bNik5', 'bTea5', 'bFn5'].map(id => $('#' + id, tools)).filter(Boolean);
-  if (tg.length) {
-    const bt = document.createElement('button'); bt.className = 'bt'; bt.id = 'bLook5'; bt.dataset.popkeep = ''; bt.title = 'ניקוד, טעמים והערות';
-    bt.innerHTML = 'נִקּוּד <span class="car">▾</span>';
-    tg[0].before(bt); tg.forEach(x => x.remove());
-    const have = { nik: tg.some(x => x.id === 'bNik5'), tea: tg.some(x => x.id === 'bTea5'), fn: tg.some(x => x.id === 'bFn5') };
-    bt.onclick = e => {
-      e.stopPropagation();
-      const row = (k, on, t) => `<label class="mglk"><input type="checkbox" data-lk="${k}" ${on ? 'checked' : ''}> ${t}</label>`;
-      const p = popAt(bt, `<div class="mglook">${have.nik ? row('nikud', S.nikud, 'ניקוד') : ''}${have.tea ? row('teamim', S.teamim, 'טעמי המקרא') : ''}${have.fn ? row('fn', !S.fnHide, 'הערות') : ''}</div>`, 'mglookpop');
-      $$('[data-lk]', p).forEach(c => c.onchange = () => {
-        const k = c.dataset.lk;
-        if (k === 'fn') { S.fnHide = !c.checked; save(); applySettings(); return; }
-        S[k] = c.checked; save(); rerender();
-      });
-    };
-  }
+  // what is shown in the text (niqqud, cantillation, punctuation, marks, notes): one small button, 83-look-menu.ts
+  lookButton(tools, ['bNik5', 'bTea5', 'bFn5'].map(id => $('#' + id, tools)).filter(Boolean), f);
 
 }

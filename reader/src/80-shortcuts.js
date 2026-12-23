@@ -60,12 +60,13 @@ function keyLabel(combo){
 const keyLabels = a => [...new Set(KEYS.of(a).map(keyLabel))];
 /** The keys of an action as text, for a hint beside a button or a menu row ('' when it has none). */
 function keysHint(id){ const a = KEYS.all().find(x => x.id === id); return a ? keyLabels(a).join(' / ') : ''; }
-const keyTyping = () => { const el = document.activeElement; return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|color|file)$/.test(el.type)); };
+const keyTyping = () => { const el = document.activeElement; return !!el && (el.isContentEditable && !el.closest('[data-caret]') || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|color|file)$/.test(el.type)); };
 
 // the one listener, before every other (window, capture): a key of an action runs it and goes no further
 window.addEventListener('keydown', e => {
   if (KEYS.rec) { keysRecord(e); return; }
   if (e.isComposing) return;
+  if (caretKey(e)) return;   // the caret stands in a book's text: the keys that move it are the text's (86-caret.ts)
   const combo = keyCombo(e); if (!combo) return;
   const a = KEYS.index().get(combo); if (!a) return;
   if (document.querySelector('.okdlg-bg')) return;

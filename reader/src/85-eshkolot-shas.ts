@@ -3,8 +3,8 @@
    kept beside it in the text's own markup (made for the pack, `eshkolot-library/fixes`, on Otzaria's lines,
    so every link stays):
    - `span.es-kt` a new paragraph inside a line, `span.es-kj` at a line's start: the line goes on with the
-     paragraph before it. With `S.shasKt` (default on) the lines are drawn as those paragraphs; off, as
-     Otzaria's lines.
+     paragraph before it. With `S.shasKt` (default on) the lines are drawn as those paragraphs; off, the
+     whole text is one block with no breaks (the owner's rule: Otzaria's lines are never shown as paragraphs).
    - `span.es-ab[data-o]` an abbreviation written out: Vilna's own letters with `S.shasAbOrig`.
    - `span.es-cz[data-c]` a word the censors changed (`data-c` = Vilna's, empty where they took it out): Vilna's
      with the switch "נוסח הצנזורה" (`S.censor`, `body.censor`), as every book's.

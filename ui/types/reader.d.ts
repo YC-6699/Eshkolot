@@ -348,6 +348,8 @@ declare namespace Reader {
     bookFs?: Record<string, number>;
     /** punctuation marks shown (off only when false) */
     punct?: boolean;
+    /** the marks commentaries leave in a text, like (א), shown (off only when false) */
+    refMarks?: boolean;
     /** the width of the book's page: all of it, an A4 sheet, or `pageCm` */
     pageW?: 'full' | 'a4' | 'cm';
     pageCm?: number;

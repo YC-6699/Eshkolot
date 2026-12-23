@@ -161,7 +161,7 @@ body.sds.eshtnk :is(.plain,.base){--font:"Tanakh Eshkolot","Noto Serif Hebrew",s
 .crmama:hover{color:var(--brand);border-color:var(--brand)}
 /* the Bavli of אשכולות (85-eshkolot-shas.ts): מתניתין / גמרא and the Mishna's opening words each in its colour, Vilna's
    brackets marked, a quoted verse opens on a click (no mark: the owner's wish); its paragraphs (body.shaskt): the lines
-   flow into one another, a new paragraph where a line does not go on with the one before (span.es-kj) and at span.es-kt;
+   flow into one another (always: Otzaria's lines are never shown as paragraphs, the owner's rule; with the setting off the whole text is one block), a new paragraph where a line does not go on with the one before (span.es-kj) and at span.es-kt;
    the daf's heading a small mark inside the text */
 body{--esMl:#8a4b14}
 body:is(.theme-dark,.theme-brown,.theme-navy){--esMl:#dba878}
@@ -176,7 +176,7 @@ body:is(.theme-dark,.theme-brown,.theme-navy){--esMl:#dba878}
 body{--esAn:#ffe08a}
 body:is(.theme-dark,.theme-brown,.theme-navy,.theme-slate){--esAn:#6b5a1e}
 .es-anw{background:var(--esAn)}
-.mgl.es-anc{background:var(--esAn);border-radius:3px}
+.mgl.es-anc{background:var(--brandSoft);border-radius:3px}
 ::highlight(es-gr){text-decoration:underline;text-decoration-color:var(--esGr);text-decoration-thickness:1.5px;text-underline-offset:.3em}
 .es-grw{text-decoration:underline 1.5px var(--esGr);text-underline-offset:.3em}
 ::highlight(es-nm){color:var(--brand)}
@@ -229,13 +229,22 @@ body.esabo .es-ab>span,body.censor .es-cz>span{display:none}
 body.esabo .es-ab::after{content:attr(data-o)}
 body.censor .es-cz::after{content:attr(data-c)}
 body.nopunct .es-q,body.nopunct .es-d{display:none}
-body.eshshas.shaskt .plain>p{display:inline;margin:0}
-body.eshshas.shaskt .plain>p::after{content:" "}
+body.eshshas .plain>p{display:inline;margin:0}
+body.eshshas .plain>p::after{content:" "}
 body.eshshas.shaskt .plain>p:not(:first-child):not(:has(>.es-kj))::before,
 body.eshshas.shaskt .mg2:not(.inline) #baseText:not(.grid) .v:not(:first-child):not(:has(>.es-kj))::before{content:"";display:block;margin-top:.55em}
 body.eshshas.shaskt .es-kt{display:block;margin-top:.55em}
-body.eshshas.shaskt .mg2:not(.inline) #baseText:not(.grid) .v{display:inline}
-body.eshshas.shaskt .plain>.ph2:not(:first-child){display:inline;font-family:var(--ui);font-size:.62em;font-weight:normal;color:var(--brand2,var(--gold));margin:0 .35em;vertical-align:.2em}
+/* the passage chosen there is our paragraph (span.vp, 85-eshkolot-para.ts), never Otzaria's line */
+body.eshshas #baseText .unit-h+.v::before,body.eshshas .plain>.ph2:first-child+p::before{display:none!important}
+.mgl.es-pgx,.mgl.es-pgx+br{display:none}
+body #view .mg2 .mgc.es-pgnone{display:none!important}
+/* the caret in a book's text (86-caret.ts): a click paints nothing, the caret stands there */
+[data-caret]{outline:none;caret-color:var(--brand);cursor:text}
+[data-caret] a,[data-caret] button,[data-caret] sup{cursor:pointer}
+body #view .mg2 #baseText .v.cur,body #view .mg2 #baseText .mgr.cur{background:none!important;box-shadow:none}
+#baseText .v:hover{background:none}
+body.eshshas .mg2:not(.inline) #baseText:not(.grid) .v{display:inline}
+body.eshshas .plain>.ph2:not(:first-child){display:inline;font-family:var(--ui);font-size:.62em;font-weight:normal;color:var(--brand2,var(--gold));margin:0 .35em;vertical-align:.2em}
 body.eshshas.shaskt .plain>.ph2:not(:first-child):has(+p:not(:has(>.es-kj))){display:block;margin:.8em 0 -.3em}
 /* MAM's introduction (okcore mamintro.rs): its tables */
 table.mamtbl{border-collapse:collapse;margin:.6em 0;font-size:.92em;max-width:100%}
