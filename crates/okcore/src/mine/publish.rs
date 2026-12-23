@@ -1143,13 +1143,13 @@ mod tests {
         // nothing is left beside it, nor in the data folder
         assert!(!d.join("חיבור.eshkolot.part").exists());
         assert!(std::fs::read_dir(d).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("mine-pack-")));
+        // written again over itself (before anything opens it: Windows renames over no file something holds open)
+        mine_doc_pack(d, args(json!({"id": id, "path": out.to_string_lossy()}))).unwrap();
         // the file is a pack the program reads: the three books, the main one first, in one folder
         let pack = crate::okpack::open(&out.to_string_lossy()).unwrap();
         let titles: Vec<String> = pack["books"].as_array().unwrap().iter().map(|b| b["title"].as_str().unwrap_or("").to_string()).collect();
         assert_eq!(titles.len(), 3, "{pack}");
         assert!(titles.contains(&"חיבור: ניסיון".to_string()) && titles.contains(&"ביאור על חיבור: ניסיון".to_string()), "{titles:?}");
-        // written again over itself
-        assert!(mine_doc_pack(d, args(json!({"id": id, "path": out.to_string_lossy()}))).is_ok());
     }
 
     #[test]

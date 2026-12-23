@@ -43,6 +43,16 @@ pub(crate) fn place(root: &Path, rel: &str) -> Result<PathBuf> {
     }
     Ok(p)
 }
+/// Where a file waits until it is whole: the same place under the waiting folder, its folders made. (A name made of
+/// the steps joined by some letter no name has would need a letter Windows allows in a file's name and a name never
+/// has: there is none.)
+fn waiting(part_dir: &Path, rel: &str) -> Result<PathBuf> {
+    let p = place(part_dir, rel)?;
+    if let Some(up) = p.parent() {
+        std::fs::create_dir_all(up)?;
+    }
+    Ok(p)
+}
 /// The same for a folder, where nothing (`""`) is the folder of the added books itself.
 fn folder(root: &Path, rel: &str) -> Result<PathBuf> {
     if rel.trim().is_empty() {
@@ -114,9 +124,7 @@ pub(crate) fn added_put(data_dir: &Path, a: AddedPutArgs) -> Result<u64> {
     let (pd, d) = (part_dir(data_dir), dir(data_dir));
     let to = place(&d, &a.name)?;
     let bytes = crate::api::b64_decode(a.b64)?;
-    std::fs::create_dir_all(&pd)?;
-    // one file in the waiting folder for each place: its steps joined by a letter no name has
-    let part = pd.join(a.name.trim().replace('/', "\u{1}"));
+    let part = waiting(&pd, &a.name)?;
     let have = if a.at == 0 { 0 } else { std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) };
     if have != a.at {
         let _ = std::fs::remove_file(&part);
@@ -234,8 +242,7 @@ pub(crate) fn added_take(data_dir: &Path, a: AddedTake) -> Result<String> {
         }
     }
     let pd = part_dir(data_dir);
-    std::fs::create_dir_all(&pd)?;
-    let part = pd.join(rel.replace('/', "\u{1}"));
+    let part = waiting(&pd, &rel)?;
     if let Err(e) = std::fs::copy(src, &part) {
         let _ = std::fs::remove_file(&part);
         bail!("הקובץ {} לא הועתק: {e}", a.src);
