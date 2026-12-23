@@ -2852,7 +2852,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let pack = tmp.path().join("p.okpack");
         let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "t".into(), name: "t".into(), ..Default::default() }).unwrap();
-        let lines = ["<h1>ספר</h1>", "<h2>פרק א</h2>", "ישראל אע\"פ שחטא ישראל הוא", "ישראל אַף עַל פִּי שחטא ישראל הוא", "אף הוא אמר על פי שנים עדים שחטא", "דבר אחר לגמרי"];
+        let lines = ["<h1>ספר</h1>", "<h2>פרק א</h2>", "ישראל אע\"פ שחטא ישראל הוא", "ישראל אַף עַל פִּי שחטא ישראל הוא", "אף הוא אמר על פי שנים עדים שחטא", "דבר אחר לגמרי", "פסקו ב\"ד הלכה", "וב\"ד פסקו הלכה", "לבד פסקו הלכה כבד"];
         w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["קטגוריה".into()], lines: lines.iter().map(|l| l.to_string()).collect(), ..Default::default() }).unwrap();
         w.finish().unwrap();
         let data = tmp.path().join("data");
@@ -2891,6 +2891,13 @@ mod tests {
         assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), [2]);
         let (got, abbr, _) = ask(&["אע\"פ", "שחטא"], false, &[]);
         assert_eq!((got.iter().map(|g| g.0).collect::<Vec<_>>(), abbr.len()), (vec![2], 0));
+        // the index keeps ב"ד as בד: the abbreviation takes no letter before it by rule, or it would find לבד and
+        // כבד — only the letters the dictionary counted as safe (וב"ד), whether the words were typed or the
+        // abbreviation
+        let (got, _, _) = ask(&["בית", "דין", "הלכה"], true, &[]);
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), [6, 7]);
+        let (got, _, _) = ask(&["ב\"ד", "הלכה"], true, &[]);
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), [6, 7]);
     }
 
     #[test]

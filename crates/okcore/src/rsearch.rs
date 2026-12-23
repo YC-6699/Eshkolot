@@ -287,10 +287,14 @@ pub struct Term {
 impl Term {
     pub fn new(t: &TermIn) -> Term {
         // ראשי תיבות in the smart search: letters that stand for words have no root, spelling or endings of their
-        // own (ר"ח is not רוח, כרחו) — only a letter joined before them
+        // own (ר"ח is not רוח, כרחו), and one the dictionary knows takes a letter joined before it only in the
+        // forms the dictionary knows (`abbr::alone`: ב"ד is not לבד, כבד)
         let own;
         let t = if t.stem && crate::abbr::is_abbr(&t.text) {
-            own = TermIn { stem: false, suf: false, plene: false, ..t.clone() };
+            own = match crate::abbr::alone(&t.text) {
+                Some(text) => TermIn { text, pre: false, stem: false, suf: false, plene: false, ..t.clone() },
+                None => TermIn { stem: false, suf: false, plene: false, ..t.clone() },
+            };
             &own
         } else {
             t
