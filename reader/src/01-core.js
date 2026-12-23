@@ -390,6 +390,8 @@ const VNT_LEAD = /^(\s*(?:<[^>]+>\s*)*)(\([א-ת׳'"״]{1,4}\))/;
 // a commentary's line that begins with the place it is on, "{א, ג}" (תורת הגאונים): marked `span.vref`, and not
 // shown where the line already stands beside that verse (the commentaries' windows, frame.css)
 const VREF_LEAD = /^(\s*(?:<[^>]+>\s*)*)(\{[א-ת׳'"״]{1,4}, ?[א-ת׳'"״]{1,4}\})/;
+/** a note's mark as it is written for the reader: its letters alone, without the geresh (the owner's wish) */
+function fnMk(t){ return String(t || '').replace(/[׳״'"]/g, ''); }
 function render(html, opt = {}){
   const c0 = html.charCodeAt(0);
   if (c0 === 40 || c0 === 60) html = html.replace(VNT_LEAD, '$1<span class="vnt">$2</span>');
@@ -1006,7 +1008,7 @@ document.addEventListener('click', async e => {
   const a = e.target.closest('a.ref');
   if (a) { e.preventDefault(); e.stopPropagation(); openRefAt(+a.dataset.id, a.dataset.u, a.dataset.v, e.ctrlKey || e.metaKey); return; }
   const fm = e.target.closest('sup.footnote-marker');
-  if (fm) { e.stopPropagation(); const n = fm.nextElementSibling; if (n && n.matches('i.footnote')) { if ($('#tip').style.display === 'block' && $('#tip').dataset.fm === fm.textContent) { hideTip(); return; } showTip(fm, `<div class="tt">הערה ${esc(fm.textContent)}</div>${n.innerHTML}`); $('#tip').dataset.fm = fm.textContent; } return; }
+  if (fm) { e.stopPropagation(); const n = fm.nextElementSibling; if (n && n.matches('i.footnote')) { if ($('#tip').style.display === 'block' && $('#tip').dataset.fm === fm.textContent) { hideTip(); return; } showTip(fm, `<div class="tt">הערה ${esc(fnMk(fm.textContent))}</div>${n.innerHTML}`); $('#tip').dataset.fm = fm.textContent; } return; }
   if (!e.target.closest('#tip')) hideTip();
 }, true);
 

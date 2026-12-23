@@ -363,7 +363,7 @@ function mgInline(){
   }
   return rows.join('');
 }
-const mgNotesHtml = ns => ns.map(n => `<div class="mgn" data-mk="${esc(n.mk)}"><b>${esc(n.mk)}</b> ${render(n.html)}</div>`).join('');
+const mgNotesHtml = ns => ns.map(n => `<div class="mgn" data-mk="${esc(n.mk)}"><b>${esc(fnMk(n.mk))}</b> ${render(n.html)}</div>`).join('');
 // a commentary's window: its name (opens the book there) and its few tools, its words on the place, its own notes under them
 function mgCard(k, r, mine, o = {}){
   const two = mgIsTwo(r), src = two && mgSrcOn(k);
