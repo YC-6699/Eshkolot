@@ -35,7 +35,8 @@ const CP_TEXT_INPUT = /^(text|search|url|tel|email|password|number)?$/;
 function cpEditable(t: EventTarget | null): Editable | null {
   const el = t && (t as Node).nodeType === 1 ? t as Element : t && (t as Node).parentElement;
   const box = el && el.closest('input, textarea, [contenteditable=""], [contenteditable=true], [contenteditable=plaintext-only]');
-  if (!box) return null;
+  // a book's text takes a caret and nothing can be typed in it (86-caret.ts): it is no box
+  if (!box || box.hasAttribute('data-caret')) return null;
   if (box.tagName === 'INPUT' && !CP_TEXT_INPUT.test((box.getAttribute('type') || '').toLowerCase())) return null;
   return box as Editable;
 }

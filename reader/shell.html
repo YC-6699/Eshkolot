@@ -176,7 +176,7 @@ body:is(.theme-dark,.theme-brown,.theme-navy){--esMl:#dba878}
 body{--esAn:#ffe08a}
 body:is(.theme-dark,.theme-brown,.theme-navy,.theme-slate){--esAn:#6b5a1e}
 .es-anw{background:var(--esAn)}
-.mgl.es-anc{background:var(--esAn);border-radius:3px}
+.mgl.es-anc{background:var(--brandSoft);border-radius:3px}
 ::highlight(es-gr){text-decoration:underline;text-decoration-color:var(--esGr);text-decoration-thickness:1.5px;text-underline-offset:.3em}
 .es-grw{text-decoration:underline 1.5px var(--esGr);text-underline-offset:.3em}
 ::highlight(es-nm){color:var(--brand)}
@@ -235,13 +235,14 @@ body.eshshas.shaskt .plain>p:not(:first-child):not(:has(>.es-kj))::before,
 body.eshshas.shaskt .mg2:not(.inline) #baseText:not(.grid) .v:not(:first-child):not(:has(>.es-kj))::before{content:"";display:block;margin-top:.55em}
 body.eshshas.shaskt .es-kt{display:block;margin-top:.55em}
 /* the passage chosen there is our paragraph (span.vp, 85-eshkolot-para.ts), never Otzaria's line */
-body #view .mg2 #baseText.haspg .v.cur{background:none!important;box-shadow:none}
-#baseText.haspg .v:hover{background:none}
 body.eshshas #baseText .unit-h+.v::before,body.eshshas .plain>.ph2:first-child+p::before{display:none!important}
 .mgl.es-pgx,.mgl.es-pgx+br{display:none}
-body #view .mgc.es-pgnone{display:none!important}
-#baseText.haspg .vp{cursor:pointer}
-body #view .mg2 #baseText.haspg .vp.cur{background:var(--brandSoft);border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+body #view .mg2 .mgc.es-pgnone{display:none!important}
+/* the caret in a book's text (86-caret.ts): a click paints nothing, the caret stands there */
+[data-caret]{outline:none;caret-color:var(--brand);cursor:text}
+[data-caret] a,[data-caret] button,[data-caret] sup{cursor:pointer}
+body #view .mg2 #baseText .v.cur,body #view .mg2 #baseText .mgr.cur{background:none!important;box-shadow:none}
+#baseText .v:hover{background:none}
 body.eshshas .mg2:not(.inline) #baseText:not(.grid) .v{display:inline}
 body.eshshas .plain>.ph2:not(:first-child){display:inline;font-family:var(--ui);font-size:.62em;font-weight:normal;color:var(--brand2,var(--gold));margin:0 .35em;vertical-align:.2em}
 body.eshshas.shaskt .plain>.ph2:not(:first-child):has(+p:not(:has(>.es-kj))){display:block;margin:.8em 0 -.3em}

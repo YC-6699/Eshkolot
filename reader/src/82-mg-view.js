@@ -183,6 +183,7 @@ async function mgRender(f, b, token){
   mgFit();
   mgDrawText();
   const base = $('#baseText');
+  caretHosts();
   base.addEventListener('click', ev => {
     if (ev.target.closest('a.ref,.noteic,.mgth,.mgin,button')) return;
     const v = ev.target.closest('.mgr, .v'); if (!v) return;
@@ -740,23 +741,7 @@ function mgBarViews(f, b, hasMG){
       }
     }
   }
-  // niqqud, cantillation and notes: one small menu instead of three buttons
-  const tg = ['bNik5', 'bTea5', 'bFn5'].map(id => $('#' + id, tools)).filter(Boolean);
-  if (tg.length) {
-    const bt = document.createElement('button'); bt.className = 'bt'; bt.id = 'bLook5'; bt.dataset.popkeep = ''; bt.title = 'ניקוד, טעמים והערות';
-    bt.innerHTML = 'נִקּוּד <span class="car">▾</span>';
-    tg[0].before(bt); tg.forEach(x => x.remove());
-    const have = { nik: tg.some(x => x.id === 'bNik5'), tea: tg.some(x => x.id === 'bTea5'), fn: tg.some(x => x.id === 'bFn5') };
-    bt.onclick = e => {
-      e.stopPropagation();
-      const row = (k, on, t) => `<label class="mglk"><input type="checkbox" data-lk="${k}" ${on ? 'checked' : ''}> ${t}</label>`;
-      const p = popAt(bt, `<div class="mglook">${have.nik ? row('nikud', S.nikud, 'ניקוד') : ''}${have.tea ? row('teamim', S.teamim, 'טעמי המקרא') : ''}${have.fn ? row('fn', !S.fnHide, 'הערות') : ''}</div>`, 'mglookpop');
-      $$('[data-lk]', p).forEach(c => c.onchange = () => {
-        const k = c.dataset.lk;
-        if (k === 'fn') { S.fnHide = !c.checked; save(); applySettings(); return; }
-        S[k] = c.checked; save(); rerender();
-      });
-    };
-  }
+  // what is shown in the text (niqqud, cantillation, punctuation, marks, notes): one small button, 83-look-menu.ts
+  lookButton(tools, ['bNik5', 'bTea5', 'bFn5'].map(id => $('#' + id, tools)).filter(Boolean), f);
 
 }
