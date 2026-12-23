@@ -210,7 +210,7 @@ test('a book the user wrote goes out as a library file, which the program reads 
   // the file is a pack: the book, and the commentary written on it
   const pack: { books: { title: string }[] } = await api(request, 'pack_open', { path: out });
   expect(pack.books.map(b => b.title).sort()).toEqual(['ביאור על חיבור לחבר', 'חיבור לחבר'].sort());
-  rmSync(out, { force: true });
+  // the file stays where it is: the engine keeps a pack it read open, and Windows deletes no open file
 });
 
 test('a document is shown in the library as a book, its commentary beside it, and taken out again', async ({ page, request }) => {
