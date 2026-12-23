@@ -430,6 +430,22 @@ pub(crate) fn mine_doc_publish(data: &Path, a: OfDocId) -> Result<Published> {
     if now.iter().any(|f| others.contains(f)) {
         bail!("יש כבר חיבור אחר בספרייה בשם \"{}\". שנו את שם החיבור ונסו שוב.", made[0].title);
     }
+    // nor is a book the user put there himself (a file imported into that very folder): only what this document wrote
+    // before is written again — and only that is ever taken away
+    for b in &made {
+        if !before.contains(&b.file) && crate::added::place(&root, &b.file)?.exists() {
+            bail!("בספרים שהוספתם יש כבר קובץ במקום הזה ({}), והוא אינו של החיבור. שנו את שם החיבור, או את שם הקובץ ההוא, ונסו שוב.", b.file);
+        }
+    }
+    // the files are noted as this document's BEFORE they are written: were the program closed in the middle, the next time
+    // would find them there and take them for the user's own
+    let note = |files: &[String]| -> Result<()> {
+        db.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v", params![format!("pub:{}", a.id), serde_json::to_string(files)?])?;
+        Ok(())
+    };
+    let mut both = before.clone();
+    both.extend(now.iter().filter(|f| !before.contains(f)).cloned());
+    note(&both)?;
     for b in &made {
         let to = crate::added::place(&root, &b.file)?;
         if let Some(up) = to.parent() {
@@ -444,7 +460,7 @@ pub(crate) fn mine_doc_publish(data: &Path, a: OfDocId) -> Result<Published> {
     }
     let gone: Vec<String> = before.into_iter().filter(|f| !now.contains(f)).collect();
     take_away(&root, &gone);
-    db.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v", params![format!("pub:{}", a.id), serde_json::to_string(&now)?])?;
+    note(&now)?;
     Ok(Published {
         main: made[0].file.clone(),
         title: made[0].title.clone(),
@@ -986,11 +1002,11 @@ pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
     let mut part = out.as_os_str().to_os_string();
     part.push(".part");
     let part = std::path::PathBuf::from(part);
-    std::fs::copy(&pack, &part).with_context(|| format!("אין אפשרות לכתוב אל {}", out.display()))?;
-    if let Err(e) = std::fs::rename(&part, out) {
+    if let Err(e) = std::fs::copy(&pack, &part) {
         let _ = std::fs::remove_file(&part);
         return Err(e).with_context(|| format!("אין אפשרות לכתוב אל {}", out.display()));
     }
+    super::put_file(&part, out)?;
     Ok(Packed { books: rep.books, size: std::fs::metadata(out).map(|m| m.len()).unwrap_or(0) })
 }
 
@@ -1064,6 +1080,17 @@ mod tests {
         // another document of the same name is not written over it
         let other = run(mine_doc_put, d, &json!({"kind": "book", "title": "שם חדש", "body": body().to_string()})).unwrap()["id"].as_i64().unwrap();
         assert!(mine_doc_publish(d, args(json!({"id": other}))).is_err());
+        // nor over a book the user put at that very place himself: it is refused, and that book stays as it was
+        let own = d.join("added/החיבורים שלי/ספר שלי/ספר שלי.txt");
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "הספר של המשתמש").unwrap();
+        let third = run(mine_doc_put, d, &json!({"kind": "book", "title": "ספר שלי", "body": body().to_string()})).unwrap()["id"].as_i64().unwrap();
+        let no = mine_doc_publish(d, args(json!({"id": third}))).unwrap_err().to_string();
+        assert!(no.contains("אינו של החיבור"), "{no}");
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "הספר של המשתמש");
+        assert!(mine_doc_unpublish(d, args(json!({"id": third}))).unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), "הספר של המשתמש");
+        std::fs::remove_dir_all(own.parent().unwrap()).unwrap();
         // an empty document has nothing to show
         let empty = run(mine_doc_put, d, &json!({"kind": "book", "title": "ריק", "body": super::super::docs::empty_body().to_string()})).unwrap()["id"].as_i64().unwrap();
         assert!(mine_doc_publish(d, args(json!({"id": empty}))).is_err());

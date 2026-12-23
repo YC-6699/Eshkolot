@@ -174,7 +174,7 @@ async function mineClip(si: ClipSel, into?: MineDocInfo | 'new' | 'ask'): Promis
       const title = await okPrompt('שם המחברת (הנושא שלה)', '', { title: 'מחברת חדשה', ok: 'יצירה' });
       if (title == null) return;
       const r = await DESK.call('mine_doc_put', { kind: 'notebook', title: title.trim() || 'מחברת' });
-      to = { id: r.id, kind: 'notebook', title: title.trim() || 'מחברת', author: '', base: '', t: r.mt, mt: r.mt, words: 0, head: '' };
+      to = { id: r.id, kind: 'notebook', title: title.trim() || 'מחברת', author: '', base: '', t: r.mt, mt: r.mt, words: 0, head: '', rev: r.rev };
     }
     S.mineNb = to.id; save();
     if (writeTitleOf(to.id) !== to.title) writeRenamed(to.id, to.title);   // one made in another window: the row names it from now
@@ -241,7 +241,20 @@ SET_MORE.push(secs => {
 BK_EXTRA.push({
   id: 'docs', name: 'המחברות והחיבורים שלי', def: true,
   d: 'כל מה שכתבתם באשכול שלי: המחברות והספרים, עם הטקסטים המקושרים שלהם',
-  make: async (local: boolean) => { const rows = await DESK.call('mine_docs_all', { files: !local }); return rows.length ? { rows } : null; },
-  count: (v: { rows?: unknown[] } | null) => (v && Array.isArray(v.rows) ? v.rows.length : 0),
-  apply: async (v: { rows?: Engine.MineDocKept[] } | null) => { if (v && Array.isArray(v.rows)) { await DESK.call('mine_docs_import', { rows: v.rows }); await writeTitles(); } },
+  // A backup the program keeps lists the documents by keys: the engine keeps each document itself, once and compressed
+  // (`mine_docs_keep`), so the texts never pass through the window. A file the user carries away holds them whole.
+  make: async (local: boolean) => {
+    if (local) { const { keys } = await DESK.call('mine_docs_keep', {}); return keys.length ? { keys } : null; }
+    const rows = await DESK.call('mine_docs_all', { files: true });
+    return rows.length ? { rows } : null;
+  },
+  count: (v: MineDocsKept | null) => (v ? (Array.isArray(v.rows) ? v.rows.length : 0) + (Array.isArray(v.keys) ? v.keys.length : 0) : 0),
+  apply: async (v: MineDocsKept | null) => {
+    if (!v || !(Array.isArray(v.rows) || Array.isArray(v.keys))) return;
+    const did = await DESK.call('mine_docs_import', { rows: Array.isArray(v.rows) ? v.rows : [], keys: Array.isArray(v.keys) ? v.keys : null });
+    await writeTitles();
+    if (did.missing) toast(`${did.missing} מהמחברות והחיבורים שבגיבוי לא נמצאו בתיקיית הגיבויים ולא שוחזרו`, 8000);
+  },
 });
+/** The documents inside a backup: whole (a file the user saved) or by the keys of the engine's kept copies. */
+type MineDocsKept = { rows?: Engine.MineDocKept[]; keys?: string[] };

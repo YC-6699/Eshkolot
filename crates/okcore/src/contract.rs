@@ -158,6 +158,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("mine_docs_all", crate::mine::docs::mine_docs_all),
     cmd!("mine_docs_find", crate::mine::docs::mine_docs_find),
     cmd!("mine_docs_import", crate::mine::docs::mine_docs_import),
+    cmd!("mine_docs_keep", crate::mine::docs::mine_docs_keep),
     cmd!("mine_docs_published", crate::mine::publish::mine_docs_published),
     cmd!("mine_docx_read", crate::mine::docx_in::mine_docx_read),
     cmd!("mine_mark_del", crate::mine::marks::mine_mark_del),

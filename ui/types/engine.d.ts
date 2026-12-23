@@ -497,7 +497,12 @@ declare namespace Engine {
   /**
    * keep the text as it is after this save as a version of this name, for good
    */
-  version?: string | null, };
+  version?: string | null,
+  /**
+   * the `rev` of the text the editor began from. When the kept text is no longer that one — another window saved the
+   * document meanwhile — the text about to be written over is kept as a version for good, so neither window's words are lost
+   */
+  rev?: number | null, };
   type DocsAllArgs = {
   /**
    * with the documents' pictures (a file the user carries away; a backup the program keeps has the text only,
@@ -518,7 +523,15 @@ declare namespace Engine {
    * only this document
    */
   doc?: number | null, };
-  type DocsImportArgs = { rows: Array<MineDocKept>, };
+  type DocsImportArgs = {
+  /**
+   * the documents themselves (a file the user carried here)
+   */
+  rows: Array<MineDocKept>,
+  /**
+   * and the documents a backup the program keeps lists by their keys (`mine_docs_keep`)
+   */
+  keys?: Array<string> | null, };
   type DocxReadArgs = {
   /**
    * the Word file, which is only read
@@ -1004,7 +1017,12 @@ declare namespace Engine {
   /**
    * its first words, for the lists
    */
-  head: string, };
+  head: string,
+  /**
+   * how many times its text was changed: the editor says which text it began from, so a save over a text another
+   * window wrote meanwhile is known (`mine_doc_put`)
+   */
+  rev: number, };
   type MineDocFile = { mime: string, b64: string, };
   type MineDocHit = { doc: number, kind: string, title: string,
   /**
@@ -1031,7 +1049,12 @@ declare namespace Engine {
   /**
    * its first words, for the lists
    */
-  head: string, };
+  head: string,
+  /**
+   * how many times its text was changed: the editor says which text it began from, so a save over a text another
+   * window wrote meanwhile is known (`mine_doc_put`)
+   */
+  rev: number, };
   type MineDocKept = { kind: string, title: string, author: string, base: string, t: number, mt: number,
   /**
    * the editor's JSON
@@ -1046,7 +1069,15 @@ declare namespace Engine {
    * the books in the file: the main one, and one for each text that stands against it
    */
   books: number, size: number, };
-  type MineDocPut = { id: number, mt: number, };
+  type MineDocPut = { id: number, mt: number,
+  /**
+   * the text's `rev` after this save
+   */
+  rev: number,
+  /**
+   * this save went over a text another window wrote, which is now among the document's versions
+   */
+  over: boolean, };
   type MineDocVer = { id: number, t: number,
   /**
    * the name the user gave it, "" for one kept by itself
@@ -1060,7 +1091,12 @@ declare namespace Engine {
   /**
    * documents whose text became the backup's (the text they had is kept as a version of theirs)
    */
-  changed: number, };
+  changed: number,
+  /**
+   * documents the backup lists that are no longer kept (the program's folder of backups was emptied by hand)
+   */
+  missing: number, };
+  type MineDocsKeys = { keys: Array<string>, };
   type MineFromBook = { id: number,
   /**
    * how many of the user's notes on the book went in, and how many found no place (they come last, on no words)
@@ -1846,6 +1882,7 @@ declare namespace Engine {
     mine_docs_all: { args: DocsAllArgs; answer: Array<MineDocKept> };
     mine_docs_find: { args: DocsFindArgs; answer: Array<MineDocHit> };
     mine_docs_import: { args: DocsImportArgs; answer: MineDocsImported };
+    mine_docs_keep: { args: Nothing; answer: MineDocsKeys };
     mine_docs_published: { args: Nothing; answer: Array<MinePublishedDoc> };
     mine_docx_read: { args: DocxReadArgs; answer: number };
     mine_mark_del: { args: OfId; answer: boolean };

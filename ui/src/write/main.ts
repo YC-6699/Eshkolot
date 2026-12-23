@@ -110,7 +110,7 @@ function untie(slice: Slice, view: EditorView): Slice {
 
 async function boot(): Promise<void> {
   const got = await call('mine_doc_get', { id: DOC_ID });
-  const info: Engine.MineDocInfo = { id: got.id, kind: got.kind, title: got.title, author: got.author, base: got.base, t: got.t, mt: got.mt, words: got.words, head: got.head };
+  const info: Engine.MineDocInfo = { id: got.id, kind: got.kind, title: got.title, author: got.author, base: got.base, t: got.t, mt: got.mt, words: got.words, head: got.head, rev: got.rev };
   let doc: PMNode = emptyDoc();
   let styles: Record<string, StyleDef> = {};
   let conf: ViewConf = viewDefaults();
@@ -144,19 +144,33 @@ async function boot(): Promise<void> {
   let dirty = false;
   let saving: Promise<void> | null = null;
   let timer = 0;
+  /** when the first change that is not saved yet was made */
+  let since = 0;
   const stat = (t: string): void => {
     const el = document.querySelector('#wStat');
     if (el) el.textContent = t;
   };
   const body = (): string => JSON.stringify({ v: 1, doc: app.view.state.doc.toJSON(), styles: app.styles, view: app.conf, page: app.page });
+  // Every save says which text this window began from (`rev`). When the engine holds another one — the document is
+  // open in another window too, which saved meanwhile — it keeps that text among the versions before this save goes
+  // over it, and the user is told, once.
+  let told = false;
+  const saved = (put: Engine.MineDocPut): void => {
+    info.rev = put.rev;
+    if (!put.over || told) return;
+    told = true;
+    HOST.toast('החיבור נשמר גם מחלון אחר. הטקסט שנשמר שם נמצא ב"גרסאות קודמות".');
+  };
   const flush = async (): Promise<void> => {
     clearTimeout(timer);
     if (saving) await saving;
     if (!dirty) return;
     dirty = false;
-    saving = call('mine_doc_put', { id: DOC_ID, body: body() })
+    since = 0;
+    saving = call('mine_doc_put', { id: DOC_ID, body: body(), rev: info.rev })
       .then(
-        () => {
+        (put) => {
+          saved(put);
           const text = app.view.state.doc.textBetween(0, app.view.state.doc.content.size, ' ', ' ');
           info.words = text.split(/\s+/).filter(Boolean).length;
           stat(dirty ? '' : 'נשמר');
@@ -174,11 +188,17 @@ async function boot(): Promise<void> {
       });
     await saving;
   };
+  // The text is saved a few seconds after the last change (the setting). But typing that never rests would then never
+  // be saved: so no change waits longer than four times that, and never more than half a minute.
   const touch = (): void => {
+    const every = Math.max(1, app.look.saveEvery) * 1000;
+    const longest = Math.max(every, Math.min(every * 4, 30000));
+    const now = Date.now();
+    if (!dirty || !since) since = now;
     dirty = true;
     stat('');
     clearTimeout(timer);
-    timer = window.setTimeout(() => void flush(), Math.max(1, app.look.saveEvery) * 1000);
+    timer = window.setTimeout(() => void flush(), Math.max(0, Math.min(every, since + longest - now)));
   };
 
   const dispatch = (tr: Transaction): void => {
@@ -697,8 +717,9 @@ async function boot(): Promise<void> {
       const node = schema.nodeFromJSON(d);
       node.check();
       void flush()
-        .then(() => call('mine_doc_put', { id: DOC_ID, body: body(), version: 'לפני השחזור' }))
-        .then(() => {
+        .then(() => call('mine_doc_put', { id: DOC_ID, body: body(), version: 'לפני השחזור', rev: info.rev }))
+        .then((put) => {
+          saved(put);
           view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, node.content).setMeta('load', true));
           if (isObj(j) && isObj(j['styles'])) {
             app.styles = j['styles'] as Record<string, StyleDef>;

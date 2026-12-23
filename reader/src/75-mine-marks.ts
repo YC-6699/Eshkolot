@@ -152,9 +152,12 @@ function umOf(book: string): Promise<UMark[]> {
 function umBump(book: string): void { UM.ver.set(book, (UM.ver.get(book) || 0) + 1); umLater(); }
 /** A book's marks against the book's own text: each is looked for in its passage, then around it, then in the whole
     book; what was found elsewhere gets its new place, what is nowhere is `lost` (and never deleted). */
+/** the marks whose words were looked for through the whole of a parsed book and are not in it: this text is not walked for them again */
+const UM_NOWHERE = new WeakMap<object, Set<number>>();
 async function umVerify(f: Reader.Book, marks: UMark[]): Promise<void> {
   if (f.id == null || !marks.length) return;
   const b = CACHE.get(f.id); if (!b || b.light) return;
+  let nowhere = UM_NOWHERE.get(b); if (!nowhere) { nowhere = new Set(); UM_NOWHERE.set(b, nowhere); }
   const E: { html?: string; h?: number }[] = b.E;
   const lines = new Map<number, string>();
   const line = (i: number): string => { let s = lines.get(i); if (s == null) { const e = E[i]; s = e && !e.h ? umSigOfHtml(String(e.html || '')) : ''; lines.set(i, s); } return s; };
@@ -167,14 +170,15 @@ async function umVerify(f: Reader.Book, marks: UMark[]): Promise<void> {
     if (at < 0 && m.k) at = E.findIndex(e => lineKey(b, e) === m.k);
     // in its own passage: as the book has it, or as the book is shown now (a setting may write a word otherwise)
     let found = at >= 0 && at < E.length && (umFind(line(at), m) || umFind(shown(at), m)) ? at : -1;
-    if (found < 0 && umSig(m.quote)) {
+    if (found < 0 && umSig(m.quote) && !nowhere.has(m.id)) {
       const from = Math.max(0, Math.min(at, E.length - 1));
       for (let d = 1; d < E.length && found < 0; d++) {
-        if (d % 4000 === 0) await maybeYield();
+        if (d % 250 === 0) await maybeYield();
         const lo = from - d, hi = from + d;
         if (lo < 0 && hi >= E.length) break;
         if (hi < E.length && umFindMoved(line(hi), m)) found = hi; else if (lo >= 0 && umFindMoved(line(lo), m)) found = lo;
       }
+      if (found < 0) nowhere.add(m.id);
     }
     const lost = found < 0;
     if (lost !== m.lost || (!lost && found !== m.i)) {
@@ -565,15 +569,19 @@ function umRefresh(): void { for (const k of UM.by.keys()) UM.stale.add(k); UM.b
 async function umOldImport(): Promise<void> {
   const old = S.notes; if (!old || !Object.keys(old).length) return;
   const rows: UMark[] = [];
+  // what the engine would not take — a note kept with no words of its own — stays where it is: nothing the user wrote is dropped
+  const left: NonNullable<typeof S.notes> = {};
   for (const [book, byKey] of Object.entries(old)) for (const [key, list] of Object.entries(byKey || {})) for (const x of list || []) {
     const line = /^i(\d+)$/.exec(key);
     const quote = String(x.text || x.quote || '');
     if (!x.color && !x.note) continue;
+    if (!book || !quote) { ((left[book] ??= {})[key] ??= []).push(x); continue; }
     rows.push({ id: 0, book, title: LIB.byPath.get(book)?.title || '', k: line ? '' : key, i: line ? +need(line[1], 'a line') : -1, place: '', quote, pre: '', post: '', lost: false, t: x.t || Date.now(), mt: x.t || Date.now(),
       ...(x.color ? { color: x.color } : {}), ...(x.note ? { note: String(x.note) } : {}) });
   }
-  try { if (rows.length) await DESK.call('mine_marks_import', { rows }); } catch (e) { console.warn('old notes', e); return; }
-  S.notes = {}; save();
+  if (!rows.length) return;
+  try { await DESK.call('mine_marks_import', { rows }); } catch (e) { console.warn('old notes', e); return; }
+  S.notes = left; save();
   UM.books = null; await umBooks();
 }
 umStart();
