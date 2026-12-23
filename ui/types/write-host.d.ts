@@ -53,6 +53,8 @@ interface WriteHost {
   changed(id: number, title: string): void;
   /** the document as a Word file, at a place the user chooses (the page saved what was not saved, first) */
   word(id: number, title: string): Promise<void>;
+  /** the document as a library file, to give to someone else: whoever adds it has the book, with the texts written on it */
+  pack(id: number, title: string): Promise<void>;
   /** the document as a book of the library (again: the book there is made anew), and whether it stands there now */
   publish(id: number): Promise<void>;
   shown(id: number): boolean;

@@ -16,6 +16,8 @@ export function moreRows(app: App, cmd: (name: string, from: HTMLElement | { x: 
     { t: nb ? 'דף מקורות: עמודים, הדפסה ו־PDF…' : 'תצוגת עמודים, הדפסה ו־PDF…', ic: 'wpages', run: () => cmd('pages', at) },
     { t: 'ייצוא ל־Word…', ic: 'wword', run: () => void app.flush().then(() => HOST.word(DOC_ID, app.info.title)) },
   ];
-  if (!nb) rows.push({ t: HOST.shown(DOC_ID) ? 'עדכון הספר שבספרייה' : 'הצגה בספרייה כספר', ic: 'book', run: () => void app.flush().then(() => HOST.publish(DOC_ID)) });
+  if (!nb) rows.push(
+    { t: HOST.shown(DOC_ID) ? 'עדכון הספר שבספרייה' : 'הצגה בספרייה כספר', ic: 'book', run: () => void app.flush().then(() => HOST.publish(DOC_ID)) },
+    { t: 'ייצוא כקובץ ספרייה…', ic: 'wpack', run: () => void app.flush().then(() => HOST.pack(DOC_ID, app.info.title)) });
   return rows;
 }

@@ -196,6 +196,23 @@ test('a document goes out as a Word file and a Word file comes in as a document,
   rmSync(out, { force: true });
 });
 
+test('a book the user wrote goes out as a library file, which the program reads as a pack of its books', async ({ page, request }) => {
+  const out = join(lib.base, 'חיבור לחבר.eshkolot');
+  rmSync(out, { force: true });
+  await start(page, [out]);
+  await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור לחבר', author: 'פלוני', body: JSON.stringify(longBook()) });
+  await page.locator('#tbMine').click();
+  await page.locator('.mnsec[data-sec=write]').click();
+  await page.locator('#dcList .mdrow', { hasText: 'חיבור לחבר' }).locator('.mbmore').click();
+  await page.locator('#ctx button', { hasText: 'ייצוא כקובץ ספרייה' }).click();
+  await expect(async () => { expect(existsSync(out) && statSync(out).size > 2000).toBe(true); }).toPass();
+  expect(existsSync(out + '.part')).toBe(false);
+  // the file is a pack: the book, and the commentary written on it
+  const pack: { books: { title: string }[] } = await api(request, 'pack_open', { path: out });
+  expect(pack.books.map(b => b.title).sort()).toEqual(['ביאור על חיבור לחבר', 'חיבור לחבר'].sort());
+  rmSync(out, { force: true });
+});
+
 test('a document is shown in the library as a book, its commentary beside it, and taken out again', async ({ page, request }) => {
   await start(page);
   const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור לספרייה', author: 'פלוני', body: JSON.stringify(longBook()) });

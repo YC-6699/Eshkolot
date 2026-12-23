@@ -65,7 +65,7 @@ fn els(t: &Tree, n: usize) -> impl Iterator<Item = usize> + '_ {
         _ => None,
     })
 }
-fn val<'t>(t: &'t Tree, n: usize) -> &'t str {
+fn val(t: &Tree, n: usize) -> &str {
     t.attr(n, "w:val").unwrap_or("")
 }
 /// a switch of Word: there, and not turned off

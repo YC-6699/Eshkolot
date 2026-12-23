@@ -163,7 +163,7 @@ pub fn pdf(
         let handler = PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
             let r = match hr {
                 Err(x) => Err(x.message().to_string()),
-                Ok(()) if ok.as_bool() => match std::fs::rename(&part, &out) {
+                Ok(()) if ok => match std::fs::rename(&part, &out) {
                     Ok(()) => Ok(json!({ "ok": true, "size": std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0) })),
                     Err(x) => Err(format!("הקובץ לא נשמר: {x}")),
                 },

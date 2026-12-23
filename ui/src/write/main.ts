@@ -116,7 +116,6 @@ async function boot(): Promise<void> {
   let conf: ViewConf = viewDefaults();
   let page: PageConf = pageDefaults();
   /** work the engine left for the first opening (notes of the user's to be put on their words) */
-  let todo: unknown = null;
   try {
     const j: unknown = JSON.parse(got.body || '{}');
     if (isObj(j) && isObj(j['doc'])) {
@@ -125,7 +124,6 @@ async function boot(): Promise<void> {
       if (isObj(j['styles'])) styles = j['styles'] as Record<string, StyleDef>;
       if (isObj(j['view'])) conf = { ...conf, ...(j['view'] as Partial<ViewConf>) };
       page = pageConf(j['page']);
-      todo = j['todo'] ?? null;
     }
   } catch (e) {
     console.warn('the document did not read', e);
@@ -805,7 +803,6 @@ async function boot(): Promise<void> {
     },
   };
   closePop();
-  if (todo) (await import('./todo.ts')).runTodo(app, todo);
   view.focus();
   stat('נשמר');
   const q0 = new URLSearchParams(location.search).get('q');

@@ -913,6 +913,87 @@ pub(crate) fn mine_doc_from_book(data: &Path, a: FromBookArgs) -> Result<FromBoo
     Ok(FromBook { id, notes: placed, lost })
 }
 
+/* ---------- a document as a library file ---------- */
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DocPackArgs {
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+    /// the file to write (a library file of the program's)
+    path: String,
+}
+
+/// What was written.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MineDocPack"))]
+pub struct Packed {
+    /// the books in the file: the main one, and one for each text that stands against it
+    books: usize,
+    #[cfg_attr(test, ts(type = "number"))]
+    size: u64,
+}
+
+/// The folder a library file is made in: the program's own, removed when the work is over, however it ended.
+struct Work(std::path::PathBuf);
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Writes a document as a library file, to give to someone else: whoever adds it ("קובץ ספרייה") has the book in
+/// the library, with the texts written on it as its commentaries. The same books `mine_doc_publish` writes, made
+/// into a pack of their own by the pack builder itself (`packfolder::build`); the document's pack keeps one id
+/// (the moment the document was made), so a newer file of it replaces the older one where it is added.
+/// Written beside its place and put there when whole.
+pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
+    let db = open(data)?;
+    let (info, body) = body_of(&db, a.id)?;
+    drop(db);
+    let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
+    let made = books(&info.title, &v)?;
+    if made[0].text.lines().count() <= 1 {
+        bail!("אין עדיין מה לייצא: הטקסט הראשי ריק");
+    }
+    let out = Path::new(&a.path);
+    let work = Work(data.join(format!("mine-pack-{}", super::now())));
+    std::fs::create_dir_all(&work.0).context("אין אפשרות לכתוב בתיקיית הנתונים")?;
+    let src = work.0.join("src");
+    let id = format!("mine-{}", info.t);
+    let author = info.author.trim();
+    let mut map = crate::packfolder::FolderMap::default();
+    for (n, b) in made.iter().enumerate() {
+        let rel = format!("{n}.txt");
+        std::fs::create_dir_all(&src)?;
+        std::fs::write(src.join(&rel), b.text.as_bytes())?;
+        map.books.push(crate::packfolder::FolderBook {
+            rel,
+            title: b.title.clone(),
+            category: vec![FOLDER.to_string(), made[0].title.clone()],
+            ord: n as i64 + 1,
+            work: if n == 0 { format!("{id}/main") } else { format!("{id}/{}-{n}", b.kind) },
+            authors: if author.is_empty() { Vec::new() } else { vec![author.to_string()] },
+        });
+    }
+    let secs = (super::now() / 1000).max(0);
+    let meta = crate::okpack::PackMeta { id, name: made[0].title.clone(), priority: 50, kind: "private".into(), version: secs.to_string(), update_url: String::new() };
+    let pack = work.0.join("out.okpack");
+    let rep = crate::packfolder::build(&src, &map, &pack, meta, &work.0.join("cache"), "", "")?;
+    if rep.books == 0 {
+        bail!("הקובץ לא נבנה");
+    }
+    let mut part = out.as_os_str().to_os_string();
+    part.push(".part");
+    let part = std::path::PathBuf::from(part);
+    std::fs::copy(&pack, &part).with_context(|| format!("אין אפשרות לכתוב אל {}", out.display()))?;
+    if let Err(e) = std::fs::rename(&part, out) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e).with_context(|| format!("אין אפשרות לכתוב אל {}", out.display()));
+    }
+    Ok(Packed { books: rep.books, size: std::fs::metadata(out).map(|m| m.len()).unwrap_or(0) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::docs::{mine_doc_get, mine_doc_put};
@@ -1048,6 +1129,27 @@ mod tests {
         let first = kids(&kids(&kids(pm_doc(&v))[0])[1]).to_vec();
         let at = first.iter().position(|n| kind(n) == "fnref" && attr(n, "aid") == "u1").unwrap();
         assert!(first[at - 1]["text"].as_str().unwrap().ends_with("רִאשׁוֹנָה שֶׁל"));
+    }
+
+    #[test]
+    fn a_document_goes_out_as_a_library_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור: ניסיון", "author": "פלוני", "body": body().to_string()})).unwrap()["id"].as_i64().unwrap();
+        let out = d.join("חיבור.eshkolot");
+        let made = mine_doc_pack(d, args(json!({"id": id, "path": out.to_string_lossy()}))).unwrap();
+        assert_eq!(made.books, 3);
+        assert!(made.size > 0 && out.is_file());
+        // nothing is left beside it, nor in the data folder
+        assert!(!d.join("חיבור.eshkolot.part").exists());
+        assert!(std::fs::read_dir(d).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("mine-pack-")));
+        // the file is a pack the program reads: the three books, the main one first, in one folder
+        let pack = crate::okpack::open(&out.to_string_lossy()).unwrap();
+        let titles: Vec<String> = pack["books"].as_array().unwrap().iter().map(|b| b["title"].as_str().unwrap_or("").to_string()).collect();
+        assert_eq!(titles.len(), 3, "{pack}");
+        assert!(titles.contains(&"חיבור: ניסיון".to_string()) && titles.contains(&"ביאור על חיבור: ניסיון".to_string()), "{titles:?}");
+        // written again over itself
+        assert!(mine_doc_pack(d, args(json!({"id": id, "path": out.to_string_lossy()}))).is_ok());
     }
 
     #[test]

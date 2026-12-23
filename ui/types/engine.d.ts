@@ -457,6 +457,11 @@ declare namespace Engine {
    * … or the path of a file of the computer, which is only read
    */
   path?: string | null, };
+  type DocPackArgs = { id: number,
+  /**
+   * the file to write (a library file of the program's)
+   */
+  path: string, };
   type DocPutArgs = {
   /**
    * its number; 0 or not sent = a new document
@@ -1021,6 +1026,11 @@ declare namespace Engine {
    * its pictures: [name, mime, base64]
    */
   files: Array<[string, string, string]>, };
+  type MineDocPack = {
+  /**
+   * the books in the file: the main one, and one for each text that stands against it
+   */
+  books: number, size: number, };
   type MineDocPut = { id: number, mt: number, };
   type MineDocVer = { id: number, t: number,
   /**
@@ -1748,6 +1758,7 @@ declare namespace Engine {
     mine_doc_file_put: { args: DocFilePut; answer: string };
     mine_doc_from_book: { args: FromBookArgs; answer: MineFromBook };
     mine_doc_get: { args: OfDoc; answer: MineDoc };
+    mine_doc_pack: { args: DocPackArgs; answer: MineDocPack };
     mine_doc_publish: { args: OfDocId; answer: MinePublished };
     mine_doc_put: { args: DocPutArgs; answer: MineDocPut };
     mine_doc_unpublish: { args: OfDocId; answer: Array<string> };

@@ -7,8 +7,8 @@
    all of them. A section is a part of its own that adds itself here (ESHKOL.add), from its own file:
      74-mine-books.ts   ספרים שהוספתי   (a copy in the program, or a file mirrored where it lies)
      75-mine-marks.ts   ההערות שלי      (notes and highlights on the books)
-     76-mine-docs.ts    מחברות, כתיבת ספר
-     77-mine-kept.ts    סימניות ומועדפים, המאגרים האישיים
+     76-mine-docs.ts    מחברות, כתיבת ספר (77-mine-marks-list.ts: the list of the notes; 78-mine-write.ts: the editor's tab)
+     79-mine-kept.ts    סימניות ומועדפים, המאגרים האישיים
    What is kept is the engine's (crates/okcore/src/mine, added.rs); the parts here only draw.
    Its settings are a section of the settings (האשכול שלי), and only there.
    ===================================================================== */

@@ -44,6 +44,7 @@ Object.assign(ICONS, {
   wstyle: '<path d="M5 8V6h14v2M12 6v13M9 19h6"/>',
   wword: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="m8 13 1.3 5 1.7-4 1.7 4 1.3-5"/>',
   wpages: '<rect x="4" y="3.5" width="11" height="15" rx="1.5"/><path d="M8 21h10.5a1.5 1.5 0 0 0 1.5-1.5V7"/>',
+  wpack: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
 });
 
 const WR: { frames: Map<number, HTMLIFrameElement>; titles: Map<number, string>; fonts: string[] | null } = { frames: new Map(), titles: new Map(), fonts: null };
@@ -103,6 +104,7 @@ window.WRITEHOST = {
     if (WR.titles.get(id) !== title) writeRenamed(id, title);
   },
   word: (id, title) => writeWord(id, title),
+  pack: (id, title) => writePack(id, title),
   publish: id => writePublish(id),
   shown: id => WRPUB.has(id),
   pages: (how, o) => writePagesOut(how, o),
@@ -415,6 +417,19 @@ function writeOnBook(first: Reader.Book | null, marks: boolean): void {
   if (!book) setTimeout(() => inp.focus(), 0);
 }
 
+/** A book the user wrote as a library file (the engine's `mine_doc_pack`): the file is for someone else, who adds
+    it with "קובץ ספרייה" and has the book and the texts written on it; nothing changes here. */
+async function writePack(id: number, title: string): Promise<void> {
+  await writeFlush(id);
+  const p: unknown = await DESK.saveAs(wrFileName(title) + '.' + PACK_EXT);
+  if (typeof p !== 'string' || !p) return;
+  const path = PACK_FILE_RE.test(p) ? p : p + '.' + PACK_EXT;
+  try {
+    const made = await DESK.call('mine_doc_pack', { id, path });
+    toast((made.books > 1 ? `קובץ הספרייה נשמר, ובו הספר ו־${made.books - 1} הטקסטים שעליו: ` : 'קובץ הספרייה נשמר: ') + path, 6000);
+  } catch (e) { toast('הייצוא נכשל: ' + mineErr(e), 6000); }
+}
+
 /** the rows of a document in the lists' menu that take it out of the program or into the library */
 function writeDocRows(d: Engine.MineDocInfo): CtxRow[] {
   const rows: CtxRow[] = ['-', { t: 'ייצוא ל־Word…', ic: 'wword', run: () => { void writeWord(d.id, d.title); } }];
@@ -424,6 +439,7 @@ function writeDocRows(d: Engine.MineDocInfo): CtxRow[] {
       { t: 'עדכון הספר שבספרייה', ic: 'download', run: () => { void writePublish(d.id); } },
       { t: 'הסרה מהספרייה', ic: 'close', run: () => { void writeUnpublish(d.id); } });
     else rows.push({ t: 'הצגה בספרייה כספר', ic: 'book', run: () => { void writePublish(d.id); } });
+    rows.push({ t: 'ייצוא כקובץ ספרייה…', ic: 'wpack', run: () => { void writePack(d.id, d.title); } });
   }
   return rows;
 }

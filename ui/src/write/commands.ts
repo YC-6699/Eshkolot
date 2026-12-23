@@ -188,9 +188,20 @@ export function insertBlock(node: PMNode): Command {
       const cur = $to.parent;
       if (cur.isTextblock && cur.content.size === 0 && $to.depth === 2 && $to.node(1).childCount > 1) tr.delete($to.before(2), $to.after(2));
       const mapped = tr.mapping.map(at);
-      const after = tr.doc.resolve(Math.min(tr.doc.content.size, mapped));
-      const sel = node.isAtom ? null : TextSelection.findFrom(tr.doc.resolve(Math.max(0, mapped - node.nodeSize + 1)), 1, true);
-      tr.setSelection(sel ?? TextSelection.near(after, -1));
+      if (node.isAtom) {
+        // a line, a picture, a divider: the writing goes on after it, in the paragraph that follows or in a new one
+        const next = tr.doc.resolve(mapped).nodeAfter;
+        const par = state.schema.nodes['paragraph'];
+        if (!next?.isTextblock && par) tr.insert(mapped, par.create());
+        tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(tr.doc.content.size, mapped + 1)), 1));
+      } else {
+        // a table or a quoted source that ends its text gets a paragraph after it, to go on writing in
+        const par = state.schema.nodes['paragraph'];
+        if (!tr.doc.resolve(mapped).nodeAfter && par && (node.type.name === 'table' || node.type.name === 'quote')) tr.insert(mapped, par.create());
+        const after = tr.doc.resolve(Math.min(tr.doc.content.size, mapped));
+        const sel = TextSelection.findFrom(tr.doc.resolve(Math.max(0, mapped - node.nodeSize + 1)), 1, true);
+        tr.setSelection(sel ?? TextSelection.near(after, -1));
+      }
       dispatch(tr.scrollIntoView());
     }
     return true;
