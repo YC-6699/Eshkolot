@@ -37,7 +37,8 @@ const CP_TEXT_INPUT = /^(text|search|url|tel|email|password|number)?$/;
 function cpEditable(t: EventTarget | null): Editable | null {
   const el = t && (t as Node).nodeType === 1 ? t as Element : t && (t as Node).parentElement;
   const box = el && el.closest('input, textarea, [contenteditable=""], [contenteditable=true], [contenteditable=plaintext-only]');
-  if (!box) return null;
+  // a book's text takes a caret and nothing can be typed in it (86-caret.ts): it is no box
+  if (!box || box.hasAttribute('data-caret')) return null;
   if (box.tagName === 'INPUT' && !CP_TEXT_INPUT.test((box.getAttribute('type') || '').toLowerCase())) return null;
   return box as Editable;
 }
@@ -161,7 +162,7 @@ function cpLine(ev: MouseEvent): boolean {
   const line = t.closest('[data-i]') || t.closest('[data-k]');
   if (!line || !(line.textContent || '').trim()) return false;
   const sel = window.getSelection(); if (!sel) return false;
-  const r = document.createRange(); r.selectNodeContents(line);
+  const r = eshPgRange(t) || document.createRange(); if (r.collapsed) r.selectNodeContents(line);
   sel.removeAllRanges(); sel.addRange(r);
   const si = selInfo(); if (!si) return false;
   showCtx(ev.clientX, ev.clientY, si);

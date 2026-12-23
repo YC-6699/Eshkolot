@@ -617,8 +617,8 @@ test('the page is light: PDF.js is loaded only when a PDF is shown, and then wor
   await page.goto(READER);
   await page.waitForFunction(() => typeof ensurePdfJs === 'function');
   const size = await page.evaluate(() => document.documentElement.outerHTML.length);
-  // PDF.js itself (pdf.min.mjs, ~540 KB) inside the page would pass this bound by far; the page alone is ~1.7M letters
-  expect(size).toBeLessThan(1.85 * 1048576);
+  // the page itself grows with the program (1.68M letters, Dec 2026); PDF.js inside it would add far more
+  expect(size).toBeLessThan(1.8 * 1048576);
   expect(await page.evaluate(() => !!PDFW.lib)).toBe(false);
   // a one-page PDF, written here
   const text = await page.evaluate(async () => {
