@@ -2050,6 +2050,9 @@ pub struct HitsForm {
     pub w: String,
     /// in how many of the lines found
     pub n: u32,
+    /// how near the form is to the word typed: 3 the word itself, 2 by its additions, 1 only another form of
+    /// its root (`rsearch::Term::grade`)
+    pub g: u8,
 }
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusHits"))]
@@ -2064,6 +2067,9 @@ pub struct Hits {
     pub forms: Vec<Vec<HitsForm>>,
     /// Packs whose ready index is still of the format before are in use: their books are searched by `corpus_find`.
     pub legacy: bool,
+    /// The smart search found plenty of lines that have every word, and took no line that lacks one
+    /// (`SearchQuery::whole`): the books the index does not hold are to be read so too.
+    pub whole: bool,
     pub ms: u64,
     /// The search cannot be made (no words were typed).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2134,8 +2140,17 @@ pub(crate) fn corpus_hits(data_dir: &Path, a: HitsArgs) -> Result<Hits> {
     let c = get(data_dir)?;
     let legacy = !c.legacy().is_empty();
     Ok(match c.found(&a.q, a.skip, a.only) {
-        Ok(f) => Hits { id: f.id.clone(), total: f.total, books: f.books.iter().map(|b| HitsBook { k: b.k.clone(), n: b.n, best: b.best }).collect(), forms: f.forms.clone(), legacy, ms: t0.elapsed().as_millis() as u64, error: None },
-        Err(e) => Hits { id: String::new(), total: 0, books: vec![], forms: vec![], legacy, ms: 0, error: Some(e.to_string()) },
+        Ok(f) => Hits {
+            id: f.id.clone(),
+            total: f.total,
+            books: f.books.iter().map(|b| HitsBook { k: b.k.clone(), n: b.n, best: b.best }).collect(),
+            forms: f.forms.clone(),
+            legacy,
+            whole: f.q.whole,
+            ms: t0.elapsed().as_millis() as u64,
+            error: None,
+        },
+        Err(e) => Hits { id: String::new(), total: 0, books: vec![], forms: vec![], legacy, whole: false, ms: 0, error: Some(e.to_string()) },
     })
 }
 /// `corpus_rows`
@@ -2207,10 +2222,33 @@ impl Corpus {
                 return Ok(f);
             }
         }
-        let s = rsearch::Search::new(q.clone()).map_err(|e| anyhow!(e))?;
+        let mut s = rsearch::Search::new(q.clone()).map_err(|e| anyhow!(e))?;
         if s.is_par() {
             bail!("parallels are searched by their candidates");
         }
+        // the smart search may do without a word — but where plenty of lines have every word, the lines that lack
+        // one are not added: nobody reads that far, and of common words they are most of the library
+        if s.q.smart && !s.q.whole && s.need() < s.terms.len() {
+            let mut whole = q.clone();
+            whole.whole = true;
+            let f = self.found(&whole, skip.clone(), only.clone())?;
+            if f.total >= rsearch::SMART_PLENTY {
+                return Ok(f);
+            }
+        }
+        // each word's weight, by how many lines of the library have it
+        let mut q = std::borrow::Cow::Borrowed(q);
+        if s.q.smart && s.q.weights.is_empty() && s.need() < s.terms.len() {
+            let mut lines = vec![0u64; s.terms.len()];
+            for (sr, _) in self.fresh() {
+                for seg in sr.segment_readers() {
+                    ixfind::term_lines(seg, &self.f, &s, &mut lines)?;
+                }
+            }
+            q.to_mut().weights = rsearch::smart_weights(&lines);
+            s = rsearch::Search::new(q.as_ref().clone()).map_err(|e| anyhow!(e))?;
+        }
+        let q: &rsearch::QueryIn = &q;
         let skip: HashSet<String> = skip.unwrap_or_default().into_iter().collect();
         let only: Option<HashSet<String>> = only.map(|v| v.into_iter().collect());
         let narrowed = !skip.is_empty() || only.is_some();
@@ -2335,8 +2373,9 @@ impl Corpus {
         }
         let forms: Vec<Vec<HitsForm>> = forms
             .into_iter()
-            .map(|m| {
-                let mut v: Vec<HitsForm> = m.into_iter().map(|(w, n)| HitsForm { w, n }).collect();
+            .enumerate()
+            .map(|(i, m)| {
+                let mut v: Vec<HitsForm> = m.into_iter().map(|(w, n)| HitsForm { g: s.terms[i].grade(&w), w, n }).collect();
                 v.sort_by(|a, b| b.n.cmp(&a.n).then_with(|| a.w.cmp(&b.w)));
                 v
             })
@@ -2688,14 +2727,52 @@ mod tests {
         }
         qs.push(json!({ "terms": [all("פרק")], "heads": true }));
         qs.push(json!({ "terms": [all("סימן"), all("תרע")], "heads": true }));
+        // the smart search: other forms of a word's root, a line that lacks a word, only whole lines
+        let st = |text: &str| json!({ "text": text, "pre": true, "plene": true, "suf": true, "stem": true });
+        for w in ["נרות", "ספרים", "להדליק", "אורות", "האומר", "מדליקין", "התכנסות", "שלומות", "מצוה"] {
+            qs.push(json!({ "terms": [st(w)], "smart": true }));
+            qs.push(json!({ "terms": [st(w)], "smart": true, "notes": true }));
+        }
+        for ws in [
+            vec!["נרות", "חנוכה"],
+            vec!["להדליק", "נר", "חנוכה"],
+            vec!["מדליקין", "נרות", "שמן"],
+            vec!["נר", "חנוכה", "מהדרין", "סכנה"],
+            vec!["אור", "אלהים", "טוב", "חשך"],
+            vec!["אמר", "רבי", "יוחנן", "גאולה", "עולם"],
+            vec!["ספר", "ראשונים", "אחרונים"],
+            vec!["אור", "תורה", "ציון"],
+            vec!["הדלקה", "נרות", "חנוכה", "שבת"],
+            vec!["שלום", "ברכה", "תורה", "מכשול", "אהבה", "חסד"],
+        ] {
+            let terms: Vec<Value> = ws.iter().map(|w| st(w)).collect();
+            qs.push(json!({ "terms": terms, "smart": true }));
+            qs.push(json!({ "terms": terms, "smart": true, "whole": true }));
+            qs.push(json!({ "terms": terms, "smart": true, "notes": true }));
+            qs.push(json!({ "terms": terms, "smart": true, "weights": (1..=ws.len()).collect::<Vec<_>>() }));
+            // (a word made exact by its tag has no other forms)
+            let mut mixed = terms.clone();
+            mixed[0] = exact(ws[0]);
+            qs.push(json!({ "terms": mixed, "smart": true }));
+        }
         let mut found_any = 0;
+        let mut smart_partial = 0;
         for mut q in qs {
             q["mode"] = json!("basic");
             let qin: rsearch::QueryIn = serde_json::from_value(q.clone()).unwrap();
-            let Ok(s) = rsearch::Search::new(qin.clone()) else { continue };
-            let want: Vec<(u64, u8)> = lines.iter().enumerate().filter(|(_, l)| qin.heads || heading(l).is_none()).filter_map(|(i, l)| s.test_line(l).map(|h| (i as u64, h.rel.min(255) as u8))).collect();
+            if rsearch::Search::new(qin.clone()).is_err() {
+                continue;
+            }
             c.fast.lock().clear();
             let f = c.found(&qin, None, None).unwrap();
+            // (the search as the engine ran it: the smart search's words get their weights from the index)
+            let s = rsearch::Search::new(f.q.clone()).unwrap();
+            assert!(qin.smart || serde_json::to_string(&f.q).unwrap() == serde_json::to_string(&qin).unwrap());
+            let partial = s.need() < s.terms.len();
+            let want: Vec<(u64, u8)> = lines.iter().enumerate().filter(|(_, l)| qin.heads || heading(l).is_none()).filter_map(|(i, l)| s.test_line(l).map(|h| (i as u64, h.rel.min(255) as u8))).collect();
+            if partial && lines.iter().filter_map(|l| s.test_line(l)).any(|h| h.words.len() < s.terms.len()) {
+                smart_partial += 1;
+            }
             let r = c.rows(&f, &[RowsWant::all("b", 1000)]).unwrap();
             let got: Vec<(u64, u8)> = r.rows.iter().map(|x| (x.l, x.rel)).collect();
             assert_eq!(got, want, "{q}");
@@ -2704,12 +2781,13 @@ mod tests {
             if !want.is_empty() {
                 found_any += 1;
                 assert_eq!(f.forms.len(), s.terms.len());
-                for fs in &f.forms {
+                for fs in f.forms.iter().filter(|_| !partial) {
                     assert!(fs.iter().map(|x| x.n as usize).sum::<usize>() >= want.len(), "{q}: {:?}", fs.iter().map(|x| (&x.w, x.n)).collect::<Vec<_>>());
                 }
             }
         }
         assert!(found_any > 200, "{found_any}");
+        assert!(smart_partial > 5, "{smart_partial}");
     }
 
     #[test]
