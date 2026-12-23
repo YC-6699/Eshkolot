@@ -25,15 +25,24 @@
     if (!j || !j.open || !j.version) return;
     open = true;
     $('#ver').textContent = 'גרסה ' + j.version + ' · ' + new Date(j.date).toLocaleDateString('he-IL') + ' · Windows 10 ו-11 · חינם';
+    // how many times it was downloaded: under the button, and among the numbers
+    if (j.downloads > 0) {
+      $('#dlcN').textContent = j.downloads.toLocaleString('en-US');
+      $('#dlc').hidden = false;
+      const b = $('#dlNum .count');
+      b.dataset.to = String(j.downloads); delete b.dataset.suf;
+      if (b.dataset.done) roll(b);
+    }
   }).catch(() => {});
 
   // ---- scroll-driven scenes ----
   const hero = $('.hero'), learn = $('.learn'), tilt = $('#tilt'), heroTwo = $('.hero-two');
   const caps = $$('.cap'), shots = $$('.learn-shot img'), dots = $$('.steps-dots i'), frame = $('.learn-shot');
-  const rail = $$('.rail a[href^="#"]'), lights = $$('.learn, .library, .faq');
+  const rail = $$('.rail a[href^="#"]'), lights = $$('.learn, .mine, .shelf, .library, .faq'), bar = $('.prog i');
   const prog = (el) => { const r = el.getBoundingClientRect(); return clamp(-r.top / Math.max(1, r.height - innerHeight)); };
   let step = -1;
   function frameTick() {
+    bar.style.setProperty('--pg', clamp(scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)).toFixed(4));
     // hero: the logo in the dark, then the light comes up and the words come in
     const p = prog(hero);
     hero.style.setProperty('--p', p.toFixed(3));
@@ -84,13 +93,27 @@
     const el = e.target, sibs = [...el.parentElement.children].filter((x) => x.classList.contains('rv'));
     el.style.transitionDelay = still ? '0s' : Math.min(sibs.indexOf(el), 6) * 0.08 + 's';
     el.classList.add('in'); io.unobserve(el);
-    $$('.count', el).forEach(countUp);
+    $$('.count', el).forEach(roll);
   }), { threshold: 0.12 });
   $$('.rv').forEach((el) => io.observe(el));
-  function countUp(el) {
-    const to = +el.dataset.to, t0 = performance.now(), dur = still ? 0 : 1500;
-    const f = (t) => { const k = dur ? Math.min(1, (t - t0) / dur) : 1; el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))).toLocaleString('en-US') + (k >= 1 && el.dataset.suf ? el.dataset.suf : ''); if (k < 1) requestAnimationFrame(f); };
-    requestAnimationFrame(f);
+  // a number rolls into place, each digit on a wheel of its own (the last ones turn longest)
+  function roll(el) {
+    const text = (+el.dataset.to).toLocaleString('en-US');
+    el.dataset.done = '1';
+    if (still) { el.textContent = text + (el.dataset.suf || ''); return; }
+    const odo = document.createElement('span'); odo.className = 'odo';
+    const wheels = [];
+    [...text].forEach((ch, i) => {
+      const d = document.createElement('span'); d.className = 'd';
+      if (!/\d/.test(ch)) { d.textContent = ch; odo.append(d); return; }
+      const strip = document.createElement('span'), turns = 1 + Math.min(2, i), n = turns * 10 + +ch;
+      for (let k = 0; k <= n; k++) { const c = document.createElement('i'); c.textContent = String(k % 10); strip.append(c); }
+      strip.style.setProperty('--dur', (1.3 + i * 0.28).toFixed(2) + 's');
+      d.append(strip); odo.append(d); wheels.push([strip, n]);
+    });
+    el.textContent = ''; el.append(odo);
+    if (el.dataset.suf) el.append(el.dataset.suf);
+    requestAnimationFrame(() => requestAnimationFrame(() => wheels.forEach(([w, n]) => { w.style.transform = `translateY(${-n * 1.1}em)`; })));
   }
 
   // ---- gold dust around the logo (only while the hero is on the screen) ----
@@ -166,7 +189,7 @@
 
   // ---- the gold thread down the page's left edge (wide screens) ----
   const svg = $('#thread'), base = $('.th-base', svg), line = $('.th-line', svg), knots = $('.th-nodes', svg);
-  const stops = ['#learn', '.nums', '#window', '#features', '#tools', '.shelf', '#library', '#faq', '.end'].map((s) => $(s)).filter(Boolean);
+  const stops = ['#learn', '.nums', '#search', '#mine', '#window', '#features', '#tools', '.shelf', '#library', '#faq', '.end'].map((s) => $(s)).filter(Boolean);
   let th = null;
   function threadLayout() {
     const on = !still && innerWidth >= 1300;
@@ -296,7 +319,7 @@
     // a screen of the program in the middle of the window holds the wheel more:
     // the page slows down as it comes and lets it be seen (the pinned scenes
     // already hold by themselves)
-    const held = $$('#tilt, .features > .panel, .features > .duo > .panel, .lib-shot');
+    const held = $$('#tilt, #sd, .search-shots > .panel, .search-shots > .duo > .panel, .features > .panel, .features > .duo > .panel, .lib-shot');
     const hold = () => {
       let m = 0;
       for (const el of held) {
@@ -327,11 +350,99 @@
     addEventListener('scroll', () => { if (!run) target = cur = scrollY; }, { passive: true });
   }
 
+  // ---- האשכול שלי: a deck of screens; the scroll deals the top one away and the next is seen ----
+  const mine = $('.mine'), figs = $$('#deck figure'), mcaps = $$('.mcaps .cap'), mdots = $$('.mdots i');
+  let deckOn = false, deckStep = -1;
+  function deckLayout() {
+    deckOn = !!mine && !still && innerWidth > 900;
+    figs.forEach((f, k) => { f.style.zIndex = String(figs.length - k); if (!deckOn) f.style.transform = f.style.opacity = ''; });
+    if (!deckOn) { mcaps.forEach((c) => c.classList.add('on')); deckStep = -1; }
+  }
+  function deckTick() {
+    if (!deckOn) return;
+    const r = mine.getBoundingClientRect();
+    if (r.bottom < -200 || r.top > innerHeight + 200) return;
+    const p = clamp(-r.top / Math.max(1, r.height - innerHeight)), n = figs.length;
+    // every screen stands for most of its part of the way, and leaves in the last third of it
+    const f = p * (n - 1) * 1.02, st = Math.min(n - 1, Math.floor(f)), fly = st < n - 1 ? clamp((f - st - 0.62) / 0.38) : 0;
+    const e = fly * fly * (3 - 2 * fly), at = st + e;
+    figs.forEach((fig, k) => {
+      const d = at - k;
+      if (d <= 0) {
+        const depth = -d;
+        fig.style.transform = `translate3d(${(depth * 1.6).toFixed(2)}%,${(depth * -18).toFixed(1)}px,0) rotate(${(depth * (k % 2 ? 1.1 : -1.1)).toFixed(2)}deg) scale(${(1 - depth * 0.045).toFixed(4)})`;
+        fig.style.opacity = depth > 2.6 ? '0' : '1';
+      } else {
+        const g = Math.min(1, d);
+        fig.style.transform = `translate3d(${(-g * 118).toFixed(2)}%,${(-g * 30).toFixed(1)}px,0) rotate(${(-g * 13).toFixed(2)}deg)`;
+        fig.style.opacity = (1 - clamp((g - 0.55) / 0.45)).toFixed(3);
+      }
+    });
+    const now = Math.min(n - 1, st + (fly > 0.5 ? 1 : 0));
+    if (now !== deckStep) {
+      deckStep = now;
+      mcaps.forEach((c, i) => c.classList.toggle('on', i === now));
+      mdots.forEach((c, i) => c.classList.toggle('on', i === now));
+    }
+  }
+
+  // ---- the search demo: the words are typed, the results come, the three ways take turns ----
+  const sd = $('#sd'), sdQ = $('#sdQ'), hows = $$('#sdHow b'), pill = $('.sd-pill'), sdN = $('#sdN'), sdB = $('#sdB');
+  const sdStat = $('#sdStat'), sdAlso = $('#sdAlso'), sdRes = $('#sdRes');
+  let howNow = 1, sdSeen = false, sdBusy = false, shown = [0, 0];
+  function pillPut() {
+    const b = hows[howNow]; if (!b || !pill) return;
+    pill.style.right = (b.parentElement.clientWidth - b.offsetLeft - b.offsetWidth) + 'px';
+    pill.style.width = b.offsetWidth + 'px';
+    hows.forEach((x, i) => x.classList.toggle('on', i === howNow));
+  }
+  function sdCount(to, el, i, dur) {
+    const from = shown[i], t0 = performance.now(); shown[i] = to;
+    const fr = (t) => { const k = dur ? Math.min(1, (t - t0) / dur) : 1, v = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))); el.textContent = v.toLocaleString('en-US'); if (k < 1) requestAnimationFrame(fr); };
+    requestAnimationFrame(fr);
+  }
+  function sdHow(i, dur = 900) {
+    howNow = i; pillPut();
+    sdCount(+hows[i].dataset.n, sdN, 0, dur); sdCount(+hows[i].dataset.b, sdB, 1, dur);
+    sdAlso.classList.toggle('on', i === 2);
+  }
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function sdRun() {
+    if (sdBusy) return; sdBusy = true;
+    const words = 'נר חנוכה';
+    while (sdSeen) {
+      sdQ.textContent = ''; shown = [0, 0];
+      sdStat.classList.remove('on'); sdRes.classList.remove('on'); sdAlso.classList.remove('on');
+      howNow = 1; pillPut();
+      await wait(900);
+      for (let i = 1; i <= words.length; i++) {
+        sdQ.textContent = words.slice(0, i);
+        await wait(170 + Math.random() * 90);
+      }
+      sdStat.classList.add('on'); sdHow(1, 700); sdRes.classList.add('on');
+      await wait(4200); if (!sdSeen) break;
+      sdHow(2); await wait(4600); if (!sdSeen) break;
+      sdHow(0); await wait(3800); if (!sdSeen) break;
+      sdHow(1); await wait(3600);
+    }
+    sdBusy = false;
+  }
+  if (sd) {
+    $$('#sdRes li').forEach((li, i) => li.style.setProperty('--i', String(i)));
+    if (still) { sdQ.textContent = 'נר חנוכה'; sdStat.classList.add('on'); sdRes.classList.add('on'); sdHow(2, 0); }
+    else {
+      new IntersectionObserver(([en]) => { sdSeen = en.isIntersecting; if (sdSeen) sdRun(); }, { threshold: 0.35 }).observe(sd);
+      hows.forEach((b, i) => { b.style.cursor = 'pointer'; b.addEventListener('click', () => sdHow(i, 500)); });
+    }
+  }
+  // the chips of a list come one after another
+  $$('.chips').forEach((ul) => [...ul.children].forEach((li, i) => li.style.setProperty('--i', String(i))));
+
   // ---- one frame of work per scroll ----
   let ticking = false;
-  const tick = () => { ticking = false; threadTick(); hsTick(); stackTick(); };
+  const tick = () => { ticking = false; threadTick(); hsTick(); stackTick(); deckTick(); };
   addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(tick); } }, { passive: true });
-  const layout = () => { hsLayout(); stackLayout(); threadLayout(); measure(); tick(); };
+  const layout = () => { hsLayout(); stackLayout(); deckLayout(); threadLayout(); measure(); pillPut(); tick(); };
   addEventListener('resize', layout);
   addEventListener('load', layout);
   if ('ResizeObserver' in window) { let t = 0; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(layout, 150); }).observe(main); }
