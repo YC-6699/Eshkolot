@@ -75,7 +75,7 @@ function footnotesToBottom(root){
   $$('.plain', root).forEach(c => {
     const fns = $$('i.footnote', c); if (!fns.length) return;
     const list = document.createElement('div'); list.className = 'fnlist';
-    fns.forEach((f, i) => { const mk = f.previousElementSibling; const n = mk && mk.matches('sup.footnote-marker') ? mk.textContent : String(i + 1); list.insertAdjacentHTML('beforeend', `<div><b>${esc(n)}</b> ${f.innerHTML}</div>`); });
+    fns.forEach((f, i) => { const mk = f.previousElementSibling; const n = mk && mk.matches('sup.footnote-marker') ? fnMk(mk.textContent) : String(i + 1); list.insertAdjacentHTML('beforeend', `<div><b>${esc(n)}</b> ${f.innerHTML}</div>`); });
     c.appendChild(list);
   });
 }

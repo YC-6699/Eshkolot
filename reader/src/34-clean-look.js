@@ -364,7 +364,7 @@ function fnPanes(root){
       const id = 'fn5_' + (++FN5);
       const mk = fn.previousElementSibling && fn.previousElementSibling.matches('sup.footnote-marker') ? fn.previousElementSibling : null;
       if (mk) mk.dataset.fn5 = id;
-      pane.insertAdjacentHTML('beforeend', `<div class="fni" id="${id}"><b>${esc(mk ? mk.textContent : String(i + 1))}</b>${fn.innerHTML}</div>`);
+      pane.insertAdjacentHTML('beforeend', `<div class="fni" id="${id}"><b>${esc(mk ? fnMk(mk.textContent) : String(i + 1))}</b>${fn.innerHTML}</div>`);
     });
     if (t.matches('.plain') && t.parentNode && t.parentNode.id === 'content') { pane.classList.add('sticky'); t.parentNode.appendChild(pane); }
     else t.after(pane);
