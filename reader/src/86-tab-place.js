@@ -10,7 +10,9 @@
    A PDF keeps its page by itself (36-pdf-viewer.js), and a tool in a frame of its own
    (ירוץ קורא) is never drawn again: it is only hidden (71-yk.js).
    ===================================================================== */
-const TABV = { t: null, seq: 0, moved: new Set() };
+const TABV = { t: null, seq: 0, moved: new Set(), back: false };
+/** a tab come back to is being put at its spot: nothing else scrolls it meanwhile (scrollToHit, 01-core.js) */
+function tabRestoring(){ return TABV.back; }
 // what was scrolled since the tab was shown
 document.addEventListener('scroll', e => { const el = e.target; if (el && el.nodeType === 1) TABV.moved.add(el); }, { capture: true, passive: true });
 // the name of a scrolled part, found again after the view is drawn anew
@@ -89,7 +91,8 @@ function tabRestore(v){
   const off = e => { if (e.type !== 'keydown' || !/^(Shift|Control|Alt|Meta)$/.test(e.key)) stop = true; };
   const evs = ['wheel', 'pointerdown', 'keydown', 'touchstart'];
   evs.forEach(n => window.addEventListener(n, off, { capture: true, passive: true }));
-  const end = () => evs.forEach(n => window.removeEventListener(n, off, { capture: true }));
+  TABV.back = true;
+  const end = () => { if (my === TABV.seq) TABV.back = false; evs.forEach(n => window.removeEventListener(n, off, { capture: true })); };
   const step = () => {
     if (stop || my !== TABV.seq || tabPlaceKey(parseHash()) !== v.key) return end();
     const main = $('#main');
@@ -118,7 +121,10 @@ function tabGoFrom(){
       was.view = v;
     } catch(e) { console.warn('tab place', e); }
   }
-  TABV.t = t || null; TABV.moved.clear();
+  // a tab come back to marks again the words of the search result it showed, whatever the way back (a click, Ctrl+W, Ctrl+Tab);
+  // without them the result's whole paragraph was painted
+  if (t && was && t !== was && t.view) ST.hl = t.hl || null;
+  TABV.t = t || null; TABV.moved.clear(); TABV.back = false;
   return { t, was };
 }
 function tabGoTo({ t, was }, params){

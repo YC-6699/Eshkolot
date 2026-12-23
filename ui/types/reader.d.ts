@@ -30,6 +30,8 @@ declare namespace Reader {
     split?: Tab;
     /** a pane's mark, so the pane knows which tab's pane it shows (57-split-view.ts) */
     sid?: string;
+    /** the words of the search result it shows, marked again when the tab is shown again (86-tab-place.js) */
+    hl?: View['hl'];
   }
   /** A work desk: its own tabs and open folders (55-desks.js). */
   interface Desk {
