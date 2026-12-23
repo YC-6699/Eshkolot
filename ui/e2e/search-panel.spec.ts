@@ -149,3 +149,31 @@ test('a ready scope: the open book and its commentaries, and back to the whole l
   await page.locator('[data-scope="book"]').click();
   await expect(page.locator('#sCats')).toContainText('כל הספרייה');
 });
+
+// The owner's report (Dec 23 2026): a result opened from the lines view painted its whole paragraph.
+test('a result opened marks only the words it found: from the list and from the lines view, in the panel and in the tab', async ({ page }) => {
+  await openLibrary(page, folder());
+  await search(page, 'נר חנוכה');
+  /** the opened line: its words marked, the line itself never painted */
+  const onlyWords = async () => {
+    await page.waitForFunction(() => !!parseHash().p && !!document.querySelector('#content .hitw'));
+    await expect(page.locator('#content .hit')).toHaveCount(0);
+    await expect(page.locator('#content .hitw mark.fbm')).toHaveText(['נר', 'חנוכה']);
+    expect(await page.evaluate(() => { const p = document.querySelector('#content .hitw'); return p ? getComputedStyle(p).backgroundColor : ''; })).toBe('rgba(0, 0, 0, 0)');
+  };
+  // the list of the panel
+  await page.locator('#sMain .sr').first().click();
+  await onlyWords();
+  // the lines view of the panel
+  await page.locator('#sKwicT').click();
+  await expect(page.locator('#sMain .kwic tr')).toHaveCount(3);
+  await page.locator('#sMain .kwic tr').first().click();
+  await onlyWords();
+  // the lines view in the results' own tab: the book opens in a tab of its own, and the results keep theirs
+  await page.evaluate(() => srMove('tab'));
+  await page.waitForFunction(() => !!parseHash().sres);
+  await expect(page.locator('#view .srwide .kwic tr')).toHaveCount(3);
+  await page.locator('#view .srwide .kwic tr').first().click();
+  await onlyWords();
+  expect(await page.evaluate(() => (S.tabs ?? []).some(t => !!t.params?.sres))).toBe(true);
+});
