@@ -22,6 +22,10 @@ declare namespace Reader {
     fwd?: Place[];
     /** where the tab was scrolled to when it was left (86-tab-place.js) */
     view?: any;
+    /** its colour, a name of TAB_COLORS (59-tabs-more.ts) */
+    color?: string;
+    /** pinned: first in the row, small, left by "close all"; Ctrl+W closes it at a second press (59-tabs-more.ts) */
+    pin?: boolean;
   }
   /** A work desk: its own tabs and open folders (55-desks.js). */
   interface Desk {
