@@ -439,6 +439,12 @@ body.present #view{font-size:130%}
 /* the window opens hidden (tauri.conf.json): it is shown once the opening screen is drawn, so the program
    never flashes white; outside the program (the test server) there is no opening screen, unless ?splash=1 */
 (function(){
+  // the split view's pane (57-split-view.ts) is a frame of the window: it talks to the engine through the window's own connection,
+  // and has no opening screen and no window of its own to show
+  if (/[?&]split=1/.test(location.search)) {
+    try { if (window.parent !== window && window.parent.__TAURI_INTERNALS__) window.__TAURI_INTERNALS__ = window.parent.__TAURI_INTERNALS__; } catch(e) {}
+    document.getElementById('splash').remove(); window.__SPLASH = null; return;
+  }
   var sp = document.getElementById('splash'), T = window.__TAURI_INTERNALS__, q = location.search;
   var show = function(){ if (!T || show.done) return; show.done = 1; var l = (T.metadata && T.metadata.currentWindow && T.metadata.currentWindow.label) || 'main';
     T.invoke('plugin:window|maximize', { label: l }).catch(function(){}).then(function(){ return T.invoke('plugin:window|show', { label: l }); }).then(function(){ return T.invoke('plugin:window|set_focus', { label: l }); }).catch(function(){}); };

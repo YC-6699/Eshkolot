@@ -29,11 +29,12 @@ function syncTab(){
   S.tabs = S.tabs && S.tabs.length ? S.tabs : [{ params: {} }];
   if (S.tabIdx == null || S.tabIdx >= S.tabs.length) S.tabIdx = 0;
   const p = parseHash();
-  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string }, pin?: boolean, color?: string }} */
+  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string }, pin?: boolean, color?: string, split?: Reader.Tab }} */
   const t = S.tabs[S.tabIdx] = { params: p, title: tabTitle(p) };
   if (S.tabIdx === i) {
     t.back = old && Array.isArray(old.back) ? old.back : []; t.fwd = old && Array.isArray(old.fwd) ? old.fwd : [];
     if (old && old.pin) t.pin = true; if (old && old.color) t.color = old.color;   // its pin and colour (59-tabs-more.ts)
+    if (old && old.split) t.split = old.split;   // and the place beside it (57-split-view.ts)
     const prev = old && old.params;
     if (prev && tabPlaceKey(prev) !== tabPlaceKey(p)) { t.back.push(prev); if (t.back.length > TABH.max) t.back.splice(0, t.back.length - TABH.max); t.fwd.length = 0; }
   }
@@ -50,6 +51,7 @@ function syncTab(){
   if (!TABV.t) TABV.t = t;
   if (t.view && t.view.key !== tabPlaceKey(p)) delete t.view;
   if (ST.mode === 'pdf' && $('#pdfv') && ST.bookId != null) pdfNavTools(LIB.files[ST.bookId]);   // (36-pdf-viewer.js)
+  if (!WIN.split) splitSync();     // the place beside it, when the tab has one (57-split-view.ts)
 }
 function drawTabs(){
   // a tab not shown yet (several opened at once) has its own name, not the home's: a tool's, a book's, a file's
@@ -80,7 +82,9 @@ function tabClose(i){
   S.tabs.splice(i, 1); if (!S.tabs.length) S.tabs = [{ params: {} }]; if (S.tabIdx >= i) S.tabIdx = Math.max(0, S.tabIdx - 1); save(); go(S.tabs[S.tabIdx].params || {});
 }
 /** @param {Reader.Place} params @param {Reader.View['hl']} [hl] the words to mark in it (a search result) */
-function openInNewTab(params, hl){ S.tabs = S.tabs || []; S.tabs.push({ params, title: '' }); S.tabIdx = S.tabs.length - 1; save(); ST.hl = hl || null; go(params); }
+function openInNewTab(params, hl){
+  const host = splitHost(); if (host) { host.newTab(params); return; }   // in the split view's pane: a tab of the window (57-split-view.ts)
+  S.tabs = S.tabs || []; S.tabs.push({ params, title: '' }); S.tabIdx = S.tabs.length - 1; save(); ST.hl = hl || null; go(params); }
 /** @param {Reader.Book} f */
 function siblingsOf(f){
   if (TANAKH_N.has(norm(f.name)) && f.role == null) return TANAKH.map(n => LIB.keyMap.get(norm(n))).filter(id => id != null).map(id => LIB.files[id]);

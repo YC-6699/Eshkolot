@@ -186,6 +186,6 @@ document.addEventListener('mousedown', e => { if (e.target.id === 'fbp' && !FB.b
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#fbp')) { e.stopPropagation(); feedbackClose(); } }, true);
 
 // reports that waited are sent a little after the start (the main window only)
-if (!/[?&]ws=/.test(location.search)) setTimeout(() => {
+if (!/[?&](ws|split)=/.test(location.search)) setTimeout(() => {
   DESK.call('feedback_pending', {}).then(r => { if (r && r.pending) DESK.call('feedback_flush', {}).then(f => { if (f && f.sent) toast(f.sent === 1 ? 'ההודעה ששמרתם נשלחה. תודה!' : `${f.sent} ההודעות ששמרתם נשלחו. תודה!`, 3500); }).catch(() => {}); }).catch(() => {});
 }, 20000);
