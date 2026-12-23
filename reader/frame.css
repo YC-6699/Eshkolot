@@ -612,6 +612,14 @@ body #view .v.sel{background:transparent!important}
 #ctx.ctx2 button[data-g] .ctxar{display:flex;margin-inline-start:14px;opacity:.55}
 #ctx.ctx2 button[data-g] .ctxar svg{width:13px;height:13px;opacity:1}
 #ctx.ctx2 button[data-g].open{background:var(--hov,var(--sel))}
+/* a row with an arrow of its own (הוספה למחברת): the row does the thing, the arrow at its end opens its list */
+#ctx.ctx2 button:has(> .ctxmore){padding-inline-end:4px}
+#ctx.ctx2 button .ctxmore{display:flex;align-items:center;align-self:stretch;margin-block:-3px;margin-inline-start:10px;padding-inline:6px;border-radius:5px;opacity:.6}
+#ctx.ctx2 button .ctxmore svg{width:13px;height:13px;opacity:1}
+#ctx.ctx2 button .ctxmore:hover,#ctx.ctx2 button.open .ctxmore{opacity:1;background:color-mix(in srgb,var(--brand) 16%,transparent);color:var(--brand)}
+#ctx.ctx2 button.open:has(> .ctxmore){background:var(--hov,var(--sel))}
+#ctx.ctx2 .ctxsub .ctxh{padding:5px 12px 2px;font-size:11.5px;color:var(--muted)}
+#ctx.ctx2 .ctxsub{max-height:min(420px,calc(100vh - 16px));overflow-y:auto}
 #ctx.ctx2 .ctxsub{position:fixed;display:flex;z-index:71;flex-direction:column;width:max-content;max-width:300px;padding:4px;border-radius:10px;border:1px solid var(--line);background:var(--bg);box-shadow:0 8px 28px rgba(0,0,0,.18),0 1px 3px rgba(0,0,0,.08)}
 
 /* the book's view buttons, now in the path row */

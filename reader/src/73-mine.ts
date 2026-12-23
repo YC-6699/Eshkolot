@@ -72,10 +72,10 @@ function mineShow(): void {
   const view = need($('#view'), '#view');
   view.innerHTML = `<div class="mn">
       <nav class="mnnav" aria-label="${MINE_NAME}">
-        <div class="mnlogo">${ICON('mine')}<b>${MINE_NAME}</b></div>
-        ${ESHKOL.secs.map(s => `<button class="mnsec ${s.id === sec.id ? 'sel' : ''}" data-sec="${esc(s.id)}">${ICON(s.icon)}<span>${esc(s.name)}</span></button>`).join('')}
+        <div class="mnlogo"><button id="mnFold">${ICON('mine', 'own')}${ICON('sidebar', 'fold')}</button><b>${MINE_NAME}</b></div>
+        ${ESHKOL.secs.map(s => `<button class="mnsec ${s.id === sec.id ? 'sel' : ''}" data-sec="${esc(s.id)}" data-name="${esc(s.name)}">${ICON(s.icon)}<span>${esc(s.name)}</span></button>`).join('')}
         <div class="mngrow"></div>
-        <button class="mnsec mnset" id="mnSet">${ICON('settings')}<span>הגדרות האשכול</span></button>
+        <button class="mnsec mnset" id="mnSet" data-name="הגדרות האשכול">${ICON('settings')}<span>הגדרות האשכול</span></button>
       </nav>
       <section class="mnmain">
         <header class="mnhead">
@@ -86,12 +86,23 @@ function mineShow(): void {
       </section></div>`;
   $$('.mnsec[data-sec]', view).forEach(b => b.onclick = () => { ESHKOL.q = ''; mineGo(need(b.dataset['sec'], 'a section')); });
   need($('#mnSet'), '#mnSet').onclick = () => openSettings(['mine']);
+  need($('#mnFold'), '#mnFold').onclick = () => { S.mineFold = !S.mineFold; save(); mineFoldApply(); };
+  mineFoldApply();
   const q = need($<HTMLInputElement>('#mnQ'), '#mnQ');
   let timer = 0;
   q.oninput = () => { clearTimeout(timer); timer = window.setTimeout(() => { ESHKOL.q = q.value.trim(); mineDrawBody(sec, arg); }, 250); };
   q.onkeydown = e => { if (e.key === 'Escape' && q.value) { e.stopPropagation(); q.value = ''; ESHKOL.q = ''; mineDrawBody(sec, arg); } };
   setTimeout(syncTab, 0);
   mineDrawBody(sec, arg);
+}
+/** the bar of sections whole, or folded to its icons (the owner's wish: the logo itself is the button — under the mouse it shows
+    the bar's icon). Folded, a section's name is its tip; nothing of the page is drawn again. */
+function mineFoldApply(): void {
+  const box = $('#view > .mn'); if (!box) return;
+  const fold = !!S.mineFold;
+  box.classList.toggle('fold', fold);
+  const b = $('#mnFold', box); if (b) { b.title = fold ? 'הרחבת סרגל הצד' : 'כיווץ סרגל הצד'; b.setAttribute('aria-expanded', String(!fold)); }
+  $$('.mnsec', box).forEach(s => { if (fold) s.title = s.dataset['name'] ?? ''; else s.removeAttribute('title'); });
 }
 /** another section in the same tab */
 function mineGo(sec: string, arg = ''): void {

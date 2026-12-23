@@ -8,8 +8,18 @@
 .mn [hidden],.mnpanel [hidden]{display:none!important}
 /* the sections, at the side */
 .mnnav{flex:none;width:218px;display:flex;flex-direction:column;gap:2px;padding:18px 12px 14px;border-inline-end:1px solid var(--line);background:color-mix(in srgb,var(--brandSoft) 45%,var(--bg));overflow:auto}
-.mnlogo{display:flex;align-items:center;gap:9px;padding:2px 10px 16px;color:var(--brand);font-size:17px}
-.mnlogo svg.ic{width:24px;height:24px;color:var(--brand2)}
+.mnlogo{display:flex;align-items:center;gap:5px;padding:0 4px 14px;color:var(--brand);font-size:17px;white-space:nowrap}
+/* the logo is the button that folds the bar: under the mouse the cluster gives its place to the bar's icon */
+#mnFold{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:9px;background:transparent;color:var(--brand2);cursor:pointer}
+#mnFold svg.ic{grid-area:1/1;width:24px;height:24px;transition:opacity .12s}
+#mnFold svg.fold{width:19px;height:19px;color:var(--ink);opacity:0}
+#mnFold:hover,#mnFold:focus-visible{background:color-mix(in srgb,var(--brand) 10%,transparent)}
+#mnFold:hover svg.own,#mnFold:focus-visible svg.own{opacity:0}
+#mnFold:hover svg.fold,#mnFold:focus-visible svg.fold{opacity:1}
+.mn.fold .mnnav{width:58px;padding-inline:8px}
+.mn.fold .mnlogo{justify-content:center;padding-inline:0}
+.mn.fold .mnlogo b,.mn.fold .mnsec span{display:none}
+.mn.fold .mnsec{justify-content:center;padding-inline:0}
 .mnsec{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:0;border-radius:9px;background:transparent;color:var(--ink);font:500 14px var(--ui);text-align:start;cursor:pointer}
 .mnsec:hover{background:color-mix(in srgb,var(--brand) 8%,transparent)}
 .mnsec.sel{background:var(--brandSoft);color:var(--brand);font-weight:600;box-shadow:inset -3px 0 0 var(--brand)}
