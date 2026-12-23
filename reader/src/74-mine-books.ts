@@ -57,6 +57,13 @@ function mineMetaOn(rec: Reader.Book): void {
   if (m.title) rec.title = m.title;
   if (m.author) rec._author = m.author;
 }
+/** the names the user gave books of a place, as the scan takes them: the engine then knows the book by that name
+    (the list's search, the links by name) and by its own as an old one */
+function mineNamed(root: string): { named?: string[] } {
+  const named: string[] = [];
+  for (const [path, m] of Object.entries(S.mineMeta || {})) if (m && typeof m.title === 'string' && m.title && path.startsWith(root + '/')) named.push(path.slice(root.length + 1), m.title);
+  return named.length ? { named } : {};
+}
 /** a book or a folder got another path: what is kept by the path goes with it (the notes too, in the engine) */
 async function minePathMoved(from: string, to: string, title?: string): Promise<void> {
   if (from === to) return;
@@ -540,11 +547,11 @@ function mineDetails(f: Reader.Book): void {
     if (base) S.overrides[f.path] = { path: base.path, label: f.title, role: 'comm' };
     else if (ov) delete S.overrides[f.path];
     save();
-    for (const b of CACHE.values()) b.mapCache.clear();
-    buildLinks(); buildTree();
     void DESK.call('mine_marks_move', { from: f.path, to: f.path, title: f.title });
     closePanel(); toast('הפרטים נשמרו');
     mineBooksRedraw();
+    // the library is read again: the engine knows the book by its name of now, and the links follow
+    void mineRescan(false).then(mineBooksRedraw);
   };
   setTimeout(() => need($<HTMLInputElement>('#mdT', body), '#mdT').select(), 0);
 }

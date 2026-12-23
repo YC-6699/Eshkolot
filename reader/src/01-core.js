@@ -516,7 +516,7 @@ async function showBook(){
   else if (ST.mode === 'par') await renderPar(f, b, token);
   else if (ST.mode === 'syn') await renderSyn(f, b, token);
   else await renderMG(f, b, token);
-  if (token === ST.loadingToken) { decorateUser(f); footnotesToBottom($('#content')); }
+  if (token === ST.loadingToken) { umLater(); footnotesToBottom($('#content')); }   // umLater: the user's notes and highlights (75-mine-marks.ts)
   S.lastPlace = place(); save(); syncTab();
 }
 /** @param {Reader.Book} f */

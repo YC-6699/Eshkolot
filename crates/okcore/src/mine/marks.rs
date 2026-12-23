@@ -171,7 +171,7 @@ pub(crate) fn mine_marks_placed(data: &Path, a: MarkPlaces) -> Result<usize> {
 pub(crate) struct OfId {
     #[cfg_attr(test, ts(type = "number"))]
     id: i64,
-    /// take it out (true), or bring a deleted one back (false)
+    /// true = bring a deleted one back; not sent = take it out
     #[serde(default, deserialize_with = "lenient::flag")]
     #[cfg_attr(test, ts(optional = nullable))]
     back: Option<bool>,
@@ -194,7 +194,8 @@ pub(crate) struct FindArgs {
     #[serde(default, deserialize_with = "lenient::text")]
     #[cfg_attr(test, ts(optional = nullable))]
     q: Option<String>,
-    /// `note` = only marks with a note, `hl` = only highlights without one; else all
+    /// `note` = only marks with a note, `hl` = only highlights without one, `lost` = only those whose words were not
+    /// found, `none` = no rows (only what the filters need); else all
     #[serde(default, deserialize_with = "lenient::text")]
     #[cfg_attr(test, ts(optional = nullable))]
     kind: Option<String>,
@@ -279,12 +280,14 @@ pub(crate) fn mine_marks_find(data: &Path, a: FindArgs) -> Result<Found> {
         .filter(|m| match a.kind.as_deref() {
             Some("note") => m.note.is_some(),
             Some("hl") => m.note.is_none(),
+            Some("lost") => m.lost,
+            Some("none") => false,
             _ => true,
         })
         .filter(|m| a.color.as_ref().is_none_or(|c| m.color.as_ref() == Some(c)))
         .filter(|m| a.topic.as_ref().is_none_or(|t| m.topic.as_ref() == Some(t)))
         .filter(|m| a.book.as_ref().is_none_or(|b| &m.book == b))
-        .filter(|m| words.is_empty() || has_all(&format!("{} {} {}", m.note.as_deref().unwrap_or(""), m.quote, m.topic.as_deref().unwrap_or("")), &words))
+        .filter(|m| words.is_empty() || has_all(&format!("{} {} {} {}", m.note.as_deref().unwrap_or(""), m.quote, m.topic.as_deref().unwrap_or(""), m.title), &words))
         .collect();
     if a.sort.as_deref() == Some("time") {
         rows.sort_by_key(|m| std::cmp::Reverse(m.mt));
@@ -432,7 +435,10 @@ mod tests {
         assert_eq!(all.colors.len(), 2);
         // words of the note, without niqqud or quotation marks; words of the text it was written on
         assert_eq!(f(json!({ "q": "רשי" })).total, 1);
-        assert_eq!(f(json!({ "q": "בראשית ברא" })).total, 1);
+        assert_eq!(f(json!({ "q": "ברא עיין" })).total, 1);
+        // the book's name too
+        assert_eq!(f(json!({ "q": "שמות" })).total, 1);
+        assert_eq!(f(json!({ "q": "בראשית" })).total, 2);
         assert_eq!(f(json!({ "q": "רמבן קושיית" })).total, 1);
         assert_eq!(f(json!({ "q": "אין כזה" })).total, 0);
         assert_eq!(f(json!({ "kind": "hl" })).total, 1);
@@ -440,6 +446,11 @@ mod tests {
         assert_eq!(f(json!({ "color": "#bfe3ff" })).total, 1);
         assert_eq!(f(json!({ "topic": "גלות" })).rows[0].book, "ב/שמות.txt");
         assert_eq!(f(json!({ "book": "א/בראשית.txt" })).total, 2);
+        // only the counts, with no rows; and the marks that lost their place
+        let none = f(json!({ "kind": "none" }));
+        assert_eq!((none.total, none.books.len(), none.topics.len()), (0, 2, 1));
+        assert_eq!(f(json!({ "kind": "lost" })).total, 0);
+        assert_eq!(mine_marks_books(d, Nothing {}).unwrap(), vec!["א/בראשית.txt".to_string(), "ב/שמות.txt".to_string()]);
     }
 
     #[test]

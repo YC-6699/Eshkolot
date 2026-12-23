@@ -537,7 +537,7 @@ test('the selection menu: copy with the source, a highlight in colour, a bookmar
   expect(await page.evaluate(() => { S.copyOpt.nik = false; const t = selCopyText(K5.lastSi); S.copyOpt.nik = true; return t; })).toBe('תהו ובהו');
   // a colour marks the words, kept on this computer
   await page.locator('#ctx.ctx2 [data-col]').first().click();
-  await expect(page.locator('#content mark.uhl').first()).toBeVisible();
+  await expect(page.locator('#content mark.um.umh').first()).toBeVisible();
   // a bookmark of the place, listed with the favourites
   await page.evaluate(() => ctxBookmark(K5.lastSi));
   await page.evaluate(() => { S.side = 'lib'; S.sideView = 'fav'; save(); frameApply(); sideDraw(); });

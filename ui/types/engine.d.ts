@@ -478,7 +478,8 @@ declare namespace Engine {
    */
   q?: string | null,
   /**
-   * `note` = only marks with a note, `hl` = only highlights without one; else all
+   * `note` = only marks with a note, `hl` = only highlights without one, `lost` = only those whose words were not
+   * found, `none` = no rows (only what the filters need); else all
    */
   kind?: string | null,
   /**
@@ -720,7 +721,12 @@ declare namespace Engine {
    * Only these files of the folder itself are books of the place (single files the user attached, "שיקוף"
    * of a file: `74-mine-books.ts`); not sent = every file of the folder and of the folders in it.
    */
-  only?: Array<string> | null, } | { "kind": "packs", name: string, packs: Array<PackAt | null>, };
+  only?: Array<string> | null,
+  /**
+   * The names the user gave books of the folder, in pairs: a file's path under the folder, then its name
+   * (`74-mine-books.ts`, the book's details). The book is known by that name, and by its own as an old name.
+   */
+  named?: Array<string> | null, } | { "kind": "packs", name: string, packs: Array<PackAt | null>, };
   type LibScanArgs = {
   /**
    * The library's places, in the reader's order (one of a kind the engine does not know has no books).
@@ -934,7 +940,7 @@ declare namespace Engine {
   type OfBook = { book: string, };
   type OfId = { id: number,
   /**
-   * take it out (true), or bring a deleted one back (false)
+   * true = bring a deleted one back; not sent = take it out
    */
   back?: boolean | null, };
   type OfJob = { job: number, };

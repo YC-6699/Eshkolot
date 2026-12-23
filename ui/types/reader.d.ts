@@ -400,6 +400,8 @@ declare namespace Reader {
     mineSec?: string;
     /** what the user wrote of a book of his own, by the book's path: the name it is shown by, its author (74-mine-books.ts) */
     mineMeta?: Record<string, { title?: string; author?: string }>;
+    /** the size the user gave the floating window of a note, in pixels (75-mine-marks.ts) */
+    mineNote?: { w?: number; h?: number };
     /** the home page's box: 'b' a book by its name, 't' the words inside the books */
     homeQ?: string;
     /** the search panel: the library's books or the files */
