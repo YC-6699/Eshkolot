@@ -656,6 +656,7 @@ function scrollToHit(){
   // a search result's line: its words are the current ones (mark.fbm.cur), the line itself is not painted
   const w = $('.hitw'); if (w) $$('mark.fbm', w).forEach(m => m.classList.add('cur'));
   const h = $('.hit') || (w && ($('mark.fbm', w) || w)) || $('mark'); if (!h) return;
+  if (tabRestoring()) return;   // a tab come back to goes back to where the user left it (86-tab-place.js), not to the result
   // the paragraphs above it are laid out after it is drawn (content-visibility, layoutRest), so their true heights move
   // it: it is brought to the middle again each frame for a moment, until the user scrolls or presses a key
   const t0 = performance.now(); let user = false;

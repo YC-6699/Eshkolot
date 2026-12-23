@@ -29,8 +29,9 @@ function syncTab(){
   S.tabs = S.tabs && S.tabs.length ? S.tabs : [{ params: {} }];
   if (S.tabIdx == null || S.tabIdx >= S.tabs.length) S.tabIdx = 0;
   const p = parseHash();
-  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string }, pin?: boolean, color?: string, split?: Reader.Tab }} */
+  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string }, pin?: boolean, color?: string, split?: Reader.Tab, hl?: Reader.View['hl'] }} */
   const t = S.tabs[S.tabIdx] = { params: p, title: tabTitle(p) };
+  if (ST.hl && ST.hl.path === p.p) t.hl = ST.hl;   // the words of a search result shown, marked again when the tab is shown again (86-tab-place.js)
   if (S.tabIdx === i) {
     t.back = old && Array.isArray(old.back) ? old.back : []; t.fwd = old && Array.isArray(old.fwd) ? old.fwd : [];
     if (old && old.pin) t.pin = true; if (old && old.color) t.color = old.color;   // its pin and colour (59-tabs-more.ts)
