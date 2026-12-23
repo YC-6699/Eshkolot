@@ -152,8 +152,9 @@ function clipChoose(docs: MineDocInfo[]): Promise<MineDocInfo | 'new' | null> {
     need($('#pclose'), '#pclose').addEventListener('click', () => end(null), { once: true });
   });
 }
-/** The words chosen in a book go into the notebook used last (`pick`: into a document chosen now). */
-async function mineClip(si: { text: string; k: string | null; cid: number | null; i: number | null }, pick: boolean): Promise<void> {
+type ClipSel = { text: string; k: string | null; cid: number | null; i: number | null };
+/** The words chosen in a book go into the notebook used last; `into` = into that document (or a new notebook), 'ask' = one chosen now in a window. */
+async function mineClip(si: ClipSel, into?: MineDocInfo | 'new' | 'ask'): Promise<void> {
   const p = selPlace(si);
   const text: string = selCopyText(si) || si.text;
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -165,7 +166,7 @@ async function mineClip(si: { text: string; k: string | null; cid: number | null
   let docs: MineDocInfo[];
   try { docs = await DESK.call('mine_docs', {}); } catch (err) { toast(mineErr(err), 5000); return; }
   const nbs = docs.filter(d => d.kind === 'notebook');
-  let to: MineDocInfo | 'new' | null | undefined = pick ? undefined : docs.find(d => d.id === S.mineNb) ?? (nbs.length === 1 ? nbs[0] : nbs.length ? undefined : 'new');
+  let to: MineDocInfo | 'new' | null | undefined = into === 'ask' ? undefined : into ?? docs.find(d => d.id === S.mineNb) ?? (nbs.length === 1 ? nbs[0] : nbs.length ? undefined : 'new');
   if (to === undefined) to = await clipChoose(docs);
   if (!to) return;
   try {
@@ -176,10 +177,19 @@ async function mineClip(si: { text: string; k: string | null; cid: number | null
       to = { id: r.id, kind: 'notebook', title: title.trim() || 'מחברת', author: '', base: '', t: r.mt, mt: r.mt, words: 0, head: '' };
     }
     S.mineNb = to.id; save();
+    if (writeTitleOf(to.id) !== to.title) writeRenamed(to.id, to.title);   // one made in another window: the row names it from now
     if (!writeQuote(to.id, quote, to.kind === 'notebook')) await DESK.call('mine_doc_append', { id: to.id, lines: quote.lines, path: quote.path, i: quote.i, k: quote.k, label: quote.label });
     toast(`נוסף ל${to.kind === 'notebook' ? 'מחברת' : 'חיבור'} "${to.title || 'ללא שם'}"`, 3000);
     docsRedraw();
   } catch (err) { toast(mineErr(err), 5000); }
+}
+/** What the arrow at the end of the row "הוספה למחברת" lists (56-context.js): every notebook, the books being written, a new notebook. */
+async function mineClipRows(si: ClipSel): Promise<{ h?: string; t?: string; ic?: string; run?: () => void }[]> {
+  const docs = await DESK.call('mine_docs', {});
+  const name = (d: MineDocInfo): string => { const t = d.title || 'ללא שם'; return t.length > 34 ? t.slice(0, 33) + '…' : t; };
+  const of = (kind: string, ic: string) => docs.filter(d => d.kind === kind).map(d => ({ t: name(d), ic, run: () => { void mineClip(si, d); } }));
+  const nbs = of('notebook', 'notebook'), books = of('book', 'pen');
+  return [...(nbs.length ? [{ h: 'מחברות' }, ...nbs] : []), ...(books.length ? [{ h: 'חיבורים' }, ...books] : []), { t: 'מחברת חדשה…', ic: 'plus', run: () => { void mineClip(si, 'new'); } }];
 }
 /** the name of the row "הוספה למחברת": with the notebook the words will go to, when there is one */
 function mineClipName(): string {

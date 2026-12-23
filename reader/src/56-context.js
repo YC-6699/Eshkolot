@@ -62,9 +62,9 @@ const CTX_ITEMS = {
     run: si => { const was = S.copyOpt.nik; S.copyOpt.nik = !was; try { return ctxCopy(si); } finally { S.copyOpt.nik = was; } } },
   bm: { t: 'הוספת סימניה', ic: 'bookmark', run: si => ctxBookmark(si) },
   note: { t: () => UM.attach ? 'הצמדת ההערה למילים אלה' : 'הערה אישית', ic: 'note', when: si => !!hlKey(si), run: () => umNoteFromSel() },
-  // into the notebook used last, or one chosen now (76-mine-docs.ts)
-  clip: { t: () => mineClipName(), ic: 'notebook', run: si => mineClip(si, false) },
-  clipto: { t: 'הוספה למחברת אחרת או לחיבור…', ic: 'pen', run: si => mineClip(si, true) },
+  // into the notebook used last; the arrow at the row's end lists the other notebooks and the books being written (76-mine-docs.ts).
+  // `more` = the rows of that list; `moreName` + `moreRun` = the same choice as one row, where the item was put inside a group
+  clip: { t: () => mineClipName(), ic: 'notebook', run: si => mineClip(si), more: si => mineClipRows(si), moreName: 'מחברת אחרת או חיבור…', moreRun: si => mineClip(si, 'ask') },
   searchbook: { t: 'בספר', ic: 'find', run: si => { openSearch('family'); $('#sq').value = si.text; runSearch(); } },
   search: { t: 'בספרייה', ic: 'library', run: si => { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
   parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
@@ -78,7 +78,7 @@ const CTX_ITEMS = {
   mesorat: { t: 'מסורת התלמוד', ic: 'link', when: si => mesoretCtxHas(si, 'mesorat'), run: si => mesoretCtxOpen(si, 'mesorat') },
   einm: { t: 'עין משפט', ic: 'list', when: si => mesoretCtxHas(si, 'ein_mishpat'), run: si => mesoretCtxOpen(si, 'ein_mishpat') },
 };
-const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', 'clipto', '-',
+const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', '-',
   { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc'] },
   { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
   { g: 'more', t: 'מראי מקום', ic: 'quote', items: ['cited', 'mesorat', 'einm'] },
@@ -102,20 +102,24 @@ function ctxLayout(){
   return L.map(x => typeof x === 'object' ? Object.assign({}, x, { items: x.items.filter(id => !hidden.has(id)) }) : x).filter(x => !(typeof x === 'string' && x !== '-' && x !== 'hl' && hidden.has(x)) && !(x === 'hl' && hidden.has('hl')));
 }
 function ctxClose(){ const m = $('#ctx'); if (m) m.style.display = 'none'; ctxSubClose(); }
-function ctxSubClose(){ const s = $('#ctxSub'); if (s) s.remove(); $$('#ctx [data-g].open').forEach(x => x.classList.remove('open')); }
+function ctxSubClose(){ const s = $('#ctxSub'); if (s) s.remove(); $$('#ctx .open').forEach(x => x.classList.remove('open')); }
 function showCtx(x, y, si){
   const m = $('#ctx'); m.className = 'ctx2'; K5.lastSi = si; ctxSubClose();
   umSelKeep();   // the words chosen now, for a note or a highlight made from the menu (75-mine-marks.ts)
   const ok = id => { const it = CTX_ITEMS[id]; try { return it && (!it.when || it.when(si)); } catch(e) { return false; } };
   const lbl = it => typeof it.t === 'function' ? it.t() : it.t;
-  const row = id => { const it = CTX_ITEMS[id]; return `<button data-a="${id}">${ICON(it.ic)}<span>${esc(lbl(it))}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</button>`; };
+  // a row of the menu itself may end with an arrow of its own (`more`): the row does the thing, the arrow opens its list.
+  // Inside a group there is no room for a list beside a list: the choice is a row after it.
+  const row = (id, top) => { const it = CTX_ITEMS[id];
+    return `<button data-a="${id}">${ICON(it.ic)}<span>${esc(lbl(it))}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}${it.more && top ? `<i class="ctxar ctxmore" data-more="${id}" title="${esc(it.moreName.replace(/…$/, ''))}">${ICON('sep')}</i>` : ''}</button>`
+      + (it.more && !top ? `<button data-a2="${id}">${ICON(it.ic)}<span>${esc(it.moreName)}</span></button>` : ''); };
   const cols = HL_COLORS.filter((c, i) => !S.hlHide.includes(i));
   const parts = [];
   for (const e of ctxLayout()) {
     if (e === '-') { parts.push('-'); continue; }
     if (e === 'hl') { if (cols.length) parts.push(`<div class="ctxhl"><span>${ICON('marker')}הזרחה</span>${cols.map(([c, n]) => `<i data-col="${c}" style="background:${c}" title="${n}"></i>`).join('')}<b data-a="erase" title="מחיקת ההזרחה">${ICON('eraser')}</b></div>`); continue; }
     if (typeof e === 'object') { const items = e.items.filter(ok); if (items.length) parts.push(`<button data-g="${esc(e.g)}" aria-haspopup="true">${ICON(e.ic)}<span>${esc(e.t)}</span><i class="ctxar">${ICON('sep')}</i></button>`); continue; }
-    if (ok(e)) parts.push(row(e));
+    if (ok(e)) parts.push(row(e, true));
   }
   // lines only between items: never two together, never first or last
   const clean = []; for (const p of parts) { if (p === '-' && (!clean.length || clean[clean.length - 1] === '-')) continue; clean.push(p); }
@@ -132,8 +136,25 @@ function showCtx(x, y, si){
     ctxSubClose();
     const g = groups.get(btn.dataset.g); if (!g) return;
     const s = document.createElement('div'); s.id = 'ctxSub'; s.className = 'ctx2 ctxsub';
-    s.innerHTML = g.items.filter(ok).map(row).join('');
+    s.innerHTML = g.items.filter(ok).map(id => row(id, false)).join('');
     m.appendChild(s); btn.classList.add('open');
+    const r = btn.getBoundingClientRect(), mr = m.getBoundingClientRect(), sw = s.offsetWidth, sh = s.offsetHeight;
+    let left = mr.left - sw + 2; if (left < 6) left = Math.min(mr.right - 2, innerWidth - sw - 6);
+    s.style.left = left + 'px';
+    s.style.top = Math.max(6, Math.min(r.top - 4, innerHeight - sh - 8)) + 'px';
+  };
+  // the list a row's own arrow opens: its rows come from the item (they may need the engine), and stand where a group's would
+  let moreRows = [];
+  const openMore = async ar => {
+    const btn = ar.closest('button'), it = CTX_ITEMS[ar.dataset.more];
+    if (!btn || !it || (btn.classList.contains('open') && $('#ctxSub'))) return;
+    ctxSubClose(); btn.classList.add('open');
+    let rows; try { rows = await it.more(si); } catch(e) { rows = []; }
+    if (!btn.isConnected || !btn.classList.contains('open') || m.style.display === 'none') return;
+    moreRows = rows;
+    const s = document.createElement('div'); s.id = 'ctxSub'; s.className = 'ctx2 ctxsub';
+    s.innerHTML = rows.map((r, i) => r.h ? `<div class="ctxh">${esc(r.h)}</div>` : `<button data-m="${i}">${ICON(r.ic)}<span>${esc(r.t)}</span></button>`).join('');
+    m.appendChild(s);
     const r = btn.getBoundingClientRect(), mr = m.getBoundingClientRect(), sw = s.offsetWidth, sh = s.offsetHeight;
     let left = mr.left - sw + 2; if (left < 6) left = Math.min(mr.right - 2, innerWidth - sw - 6);
     s.style.left = left + 'px';
@@ -143,10 +164,19 @@ function showCtx(x, y, si){
     b.addEventListener('mouseenter', () => { clearTimeout(showCtx.t); showCtx.t = setTimeout(() => openSub(b), 120); });
     b.addEventListener('mouseleave', () => clearTimeout(showCtx.t));
   });
-  $$(':scope > button[data-a], :scope > .ctxhl', m).forEach(b => b.addEventListener('mouseenter', () => { clearTimeout(showCtx.t); showCtx.t = setTimeout(ctxSubClose, 180); }));
+  $$('[data-more]', m).forEach(ar => {
+    ar.addEventListener('mouseenter', () => { clearTimeout(showCtx.t); showCtx.t = setTimeout(() => openMore(ar), 120); });
+    ar.addEventListener('mouseleave', () => clearTimeout(showCtx.t));
+  });
+  // another row under the mouse closes the list that is open; the row whose own list it is leaves it
+  $$(':scope > button[data-a], :scope > .ctxhl', m).forEach(b => b.addEventListener('mouseenter', () => { if (b.classList.contains('open')) return; clearTimeout(showCtx.t); showCtx.t = setTimeout(ctxSubClose, 180); }));
   m.onclick = ev => {
     const col = ev.target.closest('[data-col]'), btn = ev.target.closest('[data-a]'), grp = ev.target.closest('[data-g]');
+    const more = ev.target.closest('[data-more]'), mrow = ev.target.closest('[data-m]'), a2 = ev.target.closest('[data-a2]');
     if (grp) { openSub(grp); return; }
+    if (more) { clearTimeout(showCtx.t); openMore(more); return; }
+    if (mrow) { const r = moreRows[+mrow.dataset.m]; ctxClose(); if (r && r.run) r.run(); return; }
+    if (a2) { const it = CTX_ITEMS[a2.dataset.a2]; ctxClose(); if (it && it.moreRun) it.moreRun(si); return; }
     if (!col && !btn) return;
     ctxClose();
     if (col) return ctxMark(si, col.dataset.col);

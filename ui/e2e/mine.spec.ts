@@ -276,3 +276,75 @@ test('the notes and highlights an older version kept in the settings are taken i
   await expect(page.locator('#content mark.um.umh')).toHaveText('אבן 2');
   await expect(page.locator('#content .um.umn')).toHaveText('עץ 2');
 });
+
+test('the logo of the bar of sections folds it to its icons and opens it again, and the choice is kept', async ({ page }) => {
+  await start(page);
+  await page.locator('#tbMine').click();
+  const nav = page.locator('.mn .mnnav'), fold = page.locator('#mnFold');
+  const wide = (await nav.boundingBox())?.width ?? 0;
+  // under the mouse the cluster gives its place to the bar's icon
+  // (its tip is read before the mouse comes: under the mouse the program's own tip holds the title)
+  await expect(fold).toHaveAttribute('title', 'כיווץ סרגל הצד');
+  await expect(fold.locator('svg.own')).toHaveCSS('opacity', '1');
+  await fold.hover();
+  await expect(fold.locator('svg.fold')).toHaveCSS('opacity', '1');
+  await expect(fold.locator('svg.own')).toHaveCSS('opacity', '0');
+  // folded: only the icons, a section's name is its tip, and the sections still work
+  await fold.click();
+  await expect(page.locator('.mn')).toHaveClass(/fold/);
+  expect((await nav.boundingBox())?.width ?? 0).toBeLessThan(wide / 2);
+  await expect(nav.locator('.mnsec[data-sec=marks] span')).toBeHidden();
+  await expect(nav.locator('.mnsec[data-sec=marks]')).toHaveAttribute('title', 'ההערות שלי');
+  await nav.locator('.mnsec[data-sec=marks]').click();
+  await expect(page.locator('.mnhead h2')).toHaveText('ההערות שלי');
+  await expect(page.locator('.mn')).toHaveClass(/fold/);
+  expect(await page.evaluate(() => S.mineFold)).toBe(true);
+  // and open again
+  await page.locator('#mnFold').click();
+  await expect(page.locator('.mn')).not.toHaveClass(/fold/);
+  await expect(nav.locator('.mnsec[data-sec=marks] span')).toBeVisible();
+  expect(await page.evaluate(() => S.mineFold)).toBe(false);
+});
+
+test('"הוספה למחברת" is one row: the row adds to the notebook used last, the arrow at its end lists the notebooks and the books being written', async ({ page, request }) => {
+  await start(page, [join(src, 'חידושים.txt')]);
+  const first = await api(request, 'mine_doc_put', { kind: 'notebook', title: 'מחברת ראשונה' });
+  const second = await api(request, 'mine_doc_put', { kind: 'notebook', title: 'מחברת שנייה' });
+  await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור בכתיבה' });
+  const text = async (id: number) => (await api(request, 'mine_doc_get', { id })).body;
+  await page.evaluate(() => mineOpen('books'));
+  await page.locator('#mbImpF').click();
+  await page.waitForFunction(() => LIB.files.some(f => f.title === 'חידושים שלי'));
+  await open(page, 'חידושים שלי');
+  await expect(page.locator('#content')).toContainText('שורה מספר 1 ');
+  // one row, with an arrow at its end; no second row for another notebook
+  await choose(page, 'אבן3וגם');
+  const row = page.locator('#ctx.ctx2 > [data-a="clip"]');
+  await expect(row).toHaveCount(1);
+  await expect(page.locator('#ctx.ctx2 [data-a="clipto"]')).toHaveCount(0);
+  await expect(page.locator('#ctx.ctx2 button', { hasText: 'מחברת אחרת' })).toHaveCount(0);
+  // the arrow lists every notebook, the books being written and a new notebook, and one of them takes the words
+  await row.locator('.ctxmore').hover();
+  const sub = page.locator('#ctxSub');
+  await expect(sub.locator('button')).toHaveCount(4);
+  expect((await sub.locator('button').allTextContents()).slice(0, 2).sort()).toEqual(['מחברת ראשונה', 'מחברת שנייה']);
+  await expect(sub.locator('button').nth(2)).toHaveText('חיבור בכתיבה');
+  await expect(sub.locator('button').nth(3)).toHaveText('מחברת חדשה…');
+  await expect(sub.locator('.ctxh')).toHaveText(['מחברות', 'חיבורים']);
+  await sub.locator('button', { hasText: 'מחברת שנייה' }).click();
+  await expect(page.locator('#ctx')).toBeHidden();
+  await expect.poll(() => text(second.id)).toContain('אבן 3');
+  expect(await text(first.id)).not.toContain('אבן');
+  // from now the row itself adds to that notebook, and says so
+  await choose(page, 'עץ5');
+  await expect(row).toContainText('מחברת שנייה');
+  await row.locator('span').click();
+  await expect.poll(() => text(second.id)).toContain('עץ 5');
+  expect(await text(first.id)).not.toContain('עץ');
+  // a click on the arrow opens the list too
+  await choose(page, 'אבן7');
+  await row.locator('.ctxmore').click();
+  await sub.locator('button', { hasText: 'מחברת ראשונה' }).click();
+  await expect.poll(() => text(first.id)).toContain('אבן 7');
+  for (const d of await api(request, 'mine_docs', {})) await api(request, 'mine_doc_del', { id: d.id });
+});
