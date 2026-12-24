@@ -70,6 +70,8 @@ html = fillName(html); // the program's name comes from app.json
 // the program's version (set by scripts/set-version.mjs before a release build)
 const version = JSON.parse(read('../src-tauri/tauri.conf.json')).version;
 html = html.split('@@APP_VERSION@@').join(version);
+// links to a book (87-book-links.ts): their scheme, and the site's page that opens the program (app.json → linkScheme, linkWeb)
+{ const a = JSON.parse(read('../app.json')); html = html.split('@@APP_LINK_SCHEME@@').join(String(a.linkScheme || 'eshkolot').toLowerCase()).split('@@APP_LINK_WEB@@').join(a.linkWeb || ''); }
 // where the list of the book packs that can be downloaded is published (app.json → packsIndex; empty = none yet)
 html = html.split('@@APP_PACKS_INDEX@@').join(JSON.parse(read('../app.json')).packsIndex || '');
 // the extension of the library files the user sees (app.json → packExt; a whole library and an update alike)

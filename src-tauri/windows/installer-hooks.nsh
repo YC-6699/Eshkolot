@@ -113,6 +113,11 @@
   ${EndIf}
   ; a new icon: Windows keeps the old picture of a shortcut pinned to the taskbar in its icon cache,
   ; so it is told that icons changed and asked to read them again
+  ; links to a book (eshkolot://…, 87-book-links.ts) open the program; it writes the same at every start
+  WriteRegStr HKCU "Software\Classes\eshkolot" "" "URL:Eshkolot"
+  WriteRegStr HKCU "Software\Classes\eshkolot" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\eshkolot\DefaultIcon" "" '"$INSTDIR\${MAINBINARYNAME}.exe",0'
+  WriteRegStr HKCU "Software\Classes\eshkolot\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
   ; the date in the taskbar was on: it starts with Windows from the new file, and again now
@@ -132,5 +137,6 @@
   ${If} $UpdateMode <> 1
     Delete "$SMPROGRAMS\אשכולות - Eshkolot.lnk"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "EshkolotHebrewDate"
+    DeleteRegKey HKCU "Software\Classes\eshkolot"
   ${EndIf}
 !macroend
