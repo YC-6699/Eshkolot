@@ -1349,10 +1349,10 @@ body.tool-open #toolSheet{transform:none;visibility:visible;transition:transform
 #toolSheet .mnhead{padding-inline-end:62px}
 /* while the settings or a tool's sheet is down, the sheet belongs to the button that opened it (the owner's report,
    Dec 24 2026: it looked as if it came out of ספרייה): ספרייה / חיפוש rest unpressed, with no strip under them, and
-   are pressed again when the sheet goes up; the tool's own button of the top row (the work clock), or כלים, is the
+   are pressed again when the sheet goes up; the tool's own button of the top row (a pinned tool's, 70-tools-pin.ts: class `sheet`), or with none כלים, is the
    pressed one, reaching down to the sheet */
 body.set-open #top #tbLib.on,body.set-open #top #tbSearch.on,body.tool-open #top #tbLib.on,body.tool-open #top #tbSearch.on{background:transparent}
 body.set-open #top #tbLib.on .ic,body.set-open #top #tbSearch.on .ic,body.tool-open #top #tbLib.on .ic,body.tool-open #top #tbSearch.on .ic{color:currentColor}
 body.set-open #top #tbLib.on::before,body.set-open #top #tbSearch.on::before,body.tool-open #top #tbLib.on::before,body.tool-open #top #tbSearch.on::before{display:none}
-body.tool-open:has(#toolSheet[data-tool="work"]) #top #tbWork,body.tool-open:not(:has(#toolSheet[data-tool="work"]):has(#tbWork)) #top #tbTools{position:relative;border-radius:7px 7px 0 0;background:var(--brandSoft)}
-body.tool-open:has(#toolSheet[data-tool="work"]) #top #tbWork::before,body.tool-open:not(:has(#toolSheet[data-tool="work"]):has(#tbWork)) #top #tbTools::before{content:'';position:absolute;inset-inline:0;top:100%;height:5px;background:linear-gradient(var(--brandSoft),var(--brandSoft)),var(--top);z-index:1;pointer-events:none}
+body.tool-open #top .tb2.sheet,body.tool-open:not(:has(#top .tb2.sheet)) #top #tbTools{position:relative;border-radius:7px 7px 0 0;background:var(--brandSoft)}
+body.tool-open #top .tb2.sheet::before,body.tool-open:not(:has(#top .tb2.sheet)) #top #tbTools::before{content:'';position:absolute;inset-inline:0;top:100%;height:5px;background:linear-gradient(var(--brandSoft),var(--brandSoft)),var(--top);z-index:1;pointer-events:none}

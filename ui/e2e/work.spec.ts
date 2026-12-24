@@ -92,7 +92,7 @@ test('a sheet over the page, no tab; a first job, the clock starts, pauses and s
   await expect(page.locator('.wkclockcard.on')).toBeVisible();
   await page.locator('#wkStopB').click();
   await expect(page.locator('#wkStartB')).toBeVisible();
-  await expect(page.locator('#tbWork')).toHaveCount(0);
+  await expect(page.locator('#tbWork')).toHaveText('ניהול זמן');
   await expect(page.locator('.wkrec')).toHaveCount(1);
   await expect(page.locator('.wkrec b').first()).toHaveText('בדיקה ראשונה');
   // no timer is left once no clock runs
@@ -437,7 +437,7 @@ test('the sheet belongs to its own button: ספרייה rests unpressed while a 
   if (!(await lib.evaluate(el => el.classList.contains('on')))) await lib.click();
   const look = () => page.evaluate(() => {
     const strip = (id: string) => { const c = getComputedStyle(need(document.querySelector(id), id), '::before'); return c.content !== 'none' && c.display !== 'none'; };
-    return { lib: strip('#tbLib'), tools: strip('#tbTools'), set: strip('#tbSet'), bg: getComputedStyle(need(document.querySelector('#tbLib'), 'lib')).backgroundColor };
+    return { lib: strip('#tbLib'), tools: strip('#tbTools'), work: strip('#tbWork'), set: strip('#tbSet'), bg: getComputedStyle(need(document.querySelector('#tbLib'), 'lib')).backgroundColor };
   });
   const before = await look();
   expect(before.lib).toBe(true);
@@ -445,7 +445,8 @@ test('the sheet belongs to its own button: ספרייה rests unpressed while a 
   await expect(page.locator('body')).toHaveClass(/tool-open/);
   const during = await look();
   expect(during.lib).toBe(false);
-  expect(during.tools).toBe(true);
+  expect(during.work).toBe(true);
+  expect(during.tools).toBe(false);
   expect(during.bg).toBe('rgba(0, 0, 0, 0)');
   await shot(page, 'work-top');
   await page.keyboard.press('Escape');
@@ -460,4 +461,37 @@ test('the sheet belongs to its own button: ספרייה rests unpressed while a 
   await page.keyboard.press('Escape');
   await expect(page.locator('body')).not.toHaveClass(/set-open/);
   expect(await look()).toEqual(before);
+});
+
+test('a tool pinned to the top row has its button there always, and its sheet comes out of it', async ({ page, request }) => {
+  await seed(request);
+  await start(page);
+  await page.evaluate(() => { toolsPinSet('calc', true); });
+  const chip = page.locator('#tbWork');
+  await expect(chip).toHaveText('ניהול זמן');
+  await expect(page.locator('#top .tbpin[data-tool="calc"]')).toHaveCount(1);
+  expect(await page.evaluate(() => S.toolsPin)).toEqual(['work', 'calc']);
+  await chip.click();
+  await expect(page.locator('body')).toHaveClass(/tool-open/);
+  await expect(chip).toHaveClass(/sheet/);
+  const strip = (id: string) => page.evaluate(i => { const c = getComputedStyle(need(document.querySelector(i), i), '::before'); return c.content !== 'none' && c.display !== 'none'; }, id);
+  expect(await strip('#tbWork')).toBe(true);
+  expect(await strip('#tbTools')).toBe(false);
+  await shot(page, 'work-pin');
+  await page.keyboard.press('Escape');
+  await expect(chip).not.toHaveClass(/sheet/);
+  // the settings have a switch for each tool
+  await page.evaluate(() => openSettings('tools'));
+  const pin = page.locator('#okSet .setpin[data-pin="calc"]');
+  await expect(pin).toHaveClass(/on/);
+  await pin.click();
+  await expect(page.locator('#okSet .setpin[data-pin="calc"]')).not.toHaveClass(/on/);
+  await expect(page.locator('#top .tbpin[data-tool="calc"]')).toHaveCount(0);
+  await page.locator('#okSet .setpin[data-pin="calc"]').click();
+  await expect(page.locator('#top .tbpin[data-tool="calc"]')).toHaveCount(1);
+  await shot(page, 'work-pin-set');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { toolsPinSet('work', false); toolsPinSet('calc', false); });
+  await expect(chip).toHaveCount(0);
+  await expect(page.locator('#top .tbpin')).toHaveCount(0);
 });
