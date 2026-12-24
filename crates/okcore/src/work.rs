@@ -1,6 +1,6 @@
 //! The tool ניהול זמן עבודה: the user's working hours — a clock that runs on a job, the records of every day, the
 //! jobs (clients, the jobs of each, the items of a job: one tree), goals, and the sums the window draws. Kept in
-//! `<data>/work.sqlite`; the window only draws (`reader/src/73-work.ts`).
+//! `<data>/work.sqlite`; the window only draws (`reader/src/87-work.ts`).
 //!
 //! A *record* is a stretch of work on one job: `start` and `end` in ms (UTC; no `end` = the clock is running),
 //! the breaks inside it (`brk`, ms; `paused` = the moment a break that is still on began), and `off`, the minutes
@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Mutex;
+
+pub mod clock;
 
 const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
 const DAY_MS: i64 = 24 * 3600 * 1000;
@@ -502,12 +504,16 @@ pub struct Now {
     /// the job of the last record, to go on with
     #[cfg_attr(test, ts(type = "number"))]
     pub last_job: i64,
+    /// a stretch the user was away from the computer in while this clock ran, waiting for his answer
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub gap: Option<clock::Gap>,
 }
 fn state(db: &Connection) -> Result<Now> {
     let at = now();
     let rec = running(db)?;
     let last_job: i64 = db.query_row("SELECT job FROM rec WHERE gone IS NULL ORDER BY start DESC LIMIT 1", [], |r| r.get(0)).optional()?.unwrap_or(0);
-    Ok(Now { ms: rec.as_ref().map(|r| r.worked(at)).unwrap_or(0), rec, now: at, beat: kv_get(db, "beat")?, last_job })
+    let gap = clock::gap_of(db, rec.as_ref())?;
+    Ok(Now { ms: rec.as_ref().map(|r| r.worked(at)).unwrap_or(0), rec, now: at, beat: kv_get(db, "beat")?, last_job, gap })
 }
 pub(crate) fn work_now(data: &Path, _: Nothing) -> Result<Now> {
     state(&open(data)?)
@@ -1167,6 +1173,49 @@ mod tests {
         assert_eq!(run(work_kind_del, d, &json!({ "id": edit })).unwrap(), json!(true));
         assert_eq!(work_kinds(d, args(json!({}))).unwrap().len(), 1);
         assert_eq!(month(d, json!({ "kind": edit })).n, 1);
+    }
+
+    #[test]
+    fn the_icons_clock_toggles_and_a_gap_waits_for_an_answer() {
+        use clock::Light;
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        // nothing to go on with yet: a click does nothing
+        assert_eq!(clock::toggle(d, 120).unwrap().light, Light::Off);
+        let client = job(d, json!({ "name": "מכון" }));
+        let book = job(d, json!({ "name": "ספר", "parent": client }));
+        rec(d, book, D24, D24 + H);
+        let c = clock::clock(d).unwrap();
+        assert_eq!((c.light, c.job, c.name.as_str()), (Light::Off, book, "מכון · ספר"));
+        assert_eq!(clock::recent(d, 5).unwrap(), vec![(book, "מכון · ספר".to_string())]);
+        // a click starts on the last job, the next is a break, the next ends it
+        assert_eq!(clock::toggle(d, 120).unwrap().light, Light::On);
+        assert_eq!(clock::toggle(d, 120).unwrap().light, Light::Paused);
+        // no gap is noted in a break
+        assert!(!clock::gap_note(d, now() - 1000, now()).unwrap());
+        assert_eq!(clock::toggle(d, 120).unwrap().light, Light::On);
+        // a gap waits; a second one joins it
+        let start = clock::clock(d).unwrap().start;
+        work_rec_put(d, args(json!({ "id": work_now(d, args(json!({}))).unwrap().rec.unwrap().id, "job": book, "start": start - 2 * H, "off": 120 }))).unwrap();
+        let start = start - 2 * H;
+        assert!(clock::gap_note(d, start + 30 * 60_000, start + 50 * 60_000).unwrap());
+        assert!(clock::gap_note(d, start + 60 * 60_000, start + 70 * 60_000).unwrap());
+        assert_eq!(clock::clock(d).unwrap().gap, Some((start + 30 * 60_000, start + 70 * 60_000)));
+        // "I did not work then": the stretch is a break, from the moment said, and the clock goes on
+        let n = clock::work_gap_done(d, args(json!({ "how": "break", "from": start + 40 * 60_000 }))).unwrap();
+        assert_eq!((n.gap, n.rec.as_ref().unwrap().brk / 60_000, n.rec.as_ref().unwrap().end), (None, 30, None));
+        // "and stop the clock": the record ends where the gap began
+        assert!(clock::gap_note(d, start + 90 * 60_000, start + 100 * 60_000).unwrap());
+        assert!(clock::work_gap_done(d, args(json!({ "how": "stop" }))).unwrap().rec.is_none());
+        let m = month(d, json!({}));
+        assert_eq!(m.days[0].recs.last().unwrap().ms / 60_000, 60);
+        assert_eq!(clock::stop(d).unwrap().light, Light::Off);
+        // the pictures: something drawn, with clear corners
+        for (light, ask) in [(Light::Off, false), (Light::On, false), (Light::Paused, false), (Light::On, true)] {
+            let px = clock::icon(light, ask, 32);
+            assert_eq!((px.len(), px[3]), (32 * 32 * 4, 0));
+            assert!(px.chunks(4).filter(|p| p[3] == 255).count() > 100);
+        }
     }
 
     #[test]

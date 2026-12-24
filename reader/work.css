@@ -130,3 +130,11 @@
 .wkkind{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);font:500 13.5px var(--ui);cursor:pointer}
 .wkkind:hover{border-color:var(--brand)}.wkkind small{color:var(--muted);font-weight:400}.wkkind.add{border-style:dashed;color:var(--muted)}.wkkind svg{width:14px;height:14px}
 .wkkrates{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}.wkkrates>span{grid-column:1/-1;color:var(--muted);font-size:12.5px}
+/* a gap: the question whether the work went on */
+.okdlg.wkgap{width:min(480px,92vw)}.okdlg.wkgap p{margin-bottom:12px}
+.okdlg .wkgopt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;margin:0 0 8px;padding:10px 14px;border-radius:10px;text-align:start;white-space:normal;line-height:1.45}
+.okdlg .wkgopt b{font-weight:600;font-size:14px}.okdlg .wkgopt span{color:var(--muted);font-size:12.5px}
+.okdlg .wkgopt:hover,.okdlg .wkgopt:focus-visible{border-color:var(--brand);background:var(--brandSoft)}
+.wkgfrom{display:flex;align-items:center;gap:8px;margin-top:6px;color:var(--muted);font-size:13px}.wkgfrom input{width:64px;text-align:center;padding:5px 6px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:500 13.5px var(--ui)}.wkgfrom small{font-size:12px}
+.wkgapnote{display:flex;align-items:center;gap:8px;margin:2px auto 0;padding:7px 12px;border:1px solid color-mix(in srgb,#e09a10 55%,var(--line));border-radius:9px;background:color-mix(in srgb,#e09a10 10%,var(--paper));color:var(--ink);font:500 13px var(--ui);cursor:pointer}.wkgapnote svg{width:15px;height:15px;flex:none}
+#tbWork.ask{box-shadow:inset 0 -2px 0 #e09a10}

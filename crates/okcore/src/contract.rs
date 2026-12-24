@@ -243,6 +243,8 @@ pub static TABLE: &[Cmd] = &[
     cmd!("work_beat", crate::work::work_beat),
     cmd!("work_days", crate::work::work_days),
     cmd!("work_export", crate::work::work_export),
+    cmd!("work_gap", crate::work::clock::work_gap),
+    cmd!("work_gap_done", crate::work::clock::work_gap_done),
     cmd!("work_goal_del", crate::work::work_goal_del),
     cmd!("work_goal_put", crate::work::work_goal_put),
     cmd!("work_goals", crate::work::work_goals),

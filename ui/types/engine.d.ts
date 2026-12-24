@@ -1799,6 +1799,18 @@ declare namespace Engine {
    * the file to write
    */
   path: string, from: string, to: string, job?: number | null, q?: string | null, kind?: number | null, };
+  type WorkGap = { from: number, to: number, };
+  type WorkGapArgs = { from: number, to: number, };
+  type WorkGapDone = {
+  /**
+   * "keep" = the work went on: nothing changes; "break" = it did not: the stretch becomes a break and the
+   * clock goes on; "stop" = it did not, and the record ends where the stretch began
+   */
+  how: string,
+  /**
+   * the moment the work really stopped, when it is not the gap's start (inside the gap)
+   */
+  from?: number | null, };
   type WorkGoal = { id: number,
   /**
    * "day", "week", "month", or "total": the whole of a job (a book of 220 hours)
@@ -1971,7 +1983,11 @@ declare namespace Engine {
   /**
    * the job of the last record, to go on with
    */
-  last_job: number, };
+  last_job: number,
+  /**
+   * a stretch the user was away from the computer in while this clock ran, waiting for his answer
+   */
+  gap?: WorkGap | null, };
   type WorkOfId = { id: number,
   /**
    * true = bring a deleted one back; not sent = take it out
@@ -2299,6 +2315,8 @@ declare namespace Engine {
     work_beat: { args: Nothing; answer: boolean };
     work_days: { args: WorkDaysArgs; answer: WorkDays };
     work_export: { args: WorkExport; answer: number };
+    work_gap: { args: WorkGapArgs; answer: WorkNow };
+    work_gap_done: { args: WorkGapDone; answer: WorkNow };
     work_goal_del: { args: WorkOfId; answer: boolean };
     work_goal_put: { args: WorkGoal; answer: number };
     work_goals: { args: WorkGoalsArgs; answer: Array<WorkGoalRow> };

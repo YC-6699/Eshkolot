@@ -52,14 +52,22 @@ async function seed(request: APIRequestContext) {
   await rec(book, day(second, 9), day(second, 9) + 3 * H + H / 2, 'עריכת הערות');
   return { client, book, other };
 }
-const open = (page: Page, sec: string) => page.evaluate(s => workOpen(s), sec);
+// the sheet has come down before anything is done on it (a picture taken while it slides shows half of it)
+const open = async (page: Page, sec: string) => { await page.evaluate(s => workOpen(s), sec); await page.waitForTimeout(320); };
 
-test('one tab of the tools; a first job, the clock starts, pauses and stops, and the record is there', async ({ page }) => {
+test('a sheet over the page, no tab; a first job, the clock starts, pauses and stops, and the record is there', async ({ page }) => {
   await start(page);
   await page.evaluate(() => TOOLS.list.find(t => t.id === 'work')?.open());
-  await expect(page.locator('#tabs')).toContainText('ניהול זמן עבודה');
-  await page.evaluate(() => workOpen());
-  expect(await page.evaluate(() => (S.tabs ?? []).filter(t => t.params && t.params['work']).length)).toBe(1);
+  // it comes down over the page as the settings do: no tab of its own, and its row of the menu closes it again
+  await expect(page.locator('body')).toHaveClass(/tool-open/);
+  await expect(page.locator('#toolSheet .wk')).toBeVisible();
+  expect(await page.evaluate(() => (S.tabs ?? []).filter(t => t.params && t.params['work']).length)).toBe(0);
+  await page.evaluate(() => TOOLS.list.find(t => t.id === 'work')?.open());
+  await expect(page.locator('body')).not.toHaveClass(/tool-open/);
+  await page.evaluate(() => workOpen('today'));
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/tool-open/);
+  await page.evaluate(() => workOpen('today'));
   // nothing yet: the page offers the first job
   await page.locator('#wkFirst').click();
   await page.locator('#wjName').fill('לקוח ראשון');
@@ -244,4 +252,33 @@ test('kinds of work: made in the jobs page, chosen beside the clock, with a pay 
   await open(page, 'stats');
   await shot(page, 'work-stats-kinds');
   await expect(page.locator('.wklegend').nth(1).locator('.wklg b')).toContainText(['בלי סוג', 'עריכה']);
+});
+
+test('a gap: away from the computer while the clock ran, the user is asked, and the stretch becomes a break', async ({ page, request }) => {
+  const { book } = await seed(request);
+  const now = Date.now();
+  await api(request, 'work_start', { job: book, at: now - 3 * H, off: -new Date().getTimezoneOffset() });
+  await start(page);
+  await open(page, 'today');
+  await expect(page.locator('.wkclockcard.on')).toBeVisible();
+  await expect(page.locator('.wkgapdlg')).toHaveCount(0);
+  // noted (by the icon beside the system's clock, or by the window's own watch): asked at the next look
+  await api(request, 'work_gap', { from: now - 2 * H, to: now - H });
+  await page.evaluate(() => wkSync());
+  await expect(page.locator('.wkgap h3')).toHaveText('האם העבודה נמשכה?');
+  await expect(page.locator('.wkgap p')).toContainText('1:00');
+  await shot(page, 'work-gap');
+  // closed with no answer: nothing changed, and the page of today still asks
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.wkgapdlg')).toHaveCount(0);
+  await expect(page.locator('#wkGapB')).toBeVisible();
+  expect((await api(request, 'work_now')).gap).toBeTruthy();
+  await expect(page.locator('#tbWork.ask')).toBeVisible();
+  // "I did not work, and now we go on": an hour of break, the clock still runs
+  await page.locator('#wkGapB').click();
+  await page.locator('.wkgopt[data-how="break"]').click();
+  await expect(page.locator('#wkGapB')).toHaveCount(0);
+  const n = await api(request, 'work_now');
+  expect([n.gap ?? null, n.rec?.brk, n.rec?.end ?? null]).toEqual([null, H, null]);
+  await expect(page.locator('#wkClock')).toContainText('2:00');
 });

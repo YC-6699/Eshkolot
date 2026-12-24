@@ -577,6 +577,15 @@ declare namespace Reader {
     workWeek?: number;
     /** while the clock runs, the top row shows it (not `false`) */
     workChip?: boolean;
+    /** the work clock's icon beside the system's clock, there also while the program is closed (87-work.ts,
+        src-tauri/src/work_tray.rs); not set = on once the tool has a job; the icon's own menu turns it off */
+    workTray?: boolean;
+    /** the minutes with no key and no mouse, while the work clock runs, after which the user is asked whether
+        the work went on (not set = 10; 0 = never asked) */
+    workIdle?: number;
+    /** the key combination that starts and pauses the work clock from any program, named as the program's
+        shortcuts are ("Ctrl+Alt+Space"; not set = that one; '' = none). Only with the icon. */
+    workHotkey?: string;
     /** the journal's days are shown open, with their records */
     workOpen?: boolean;
     /** הכי גרסינן (76-garsinan.js): a corpus → the base witness / the last unit / the witnesses' order */

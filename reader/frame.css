@@ -1338,3 +1338,12 @@ body.splitpane #top,body.splitpane #side,body.splitpane #stage>#tabs,body.splitp
 .tab > i.tspl{display:inline-flex;flex:none;opacity:.6}
 .tab > i.tspl .ic{width:14px;height:14px}
 .tab.pin.tsplit{max-width:170px}
+
+/* ---------- a tool's sheet: comes down over the page as the settings do (72-tool-sheet.ts) ---------- */
+#toolSheet{position:fixed;inset:40px 0 0 0;z-index:870;background:var(--bg);transform:translateY(-100%);visibility:hidden;transition:transform .26s cubic-bezier(.2,.8,.2,1),visibility 0s linear .26s}
+body.tool-open #toolSheet{transform:none;visibility:visible;transition:transform .26s cubic-bezier(.2,.8,.2,1),visibility 0s}
+@starting-style{body.tool-open #toolSheet{transform:translateY(-100%)}}
+#toolSheet .tshost{height:100%;overflow:hidden}
+#toolSheet .tsx{top:10px;inset-inline-end:14px}
+@media (prefers-reduced-motion:reduce){#toolSheet,body.tool-open #toolSheet{transition:none}}
+#toolSheet .mnhead{padding-inline-end:62px}

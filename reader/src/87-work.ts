@@ -2,7 +2,7 @@
    ניהול זמן עבודה – the tool of the user's working hours (the owner's request, Dec 2026, after the programs
    WorkingHours, רושם and TimeTracker): a clock that runs on a job, the journal of every day with its coloured
    strip of the day's hours, the jobs (a client, its jobs, a job's items: one tree, each with its colour and pay),
-   goals with their pace, and charts. ONE tab of the program (#work=<section>), a tool of the list כלים.
+   goals with their pace, and charts. A tool of the list כלים that comes down over the page as the settings do (72-tool-sheet.ts), not a tab.
 
    Everything kept and counted is the engine's (crates/okcore/src/work.rs, commands work_*, <data>/work.sqlite):
    a running clock is only the moment it began, so it goes on rightly while the program is closed, and this file
@@ -32,9 +32,15 @@ const WK: {
   flip: Set<string>;
   statsPay: boolean;
   statsYear: boolean;
+  /** the gap the user was already asked about (its end), so one gap is asked once; and the window's own watch
+      for the user being away, when no icon beside the system's clock watches */
+  asked: number;
+  away: number;
+  beatAt: number;
+  synced: number;
   /** how many times the page was drawn: an answer that comes for an older drawing is dropped */
   n: number;
-} = { jobs: [], by: new Map(), kinds: [], now: null, got: 0, tick: 0, beat: 0, month: '', logJob: 0, logKind: 0, logQ: '', flip: new Set(), statsPay: false, statsYear: false, n: 0 };
+} = { jobs: [], by: new Map(), kinds: [], now: null, got: 0, tick: 0, beat: 0, month: '', logJob: 0, logKind: 0, logQ: '', flip: new Set(), statsPay: false, statsYear: false, asked: 0, away: 0, beatAt: 0, synced: 0, n: 0 };
 const WK_COLORS = ['#1d7a99', '#b2834b', '#5b8c5a', '#a8577e', '#6a6fb5', '#c26d3c', '#3f9c94', '#8a7a3d', '#b0524f', '#5f7f9e'];
 const WK_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 ICONS['work'] = '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6"/><path d="M9.5 3h5"/><path d="M12 3v3"/>';
@@ -110,11 +116,96 @@ const wkRunning = (): Engine.WorkRec | null => WK.now?.rec ?? null;
 /* ---------- the timers: only while a clock runs ---------- */
 function wkTimers(): void {
   const on = !!wkRunning();
-  if (on && !WK.beat) WK.beat = window.setInterval(() => { DESK.call('work_beat', {}).catch(() => { /* the next minute tries again */ }); wkChip(); }, 60000);
-  if (!on && WK.beat) { clearInterval(WK.beat); WK.beat = 0; }
-  const page = on && !!$('#wkClock');
+  if (on && !WK.beat) { WK.beatAt = Date.now(); WK.beat = window.setInterval(() => { wkBeat().catch((e: unknown) => console.warn('work', e)); }, 60000); }
+  if (!on && WK.beat) { clearInterval(WK.beat); WK.beat = 0; WK.away = 0; }
+  const page = on && toolSheetOn('work') && !!$('#wkClock');
   if (page && !WK.tick) WK.tick = window.setInterval(wkTick, 1000);
   if (!page && WK.tick) { clearInterval(WK.tick); WK.tick = 0; }
+}
+/** Once a minute while a clock runs: the program is open (noted, so a start after the computer was off knows
+    until when), the clock as it is now (the icon beside the system's clock may have moved it), and — when no
+    icon watches — whether the user was away from the computer. */
+async function wkBeat(): Promise<void> {
+  const t = Date.now(), last = WK.beatAt;
+  WK.beatAt = t;
+  const r = wkRunning();
+  if (r && r.paused == null && !wkTrayOn()) {
+    if (last && t - last > 3 * 60000) await DESK.call('work_gap', { from: last, to: t });   // the computer slept
+    else if (wkIdleMin() > 0 && DESK.T) {
+      const v: unknown = await DESK.T.invoke('work_idle');
+      const idle = typeof v === 'number' ? v : 0;
+      if (!WK.away && idle >= wkIdleMin() * 60000) WK.away = t - idle;
+      else if (WK.away && idle < 90000) { const from = WK.away; WK.away = 0; await DESK.call('work_gap', { from, to: t - idle }); }
+    }
+  }
+  if (!WK.away) await DESK.call('work_beat', {});
+  await wkSync();
+}
+/** the clock as the engine has it now; a gap that waits is asked about */
+async function wkSync(): Promise<void> {
+  WK.synced = Date.now();
+  wkSetNow(await DESK.call('work_now', {}));
+  if (toolSheetOn('work') && !$('#wkSide:not([hidden])')) wkRedraw(false);
+  await wkGapAsk();
+}
+const wkIdleMin = (): number => typeof S.workIdle === 'number' && S.workIdle >= 0 ? S.workIdle : 10;
+const wkHotkey = (): string => typeof S.workHotkey === 'string' ? S.workHotkey : 'Ctrl+Alt+Space';
+/** the icon beside the system's clock: on once the tool is used, until the user turns it off */
+const wkTrayOn = (): boolean => !!DESK.T && TOOLS.on('work') && S.workTray !== false && (S.workTray === true || WK.jobs.some(j => !j.gone));
+/** the helper that keeps the icon hears of the setting; its answer: the icon's menu hid it, the program was opened
+    from the icon, Windows refused the key combination */
+async function wkTraySync(): Promise<void> {
+  if (!DESK.T) return;
+  const v: unknown = await DESK.T.invoke('work_tray', { args: { on: wkTrayOn(), idle: wkIdleMin(), hotkey: wkHotkey() } });
+  const a = v && typeof v === 'object' ? v as { off?: unknown; open?: unknown; hotkey_failed?: unknown } : {};
+  if (a.off === true && S.workTray !== false) { S.workTray = false; save(); }
+  if (a.hotkey_failed === true && wkTrayOn()) toast('הקיצור של שעון העבודה תפוס על ידי תוכנה אחרת. אפשר לבחור קיצור אחר בהגדרות הכלי.', 8000);
+  if (a.open === true) workFromTray();
+}
+/** two clicks on the icon beside the system's clock (or one, when a gap waits): the tool, and the question */
+function workFromTray(): void {
+  workOpen('today');
+  WK.asked = 0;
+  wkSync().catch((e: unknown) => console.warn('work', e));
+}
+/** A stretch the user was away from the computer in while the clock ran: did the work go on? Asked once for a
+    gap; until it is answered the page of today says so. The clock is never stopped without the user's word. */
+async function wkGapAsk(force = false): Promise<void> {
+  const n = WK.now, g = n?.gap, r = n?.rec;
+  if (!g || !r || $('.wkgapdlg') || (!force && WK.asked === g.to)) return;
+  WK.asked = g.to;
+  const hm = (t: number): string => { const d = new Date(t); return `${wkPad(d.getHours())}:${wkPad(d.getMinutes())}`; };
+  const bg = document.createElement('div'); bg.className = 'okdlg-bg wkgapdlg';
+  bg.innerHTML = `<div class="okdlg wkgap" role="dialog" aria-modal="true">
+      <h3>האם העבודה נמשכה?</h3>
+      <p>השעון פועל על "<bdi>${esc(wkName(r.job))}</bdi>", אבל בין <bdi>${hm(g.from)}</bdi> ל־<bdi>${hm(g.to)}</bdi> (<bdi>${wkDur(g.to - g.from)}</bdi>) לא נגעת במחשב, או שהוא היה כבוי.</p>
+      <button class="wkgopt" data-how="keep"><b>עבדתי כל הזמן</b><span>הזמן נשאר כמו שהוא</span></button>
+      <button class="wkgopt" data-how="break"><b>לא עבדתי, ועכשיו ממשיכים</b><span>הזמן הזה יורד כהפסקה, והשעון ממשיך לפעול</span></button>
+      <button class="wkgopt" data-how="stop"><b>לא עבדתי, והעבודה הסתיימה</b><span>הרשומה נשמרת עד לרגע שבו הפסקתי</span></button>
+      <label class="wkgfrom">הפסקתי בשעה <input type="text" inputmode="numeric" maxlength="5" dir="ltr" value="${hm(g.from)}"><small>לשתי האפשרויות האחרונות</small></label>
+    </div>`;
+  const again = (): void => { if (toolSheetOn('work')) wkRedraw(false); };
+  const shut = (): void => { window.removeEventListener('keydown', key, true); document.body.removeChild(bg); };
+  const key = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); shut(); again(); } };
+  window.addEventListener('keydown', key, true);
+  bg.onmousedown = e => { if (e.target === bg) { shut(); again(); } };
+  $$('.wkgopt', bg).forEach(b => b.onclick = async () => {
+    const how = b.dataset['how'] ?? 'keep';
+    // the hour typed is of the day the gap began on, or of the next one when the gap went past midnight
+    const typed = wkHm($<HTMLInputElement>('.wkgfrom input', bg)?.value ?? '');
+    let from = g.from;
+    if (typed && typed !== hm(g.from)) {
+      const d = new Date(g.from); d.setHours(+typed.slice(0, 2), +typed.slice(3), 0, 0);
+      if (d.getTime() < g.from - 60000) d.setDate(d.getDate() + 1);
+      if (d.getTime() > g.to) { toast('השעה צריכה להיות בתוך הזמן שבו לא נגעת במחשב'); return; }
+      from = Math.max(g.from, d.getTime());
+    }
+    shut();
+    try { wkSetNow(await DESK.call('work_gap_done', { how, ...(how === 'keep' ? {} : { from }) })); } catch (e) { toast(wkErr(e)); }
+    if (toolSheetOn('work')) wkRedraw();
+  });
+  document.body.appendChild(bg);
+  need($<HTMLElement>('.wkgopt', bg), 'a choice').focus();
 }
 function wkTick(): void {
   const el = $('#wkClock');
@@ -133,6 +224,7 @@ function wkChip(): void {
     chip.onclick = () => workOpen('today');
   }
   chip.classList.toggle('paused', r.paused != null);
+  chip.classList.toggle('ask', !!WK.now?.gap);
   chip.title = `${r.paused != null ? 'בהפסקה' : 'השעון פועל'}: ${wkName(r.job)}`;
   need($('span', chip), 'the chip').textContent = wkDur(wkElapsed());
 }
@@ -175,62 +267,43 @@ async function wkToggle(): Promise<void> {
   const job = S.workJob && WK.by.get(S.workJob) && !WK.by.get(S.workJob)?.gone ? S.workJob : (WK.now?.last_job ?? 0);
   if (job && WK.by.get(job) && !WK.by.get(job)?.gone) { await wkStart(job); toast('השעון פועל: ' + wkName(job)); } else workOpen('today');
 }
-/** At the program's start: a clock left running while the program (or the computer) was closed. Nothing is ever
-    stopped by itself: the user says until when the work went on. */
+/** At the program's start: the icon beside the system's clock hears of its setting, and a clock left running
+    while the program and the computer were closed is asked about — the stretch since the last moment the
+    program (or the icon) said it was alive is a gap like any other. Nothing is ever stopped by itself. */
 async function wkWake(): Promise<void> {
-  if (!TOOLS.on('work')) return;
-  let n: Engine.WorkNow;
-  try { n = await DESK.call('work_now', {}); } catch (e) { console.warn('work', e); return; }
-  if (!n.rec) return;
+  if (!TOOLS.on('work')) { await wkTraySync(); return; }
   await wkLoad();
+  await wkTraySync();
+  const n = WK.now; if (!n) return;
   const r = n.rec;
-  if (r.paused != null || !n.beat || n.now - n.beat < 5 * 60000) return;
-  const hm = (t: number): string => { const d = new Date(t); return `${d.getHours()}:${wkPad(d.getMinutes())}`; };
-  const last = Math.max(n.beat, r.start);
-  const still = await okConfirm(`השעון של "${wkName(r.job)}" פועל מאז ${hm(r.start)}, והתוכנה הייתה סגורה מ־${hm(last)}. האם העבודה נמשכה כל הזמן הזה?`, { title: 'שעון העבודה נשאר פועל', ok: 'כן, ממשיכים', cancel: 'לא, העבודה נפסקה' });
-  if (still) { DESK.call('work_beat', {}).catch(() => { /* noted at the next minute */ }); return; }
-  const v = await okPrompt('עד איזו שעה נמשכה העבודה?', hm(last), { title: 'סיום העבודה', ok: 'סיום בשעה הזאת' });
-  const m = v == null ? null : /^(\d{1,2})[:.](\d{2})$/.exec(v.trim());
-  let at = last;
-  if (m) {
-    const d = new Date(r.start); d.setHours(+need(m[1], 'hour'), +need(m[2], 'minute'), 0, 0);
-    while (d.getTime() <= r.start) d.setDate(d.getDate() + 1);
-    at = Math.min(d.getTime(), n.now);
-  }
-  try { await DESK.call('work_stop', { at }); wkSetNow(await DESK.call('work_now', {})); } catch (e) { toast(wkErr(e)); }
-  if ($('#view > .wk')) wkRedraw();
+  if (r && r.paused == null && n.beat && n.now - n.beat >= 5 * 60000) wkSetNow(await DESK.call('work_gap', { from: Math.max(n.beat, r.start), to: n.now }));
+  await wkGapAsk();
 }
+/* back at the program's window: the icon beside the system's clock may have moved the clock meanwhile */
+window.addEventListener('focus', () => {
+  if (!TOOLS.on('work') || Date.now() - WK.synced < 3000 || (!wkRunning() && !wkTrayOn())) return;
+  wkSync().catch((e: unknown) => console.warn('work', e));
+});
 
 /* ---------- the tab ---------- */
-const wkTabIdx = (): number => (S.tabs || []).findIndex(t => t && t.params && t.params['work']);
+/** The tool comes down over the page as the settings do (72-tool-sheet.ts; the owner's decision: not a tab);
+    with no section said it opens and closes, with one it is shown at that section. */
 function workOpen(sec?: string): void {
-  const id = sec && WK_SECS.some(s => s.id === sec) ? sec : (S.workSec && WK_SECS.some(s => s.id === S.workSec) ? S.workSec : 'today');
-  const want = { work: id };
-  const i = wkTabIdx();
-  if (i >= 0 && S.tabs) {
-    S.tabIdx = i;
-    const t = S.tabs[i]; if (t) t.params = want;
-    save(); ST.hl = null; go(want); return;
-  }
-  if (Object.keys(parseHash()).length) openInNewTab(want); else go(want);
+  if (sec && WK_SECS.some(s => s.id === sec)) { S.workSec = sec; save(); }
+  if (sec && toolSheetOn('work')) { wkShow(); return; }
+  toolSheetOpen('work', wkShow, () => { wkSideClose(); wkTimers(); });
 }
 function wkGo(sec: string): void {
-  const want = { work: sec };
-  const i = wkTabIdx();
-  if (i >= 0 && S.tabs) { const t = S.tabs[i]; if (t) t.params = want; }
-  go(want, false);
+  if (S.workSec !== sec) { S.workSec = sec; save(); }
+  wkShow();
 }
 function wkSec(): WkSection {
-  const id = parseHash()['work'];
-  return WK_SECS.find(s => s.id === id) ?? need(WK_SECS[0], 'a section');
+  return WK_SECS.find(s => s.id === S.workSec) ?? need(WK_SECS[0], 'a section');
 }
 function wkShow(): void {
-  ST.bookId = null; markTree();
-  document.body.classList.remove('fpv');
+  const view = toolSheetHost('work'); if (!view) return;
   const sec = wkSec();
-  if (S.workSec !== sec.id) { S.workSec = sec.id; save(); }
   if (!WK.month) WK.month = wkIso(new Date()).slice(0, 7);
-  const view = need($('#view'), '#view');
   view.innerHTML = `<div class="mn wk">
       <nav class="mnnav" aria-label="${WORK_NAME}">
         <div class="mnlogo wklogo">${ICON('work')}<b>${WORK_NAME}</b></div>
@@ -248,7 +321,6 @@ function wkShow(): void {
       </section></div>`;
   $$('.mnsec[data-sec]', view).forEach(b => b.onclick = () => wkGo(need(b.dataset['sec'], 'a section')));
   need($('#wkSet'), '#wkSet').onclick = () => openSettings(['tools', 'tool-work']);
-  setTimeout(syncTab, 0);
   wkRedraw(true);
 }
 /** The section is drawn again from what the engine keeps now (after every change). */
@@ -322,6 +394,7 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
         <input id="wkNote" class="wkin" type="text" placeholder="מה עושים עכשיו? (לא חובה)" value="${esc(r ? r.note : '')}" aria-label="תיאור">
         <div class="wkclock" id="wkClock" role="timer">${wkDur(wkElapsed(), true)}</div>
         <div class="wkstate">${r ? (r.paused != null ? 'בהפסקה' : `פועל מאז ${wkClockOf(r.start)}`) : 'השעון עומד'}</div>
+        ${WK.now?.gap ? `<button class="wkgapnote" id="wkGapB">${ICON('info')}בין <bdi>${wkClockOf(WK.now.gap.from)}</bdi> ל־<bdi>${wkClockOf(WK.now.gap.to)}</bdi> לא נגעת במחשב. האם העבודה נמשכה?</button>` : ''}
         <div class="wkbtns">${r
           ? `<button class="pbtn" id="wkPauseB">${ICON(r.paused != null ? 'play' : 'pause')}${r.paused != null ? 'המשך' : 'הפסקה'}</button><button class="pbtn pri" id="wkStopB">${ICON('stop')}סיום ושמירה</button>`
           : `<button class="pbtn pri big" id="wkStartB">${ICON('play')}התחלת עבודה</button>`}</div>
@@ -356,6 +429,7 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
   note.onchange = () => { const cur = wkRunning(); if (cur) DESK.call('work_rec_put', { ...cur, note: note.value }).then(() => { cur.note = note.value.trim(); }).catch((e: unknown) => toast(wkErr(e))); };
   const start = $('#wkStartB'); if (start) start.onclick = () => { const id = +sel.value; if (id) wkStart(id, note.value.trim(), ksel ? +ksel.value : null); else toast('יש לבחור עבודה'); };
   const stop = $('#wkStopB'); if (stop) stop.onclick = () => wkStop();
+  const gap = $('#wkGapB'); if (gap) gap.onclick = () => { wkGapAsk(true).catch((e: unknown) => console.warn('work', e)); };
   const pause = $('#wkPauseB'); if (pause) pause.onclick = () => wkPause();
   need($('#wkToGoals'), '#wkToGoals').onclick = () => wkGo('goals');
 }
@@ -544,7 +618,7 @@ function wkEditJob(job: WkJob | null, parent = 0): void {
       rate: numOr('wjRate'), fixed: numOr('wjFixed'), unit: el('wjUnit').value, hidden: el('wjHid').checked, ord: job ? job.ord : 0, t: job ? job.t : 0,
       kind: +($<HTMLSelectElement>('#wjKind', side)?.value ?? (job ? job.kind : 0)),
       rates: wkShowPay() && WK.kinds.length ? $$<HTMLInputElement>('[data-kr]', side).flatMap((i): [number, number][] => { const v = parseFloat(i.value); return Number.isFinite(v) ? [[+need(i.dataset['kr'], 'a kind'), v]] : []; }) : (job ? job.rates : []) };
-    try { const id = await DESK.call('work_job_put', j); if (!job && !S.workJob) { S.workJob = id; save(); } wkSideClose(); wkRedraw(); } catch (e) { toast(wkErr(e), 5000); }
+    try { const id = await DESK.call('work_job_put', j); if (!job && !S.workJob) { S.workJob = id; save(); } wkSideClose(); wkRedraw(); if (!job) wkLoad().then(wkTraySync).catch((e: unknown) => console.warn('work', e)); } catch (e) { toast(wkErr(e), 5000); }
   };
   const del = $('#wjDel', side);
   if (del && job) del.onclick = async () => {
@@ -721,18 +795,24 @@ const WK_SECS: WkSection[] = [
   { id: 'goals', name: 'יעדים', icon: 'target', about: 'שעות ליום, לשבוע, לחודש או לעבודה שלמה, והקצב אליהן', draw: wkDrawGoals },
   { id: 'stats', name: 'ניתוח', icon: 'chart', about: 'לאן הלך הזמן: לפי ימים, חודשים ועבודות', draw: wkDrawStats },
 ];
-TABVIEWS.push({ key: 'work', show: wkShow, leave: () => { if (WK.tick) { clearInterval(WK.tick); WK.tick = 0; } }, title: () => WORK_NAME, crumb: () => WORK_NAME + ' · ' + wkSec().name });
-TOOLS.add({ id: 'work', icon: 'work', name: WORK_NAME, about: 'שעון עבודה, יומן שעות, לקוחות ועבודות, יעדים וניתוח', open: () => workOpen(), settings: wkSettings, toggled: () => wkChip() });
+TOOLS.add({ id: 'work', icon: 'work', name: WORK_NAME, about: 'שעון עבודה, יומן שעות, לקוחות ועבודות, יעדים וניתוח', open: () => workOpen(), settings: wkSettings, toggled: () => { wkChip(); wkTraySync().catch((e: unknown) => console.warn('work', e)); } });
 KEYS.add({ id: 'work-clock', g: 'tools', name: 'שעון העבודה: התחלה או סיום', d: 'מפעיל את השעון על העבודה האחרונה, או מסיים ושומר את מה שפועל.', keys: [], run: () => { wkToggle(); }, when: () => TOOLS.on('work') });
 
+/** the key combinations offered for the clock from any program (named as the program's shortcuts are) */
+const WK_HOTKEYS: [string, string][] = [['', 'בלי קיצור'], ['Ctrl+Alt+Space', 'Ctrl + Alt + רווח'], ['Ctrl+Alt+KeyW', 'Ctrl + Alt + W'], ['Ctrl+Shift+F12', 'Ctrl + Shift + F12'], ['Alt+F9', 'Alt + F9'], ['Ctrl+Alt+Digit0', 'Ctrl + Alt + 0']];
 function wkSettings(): Reader.Group[] {
-  const again = (): void => { if ($('#view > .wk')) wkRedraw(false); wkChip(); };
+  const again = (): void => { if (toolSheetOn('work')) wkRedraw(false); wkChip(); };
+  const tray = (): void => { wkTraySync().catch((e: unknown) => console.warn('work', e)); };
   return [{ name: 'תצוגה', rows: [
     Object.assign(sw('workMoney', 'הצגת השכר', 'הסכום שכל רשומה, יום ועבודה הרוויחו מוצג ליד השעות, לפי התעריף של העבודה.'), { on: () => S.workMoney !== false, after: again }),
     Object.assign(sw('workOpen', 'ימים פתוחים ביומן', 'כל יום ביומן מוצג עם הרשומות שלו. כשכבוי: רק שורת היום והפס שלה, ולחיצה פותחת.'), { after: again }),
     Object.assign(sw('workChip', 'השעון בשורה העליונה', 'כשהשעון פועל, הזמן מוצג בשורה העליונה של התוכנה בכל לשונית. לחיצה עליו פותחת את הכלי.'), { on: () => S.workChip !== false, after: again }),
     Object.assign(sel('workWeek', 'תחילת השבוע', 'היום שממנו נספר היעד השבועי.', [[0, 'יום ראשון'], [1, 'יום שני']]), { after: again }),
-  ] }];
+  ] }, { name: 'ליד השעון של Windows', rows: DESK.T ? [
+    Object.assign(sw('workTray', 'סמל ליד השעון', 'מראה אם השעון פועל, גם כשהתוכנה סגורה. לחיצה מפסיקה או ממשיכה, לחיצה כפולה פותחת את הכלי.'), { on: wkTrayOn, after: tray }),
+    Object.assign(sel('workHotkey', 'קיצור מכל תוכנה', 'צירוף מקשים שמפסיק וממשיך את השעון מכל תוכנה, כמו לחיצה על הסמל. פועל רק כשהסמל מוצג.', WK_HOTKEYS), { get: wkHotkey, after: tray }),
+    Object.assign(sel('workIdle', 'שאלה אחרי היעדרות', 'כשהשעון פועל ולא נגעת במחשב כמה דקות, תישאל כשתחזור אם העבודה נמשכה. השעון לעולם לא נעצר לבד.', [[0, 'לא לשאול'], [5, 'אחרי 5 דקות'], [10, 'אחרי 10 דקות'], [15, 'אחרי 15 דקות'], [30, 'אחרי 30 דקות'], [60, 'אחרי שעה']]), { get: wkIdleMin, after: tray }),
+  ] : [] }];
 }
 /* the hours in the program's backups and in a settings file (59-settings-backup.js) */
 BK_EXTRA.push({

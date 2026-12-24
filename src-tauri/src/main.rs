@@ -9,6 +9,7 @@ mod print;
 #[cfg(windows)]
 mod taskbar_text;
 mod tray;
+mod work_tray;
 
 struct AppState(Arc<okcore::Engine>);
 
@@ -303,12 +304,13 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
 
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
-    // `--tray`: only the Hebrew date in the taskbar, with no window (tray.rs)
+    // `--tray`: only the Hebrew date in the taskbar and the work clock's icon, with no window (tray.rs, work_tray.rs)
     if argv.iter().any(|a| a == tray::ARG_TRAY) {
         tray::helper_main();
         return;
     }
     let open_cal = argv.iter().any(|a| a == tray::ARG_CAL);
+    let open_work = argv.iter().any(|a| a == work_tray::ARG_WORK);
     let open_file = pack_file_arg(&argv);
     let open_link = link_arg(&argv);
     tauri::Builder::default()
@@ -339,6 +341,7 @@ fn main() {
             app.manage(AppState(eng));
             app.manage(PendingUpdate::default());
             app.manage(tray::OpenCal(std::sync::atomic::AtomicBool::new(open_cal)));
+            app.manage(work_tray::OpenWork(std::sync::atomic::AtomicBool::new(open_work)));
             app.manage(OpenFile(std::sync::Mutex::new(open_file.clone())));
             app.manage(OpenLink(std::sync::Mutex::new(open_link.clone())));
             register_links();
@@ -356,7 +359,24 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, print_pdf, tray::cal_tray, open_file_arg, open_link_arg])
+        .invoke_handler(tauri::generate_handler![
+            call,
+            call_bin,
+            read_bytes,
+            update_check,
+            update_install,
+            update_fetch,
+            update_drop,
+            print_printers,
+            print_caps,
+            print_now,
+            print_pdf,
+            tray::cal_tray,
+            work_tray::work_tray,
+            work_tray::work_idle,
+            open_file_arg,
+            open_link_arg
+        ])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {
