@@ -30,7 +30,8 @@
       $('#dlcN').textContent = j.downloads.toLocaleString('en-US');
       $('#dlc').hidden = false;
       const b = $('#dlNum .count');
-      b.dataset.to = String(j.downloads); delete b.dataset.suf;
+      b.dataset.to = String(j.downloads);
+      $('#dlNum').hidden = false;
       if (b.dataset.done) roll(b);
     }
   }).catch(() => {});
