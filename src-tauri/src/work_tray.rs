@@ -174,13 +174,13 @@ fn hour_of(t: i64) -> String {
 }
 fn tip(c: &Clock) -> String {
     if let Some((from, to)) = c.gap {
-        return format!("ניהול זמן עבודה\nלא נגעת במחשב מ־{} עד {}\nלחיצה: האם העבודה נמשכה?", hour_of(from), hour_of(to));
+        return format!("ניהול זמן\nלא נגעת במחשב מ־{} עד {}\nלחיצה: האם העבודה נמשכה?", hour_of(from), hour_of(to));
     }
     match c.light {
         Light::On => format!("{}\nפועל · {}\nלחיצה: הפסקה", c.name, hm(c.ms)),
         Light::Paused => format!("{}\nבהפסקה · {}\nלחיצה: המשך", c.name, hm(c.ms)),
-        Light::Off if c.job != 0 => format!("ניהול זמן עבודה\nהשעון עומד\nלחיצה: המשך ב\"{}\"", c.name),
-        Light::Off => "ניהול זמן עבודה\nהשעון עומד".to_string(),
+        Light::Off if c.job != 0 => format!("ניהול זמן\nהשעון עומד\nלחיצה: המשך ב\"{}\"", c.name),
+        Light::Off => "ניהול זמן\nהשעון עומד".to_string(),
     }
 }
 
@@ -223,7 +223,7 @@ fn menu(app: &AppHandle, c: &Clock, jobs: &[(i64, String)]) -> Option<Menu<tauri
         items.push(Box::new(Submenu::with_items(app, if c.light == Light::Off { "התחלה בעבודה אחרת" } else { "מעבר לעבודה אחרת" }, true, &refs).ok()?));
     }
     items.push(Box::new(PredefinedMenuItem::separator(app).ok()?));
-    items.push(Box::new(item("wk-open", "פתיחת ניהול זמן עבודה")?));
+    items.push(Box::new(item("wk-open", "פתיחת ניהול זמן")?));
     items.push(Box::new(item("wk-hide", "הסתרת הסמל משורת המשימות")?));
     let refs: Vec<&dyn IsMenuItem<tauri::Wry>> = items.iter().map(|b| b.as_ref()).collect();
     Menu::with_items(app, &refs).ok()

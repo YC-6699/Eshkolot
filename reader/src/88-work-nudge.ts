@@ -28,7 +28,7 @@ function wkWriting(): void {
   if (!TOOLS.on('work') || S.workOffer === false || $('#wkNudge') || Date.now() - WKN.offered < 30 * 60000) return;
   WKN.offered = Date.now();
   (async () => {
-    if (!WK.now) await wkLoad();
+    await wkLoad();   // always asked anew: the clock may have been started a moment ago, by the icon beside Windows' clock or in another window
     if (wkRunning()) return;
     const last = S.workJob || WK.now?.last_job || 0, job = WK.by.get(last);
     if (!job || job.gone) return;   // someone who never used the clock is offered nothing

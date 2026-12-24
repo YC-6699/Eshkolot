@@ -611,6 +611,48 @@ declare namespace Engine {
   type DupStartArgs = { books: Array<DupBook>, };
   type DupStatus = { done: boolean, groups?: Array<DupGroup>, stopped?: boolean, msg?: string, };
   type ExportArgs = { opts: SearchOpts, file: string, };
+  type ExtSearchArgs = { prog: ExtSearchProg, q: SearchQuery, };
+  type ExtSearchLine = {
+  /**
+   * The search, in the program's own syntax.
+   */
+  text: string,
+  /**
+   * What of our search the program cannot be asked (told to the user in a line).
+   */
+  notes: Array<string>,
+  /**
+   * Otzar HaChochma's two switches beside its box: the words right after one another, and letters before a word.
+   */
+  adjacent: boolean, prefixes: boolean, };
+  type ExtSearchProg = "responsa" | "otzar";
+  type ExtSearchProgram = { prog: ExtSearchProg,
+  /**
+   * Its name, as the user knows it.
+   */
+  name: string,
+  /**
+   * The program's file; none = it is not on this computer.
+   */
+  exe: string | null, };
+  type ExtSearchSent = {
+  /**
+   * The search ran in the program. Not so = the program is open and the line is on the clipboard.
+   */
+  ok: boolean,
+  /**
+   * The line that was sent (and is on the clipboard).
+   */
+  text: string, notes: Array<string>,
+  /**
+   * Why it did not run, in words for the user.
+   */
+  why: string | null, };
+  type ExtSearchStatus = {
+  /**
+   * A search can be typed into another program on this computer (Windows).
+   */
+  can: boolean, programs: Array<ExtSearchProgram>, };
   type FeedbackFlushed = { sent: number, left: number, };
   type FeedbackPending = {
   /**
@@ -1768,7 +1810,11 @@ declare namespace Engine {
    * the line's text around the citation, the citation's words marked
    */
   snip: string, };
-  type WorkAll = { jobs: Array<WorkJob>, recs: Array<WorkRec>, goals: Array<WorkGoal>, kinds: Array<WorkKind>, pays: Array<WorkPay>, };
+  type WorkAll = { jobs: Array<WorkJob>, recs: Array<WorkRec>, goals: Array<WorkGoal>, kinds: Array<WorkKind>, pays: Array<WorkPay>, lists: Array<WorkList>, tasks: Array<WorkTask>, seders: Array<WorkSeder>,
+  /**
+   * the days a seder was marked kept
+   */
+  marks: Array<WorkSederMark>, };
   type WorkBalance = {
   /**
    * the client
@@ -2031,6 +2077,7 @@ declare namespace Engine {
    * the general pay for an hour of it (none = the job's)
    */
   rate?: number | null, ord: number, t: number, };
+  type WorkList = { id: number, name: string, ord: number, t: number, };
   type WorkMonth = {
   /**
    * the Hebrew months the civil one runs over, "כסלו – טבת תשפ״ז"
@@ -2128,11 +2175,25 @@ declare namespace Engine {
    * a stretch the user was away from the computer in while this clock ran, waiting for his answer
    */
   gap?: WorkGap | null, };
+  type WorkOfDay = {
+  /**
+   * "2026-12-24"
+   */
+  day: string, };
   type WorkOfId = { id: number,
   /**
    * true = bring a deleted one back; not sent = take it out
    */
   back?: boolean | null, };
+  type WorkOrder = {
+  /**
+   * the tasks (or the lists, or the sedarim) in their new order
+   */
+  ids: number[],
+  /**
+   * what is ordered: "task" (when not sent) | "list" | "seder"
+   */
+  of?: string | null, };
   type WorkPause = {
   /**
    * true = a break begins, false = it ends
@@ -2245,6 +2306,45 @@ declare namespace Engine {
    * the kind of work (0 = not said)
    */
   kind: number, };
+  type WorkSeder = { id: number, name: string,
+  /**
+   * its hours, in minutes from midnight
+   */
+  from: number, to: number,
+  /**
+   * its weekdays as bits, 1 = Sunday … 64 = Shabbat
+   */
+  days: number,
+  /**
+   * the job the clock runs on in it, 0 = none (a seder that is not work)
+   */
+  job: number, ord: number, t: number, };
+  type WorkSederMark = {
+  /**
+   * the seder
+   */
+  id: number, day: string,
+  /**
+   * true = it was kept that day; false = the mark is taken off (in a backup every mark is one that is on)
+   */
+  on: boolean, };
+  type WorkSederRow = { seder: WorkSeder,
+  /**
+   * the day asked for is one of its weekdays
+   */
+  on: boolean,
+  /**
+   * the user marked it kept on that day
+   */
+  marked: boolean,
+  /**
+   * the time the clock ran on its job that day
+   */
+  ms: number,
+  /**
+   * the seven days that end with the day asked for, the oldest first: 0 not its day, 1 not kept, 2 kept
+   */
+  week: Array<number>, };
   type WorkStart = { job: number, note?: string | null,
   /**
    * the moment (ms; not sent = now)
@@ -2258,6 +2358,7 @@ declare namespace Engine {
    * the kind of work (not sent = the job's usual one)
    */
   kind?: number | null, };
+  type WorkStep = { text: string, done: boolean, };
   type WorkStop = {
   /**
    * the moment it ended (ms; not sent = now)
@@ -2267,6 +2368,41 @@ declare namespace Engine {
    * written at the end: what was done, and the output
    */
   note?: string | null, out?: number | null, };
+  type WorkTask = { id: number,
+  /**
+   * its list; 0 = the general list, "משימות"
+   */
+  list: number, title: string, note: string, star: boolean,
+  /**
+   * the moment it was done (ms), none = not yet
+   */
+  done: number | null,
+  /**
+   * the day it was put into "היום שלי", "2026-12-24" (it is there on that day only), or empty
+   */
+  myday: string,
+  /**
+   * the day it is due, or empty
+   */
+  due: string,
+  /**
+   * how it repeats once done: "" | day | week | month | year | hmonth | hyear (the last two by the Hebrew calendar)
+   */
+  rep: string,
+  /**
+   * a job of the jobs' tree it belongs to, 0 = none
+   */
+  job: number, steps: Array<WorkStep>, ord: number, t: number,
+  /**
+   * sent with a save only: the minutes the user's clock is ahead of UTC (a task that repeats needs today's day)
+   */
+  off?: number, };
+  type WorkTaskPut = { id: number,
+  /**
+   * a task that repeats was done: the number of the task made for its next day
+   */
+  next: number | null, };
+  type WorkTasks = { lists: Array<WorkList>, tasks: Array<WorkTask>, };
   type YkBackup = { files?: { [rel: string]: string } | null, inline?: { [rel: string]: string } | null, big?: number | null };
   type YkBackupArgs = {
   /**
@@ -2352,6 +2488,9 @@ declare namespace Engine {
     dup_status: { args: Nothing; answer: DupStatus };
     dup_stop: { args: Nothing; answer: boolean };
     export: { args: ExportArgs; answer: number };
+    ext_search_line: { args: ExtSearchArgs; answer: ExtSearchLine };
+    ext_search_send: { args: ExtSearchArgs; answer: ExtSearchSent };
+    ext_search_status: { args: Nothing; answer: ExtSearchStatus };
     feedback_flush: { args: Nothing; answer: FeedbackFlushed };
     feedback_pending: { args: Nothing; answer: FeedbackPending };
     feedback_send: { args: FeedbackReport; answer: FeedbackSent };
@@ -2512,6 +2651,8 @@ declare namespace Engine {
     work_kind_del: { args: WorkOfId; answer: boolean };
     work_kind_put: { args: WorkKind; answer: number };
     work_kinds: { args: Nothing; answer: Array<WorkKind> };
+    work_list_del: { args: WorkOfId; answer: boolean };
+    work_list_put: { args: WorkList; answer: number };
     work_money: { args: Nothing; answer: Array<WorkBalance> };
     work_month: { args: WorkMonthArgs; answer: WorkMonth };
     work_now: { args: Nothing; answer: WorkNow };
@@ -2522,8 +2663,16 @@ declare namespace Engine {
     work_quote: { args: WorkOfId; answer: WorkQuote | null };
     work_rec_del: { args: WorkOfId; answer: boolean };
     work_rec_put: { args: WorkRec; answer: number };
+    work_seder_del: { args: WorkOfId; answer: boolean };
+    work_seder_mark: { args: WorkSederMark; answer: boolean };
+    work_seder_put: { args: WorkSeder; answer: number };
+    work_seders: { args: WorkOfDay; answer: Array<WorkSederRow> };
     work_start: { args: WorkStart; answer: WorkNow };
     work_stop: { args: WorkStop; answer: WorkRec | null };
+    work_task_del: { args: WorkOfId; answer: boolean };
+    work_task_put: { args: WorkTask; answer: WorkTaskPut };
+    work_tasks: { args: Nothing; answer: WorkTasks };
+    work_tasks_order: { args: WorkOrder; answer: boolean };
     xlsx_read: { args: OfPath; answer: Untyped };
     yk_add_media: { args: YkMediaArgs; answer: Untyped };
     yk_backup: { args: YkBackupArgs; answer: Untyped };

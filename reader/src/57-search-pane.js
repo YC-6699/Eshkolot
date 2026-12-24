@@ -70,6 +70,7 @@ function renderSearchPage(run){
   form.innerHTML = spFormHtml();
   $$('[data-smode]', form).forEach(b => b.onclick = () => { if (b.classList.contains('on')) return; readSearchFormSafe(); SRCH.q.mode = b.dataset.smode; if (SRCH.q.mode !== 'basic' && !SRCH.q.terms.length) SRCH.q.terms = [{ text: '', pre: true, plene: true, suf: true }]; if (SRCH.q.mode === 'adv' && !SRCH.q.adv) SRCH.q.adv = SRCH.q.terms.map(t => t.text).join(' ').trim(); renderSearchPage(); });
   $('#sCats').onclick = () => openCatPicker();
+  extPlace();   // the same search in another program of this computer (97-ext-search.ts)
   $('#sClear').onclick = () => { SRCH.run = (SRCH.run || 0) + 1; SRCH.running = false; SRCH.q = null; S.lastSearch = null; save(); SRCH.results = []; SRCH.groups = new Map(); SRCH.live = null; SRCH.only = null; SRCH.total = 0; SRCH.stat = ''; SRCH.prep = null; srProgress(null); renderSearchPage(); srStat(); void srRedraw(); };
   $('#sGo').onclick = () => { if (SRCH.running) { SRCH.stop = true; return; } readSearchForm(); runCorpusSearch(); };
   $$('input', form).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { readSearchForm(); runCorpusSearch(); } });
