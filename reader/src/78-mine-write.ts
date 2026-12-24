@@ -102,6 +102,7 @@ window.WRITEHOST = {
   fonts: wrFonts,
   changed(id, title) {
     if (WR.titles.get(id) !== title) writeRenamed(id, title);
+    else wkWriting();   // saved after a change: the work clock may be offered (88-work-nudge.ts)
   },
   word: (id, title) => writeWord(id, title),
   pack: (id, title) => writePack(id, title),

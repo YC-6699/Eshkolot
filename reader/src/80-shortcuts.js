@@ -72,6 +72,7 @@ window.addEventListener('keydown', e => {
   if (document.querySelector('.okdlg-bg')) return;
   if (keyTyping() && !(a.typing && (e.ctrlKey || e.metaKey || e.altKey))) return;
   if (document.body.classList.contains('set-open') && a.id !== 'settings') return;
+  if (!toolSheetKey(a.id)) return;   // a tool's sheet is over the page (72-tool-sheet.ts)
   // in the split view's pane the keys of the tabs are the window's (its listener on this frame, below): only back and forward are the pane's own
   if (WIN.split && a.g === 'tabs' && a.id !== 'back' && a.id !== 'fwd') return;
   if (a.when && !a.when()) return;
