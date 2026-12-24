@@ -668,15 +668,12 @@ async function grDraw(host, id, opt = {}){
     if (GR.amudNow === 'ב' && !opt.keepScroll) grToAmud(host, 'ב');
   }
 }
-// beside a daf in the reader the tool is as high as the window shows, and only its body scrolls: so the bar,
-// and the witnesses' row of the tables, stay on top (a user's report: they were scrolled away with the page)
-function grFitInline(host){
-  const w = host.querySelector(':scope > .grwrap'), main = $('#main'); if (!w || !main) return;
-  const top = w.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
-  const pad = parseFloat(getComputedStyle(host).paddingBottom) || 0;
-  w.style.height = Math.max(320, main.clientHeight - top - pad - 2) + 'px';
+// beside a daf: as high as the window, only its body scrolls (the bar and the witnesses' row stay on top)
+function grFitInline(c){
+  const w = c?.querySelector(':scope>.grwrap'), m = $('#main'); if (!w || !m) return;
+  w.style.height = Math.max(320, m.clientHeight - w.getBoundingClientRect().top + m.getBoundingClientRect().top - m.scrollTop - (parseFloat(getComputedStyle(c).paddingBottom) || 0) - 2) + 'px';
 }
-window.addEventListener('resize', () => { const c = $('#content'); if (c && c.querySelector(':scope > .grwrap')) grFitInline(c); });
+addEventListener('resize', () => grFitInline($('#content')));
 // to an amud of the daf shown
 function grToAmud(host, a){
   const body = host.querySelector('.grbody'), el = a === 'ב' && host.querySelector('.gramud[data-amud="ב"]');
