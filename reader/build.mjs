@@ -45,6 +45,7 @@ const fill = {
   FRAME_CSS: read('frame.css'),
   SETTINGS_CSS: read('settings.css'),
   MINE_CSS: read('mine.css'),
+  WORK_CSS: read('work.css'),
 };
 let html = read('shell.html');
 for (const [k, v] of Object.entries(fill)) {

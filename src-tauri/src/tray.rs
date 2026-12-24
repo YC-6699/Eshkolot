@@ -12,6 +12,7 @@
 //   tray.lock – held by the running helper (one helper at a time; the program starts one when none holds it)
 //   tray.pid  – the helper's process, closed by the installer before it installs (NSIS_HOOK_PREINSTALL, apply-name.mjs)
 // The helper reads tray.json again when it changes (it looks every 20 s) and quits when the date was turned off.
+// The same helper also keeps the work clock's icon (work_tray.rs), and lives while either is on.
 // Starting with Windows is the value AUTORUN of HKCU\…\Run, set and removed by the program with the setting, and
 // removed by the uninstaller.
 use okcore::hcal;
@@ -158,7 +159,7 @@ fn picture(rd: i64) -> Option<tauri::image::Image<'static>> {
 }
 
 /// The program's own file, started apart (the helper, or the program to open the calendar)
-fn spawn_self(arg: &str) -> bool {
+pub(crate) fn spawn_self(arg: &str) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let mut c = std::process::Command::new(exe);
     c.arg(arg).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
@@ -188,13 +189,18 @@ fn autorun(on: bool) {
     let _ = on;
 }
 
+/// The helper starts with Windows while the date or the work clock's icon (work_tray.rs) is on
+pub(crate) fn autorun_now(data: &Path) {
+    autorun(Cfg::from_json(&read_json(data)).on || crate::work_tray::on(data));
+}
+
 fn open_lock(data: &Path) -> std::io::Result<std::fs::File> {
     let _ = std::fs::create_dir_all(dir(data));
     std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir(data).join("tray.lock"))
 }
 
 /// Is a helper running now (it holds tray.lock)?
-fn helper_running(data: &Path) -> bool {
+pub(crate) fn helper_running(data: &Path) -> bool {
     let Ok(f) = open_lock(data) else { return false };
     match f.try_lock() {
         Ok(()) => {
@@ -221,14 +227,14 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
     if old.get("off_by_user").and_then(|v| v.as_bool()) == Some(true) {
         // the helper's menu hid it: that wins over the window's older setting
         write_json(&data, &Cfg { on: false, ..Cfg::from_json(&args) }.to_json());
-        autorun(false);
+        autorun_now(&data);
         return json!({ "off": true, "open": open });
     }
     let cfg = Cfg::from_json(&args);
     if old.is_null() || Cfg::from_json(&old) != cfg {
         write_json(&data, &cfg.to_json());
     }
-    autorun(cfg.on);
+    autorun_now(&data);
     if cfg.on && !helper_running(&data) {
         spawn_self(ARG_TRAY);
     }
@@ -272,6 +278,9 @@ pub fn second_start(app: &AppHandle, argv: &[String]) {
         if argv.iter().any(|a| a == ARG_CAL) {
             let _ = w.eval("window.calOpen && window.calOpen()");
         }
+        if argv.iter().any(|a| a == crate::work_tray::ARG_WORK) {
+            let _ = w.eval("window.workFromTray && window.workFromTray()");
+        }
         // a library file opened by a double click while the program runs: the window takes it (`open_file_arg`)
         if let Some(p) = crate::pack_file_arg(argv) {
             if let Some(o) = app.try_state::<crate::OpenFile>() {
@@ -311,8 +320,18 @@ fn hide_by_user(app: &AppHandle) {
     v["on"] = json!(false);
     v["off_by_user"] = json!(true);
     write_json(&h.data, &v);
-    autorun(false);
-    app.exit(0);
+    autorun_now(&h.data);
+    if crate::work_tray::on(&h.data) {
+        // the helper stays for the work clock's icon; the date goes now
+        hide_date(app);
+    } else {
+        app.exit(0);
+    }
+}
+fn hide_date(app: &AppHandle) {
+    #[cfg(windows)]
+    crate::taskbar_text::hide();
+    let _ = app.remove_tray_by_id(ID);
 }
 
 /// Windows 11 puts a new icon of the notification area in its hidden overflow (under the arrow); the user who turned
@@ -320,10 +339,14 @@ fn hide_by_user(app: &AppHandle) {
 /// a few seconds after it first appears) it is shown — unless the user already chose for it (`IsPromoted` is there:
 /// moved into the overflow by hand, it stays there).
 #[cfg(windows)]
-fn promote_icon() {
+pub(crate) fn promote_icon() {
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
+    // once for each icon of the helper (the date, the work clock): Windows lists each apart
+    static TIMES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if TIMES.fetch_add(1, Ordering::SeqCst) >= 2 {
+        return;
+    }
+    {
         let Some(name) = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase())) else { return };
         std::thread::spawn(move || {
             for _ in 0..10 {
@@ -333,16 +356,13 @@ fn promote_icon() {
                     let Ok(k) = root.open_subkey_with_flags(&sub, KEY_READ | KEY_SET_VALUE) else { continue };
                     let path: String = k.get_value("ExecutablePath").unwrap_or_default();
                     let path = path.to_lowercase();
-                    if path.ends_with(&format!("\\{name}")) {
-                        if k.get_raw_value("IsPromoted").is_err() {
-                            let _ = k.set_value("IsPromoted", &1u32);
-                        }
-                        return;
+                    if path.ends_with(&format!("\\{name}")) && k.get_raw_value("IsPromoted").is_err() {
+                        let _ = k.set_value("IsPromoted", &1u32);
                     }
                 }
             }
         });
-    });
+    }
 }
 
 /// The day as the setting wants it: the picture in the notification area, the text beside the clock, or both
@@ -418,8 +438,9 @@ pub fn helper_main() {
                 std::process::exit(0);
             }
             let _ = std::fs::write(dir(&data).join("tray.pid"), std::process::id().to_string());
+            let work = crate::work_tray::on(&data);
             let h = Helper { data, _lock: lock, cfg: Mutex::new((Cfg::default(), None)) };
-            if !reload(&h).on {
+            if !reload(&h).on && !work {
                 std::process::exit(0);
             }
             app.manage(h);
@@ -435,29 +456,41 @@ pub fn helper_main() {
                     crate::taskbar_text::Act::Hide => hide_by_user(&a),
                 });
             }
-            // one thread, asleep almost always: it wakes when the day turns, and every 20 s to see whether the setting changed
+            // one thread, asleep almost always: it wakes when the day turns, and every 20 s to see whether the setting
+            // changed; while the work clock's icon is on (work_tray.rs) it looks at that clock every two seconds
             std::thread::spawn(move || {
                 let mut shown: Option<(i64, Cfg)> = None;
                 loop {
                     let cfg = reload(&handle.state::<Helper>());
-                    if !cfg.on {
+                    let work = crate::work_tray::tick(&handle);
+                    if !cfg.on && !work {
                         handle.exit(0);
                         return;
                     }
-                    let (rd, to_sunset) = today(&cfg);
-                    if shown.as_ref() != Some(&(rd, cfg.clone())) {
+                    let mut ms = 20_000u64;
+                    if cfg.on {
+                        let (rd, to_sunset) = today(&cfg);
+                        if shown.as_ref() != Some(&(rd, cfg.clone())) {
+                            let a = handle.clone();
+                            let c = cfg.clone();
+                            let _ = handle.run_on_main_thread(move || show(&a, rd, &c));
+                            shown = Some((rd, cfg.clone()));
+                        }
+                        let now = chrono::Local::now();
+                        let midnight = (now.date_naive() + chrono::Days::new(1)).and_hms_opt(0, 0, 1).unwrap();
+                        ms = ms.min((midnight - now.naive_local()).num_milliseconds().max(1000) as u64);
+                        if let Some(s) = to_sunset {
+                            ms = ms.min(s.max(1000) as u64 + 1000);
+                        }
+                    } else if shown.take().is_some() {
+                        // the date was turned off and the helper stays for the work clock
                         let a = handle.clone();
-                        let c = cfg.clone();
-                        let _ = handle.run_on_main_thread(move || show(&a, rd, &c));
-                        shown = Some((rd, cfg.clone()));
+                        let _ = handle.run_on_main_thread(move || hide_date(&a));
                     }
-                    let now = chrono::Local::now();
-                    let midnight = (now.date_naive() + chrono::Days::new(1)).and_hms_opt(0, 0, 1).unwrap();
-                    let mut ms = (midnight - now.naive_local()).num_milliseconds().max(1000) as u64;
-                    if let Some(s) = to_sunset {
-                        ms = ms.min(s.max(1000) as u64 + 1000);
+                    if work {
+                        ms = ms.min(crate::work_tray::TICK.as_millis() as u64);
                     }
-                    std::thread::sleep(Duration::from_millis(ms.min(20_000)));
+                    std::thread::sleep(Duration::from_millis(ms));
                 }
             });
             Ok(())

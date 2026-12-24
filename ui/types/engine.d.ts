@@ -1768,6 +1768,505 @@ declare namespace Engine {
    * the line's text around the citation, the citation's words marked
    */
   snip: string, };
+  type WorkAll = { jobs: Array<WorkJob>, recs: Array<WorkRec>, goals: Array<WorkGoal>, kinds: Array<WorkKind>, pays: Array<WorkPay>, };
+  type WorkBalance = {
+  /**
+   * the client
+   */
+  job: number,
+  /**
+   * the time worked for him (ms)
+   */
+  ms: number,
+  /**
+   * what the hours earned at their pay
+   */
+  hourly: number,
+  /**
+   * the prices agreed for whole jobs of his
+   */
+  fixed: number,
+  /**
+   * what he has paid
+   */
+  paid: number,
+  /**
+   * what is left to pay: hourly + fixed − paid (below zero = he paid ahead)
+   */
+  owed: number,
+  /**
+   * the day of his last payment ("" = none)
+   */
+  last: string, };
+  type WorkCash = {
+  /**
+   * the payments received, the expenses, and what is left of the one after the other
+   */
+  paid: number, costs: number, left: number, };
+  type WorkCashArgs = {
+  /**
+   * the days asked for, "2026-01-01" … "2026-12-31", both inside
+   */
+  from: string, to: string, };
+  type WorkDay = {
+  /**
+   * "2026-12-24"
+   */
+  day: string,
+  /**
+   * "כ״ד כסלו תשפ״ז"
+   */
+  heb: string,
+  /**
+   * 0 = Sunday … 6 = Shabbat
+   */
+  dow: number, ms: number, pay: number,
+  /**
+   * the day's time by job: [job, ms], the longest first
+   */
+  by: [number, number][],
+  /**
+   * in the order of the day (empty when `lean`)
+   */
+  recs: Array<WorkRecRow>, };
+  type WorkDays = {
+  /**
+   * the days that have records, the newest first
+   */
+  days: Array<WorkDay>,
+  /**
+   * the sums by the job each record is its own (not rolled up into the jobs above)
+   */
+  jobs: Array<WorkJobSum>,
+  /**
+   * the same sums by the kind of work (`job` is the kind's number here; 0 = the records that say none)
+   */
+  kinds: Array<WorkJobSum>, ms: number, pay: number, n: number, };
+  type WorkDaysArgs = {
+  /**
+   * the days asked for, "2026-12-01" … "2026-12-31", both inside (by the user's clock)
+   */
+  from: string, to: string,
+  /**
+   * only this job and what is inside it
+   */
+  job?: number | null,
+  /**
+   * only records whose line, details or job have these words
+   */
+  q?: string | null,
+  /**
+   * only records of this kind of work
+   */
+  kind?: number | null,
+  /**
+   * true = without the records themselves (the charts)
+   */
+  lean?: boolean | null, };
+  type WorkExport = {
+  /**
+   * the file to write
+   */
+  path: string, from: string, to: string, job?: number | null, q?: string | null, kind?: number | null, };
+  type WorkGap = { from: number, to: number, };
+  type WorkGapArgs = { from: number, to: number, };
+  type WorkGapDone = {
+  /**
+   * "keep" = the work went on: nothing changes; "break" = it did not: the stretch becomes a break and the
+   * clock goes on; "stop" = it did not, and the record ends where the stretch began
+   */
+  how: string,
+  /**
+   * the moment the work really stopped, when it is not the gap's start (inside the gap)
+   */
+  from?: number | null, };
+  type WorkGoal = { id: number,
+  /**
+   * "day", "week", "month", or "total": the whole of a job (a book of 220 hours)
+   */
+  per: string,
+  /**
+   * the job it is about, with what is inside it (0 = all the work)
+   */
+  job: number,
+  /**
+   * the minutes aimed at
+   */
+  mins: number, };
+  type WorkGoalRow = {
+  /**
+   * worked in its period so far (ms)
+   */
+  ms: number,
+  /**
+   * a goal of a whole job: the day its first record was on ("" = none yet), to say its pace
+   */
+  since: string, id: number,
+  /**
+   * "day", "week", "month", or "total": the whole of a job (a book of 220 hours)
+   */
+  per: string,
+  /**
+   * the job it is about, with what is inside it (0 = all the work)
+   */
+  job: number,
+  /**
+   * the minutes aimed at
+   */
+  mins: number, };
+  type WorkGoalsArgs = {
+  /**
+   * today, the first day of this week and of this month, by the user's clock and choice ("2026-12-24")
+   */
+  day: string, week: string, month: string, };
+  type WorkJob = {
+  /**
+   * its number (0 or absent in a new one)
+   */
+  id: number,
+  /**
+   * the job it is inside (0 = a client, the top level)
+   */
+  parent: number, name: string, details: string,
+  /**
+   * its colour in the lists and the charts ("" = its parent's)
+   */
+  color: string,
+  /**
+   * the pay for an hour (none = its parent's)
+   */
+  rate?: number | null,
+  /**
+   * a price agreed for the whole job, whatever the hours (then its records earn nothing by the hour)
+   */
+  fixed?: number | null,
+  /**
+   * what its output is counted in ("עמודים", "סימנים"; "" = not counted)
+   */
+  unit: string,
+  /**
+   * not offered when a clock is started
+   */
+  hidden: boolean,
+  /**
+   * its place among its siblings
+   */
+  ord: number,
+  /**
+   * made (ms)
+   */
+  t: number,
+  /**
+   * the kind of work usually done on it (0 = none said here: its parent's), which the clock takes
+   */
+  kind: number,
+  /**
+   * the pay for an hour of a kind of work on this job, where it is not the job's own: [kind, pay]
+   */
+  rates: [number, number][], };
+  type WorkJobRow = {
+  /**
+   * deleted, and listed only because records are still its
+   */
+  gone: boolean,
+  /**
+   * the time worked on it (ms), and its records
+   */
+  ms: number, n: number,
+  /**
+   * the output counted
+   */
+  out: number,
+  /**
+   * the start of its last record (0 = none)
+   */
+  last: number,
+  /**
+   * its number (0 or absent in a new one)
+   */
+  id: number,
+  /**
+   * the job it is inside (0 = a client, the top level)
+   */
+  parent: number, name: string, details: string,
+  /**
+   * its colour in the lists and the charts ("" = its parent's)
+   */
+  color: string,
+  /**
+   * the pay for an hour (none = its parent's)
+   */
+  rate?: number | null,
+  /**
+   * a price agreed for the whole job, whatever the hours (then its records earn nothing by the hour)
+   */
+  fixed?: number | null,
+  /**
+   * what its output is counted in ("עמודים", "סימנים"; "" = not counted)
+   */
+  unit: string,
+  /**
+   * not offered when a clock is started
+   */
+  hidden: boolean,
+  /**
+   * its place among its siblings
+   */
+  ord: number,
+  /**
+   * made (ms)
+   */
+  t: number,
+  /**
+   * the kind of work usually done on it (0 = none said here: its parent's), which the clock takes
+   */
+  kind: number,
+  /**
+   * the pay for an hour of a kind of work on this job, where it is not the job's own: [kind, pay]
+   */
+  rates: [number, number][], };
+  type WorkJobSum = { job: number, ms: number, pay: number, out: number, n: number, };
+  type WorkKind = { id: number, name: string,
+  /**
+   * the general pay for an hour of it (none = the job's)
+   */
+  rate?: number | null, ord: number, t: number, };
+  type WorkMonth = {
+  /**
+   * the Hebrew months the civil one runs over, "כסלו – טבת תשפ״ז"
+   */
+  heb: string, cells: Array<WorkMonthDay>, ms: number, pay: number,
+  /**
+   * the days that have work in them
+   */
+  worked: number,
+  /**
+   * the month's working days: all, those that passed (today is one of them once it has work), those left
+   */
+  all: number, passed: number, left: number,
+  /**
+   * the time worked for a working day that passed (ms; 0 = none passed)
+   */
+  pace: number,
+  /**
+   * where the month ends at that pace (ms): what was worked + the pace over the days left
+   */
+  forecast: number,
+  /**
+   * the month's goal for all the work (ms), when there is one, and what each day left needs to reach it
+   */
+  goal: number | null, need: number | null, };
+  type WorkMonthArgs = {
+  /**
+   * "2026-12"
+   */
+  month: string,
+  /**
+   * today by the user's clock, "2026-12-24"
+   */
+  today: string,
+  /**
+   * the weekdays the user works on, 0 = Sunday … 5 = Friday (not sent = Sunday to Thursday)
+   */
+  days?: Array<number> | null,
+  /**
+   * in the land of Israel (so when none is said): the festivals' second days
+   */
+  israel?: boolean | null, };
+  type WorkMonthDay = {
+  /**
+   * "2026-12-24"
+   */
+  day: string,
+  /**
+   * the day of the civil month, 1 … 31
+   */
+  d: number,
+  /**
+   * the day of the Hebrew month in letters, "י״ד", and the month's name where it begins (and at the first square)
+   */
+  hd: string, hm: string,
+  /**
+   * 0 = Sunday … 6 = Shabbat
+   */
+  dow: number,
+  /**
+   * "work" a day the user works on, "rest" one he does not, "yt" Shabbat or a festival
+   */
+  kind: string,
+  /**
+   * what the calendar says of the day (a festival, a fast, Rosh Chodesh), "" = nothing
+   */
+  note: string, ms: number, pay: number,
+  /**
+   * the day's time by job: [job, ms], the longest first
+   */
+  by: [number, number][], };
+  type WorkNow = {
+  /**
+   * the running record
+   */
+  rec?: WorkRec | null,
+  /**
+   * the time worked in it so far (ms)
+   */
+  ms: number,
+  /**
+   * the engine's clock (ms)
+   */
+  now: number,
+  /**
+   * the last moment the program said it was open with the clock running (0 = never): far behind `now`, the
+   * computer was off or the program closed, and the user is asked until when the work went on
+   */
+  beat: number,
+  /**
+   * the job of the last record, to go on with
+   */
+  last_job: number,
+  /**
+   * a stretch the user was away from the computer in while this clock ran, waiting for his answer
+   */
+  gap?: WorkGap | null, };
+  type WorkOfId = { id: number,
+  /**
+   * true = bring a deleted one back; not sent = take it out
+   */
+  back?: boolean | null, };
+  type WorkPause = {
+  /**
+   * true = a break begins, false = it ends
+   */
+  on: boolean, at?: number | null, };
+  type WorkPay = { id: number,
+  /**
+   * the client that paid (a job inside one is taken as its client)
+   */
+  job: number,
+  /**
+   * the day it was paid, "2026-12-24"
+   */
+  day: string, amount: number, note: string,
+  /**
+   * true = an expense of the user's own (paper, a program, a sub-editor), not a payment received; its `job`
+   * is the client it was spent for, or 0 = for the work at large
+   */
+  out: boolean, };
+  type WorkPaysArgs = {
+  /**
+   * only this client's (not sent = every payment)
+   */
+  job?: number | null,
+  /**
+   * true = the expenses, not the payments received
+   */
+  out?: boolean | null, };
+  type WorkQuote = {
+  /**
+   * the agreed price
+   */
+  fixed: number,
+  /**
+   * the time worked on the job and inside it (ms)
+   */
+  ms: number,
+  /**
+   * what an hour of it came to: the price over the hours (0 while nothing was worked)
+   */
+  hour: number,
+  /**
+   * what the same records would have earned by the hour — each at the pay it would have had with no agreed
+   * price — and the pay for an hour that this comes to (0 = no pay by the hour is set anywhere above the job)
+   */
+  by_hour: number, rate: number, };
+  type WorkRec = { id: number, job: number,
+  /**
+   * began, and ended (none = the clock is running), ms UTC
+   */
+  start: number, end?: number | null,
+  /**
+   * the minutes the user's clock was ahead of UTC when it began
+   */
+  off: number,
+  /**
+   * the breaks inside it (ms)
+   */
+  brk: number,
+  /**
+   * a break that is still on began then
+   */
+  paused?: number | null,
+  /**
+   * what was done, in a line
+   */
+  note: string, details: string,
+  /**
+   * the output, in the job's unit
+   */
+  out?: number | null,
+  /**
+   * the kind of work (0 = not said)
+   */
+  kind: number, };
+  type WorkRecRow = {
+  /**
+   * the time worked (ms) and what it earned by the hour
+   */
+  ms: number, pay: number,
+  /**
+   * the minutes from the day's midnight to its start, by the user's clock
+   */
+  at: number, id: number, job: number,
+  /**
+   * began, and ended (none = the clock is running), ms UTC
+   */
+  start: number, end?: number | null,
+  /**
+   * the minutes the user's clock was ahead of UTC when it began
+   */
+  off: number,
+  /**
+   * the breaks inside it (ms)
+   */
+  brk: number,
+  /**
+   * a break that is still on began then
+   */
+  paused?: number | null,
+  /**
+   * what was done, in a line
+   */
+  note: string, details: string,
+  /**
+   * the output, in the job's unit
+   */
+  out?: number | null,
+  /**
+   * the kind of work (0 = not said)
+   */
+  kind: number, };
+  type WorkStart = { job: number, note?: string | null,
+  /**
+   * the moment (ms; not sent = now)
+   */
+  at?: number | null,
+  /**
+   * the minutes the user's clock is ahead of UTC
+   */
+  off?: number | null,
+  /**
+   * the kind of work (not sent = the job's usual one)
+   */
+  kind?: number | null, };
+  type WorkStop = {
+  /**
+   * the moment it ended (ms; not sent = now)
+   */
+  at?: number | null,
+  /**
+   * written at the end: what was done, and the output
+   */
+  note?: string | null, out?: number | null, };
   type YkBackup = { files?: { [rel: string]: string } | null, inline?: { [rel: string]: string } | null, big?: number | null };
   type YkBackupArgs = {
   /**
@@ -1996,6 +2495,35 @@ declare namespace Engine {
     user_put: { args: UserPut; answer: UserKept };
     who_cites: { args: WhoCitesArgs; answer: WhoCites };
     wipe: { args: Nothing; answer: boolean };
+    work_all: { args: Nothing; answer: WorkAll };
+    work_beat: { args: Nothing; answer: boolean };
+    work_cash: { args: WorkCashArgs; answer: WorkCash };
+    work_days: { args: WorkDaysArgs; answer: WorkDays };
+    work_export: { args: WorkExport; answer: number };
+    work_gap: { args: WorkGapArgs; answer: WorkNow };
+    work_gap_done: { args: WorkGapDone; answer: WorkNow };
+    work_goal_del: { args: WorkOfId; answer: boolean };
+    work_goal_put: { args: WorkGoal; answer: number };
+    work_goals: { args: WorkGoalsArgs; answer: Array<WorkGoalRow> };
+    work_import: { args: WorkAll; answer: number };
+    work_job_del: { args: WorkOfId; answer: boolean };
+    work_job_put: { args: WorkJob; answer: number };
+    work_jobs: { args: Nothing; answer: Array<WorkJobRow> };
+    work_kind_del: { args: WorkOfId; answer: boolean };
+    work_kind_put: { args: WorkKind; answer: number };
+    work_kinds: { args: Nothing; answer: Array<WorkKind> };
+    work_money: { args: Nothing; answer: Array<WorkBalance> };
+    work_month: { args: WorkMonthArgs; answer: WorkMonth };
+    work_now: { args: Nothing; answer: WorkNow };
+    work_pause: { args: WorkPause; answer: WorkNow };
+    work_pay_del: { args: WorkOfId; answer: boolean };
+    work_pay_put: { args: WorkPay; answer: number };
+    work_pays: { args: WorkPaysArgs; answer: Array<WorkPay> };
+    work_quote: { args: WorkOfId; answer: WorkQuote | null };
+    work_rec_del: { args: WorkOfId; answer: boolean };
+    work_rec_put: { args: WorkRec; answer: number };
+    work_start: { args: WorkStart; answer: WorkNow };
+    work_stop: { args: WorkStop; answer: WorkRec | null };
     xlsx_read: { args: OfPath; answer: Untyped };
     yk_add_media: { args: YkMediaArgs; answer: Untyped };
     yk_backup: { args: YkBackupArgs; answer: Untyped };

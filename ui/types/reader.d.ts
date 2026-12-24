@@ -566,6 +566,39 @@ declare namespace Reader {
     mikdashOff?: string[];
     mikdashCur?: string;
     mikdashAuto?: boolean;
+    /* ניהול זמן עבודה (73-work.ts) */
+    /** the section of the tool shown last: 'today', 'log', 'jobs', 'goals', 'stats' */
+    workSec?: string;
+    /** the job the clock was started on last (its number in the engine) */
+    workJob?: number;
+    /** the pay is shown beside the hours (not `false`) */
+    workMoney?: boolean;
+    /** the week of the goals and the charts begins on Sunday (0, the usual) or on Monday (1) */
+    workWeek?: number;
+    /** the weekdays counted as days of work in the month's board and its forecast, as digits, 0 = Sunday …
+        5 = Friday (not set = '01234', Sunday to Thursday); Shabbat and festivals never count (88-work-board.ts) */
+    workDays?: string;
+    /** while the user writes in a document of האשכול שלי and the work clock rests, a card offers once to start
+        it (not `false`; 88-work-nudge.ts) */
+    workOffer?: boolean;
+    /** the words written in האשכול שלי when the running record began: `rec` its id, `n` the words of all the
+        documents then (88-work-nudge.ts: offered as the output of a job counted in words) */
+    workWords?: { rec: number; n: number };
+    /** the minutes of work with no break after which a card offers a break (not set or 0 = never) */
+    workLong?: number;
+    /** while the clock runs, the top row shows it (not `false`) */
+    workChip?: boolean;
+    /** the work clock's icon beside the system's clock, there also while the program is closed (87-work.ts,
+        src-tauri/src/work_tray.rs); not set = on once the tool has a job; the icon's own menu turns it off */
+    workTray?: boolean;
+    /** the minutes with no key and no mouse, while the work clock runs, after which the user is asked whether
+        the work went on (not set = 10; 0 = never asked) */
+    workIdle?: number;
+    /** the key combination that starts and pauses the work clock from any program, named as the program's
+        shortcuts are ("Ctrl+Alt+Space"; not set = that one; '' = none). Only with the icon. */
+    workHotkey?: string;
+    /** the journal's days are shown open, with their records */
+    workOpen?: boolean;
     /** הכי גרסינן (76-garsinan.js): a corpus → the base witness / the last unit / the witnesses' order */
     grBase?: Record<string, string>;
     grLast?: Record<string, any>;
