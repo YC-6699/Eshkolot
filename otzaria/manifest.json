@@ -3,31 +3,31 @@
   "id": "otzaria",
   "name": "אוצריא",
   "kind": "open",
-  "version": "2026.12.23.0737",
-  "books_hash": "759e50d16353b64d",
+  "version": "2026.12.24.0744",
+  "books_hash": "34fc97515e3f4edd",
   "file": {
     "name": "otzaria.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.23.0737/otzaria.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.24.0744/otzaria.okpack",
     "size": 1962442752,
-    "sha256": "9627305396d732aa00e6aa3747e9428315a1c0dea7aad924b9e35ce3d0b933cd"
+    "sha256": "bbf3d69f677b7cbb22cbd7cd8dd711da4bf6e34c7c3162691350535706d02ec3"
   },
   "deltas": [
     {
-      "name": "otzaria-from-29e20a4c412f.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.23.0737/otzaria-from-29e20a4c412f.okdelta",
+      "name": "otzaria-from-759e50d16353.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.24.0744/otzaria-from-759e50d16353.okdelta",
       "size": 37961728,
-      "sha256": "395acc7f74baf2ff9ccd6354424621fb40e3c8a6c9ece2d20714cc94e1f81540",
-      "from": "2026.12.22.0749",
-      "from_hash": "29e20a4c412fceac"
+      "sha256": "3f43668552027800bcfdce3194f8b5de14eda056b7613c54d87041b449d2ab05",
+      "from": "2026.12.23.0737",
+      "from_hash": "759e50d16353b64d"
     }
   ],
   "index": {
     "name": "otzaria.okindex",
-    "size": 1569708799,
-    "sha256": "8075bebee1c77bdd51f0cc45c3473c9889e7413d548bcee16152daae64f6a3e2",
+    "size": 1568563461,
+    "sha256": "9ed9f70c07a88696ec3d978c7091f1b3aaa3a33c180a83b1f7a168357649c384",
     "corpus_version": 5,
-    "books_hash": "759e50d16353b64d",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.23.0737/otzaria.okindex"
+    "books_hash": "34fc97515e3f4edd",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.24.0744/otzaria.okindex"
   },
-  "source_version": "v44-20261218123905+mam-2f87d3d2+order-649092d6+fixes-136e711c+about-fbe6b62d+esh-38af34f0+ix5"
+  "source_version": "v44-20261218123905+mam-e4bf77c0+order-649092d6+fixes-136e711c+about-fbe6b62d+esh-66a002f8+ix5"
 }
