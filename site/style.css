@@ -192,7 +192,7 @@ body.on-light .rail a.rail-news{color:var(--gold2);border-color:rgba(0,0,0,.08)}
 }
 
 /* numbers */
-.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;max-width:1240px;margin:0 auto;padding:90px 24px 40px;text-align:center}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px;max-width:1240px;margin:0 auto;padding:90px 24px 40px;text-align:center}
 .num b{display:block;font-family:"Pnina",serif;font-weight:400;font-size:clamp(48px,6vw,84px);line-height:1;color:var(--gold);direction:rtl}
 .num span{display:block;margin-top:12px;color:var(--mut);font-size:17px}
 @media (max-width:900px){.nums{grid-template-columns:1fr 1fr;padding:60px 20px 20px}}
@@ -371,3 +371,4 @@ details a{color:var(--brand)}
 .num .odo,.num .odo span{margin:0;color:inherit;font-size:inherit}
 .num .odo{display:inline-flex}
 .num .odo .d,.num .odo .d>span{display:block}
+.num[hidden]{display:none}

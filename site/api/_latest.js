@@ -30,36 +30,36 @@ export async function latest() {
   return cache.rel;
 }
 
-// How many times the program's installer was downloaded, over all its versions
-// (GitHub's own counters of every release's installer; an update from inside the
-// program downloads it too). The nightly count kept in git (branch stats,
-// daily.csv) is the floor, so a refused request to GitHub never shows less.
+// How many times the program was downloaded from this site: every counted click
+// on the download button since downloads opened (api/download.js counts them, a
+// person's own click only). GitHub's counters are not used: our automatic
+// installer test and every update from inside the program raise them too.
+// Clicks marked ?src=test… are ours and are left out.
+const OPENED = '2026-12-23';
 let dl = { n: 0, at: 0 };
 export async function downloads() {
-  if (dl.n && Date.now() - dl.at < 15 * 60 * 1000) return dl.n;
-  let n = 0;
+  if (dl.at && Date.now() - dl.at < 60 * 1000) return dl.n;
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return dl.n;
+  const call = async (cmds) => {
+    const r = await fetch(`${url}/pipeline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(cmds),
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!r.ok) throw new Error(`storage ${r.status}`);
+    return (await r.json()).map((x) => x.result);
+  };
   try {
-    for (let page = 1; page <= 3; page++) {
-      const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'eshkolot-site' },
-        signal: AbortSignal.timeout(3500),
-      });
-      if (!r.ok) break;
-      const list = await r.json();
-      for (const rel of list) {
-        if (!/^v\d/.test(rel.tag_name || '')) continue;
-        for (const a of rel.assets || []) if (/-setup\.exe$/i.test(a.name)) n += a.download_count || 0;
-      }
-      if (list.length < 100) break;
-    }
+    const [all] = await call([['SMEMBERS', 'dl:days']]);
+    const days = (all || []).filter((d) => d >= OPENED);
+    // by source, as a flat list: [source, clicks, source, clicks, …]
+    const srcs = days.length ? await call(days.map((d) => ['HGETALL', `dl:${d}:src`])) : [];
+    let n = 0;
+    for (const list of srcs) for (let i = 0; i + 1 < (list || []).length; i += 2) if (!/^test/i.test(list[i])) n += Number(list[i + 1]) || 0;
+    dl = { n, at: Date.now() };
   } catch {}
-  try {
-    const r = await fetch(`https://raw.githubusercontent.com/${REPO}/stats/daily.csv`, { signal: AbortSignal.timeout(2500) });
-    if (r.ok) {
-      const rows = (await r.text()).trim().split('\n');
-      n = Math.max(n, Number(rows[rows.length - 1].split(',')[1]) || 0);
-    }
-  } catch {}
-  if (n >= dl.n) dl = { n, at: Date.now() };
   return dl.n;
 }
