@@ -37,6 +37,7 @@ function toolSheetOpen(id: string, draw: (host: HTMLElement) => void, leave?: ()
   host.innerHTML = '';
   if (document.body.classList.contains('set-open')) setClose();
   document.body.classList.add('tool-open');
+  toolsPinMark();
   draw(host);
   return host;
 }
@@ -45,6 +46,7 @@ function toolSheetClose(): void {
   document.body.classList.remove('tool-open');
   const leave = TSHEET.leave;
   TSHEET.id = ''; TSHEET.leave = null;
+  toolsPinMark();
   if (leave) leave();
   // what it held is taken out once it is up, so nothing of it works behind the page
   window.setTimeout(() => { if (!document.body.classList.contains('tool-open')) { const h = $('#toolSheet .tshost'); if (h) h.innerHTML = ''; } }, 300);

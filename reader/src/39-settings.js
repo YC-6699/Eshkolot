@@ -410,7 +410,9 @@ function setShow(id, path){
   let html = '';
   // a row with settings that follow from it (sub): they are drawn inside it, as in Windows, and fold away when it is off
   const rowHtml = r => {
-    rows.push(r); const h = setRowHtml(r, rows.length - 1);
+    rows.push(r); const h0 = setRowHtml(r, rows.length - 1);
+    // a small control of the row's own (a tool's pin), before its switch
+    const h = r.extra ? h0.replace('<button class="setsw', r.extra() + '<button class="setsw') : h0;
     if (!r.sub || q) return h;
     const key = setSubKey(r), on = setSubOn(r), kids = on ? r.sub() : [];
     if (!kids.length) return `<div class="setgrp" data-g="${esc(key)}">${h}</div>`;
@@ -418,7 +420,7 @@ function setShow(id, path){
     if (kids.length === 1 && kids[0].kind === 'page') {
       rows.push(kids[0]);
       const more = `<button class="setmore" data-i="${rows.length - 1}" aria-label="${esc(kids[0].t)}">הגדרות${ICON('next')}</button>`;
-      return `<div class="setgrp has inl" data-g="${esc(key)}">${h.replace('<button class="setsw', more + '<button class="setsw')}</div>`;
+      return `<div class="setgrp has inl" data-g="${esc(key)}">${h.replace(r.extra && h !== h0 ? '<button class="setpin' : '<button class="setsw', m => more + m)}</div>`;
     }
     const open = !SETW.fold.has(key) && SETW.opening !== key;
     const exp = `<button class="setexp" data-exp="${esc(key)}" aria-expanded="${open}" title="${open ? 'הסתרת ההגדרות שבתוכה' : 'הצגת ההגדרות שבתוכה'}">${setSubSum(kids) ? `<span class="setsum">${esc(setSubSum(kids))}</span>` : ''}${ICON('chev')}</button>`;
