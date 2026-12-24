@@ -3,7 +3,7 @@
 חבילות הספרים הפתוחות של התוכנה אהלי קדם:
 
 - **אוצריא** – ספריית אוצריא המלאה, בהפצה באישור אוצריא.
-- **ספרים שאינם באוצריא** – הספרים של [Otzarya-Unofficial-Books](https://github.com/YairDaniel11/Otzarya-Unofficial-Books).
+- **השלמה לאוצריא** – הספרים של [Otzarya-Unofficial-Books](https://github.com/YairDaniel11/Otzarya-Unofficial-Books).
 
 התוכנה מורידה את החבילות ומעדכנת אותן בעצמה. כל לילה נבנית כאן גרסה חדשה של כל חבילה שהמקור שלה השתנה (`.github/workflows/library.yml` בענף main), עם עדכון מהגרסה הקודמת ועם אינדקס חיפוש מוכן.
 

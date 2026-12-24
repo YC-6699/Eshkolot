@@ -18,7 +18,7 @@
     },
     {
       "id": "extra",
-      "name": "ספרים שאינם באוצריא",
+      "name": "השלמה לאוצריא",
       "kind": "extra",
       "about": "ספרים נוספים מאת יאיר דניאל (Otzarya-Unofficial-Books). ההורדה על אחריות המשתמש.",
       "manifest": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/extra/manifest.json",
