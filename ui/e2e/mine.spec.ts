@@ -271,7 +271,8 @@ test('the notes and highlights an older version kept in the settings are taken i
   await page.reload();
   await page.waitForFunction(() => LIB.ready);
   await expect.poll(async () => (await api(request, 'mine_marks_all')).map(m => m.quote).sort()).toEqual(['אבן 2', 'עץ 2'].sort());
-  expect(await page.evaluate(() => Object.keys(S.notes || {}).length)).toBe(0);
+  // (the engine has them a moment before the window hears so and lets go of its own)
+  await expect.poll(() => page.evaluate(() => Object.keys(S.notes || {}).length)).toBe(0);
   await open(page, 'חידושים שלי');
   await expect(page.locator('#content mark.um.umh')).toHaveText('אבן 2');
   await expect(page.locator('#content .um.umn')).toHaveText('עץ 2');
