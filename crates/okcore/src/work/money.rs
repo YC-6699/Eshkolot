@@ -17,6 +17,10 @@ pub struct Pay {
     pub amount: f64,
     #[serde(default)]
     pub note: String,
+    /// true = an expense of the user's own (paper, a program, a sub-editor), not a payment received; its `job`
+    /// is the client it was spent for, or 0 = for the work at large
+    #[serde(default)]
+    pub out: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -26,6 +30,40 @@ pub(crate) struct PaysArgs {
     #[serde(default, deserialize_with = "lenient::int")]
     #[cfg_attr(test, ts(optional = nullable))]
     job: Option<i64>,
+    /// true = the expenses, not the payments received
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    out: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WorkCashArgs"))]
+pub(crate) struct CashArgs {
+    /// the days asked for, "2026-01-01" … "2026-12-31", both inside
+    from: String,
+    to: String,
+}
+/// The money that came in and went out in a stretch of days.
+#[derive(Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WorkCash"))]
+pub struct Cash {
+    /// the payments received, the expenses, and what is left of the one after the other
+    pub paid: f64,
+    pub costs: f64,
+    pub left: f64,
+}
+/// What was received and spent in the days asked for.
+pub(crate) fn work_cash(data: &Path, a: CashArgs) -> Result<Cash> {
+    let db = open(data)?;
+    let (mut paid, mut costs) = (0.0, 0.0);
+    for p in pays_all(&db)?.iter().filter(|p| p.day >= a.from && p.day <= a.to) {
+        if p.out {
+            costs += p.amount;
+        } else {
+            paid += p.amount;
+        }
+    }
+    Ok(Cash { paid, costs, left: paid - costs })
 }
 
 /// The account of one client.
@@ -51,8 +89,8 @@ pub struct Balance {
 }
 
 fn pays_all(db: &Connection) -> Result<Vec<Pay>> {
-    let mut q = db.prepare("SELECT id, job, day, amount, note FROM pay WHERE gone IS NULL ORDER BY day DESC, id DESC")?;
-    let rows = q.query_map([], |r| Ok(Pay { id: r.get(0)?, job: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, note: r.get(4)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut q = db.prepare("SELECT id, job, day, amount, note, out FROM pay WHERE gone IS NULL ORDER BY day DESC, id DESC")?;
+    let rows = q.query_map([], |r| Ok(Pay { id: r.get(0)?, job: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, note: r.get(4)?, out: r.get(5)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 /// The client a job is of: the top of its chain (itself when it is one, or when it is not known).
@@ -64,6 +102,8 @@ fn client(tree: &Tree, job: i64) -> i64 {
 pub(crate) fn work_pays(data: &Path, a: PaysArgs) -> Result<Vec<Pay>> {
     let db = open(data)?;
     let mut all = pays_all(&db)?;
+    let out = a.out == Some(true);
+    all.retain(|p| p.out == out);
     if let Some(job) = a.job {
         all.retain(|p| p.job == job);
     }
@@ -75,24 +115,27 @@ pub(crate) fn work_pay_put(data: &Path, mut p: Pay) -> Result<i64> {
     let _g = writing();
     let db = open(data)?;
     if !p.amount.is_finite() || p.amount == 0.0 {
-        bail!("לתשלום חסר סכום");
+        bail!("חסר סכום");
     }
     if hcal::parse_iso(&p.day).is_none() {
         bail!("תאריך לא תקין");
     }
     let tree = Tree::of(&db)?;
-    if !tree.by.contains_key(&p.job) {
+    if p.out && p.job == 0 {
+        // an expense for the work at large
+    } else if !tree.by.contains_key(&p.job) {
         bail!("הלקוח לא נמצא");
+    } else {
+        p.job = client(&tree, p.job);
     }
-    p.job = client(&tree, p.job);
     let at = now();
     if p.id > 0 {
-        if db.execute("UPDATE pay SET job=?2, day=?3, amount=?4, note=?5 WHERE id=?1 AND gone IS NULL", params![p.id, p.job, p.day, p.amount, p.note.trim()])? == 0 {
+        if db.execute("UPDATE pay SET job=?2, day=?3, amount=?4, note=?5, out=?6 WHERE id=?1 AND gone IS NULL", params![p.id, p.job, p.day, p.amount, p.note.trim(), p.out])? == 0 {
             bail!("התשלום לא נמצא");
         }
         return Ok(p.id);
     }
-    db.execute("INSERT INTO pay(job, day, amount, note, t) VALUES(?1,?2,?3,?4,?5)", params![p.job, p.day, p.amount, p.note.trim(), at])?;
+    db.execute("INSERT INTO pay(job, day, amount, note, t, out) VALUES(?1,?2,?3,?4,?5,?6)", params![p.job, p.day, p.amount, p.note.trim(), at, p.out])?;
     Ok(db.last_insert_rowid())
 }
 
@@ -130,7 +173,7 @@ fn balances(db: &Connection, at: i64) -> Result<Vec<Balance>> {
         }
     }
     // the oldest first, so the last one written is the newest day
-    for p in pays_all(db)?.into_iter().rev() {
+    for p in pays_all(db)?.into_iter().rev().filter(|p| !p.out) {
         let b = slot(&mut by, client(&tree, p.job));
         b.paid += p.amount;
         b.last = p.day;
@@ -147,10 +190,14 @@ fn balances(db: &Connection, at: i64) -> Result<Vec<Balance>> {
 pub(super) fn import(tx: &Connection, pays: &[Pay], ids: &HashMap<i64, i64>, at: i64) -> Result<usize> {
     let mut added = 0;
     for p in pays {
-        let Some(&job) = ids.get(&p.job) else { continue };
-        let there: i64 = tx.query_row("SELECT count(*) FROM pay WHERE job=?1 AND day=?2 AND amount=?3 AND note=?4 AND gone IS NULL", params![job, p.day, p.amount, p.note], |x| x.get(0))?;
+        let job = match ids.get(&p.job) {
+            Some(&j) => j,
+            None if p.out && p.job == 0 => 0,
+            None => continue,
+        };
+        let there: i64 = tx.query_row("SELECT count(*) FROM pay WHERE job=?1 AND day=?2 AND amount=?3 AND note=?4 AND out=?5 AND gone IS NULL", params![job, p.day, p.amount, p.note, p.out], |x| x.get(0))?;
         if there == 0 {
-            tx.execute("INSERT INTO pay(job, day, amount, note, t) VALUES(?1,?2,?3,?4,?5)", params![job, p.day, p.amount, p.note, at])?;
+            tx.execute("INSERT INTO pay(job, day, amount, note, t, out) VALUES(?1,?2,?3,?4,?5,?6)", params![job, p.day, p.amount, p.note, at, p.out])?;
             added += 1;
         }
     }

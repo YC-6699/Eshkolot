@@ -19,7 +19,7 @@ async function wipe(request: APIRequestContext) {
   const days = await api(request, 'work_days', { from: '2000-01-01', to: '2999-12-31' });
   for (const d of days.days) for (const r of d.recs) await api(request, 'work_rec_del', { id: r.id });
   for (const j of await api(request, 'work_jobs')) if (!j.gone && !j.parent) await api(request, 'work_job_del', { id: j.id });
-  for (const p of await api(request, 'work_pays', {})) await api(request, 'work_pay_del', { id: p.id });
+  for (const out of [false, true]) for (const p of await api(request, 'work_pays', { out })) await api(request, 'work_pay_del', { id: p.id });
   for (const k of await api(request, 'work_kinds')) await api(request, 'work_kind_del', { id: k.id });
   for (const g of await api(request, 'work_goals', { day: '2000-01-01', week: '2000-01-01', month: '2000-01-01' })) await api(request, 'work_goal_del', { id: g.id });
 }
@@ -287,7 +287,7 @@ test('a gap: away from the computer while the clock ran, the user is asked, and 
 
 test('money: what each client owes and paid, a payment made and taken back, and the report for a client', async ({ page, request }) => {
   const { client } = await seed(request);
-  await api(request, 'work_pay_put', { id: 0, job: client, day: '2026-01-05', amount: 100, note: 'מקדמה' });
+  await api(request, 'work_pay_put', { id: 0, job: client, day: '2026-01-05', amount: 100, note: 'מקדמה', out: false });
   await start(page);
   await open(page, 'money');
   // 5.5 hours at 80 = 440, less the 100 paid
@@ -312,6 +312,16 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   expect((await api(request, 'work_pays', { job: client })).length).toBe(1);
   await page.locator('.wkundo button, #wkUndo button').first().click();
   await expect(row.locator('.wkmb b.even')).toBeVisible();
+  // an expense of the user's own: listed apart, in the year's sum, and in no client's account
+  await page.locator('#wkNewCost').click();
+  await page.locator('#wpSum').fill('60');
+  await page.locator('#wpNote').fill('נייר להדפסות');
+  await page.locator('#wpOk').click();
+  await expect(page.locator('.wkcosts .wkcost')).toHaveCount(1);
+  await expect(page.locator('.wkcosts .wkcost')).toContainText('נייר להדפסות');
+  await expect(row.locator('.wkmb b.even')).toBeVisible();
+  expect(await api(request, 'work_cash', { from: '2000-01-01', to: '2999-12-31' })).toEqual({ paid: 440, costs: 60, left: 380 });
+  await shot(page, 'work-money2');
   // the report: asked for in the side panel, laid out for printing
   await row.locator('[data-a="report"]').click();
   await page.locator('#wrpBal').check();

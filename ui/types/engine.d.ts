@@ -1768,6 +1768,16 @@ declare namespace Engine {
    * the day of his last payment ("" = none)
    */
   last: string, };
+  type WorkCash = {
+  /**
+   * the payments received, the expenses, and what is left of the one after the other
+   */
+  paid: number, costs: number, left: number, };
+  type WorkCashArgs = {
+  /**
+   * the days asked for, "2026-01-01" … "2026-12-31", both inside
+   */
+  from: string, to: string, };
   type WorkDay = {
   /**
    * "2026-12-24"
@@ -2106,12 +2116,21 @@ declare namespace Engine {
   /**
    * the day it was paid, "2026-12-24"
    */
-  day: string, amount: number, note: string, };
+  day: string, amount: number, note: string,
+  /**
+   * true = an expense of the user's own (paper, a program, a sub-editor), not a payment received; its `job`
+   * is the client it was spent for, or 0 = for the work at large
+   */
+  out: boolean, };
   type WorkPaysArgs = {
   /**
    * only this client's (not sent = every payment)
    */
-  job?: number | null, };
+  job?: number | null,
+  /**
+   * true = the expenses, not the payments received
+   */
+  out?: boolean | null, };
   type WorkRec = { id: number, job: number,
   /**
    * began, and ended (none = the clock is running), ms UTC
@@ -2427,6 +2446,7 @@ declare namespace Engine {
     wipe: { args: Nothing; answer: boolean };
     work_all: { args: Nothing; answer: WorkAll };
     work_beat: { args: Nothing; answer: boolean };
+    work_cash: { args: WorkCashArgs; answer: WorkCash };
     work_days: { args: WorkDaysArgs; answer: WorkDays };
     work_export: { args: WorkExport; answer: number };
     work_gap: { args: WorkGapArgs; answer: WorkNow };

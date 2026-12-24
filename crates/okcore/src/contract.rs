@@ -241,6 +241,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("wipe", crate::api::wipe),
     cmd!("work_all", crate::work::work_all),
     cmd!("work_beat", crate::work::work_beat),
+    cmd!("work_cash", crate::work::money::work_cash),
     cmd!("work_days", crate::work::work_days),
     cmd!("work_export", crate::work::work_export),
     cmd!("work_gap", crate::work::clock::work_gap),

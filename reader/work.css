@@ -174,3 +174,6 @@
 .wkbn{color:var(--muted);font-size:11px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wkbt{margin-top:auto;font:600 14px var(--ui);font-variant-numeric:tabular-nums}
 .wkbb{display:flex;height:5px;border-radius:3px;overflow:hidden}.wkbb i{display:block;min-width:2px}
+.wkjob.wkcost{width:100%;border:0;border-radius:0;background:none;font:inherit;color:inherit;text-align:start;cursor:pointer}
+.wkjob.wkcost+.wkcost{border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.wkpd{min-width:84px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}

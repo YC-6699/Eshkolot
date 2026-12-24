@@ -60,7 +60,7 @@ fn open(data: &Path) -> Result<Connection> {
          CREATE TABLE IF NOT EXISTS goal(
            id INTEGER PRIMARY KEY, per TEXT NOT NULL, job INTEGER NOT NULL DEFAULT 0, mins INTEGER NOT NULL, t INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS pay(
-           id INTEGER PRIMARY KEY, job INTEGER NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL, gone INTEGER);
+           id INTEGER PRIMARY KEY, job INTEGER NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL, gone INTEGER, out INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     Ok(db)
@@ -1410,6 +1410,15 @@ mod tests {
         let m = money::work_money(d, Nothing {}).unwrap();
         assert_eq!(m.len(), 1);
         assert_eq!((m[0].job, m[0].ms, m[0].hourly, m[0].fixed, m[0].paid, m[0].owed, m[0].last.as_str()), (client, 3 * H, 160.0, 500.0, 400.0, 260.0, "2026-12-25"));
+        // an expense, for a client or for the work at large, changes no client's account
+        run(money::work_pay_put, d, &json!({ "job": 0, "day": "2026-12-21", "amount": 50.0, "note": "נייר", "out": true })).unwrap();
+        run(money::work_pay_put, d, &json!({ "job": book, "day": "2026-11-30", "amount": 70.0, "out": true })).unwrap();
+        assert!(run(money::work_pay_put, d, &json!({ "job": 0, "day": "2026-12-21", "amount": 50.0 })).is_err());
+        assert_eq!(money::work_money(d, Nothing {}).unwrap()[0].owed, 260.0);
+        assert_eq!(run(money::work_pays, d, &json!({ "out": true })).unwrap().as_array().unwrap().len(), 2);
+        assert_eq!(run(money::work_pays, d, &json!({})).unwrap().as_array().unwrap().len(), 2);
+        let c = money::work_cash(d, args(json!({ "from": "2026-12-01", "to": "2026-12-31" }))).unwrap();
+        assert_eq!((c.paid, c.costs, c.left), (400.0, 50.0, 350.0));
         assert_eq!(money::work_pays(d, args(json!({ "job": client }))).unwrap().len(), 2);
         // taken out and brought back
         run(money::work_pay_del, d, &json!({ "id": p })).unwrap();
