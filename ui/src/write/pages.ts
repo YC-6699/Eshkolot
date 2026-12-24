@@ -14,7 +14,7 @@ import type { Mark, Node as PMNode } from 'prosemirror-model';
 import { type App, stylesCss } from './app.ts';
 import { $, DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { type Analysis, analysisOf } from './links.ts';
-import { hebMark } from './schema.ts';
+import { fmtCss, hebMark } from './schema.ts';
 
 /** how the pages are set; kept with the document */
 export interface PageConf {
@@ -250,6 +250,8 @@ class Drawer {
         if (align) p.style.textAlign = align === 'justify' ? 'justify' : align;
         const indent = Number(n.attrs['indent']) || 0;
         if (indent > 0) p.style.marginInlineStart = indent * 1.6 + 'em';
+        const own = fmtCss(n.attrs['fmt']);
+        if (own.length) p.style.cssText += ';' + own.join(';');
         n.forEach((k) => this.inline(k, p));
         if (head) {
           p.dataset['hx'] = String(this.heads++);

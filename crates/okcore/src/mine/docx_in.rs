@@ -1,8 +1,11 @@
 //! A Word file becomes a document of the user's (`mine_docx_read`): its text is the main text, with its headings,
-//! lists, tables, pictures and what was marked in it (bold, a size or a font that is not the file's usual one, a
-//! colour …); its footnotes become a text of notes tied to their places, and its endnotes another. The file is only
-//! read.
+//! lists, tables and pictures, and it LOOKS as it does in Word (the owner's rule, Dec 24 2026: the fonts, the sizes
+//! and the rest of what was set in the file are kept whole) — how each kind of paragraph of the file looks becomes a
+//! style of the document, and what a word has of its own (bold, another font or size, a colour …) a mark on it
+//! (`docx_look.rs`); its footnotes become a text of notes tied to their places, and its endnotes another. The file
+//! is only read.
 use super::docs::{create, file_put, replace_body};
+use super::docx_look::{rebase, Eff, Looks, RunLook};
 use super::{open, writing};
 use crate::booktext::{zip_entry, Kid, Tree};
 use crate::contract::lenient;
@@ -22,20 +25,14 @@ fn zip_bytes(buf: &[u8], name: &str) -> Option<Vec<u8>> {
     Some(b)
 }
 
-/// what a paragraph is, by its style
-#[derive(Default, Clone)]
-struct StyleIn {
-    /// 1–4 = a heading
-    level: u8,
-    title: bool,
-}
-
 struct In<'a> {
     buf: &'a [u8],
     db: &'a Connection,
     doc: i64,
     rels: HashMap<String, String>,
-    styles: HashMap<String, StyleIn>,
+    looks: Looks,
+    /// the file's own styles that became styles of the document: (Word's id, the name shown)
+    own: Vec<(String, String)>,
     /// a list's number → "bullet" | "num" | "heb"
     nums: HashMap<String, &'static str>,
     foot: Option<Tree>,
@@ -43,9 +40,6 @@ struct In<'a> {
     notes_fn: Vec<Value>,
     notes_en: Vec<Value>,
     seq: usize,
-    /// the font and the size (half points) most of the file is written in: only what differs is marked
-    base_font: String,
-    base_size: String,
     pics: HashMap<String, String>,
 }
 
@@ -68,11 +62,6 @@ fn els(t: &Tree, n: usize) -> impl Iterator<Item = usize> + '_ {
 fn val(t: &Tree, n: usize) -> &str {
     t.attr(n, "w:val").unwrap_or("")
 }
-/// a switch of Word: there, and not turned off
-fn on(t: &Tree, pr: Option<usize>, name: &str) -> bool {
-    pr.and_then(|p| child(t, p, name)).is_some_and(|x| !matches!(val(t, x), "0" | "false" | "none"))
-}
-
 fn text_node(text: &str, marks: &[Value]) -> Option<Value> {
     if text.is_empty() {
         return None;
@@ -80,55 +69,40 @@ fn text_node(text: &str, marks: &[Value]) -> Option<Value> {
     Some(if marks.is_empty() { json!({"type": "text", "text": text}) } else { json!({"type": "text", "text": text, "marks": marks}) })
 }
 
-/// what a run of the file says of its font and size
-fn run_look(t: &Tree, r: usize) -> (String, String) {
-    let pr = child(t, r, "rPr");
-    let font = pr.and_then(|p| child(t, p, "rFonts")).and_then(|f| t.attr(f, "w:cs").or_else(|| t.attr(f, "w:ascii"))).unwrap_or("").to_string();
-    let size = pr.and_then(|p| child(t, p, "szCs").or_else(|| child(t, p, "sz"))).map(|s| val(t, s).to_string()).unwrap_or_default();
-    (font, size)
-}
-
-const HIGHLIGHT: [(&str, &str); 8] = [("yellow", "#fff3a3"), ("green", "#d3f2c4"), ("cyan", "#c6ecf5"), ("magenta", "#ead2f5"), ("blue", "#d6dcff"), ("red", "#ffc9c9"), ("lightGray", "#e6e6e6"), ("darkYellow", "#ffd9a8")];
-
 impl In<'_> {
-    fn marks(&self, t: &Tree, r: usize, link: Option<&str>) -> Vec<Value> {
-        let pr = child(t, r, "rPr");
+    /// The marks of a run's words: all that its letters come to. `rebase` then takes away what is their paragraph's
+    /// style anyway.
+    fn marks(&self, e: &Eff, link: Option<&str>) -> Vec<Value> {
         let mut m = Vec::new();
-        if on(t, pr, "b") || on(t, pr, "bCs") {
+        if e.bold {
             m.push(json!({"type": "strong"}));
         }
-        if on(t, pr, "i") || on(t, pr, "iCs") {
+        if e.italic {
             m.push(json!({"type": "em"}));
         }
-        if on(t, pr, "u") {
+        // a link is shown as one by the editor itself
+        if e.underline && link.is_none() {
             m.push(json!({"type": "underline"}));
         }
-        if on(t, pr, "strike") {
+        if e.strike {
             m.push(json!({"type": "strike"}));
         }
-        match pr.and_then(|p| child(t, p, "vertAlign")).map(|v| val(t, v)) {
-            Some("superscript") => m.push(json!({"type": "sup"})),
-            Some("subscript") => m.push(json!({"type": "sub"})),
+        match e.vert {
+            1 => m.push(json!({"type": "sup"})),
+            2 => m.push(json!({"type": "sub"})),
             _ => {}
         }
-        let (font, size) = run_look(t, r);
-        if !font.is_empty() && font != self.base_font {
-            m.push(json!({"type": "font", "attrs": {"f": font}}));
-        }
-        if !size.is_empty() && size != self.base_size {
-            if let Ok(h) = size.parse::<f64>() {
-                if (8.0..=192.0).contains(&h) {
-                    m.push(json!({"type": "size", "attrs": {"s": h / 2.0}}));
-                }
+        if !e.neutral {
+            m.push(json!({"type": "font", "attrs": {"f": e.font}}));
+            if (4.0..=96.0).contains(&e.size) {
+                m.push(json!({"type": "size", "attrs": {"s": e.size}}));
             }
         }
-        if let Some(c) = pr.and_then(|p| child(t, p, "color")).map(|c| val(t, c)).filter(|c| c.len() == 6 && *c != "000000" && c.chars().all(|x| x.is_ascii_hexdigit())) {
-            m.push(json!({"type": "color", "attrs": {"c": format!("#{}", c.to_lowercase())}}));
+        if !e.color.is_empty() && link.is_none() {
+            m.push(json!({"type": "color", "attrs": {"c": e.color}}));
         }
-        let hl = pr.and_then(|p| child(t, p, "highlight")).map(|h| val(t, h)).and_then(|h| HIGHLIGHT.iter().find(|x| x.0 == h)).map(|x| x.1.to_string());
-        let shd = pr.and_then(|p| child(t, p, "shd")).and_then(|s| t.attr(s, "w:fill")).filter(|f| f.len() == 6 && *f != "FFFFFF" && f.chars().all(|x| x.is_ascii_hexdigit())).map(|f| format!("#{}", f.to_lowercase()));
-        if let Some(c) = hl.or(shd) {
-            m.push(json!({"type": "bg", "attrs": {"c": c}}));
+        if !e.bg.is_empty() {
+            m.push(json!({"type": "bg", "attrs": {"c": e.bg}}));
         }
         if let Some(href) = link {
             m.push(json!({"type": "link", "attrs": {"href": href}}));
@@ -186,14 +160,18 @@ impl In<'_> {
 
     /// The words of a paragraph (or of what holds runs inside it) → `line`; pictures and page breaks, which the
     /// editor keeps as blocks of their own, → `after`.
-    fn runs(&mut self, t: &Tree, n: usize, link: Option<&str>, line: &mut Vec<Value>, after: &mut Vec<Value>) {
+    fn runs(&mut self, t: &Tree, n: usize, base: &RunLook, link: Option<&str>, line: &mut Vec<Value>, after: &mut Vec<Value>) {
         for c in els(t, n).collect::<Vec<_>>() {
             if !t.nodes[c].w {
                 continue;
             }
             match t.nodes[c].local.as_str() {
                 "r" => {
-                    let marks = self.marks(t, c, link);
+                    let mut words = String::new();
+                    for x in els(t, c).filter(|x| is(t, *x, "t")) {
+                        t.text_content(x, &mut words);
+                    }
+                    let marks = self.marks(&self.looks.run(base, t, c, &words), link);
                     for x in els(t, c).collect::<Vec<_>>() {
                         let name = t.nodes[x].local.as_str();
                         match name {
@@ -220,9 +198,9 @@ impl In<'_> {
                 }
                 "hyperlink" => {
                     let href = t.attr(c, "r:id").and_then(|id| self.rels.get(id)).filter(|h| h.starts_with("http")).cloned();
-                    self.runs(t, c, href.as_deref().or(link), line, after);
+                    self.runs(t, c, base, href.as_deref().or(link), line, after);
                 }
-                "ins" | "smartTag" | "fldSimple" | "sdt" | "sdtContent" | "customXml" | "moveTo" => self.runs(t, c, link, line, after),
+                "ins" | "smartTag" | "fldSimple" | "sdt" | "sdtContent" | "customXml" | "moveTo" => self.runs(t, c, base, link, line, after),
                 _ => {}
             }
         }
@@ -231,20 +209,8 @@ impl In<'_> {
     /// One paragraph of the file → (its list, when it is an item of one; the paragraph; what follows it).
     fn para(&mut self, t: &Tree, p: usize) -> (Option<(String, &'static str, usize)>, Value, Vec<Value>) {
         let pr = child(t, p, "pPr");
-        let style = pr.and_then(|x| child(t, x, "pStyle")).map(|s| val(t, s).to_string()).unwrap_or_default();
-        let known = self.styles.get(&style).cloned().unwrap_or_default();
-        let outline = pr.and_then(|x| child(t, x, "outlineLvl")).and_then(|o| val(t, o).parse::<u8>().ok()).filter(|l| *l < 4).map(|l| l + 1);
-        let level = if known.level > 0 { known.level } else { outline.unwrap_or(0) };
-        let bidi = on(t, pr, "bidi");
-        let align = match (pr.and_then(|x| child(t, x, "jc")).map(|j| val(t, j)), bidi) {
-            (Some("center"), _) => "center",
-            (Some("both" | "distribute"), _) => "justify",
-            // in a paragraph written right to left Word's "right" is the side the line ends at
-            (Some("right" | "end"), true) => "left",
-            (Some("left" | "start"), false) => "left",
-            _ => "",
-        };
-        let ind = pr.and_then(|x| child(t, x, "ind")).and_then(|i| t.attr(i, "w:start").or_else(|| t.attr(i, "w:left"))).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let of = self.looks.para(t, p, &mut self.own);
+        let level = of.level;
         let num = pr.and_then(|x| child(t, x, "numPr"));
         let depth = num.and_then(|n| child(t, n, "ilvl")).and_then(|l| val(t, l).parse::<usize>().ok()).unwrap_or(0).min(8);
         let list = num.and_then(|n| child(t, n, "numId")).map(|n| val(t, n).to_string()).filter(|id| id != "0" && level == 0).map(|id| {
@@ -252,17 +218,14 @@ impl In<'_> {
             (id, kind, depth)
         });
         let (mut line, mut after) = (Vec::new(), Vec::new());
-        self.runs(t, p, None, &mut line, &mut after);
-        let indent = if list.is_some() { 0 } else { ((ind / 567.0).round() as i64).clamp(0, 8) };
-        let mut attrs = json!({"align": align, "style": if known.title && level == 0 { "title" } else { "" }, "indent": indent});
+        self.runs(t, p, &of.run, None, &mut line, &mut after);
+        let written: String = line.iter().filter_map(|x| x.get("text").and_then(|t| t.as_str())).collect();
+        // a paragraph with nothing written in it keeps to the side its kind keeps to
+        let align = if written.chars().any(|c| c.is_alphanumeric()) { of.align(written.chars().any(|c| matches!(c, '\u{0590}'..='\u{08FF}'))) } else { "" };
+        let indent = if list.is_some() { 0 } else { ((of.par.start.unwrap_or(0.0) / 567.0).round() as i64).clamp(0, 8) };
+        let mut attrs = json!({"align": "", "style": if level > 0 { "" } else { of.key.as_str() }, "indent": indent, "_w": of.note(align)});
         let node = if level > 0 {
             attrs["level"] = json!(level);
-            // a heading's own boldness is its style's
-            for x in line.iter_mut() {
-                if let Some(m) = x.get_mut("marks").and_then(|m| m.as_array_mut()) {
-                    m.retain(|k| !matches!(k.get("type").and_then(|t| t.as_str()), Some("strong" | "size" | "font")));
-                }
-            }
             json!({"type": "heading", "attrs": attrs, "content": line})
         } else {
             json!({"type": "paragraph", "attrs": attrs, "content": line})
@@ -469,20 +432,6 @@ fn rels_of(buf: &[u8], part: &str) -> HashMap<String, String> {
 pub(crate) fn read(db: &Connection, doc: i64, buf: &[u8]) -> Result<Value> {
     let xml = zip_entry(buf, "word/document.xml")?.ok_or_else(|| anyhow!("לא נמצא תוכן במסמך"))?;
     let t = Tree::parse(&xml)?;
-    let mut styles = HashMap::new();
-    if let Ok(Some(sx)) = zip_entry(buf, "word/styles.xml") {
-        if let Ok(st) = Tree::parse(&sx) {
-            let mut all = Vec::new();
-            st.desc(0, &|n| n.w && n.local == "style", &mut all);
-            for s in all {
-                let id = st.attr(s, "w:styleId").unwrap_or("").to_string();
-                let name = child(&st, s, "name").map(|n| val(&st, n).to_lowercase()).unwrap_or_default();
-                let by_name = name.strip_prefix("heading ").or_else(|| name.strip_prefix("כותרת ")).and_then(|d| d.trim().parse::<u8>().ok()).filter(|l| (1..=9).contains(l)).map(|l| l.min(4));
-                let outline = child(&st, s, "pPr").and_then(|p| child(&st, p, "outlineLvl")).and_then(|o| val(&st, o).parse::<u8>().ok()).filter(|l| *l < 9).map(|l| (l + 1).min(4));
-                styles.insert(id, StyleIn { level: by_name.or(outline).unwrap_or(0), title: name == "title" });
-            }
-        }
-    }
     let mut nums = HashMap::new();
     if let Ok(Some(nx)) = zip_entry(buf, "word/numbering.xml") {
         if let Ok(nt) = Tree::parse(&nx) {
@@ -510,33 +459,20 @@ pub(crate) fn read(db: &Connection, doc: i64, buf: &[u8]) -> Result<Value> {
             }
         }
     }
-    // the font and the size most of the letters are written in
-    let (mut fonts, mut sizes): (HashMap<String, usize>, HashMap<String, usize>) = (HashMap::new(), HashMap::new());
-    let mut all = Vec::new();
-    t.desc(0, &|n| n.w && n.local == "r", &mut all);
-    for r in all {
-        let mut s = String::new();
-        t.text_content(r, &mut s);
-        let (font, size) = run_look(&t, r);
-        *fonts.entry(font).or_default() += s.len();
-        *sizes.entry(size).or_default() += s.len();
-    }
-    let most = |m: HashMap<String, usize>| m.into_iter().max_by_key(|x| x.1).map(|x| x.0).unwrap_or_default();
     let parse = |name: &str| zip_entry(buf, name).ok().flatten().and_then(|x| Tree::parse(&x).ok());
     let mut r = In {
         buf,
         db,
         doc,
         rels: rels_of(buf, "word/_rels/document.xml.rels"),
-        styles,
+        looks: Looks::read(buf),
+        own: Vec::new(),
         nums,
         foot: parse("word/footnotes.xml"),
         end: parse("word/endnotes.xml"),
         notes_fn: Vec::new(),
         notes_en: Vec::new(),
         seq: 0,
-        base_font: most(fonts),
-        base_size: most(sizes),
         pics: HashMap::new(),
     };
     let body = t.first(0, &|n| n.w && n.local == "body").context("לא נמצא תוכן במסמך")?;
@@ -552,7 +488,9 @@ pub(crate) fn read(db: &Connection, doc: i64, buf: &[u8]) -> Result<Value> {
     if !r.notes_en.is_empty() {
         content.push(json!({"type": "stream", "attrs": {"id": "en", "kind": "notes", "name": "הערות סוף", "mark": "num", "place": "end", "at": "below"}, "content": r.notes_en}));
     }
-    Ok(json!({"v": 1, "doc": {"type": "doc", "content": content}}))
+    let mut doc = json!({"type": "doc", "content": content});
+    let styles = rebase(&mut doc, &r.own);
+    Ok(json!({"v": 1, "doc": doc, "styles": styles}))
 }
 
 #[derive(Deserialize)]
