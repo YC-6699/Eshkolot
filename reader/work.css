@@ -73,7 +73,7 @@
 .wkform label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:12.5px}
 .wkform input,.wkform select,.wkform textarea{width:100%;min-width:0}
 .wkform label{min-width:0}
-.wkform label.wkchk input{width:auto}
+.wkform label.wkchk input{width:15px;height:15px;margin:0;accent-color:var(--brand)}
 .wkform textarea{resize:vertical;min-height:58px}
 .wkrow2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .wkrun{padding:9px 0}
