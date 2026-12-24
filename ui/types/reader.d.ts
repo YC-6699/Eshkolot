@@ -631,7 +631,7 @@ declare namespace Reader {
   /** What a row of the settings names (`sw`, `seg`, `sel`, `num`, `rng`, `txt`, `fontRow`, 39-settings.js): a setting — the
       row then reads and writes `S[k]` —, or, for a row that reads and writes a value of its own (`get` / `set`), an
       id of its own, which is listed here. */
-  type RowKey = keyof Settings | `fs_${string}` | `tool:${string}` | `mikdash:${string}` | '' | 'custom' | 'tpl' | 'pos' | 'lines' | 'open' | 'close' | 'q';
+  type RowKey = keyof Settings | `fs_${string}` | `tool:${string}` | `mikdash:${string}` | '' | 'custom' | 'tpl' | 'pos' | 'lines' | 'open' | 'close' | 'q' | 'aiOn';
 
   /** Bytes that are read only when asked for: a `Blob`, or the bridge's own (`DBlob`, 33-desktop.js), which reads that range
       of the file from the disk. */

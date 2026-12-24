@@ -19,6 +19,13 @@ fn main() {
     }
     // a page in a browser reads its own clipboard: the engine's is the program's, beside WebView2 (clip_read)
     okcore::platform::CLIPBOARD_IN_WINDOW.store(true, std::sync::atomic::Ordering::Relaxed);
+    // `devserver --mcp <datadir>`: the bridge an AI program starts (ai/mod.rs), asking a test server that runs
+    // on that data folder; it never starts one itself
+    if args.get(1).map(|a| a.as_str()) == Some("--mcp") {
+        let data = args.get(2).cloned().unwrap_or_else(|| "devdata".into());
+        let _ = okcore::ai::bridge(std::path::Path::new(&data), std::io::stdin().lock(), std::io::stdout().lock(), &|| {});
+        return;
+    }
     let data = args.get(1).cloned().unwrap_or_else(|| "devdata".into());
     let ui = Arc::new(args.get(2).cloned().unwrap_or_else(|| "ui/dist".into()));
     let port = args.get(3).cloned().unwrap_or_else(|| "8790".into());

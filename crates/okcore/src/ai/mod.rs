@@ -1,0 +1,418 @@
+//! The library as a source for the user's own AI program (the owner's decision, Dec 24 2026): a program on the
+//! user's computer that speaks the Model Context Protocol — Claude's desktop program, and any other that runs a
+//! local MCP server — is given tools that search and read the library through this engine, **reading only**.
+//! The AI is the user's own (his subscription): the program carries no key and sends nothing anywhere by itself.
+//!
+//! The parts:
+//! - `mcp.rs` — the protocol (JSON-RPC, a line a message), and the tools' list with their descriptions, which is
+//!   how the AI knows what it may ask; it needs no engine.
+//! - `tools.rs` — what each tool does, over the engine's own search and books.
+//! - `guide.md` — the guidance the AI reads (the server's instructions, and the tool `eshkolot_guide`).
+//! - here: the library's list as the engine keeps it for the tools ([`Library`]), the *host* — the running
+//!   program answers the tools on a local socket ([`host_start`]) — and the *bridge* ([`bridge`]): the small
+//!   process the AI program starts (`<program> --mcp`), which speaks the protocol on its standard streams and
+//!   asks the host for each tool; there is ONE engine on a data folder, so the bridge never opens one itself,
+//!   and starts the program (with no window) when it is not running.
+//! - `install.rs` — writing the server into the AI program's own list of local servers, at the user's click.
+//!
+//! The library's list: the engine knows the books' text and index, but their names and order are the window's
+//! (`lib_scan`, then `corpus_sync`). Each time the window syncs the search's books the list is noted here, and —
+//! only while the feature is turned on — kept in `<data>/ai/library.zst`, so the tools answer also when the
+//! program was started by the bridge with no window.
+
+pub mod install;
+pub mod mcp;
+pub mod text;
+pub mod tools;
+
+use crate::corpus::{Source, SyncArgs};
+use anyhow::{anyhow, Result};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+/// The folder of this feature's own files.
+pub fn dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("ai")
+}
+/// The feature is turned on (the user connected an AI program, or asked for it in the settings).
+pub fn is_on(data_dir: &Path) -> bool {
+    dir(data_dir).join("on").exists()
+}
+pub fn set_on(data_dir: &Path, on: bool) -> Result<()> {
+    let d = dir(data_dir);
+    if on {
+        std::fs::create_dir_all(&d)?;
+        std::fs::write(d.join("on"), "1")?;
+        // the list the window gave last, when there is one
+        if let Ok(c) = crate::corpus::get(data_dir) {
+            if let Some(a) = c.last_list() {
+                note(data_dir, &a, true);
+            }
+        }
+    } else {
+        let _ = std::fs::remove_file(d.join("on"));
+        let _ = std::fs::remove_file(d.join("library.zst"));
+        KEPT.get_or_init(Default::default).lock().remove(data_dir);
+    }
+    Ok(())
+}
+
+/// A book of the library, as the tools name and read it.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Book {
+    /// its place in the library, "root/folder/…/name.txt": the name the tools give and take
+    pub k: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    /// a pack book: its lasting id in the pack, and the pack's id
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub work: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pack: String,
+    /// the pack's name as the user knows it
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pool: String,
+    pub src: Source,
+}
+
+impl Book {
+    /// the folders the book is in, without the library's root: "תנ"ך/תורה"
+    pub fn folder(&self) -> &str {
+        let p = self.k.rsplit_once('/').map(|x| x.0).unwrap_or("");
+        p.split_once('/').map(|x| x.1).unwrap_or("")
+    }
+    pub fn book_src(&self) -> crate::booktext::Src {
+        self.src.book_src()
+    }
+}
+
+/// The library's books in the library's own order, and where each is.
+pub struct Library {
+    pub books: Vec<Book>,
+    pub by_key: HashMap<String, usize>,
+    /// by a name as it may be written (`name_key` of the title and of each other name)
+    pub by_name: HashMap<String, Vec<usize>>,
+}
+
+/// A book's name as two writings of it meet: no niqqud, no quotes or other marks, one space between words.
+pub fn name_key(s: &str) -> String {
+    crate::hebnum::norm(s)
+}
+
+impl Library {
+    fn of(books: Vec<Book>) -> Library {
+        let mut by_key = HashMap::with_capacity(books.len());
+        let mut by_name: HashMap<String, Vec<usize>> = HashMap::with_capacity(books.len());
+        for (i, b) in books.iter().enumerate() {
+            by_key.insert(b.k.clone(), i);
+            for n in std::iter::once(&b.title).chain(&b.aliases) {
+                let key = name_key(n);
+                if !key.is_empty() {
+                    let v = by_name.entry(key).or_default();
+                    if !v.contains(&i) {
+                        v.push(i);
+                    }
+                }
+            }
+        }
+        Library { books, by_key, by_name }
+    }
+    pub fn get(&self, k: &str) -> Option<&Book> {
+        self.by_key.get(k).map(|&i| &self.books[i])
+    }
+}
+
+type Kept = Mutex<HashMap<PathBuf, Arc<Library>>>;
+static KEPT: OnceLock<Kept> = OnceLock::new();
+
+/// Nothing was asked for a while (`rest.rs`): the list is given back, and read from its file when asked again.
+pub(crate) fn rest() {
+    if let Some(k) = KEPT.get() {
+        // only a list that is also on the disk
+        k.lock().retain(|d, _| !dir(d).join("library.zst").exists());
+    }
+}
+
+/// The window synced the search's books (`corpus_sync`): their list, with the names the last scan gave them.
+/// Kept only while the feature is on (`force`: it is being turned on now).
+pub(crate) fn note(data_dir: &Path, a: &SyncArgs, force: bool) {
+    if !force && !is_on(data_dir) {
+        return;
+    }
+    let scan = crate::libscan::latest();
+    let named: HashMap<&str, &crate::libscan::Entry> = scan.iter().flat_map(|s| s.iter()).map(|e| (e.path.as_str(), &**e)).collect();
+    let mut books: Vec<Book> = a
+        .books
+        .iter()
+        .map(|b| {
+            let e = named.get(b.k.as_str());
+            let stem = || b.k.rsplit('/').next().unwrap_or("").rsplit_once('.').map(|x| x.0.to_string()).unwrap_or_else(|| b.k.clone());
+            Book {
+                k: b.k.clone(),
+                title: e.map(|e| e.title.clone()).filter(|t| !t.trim().is_empty()).unwrap_or_else(stem),
+                aliases: e.map(|e| e.aliases.clone()).unwrap_or_default(),
+                work: e.map(|e| e.work.clone()).unwrap_or_default(),
+                pack: e.map(|e| e.pack.clone()).unwrap_or_default(),
+                pool: String::new(),
+                src: b.src.clone(),
+            }
+        })
+        .collect();
+    if books.is_empty() {
+        return;
+    }
+    // in the library's own order: every folder and book at its place among its siblings (the packs' order,
+    // which inside a section is the order of the generations); the user's own books after them, as they came
+    let order = crate::libscan::pack_order();
+    if let Some(o) = &order {
+        let key = |b: &Book| -> Vec<(i64, String)> {
+            let Some(&ord) = o.books.get(&b.k) else { return vec![(i64::MAX, String::new())] };
+            let f = b.folder();
+            let mut key = vec![];
+            let mut at = 0;
+            for seg in f.split('/').filter(|s| !s.is_empty()) {
+                at += seg.len() + usize::from(at > 0);
+                key.push((o.folders.get(&f[..at]).copied().unwrap_or(i64::MAX - 1), seg.to_string()));
+            }
+            key.push((ord, b.title.clone()));
+            key
+        };
+        books.sort_by_cached_key(key);
+        for b in &mut books {
+            if let Some(n) = o.names.get(&b.pack).filter(|n| !n.is_empty()) {
+                b.pool = n.clone();
+            }
+        }
+    }
+    // written as text and compressed, never kept as a tree of values (a library is tens of thousands of books)
+    if let Ok(text) = serde_json::to_vec(&books) {
+        if let Ok(small) = zstd::bulk::compress(&text, 3) {
+            let d = dir(data_dir);
+            let _ = std::fs::create_dir_all(&d);
+            let part = d.join("library.zst.part");
+            if std::fs::write(&part, small).is_ok() {
+                let _ = std::fs::rename(&part, d.join("library.zst"));
+            }
+        }
+    }
+    crate::rest::used();
+    KEPT.get_or_init(Default::default).lock().insert(data_dir.to_path_buf(), Arc::new(Library::of(books)));
+}
+
+/// The list kept in the memory is let go (the tests: it is then read from the disk).
+#[cfg(test)]
+pub(crate) fn forget(data_dir: &Path) {
+    KEPT.get_or_init(Default::default).lock().remove(data_dir);
+}
+
+/// The library's list: the one the window gave in this run, else the one kept on the disk.
+pub fn library(data_dir: &Path) -> Result<Arc<Library>> {
+    crate::rest::used();
+    if let Some(l) = KEPT.get_or_init(Default::default).lock().get(data_dir) {
+        return Ok(l.clone());
+    }
+    let none = || anyhow!("רשימת הספרים של הספרייה עוד לא נשמרה. יש לפתוח את {} פעם אחת (עם החיבור ל־AI מופעל בהגדרות) ולנסות שוב.", app_name());
+    let small = std::fs::read(dir(data_dir).join("library.zst")).map_err(|_| none())?;
+    let text = zstd::decode_all(&small[..]).map_err(|_| none())?;
+    let books: Vec<Book> = serde_json::from_slice(&text).map_err(|_| none())?;
+    let l = Arc::new(Library::of(books));
+    KEPT.get_or_init(Default::default).lock().insert(data_dir.to_path_buf(), l.clone());
+    Ok(l)
+}
+
+/// The program's name in the texts the AI and the user read (the program's own name is defined in app.json; the
+/// engine is built without it, so the word is given by whoever starts the host or the bridge).
+pub static APP: OnceLock<String> = OnceLock::new();
+const APP_NAME: &str = "התוכנה";
+pub fn app_name() -> &'static str {
+    APP.get().map(|s| s.as_str()).unwrap_or(APP_NAME)
+}
+/// The scheme of the links that open a place in the program (app.json's `linkScheme`), given the same way.
+pub static LINKS: OnceLock<String> = OnceLock::new();
+pub fn link_scheme() -> &'static str {
+    LINKS.get().map(|s| s.as_str()).unwrap_or("eshkolot")
+}
+
+// ---------------------------------------------------------------- the host: the running program answers the tools
+
+/// Where the host listens, for the bridge: `<data>/ai/host.json`.
+#[derive(Serialize, Deserialize)]
+struct HostAt {
+    port: u16,
+    /// only who can read the user's own data folder can ask
+    token: String,
+    pid: u32,
+}
+
+/// A token nobody can guess, from the system's own randomness (the standard library seeds its hashers with it).
+fn token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut s = String::new();
+    for _ in 0..4 {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(std::process::id() as u64);
+        s.push_str(&format!("{:016x}", h.finish()));
+    }
+    s
+}
+
+/// When a tool was last asked for (seconds since the host started): a program started only to answer tools closes
+/// itself when nobody asked for a long while.
+static LAST_ASK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static T0: OnceLock<std::time::Instant> = OnceLock::new();
+pub fn idle_secs() -> u64 {
+    let now = T0.get_or_init(std::time::Instant::now).elapsed().as_secs();
+    now.saturating_sub(LAST_ASK.load(std::sync::atomic::Ordering::Relaxed))
+}
+fn asked() {
+    let now = T0.get_or_init(std::time::Instant::now).elapsed().as_secs();
+    LAST_ASK.store(now, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The running program begins to answer the tools: a socket of this computer only, on a port the system chose,
+/// noted with its token in `<data>/ai/host.json`. A request is a line `{token, tool, args}`, the answer a line
+/// `{ok, text}`. Only the tools of `tools.rs` are served: every one of them only reads.
+pub fn host_start(data_dir: &Path) -> Result<()> {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let mut res = Ok(());
+    ONCE.call_once(|| res = host_begin(data_dir));
+    res
+}
+
+fn host_begin(data_dir: &Path) -> Result<()> {
+    let data_dir = data_dir.to_path_buf();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let at = HostAt { port: listener.local_addr()?.port(), token: token(), pid: std::process::id() };
+    let d = dir(&data_dir);
+    std::fs::create_dir_all(&d)?;
+    std::fs::write(d.join("host.json"), serde_json::to_vec(&at)?)?;
+    asked();
+    let token = at.token;
+    std::thread::Builder::new().name("ai-host".into()).spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(conn) = conn else { continue };
+            let (data_dir, token) = (data_dir.clone(), token.clone());
+            let _ = std::thread::Builder::new().name("ai-ask".into()).spawn(move || {
+                let _ = serve(&data_dir, &token, conn);
+            });
+        }
+    })?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Ask {
+    token: String,
+    tool: String,
+    #[serde(default)]
+    args: serde_json::Value,
+}
+
+fn serve(data_dir: &Path, token: &str, conn: std::net::TcpStream) -> Result<()> {
+    let mut out = conn.try_clone()?;
+    for line in BufReader::new(conn).lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let answer = match serde_json::from_str::<Ask>(&line) {
+            Ok(a) if a.token == token => {
+                asked();
+                // a tool that fails, or panics, answers so: the socket's thread goes on
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tools::call(data_dir, &a.tool, &a.args))) {
+                    Ok(Ok(text)) => serde_json::json!({ "ok": true, "text": text }),
+                    Ok(Err(e)) => serde_json::json!({ "ok": false, "text": format!("{e:#}") }),
+                    Err(_) => serde_json::json!({ "ok": false, "text": "הכלי נכשל בגלל תקלה פנימית" }),
+                }
+            }
+            // a wrong token: nothing is said of the library, and the connection ends
+            _ => return Ok(()),
+        };
+        out.write_all(answer.to_string().as_bytes())?;
+        out.write_all(b"\n")?;
+        out.flush()?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- the bridge: the process the AI program starts
+
+/// Asks the host for a tool. `start`: starts the program (with no window) when no host answers; it is then
+/// waited for.
+fn ask_host(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn Fn()) -> Result<String> {
+    let once = || -> Result<String> {
+        let at: HostAt = serde_json::from_slice(&std::fs::read(dir(data_dir).join("host.json"))?)?;
+        let conn = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], at.port)), std::time::Duration::from_secs(2))?;
+        conn.set_read_timeout(Some(std::time::Duration::from_secs(300)))?;
+        let mut out = conn.try_clone()?;
+        out.write_all(serde_json::json!({ "token": at.token, "tool": tool, "args": args }).to_string().as_bytes())?;
+        out.write_all(b"\n")?;
+        out.flush()?;
+        let mut line = String::new();
+        BufReader::new(conn).read_line(&mut line)?;
+        let v: serde_json::Value = serde_json::from_str(&line)?;
+        let text = v["text"].as_str().unwrap_or("").to_string();
+        // a tool's own failure is its answer (the AI reads why); only a host that did not answer is tried again
+        if v["ok"].as_bool() == Some(true) {
+            Ok(text)
+        } else {
+            Ok(format!("{FAILED}{text}"))
+        }
+    };
+    if let Ok(t) = once() {
+        return Ok(t);
+    }
+    start();
+    let t0 = std::time::Instant::now();
+    while t0.elapsed() < std::time::Duration::from_secs(90) {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if let Ok(t) = once() {
+            return Ok(t);
+        }
+    }
+    Err(anyhow!("{} אינה עונה. יש לפתוח אותה ולנסות שוב.", app_name()))
+}
+
+/// What a failed tool's text begins with on its way from the host to the bridge.
+pub(crate) const FAILED: &str = "\u{1}failed\u{1}";
+
+/// The bridge: reads the protocol's messages from `input`, a line each, and writes the answers to `output`
+/// (the process's standard streams). It ends when the input does.
+pub fn bridge(data_dir: &Path, input: impl BufRead, mut output: impl Write, start: &dyn Fn()) -> Result<()> {
+    let call = |tool: &str, args: &serde_json::Value| {
+        // turned off in the program's settings: said at once, and no program is started
+        if !is_on(data_dir) {
+            return Ok(format!("{FAILED}החיבור של {0} לתוכנות AI כבוי. מפעילים אותו בהגדרות של {0}.", app_name()));
+        }
+        ask_host(data_dir, tool, args, start)
+    };
+    for line in input.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(answer) = mcp::handle(&line, &call) {
+            output.write_all(answer.as_bytes())?;
+            output.write_all(b"\n")?;
+            output.flush()?;
+        }
+    }
+    Ok(())
+}
+
+/// The data folder of the installed program, for the bridge (which is started with no window and no framework):
+/// `%APPDATA%\<identifier>`, as the program's own.
+pub fn data_dir_of(identifier: &str) -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(identifier))
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support").join(identifier))
+    } else {
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))).map(|d| d.join(identifier))
+    }
+}

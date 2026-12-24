@@ -2,6 +2,7 @@
 pub mod abbr;
 pub mod about;
 pub mod added;
+pub mod ai;
 pub mod api;
 pub mod backup;
 pub mod bookmap;

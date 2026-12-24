@@ -81,6 +81,7 @@ pub fn rest() {
     crate::bookmap::rest();
     crate::corpus::rest();
     crate::okpack::rest();
+    crate::ai::rest();
     RESTS.fetch_add(1, Relaxed);
 }
 

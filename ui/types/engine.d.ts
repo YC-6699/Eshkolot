@@ -96,6 +96,36 @@ declare namespace Engine {
    * book gets a name of its own, "name (2).ext"
    */
   replace?: boolean | null, };
+  type AiSet = { on: boolean, };
+  type AiStatus = {
+  /**
+   * the feature is on: the program answers an AI program's tools
+   */
+  on: boolean,
+  /**
+   * Claude's desktop program was found on this computer
+   */
+  claude: boolean,
+  /**
+   * the server is in Claude's list
+   */
+  connected: boolean,
+  /**
+   * … but names a program elsewhere (the program was moved or installed anew): connecting again corrects it
+   */
+  moved: boolean,
+  /**
+   * Claude's settings file(s)
+   */
+  files: Array<string>,
+  /**
+   * the lines to add by hand to another AI program's list of local servers
+   */
+  snippet: string,
+  /**
+   * how many books the tools know (0: the library was not opened since the feature was turned on)
+   */
+  books: number, };
   type AlignPar = { text: string, mtext?: boolean, };
   type AlignParsArgs = {
   /**
@@ -2289,6 +2319,9 @@ declare namespace Engine {
     added_put: { args: AddedPutArgs; answer: number };
     added_remove: { args: AddedName; answer: boolean };
     added_take: { args: AddedTake; answer: string };
+    ai_claude: { args: AiSet; answer: AiStatus };
+    ai_set: { args: AiSet; answer: AiStatus };
+    ai_status: { args: Nothing; answer: AiStatus };
     align_pars: { args: AlignParsArgs; answer: Array<Array<[[number, number], [number, number]]>> };
     align_rows: { args: AlignRowsArgs; answer: Untyped };
     bad_files: { args: Nothing; answer: Array<string> };

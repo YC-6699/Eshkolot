@@ -88,6 +88,10 @@ fn scans() -> &'static Mutex<Scans> {
 pub fn get(scan: u64) -> Option<Books> {
     scans().lock().list.iter().find(|(n, _, _)| *n == scan).map(|(_, v, _)| v.clone())
 }
+/// the books of the scan made last (the library as the window has it now)
+pub fn latest() -> Option<Books> {
+    scans().lock().list.last().map(|(_, v, _)| v.clone())
+}
 /// what a scan holds, as one number: two scans of an unchanged library have the same
 fn content(scan: u64) -> Option<u64> {
     scans().lock().list.iter().find(|(n, _, _)| *n == scan).map(|(_, _, h)| *h)
@@ -342,10 +346,35 @@ struct PackRoot {
     errors: Value,
 }
 
+fn pack_kept() -> &'static Mutex<Option<(String, Arc<PackRoot>)>> {
+    static C: OnceLock<Mutex<Option<(String, Arc<PackRoot>)>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(None))
+}
+
+/// The library's own order of the packs' books, for whoever lists the library outside the window (ai/mod.rs):
+/// the place among its siblings of every folder ("folder/folder", as the books' paths write it) and of every
+/// book (by its path), and the packs' names by their ids.
+pub(crate) struct PackOrder {
+    pub folders: HashMap<String, i64>,
+    pub books: HashMap<String, i64>,
+    pub names: HashMap<String, String>,
+}
+pub(crate) fn pack_order() -> Option<PackOrder> {
+    let kept = pack_kept().lock().as_ref().map(|(_, v)| v.clone())?;
+    let mut folders = HashMap::new();
+    for c in kept.cats.as_array().into_iter().flatten() {
+        let path: Vec<String> = c["path"].as_array().into_iter().flatten().map(|s| safe_seg(s.as_str().unwrap_or(""))).collect();
+        folders.insert(path.join("/"), c["ord"].as_i64().unwrap_or(i64::MAX));
+    }
+    let rows = kept.rows.get();
+    let books = rows.as_array().into_iter().flatten().filter_map(|r| Some((r[0].as_str()?.to_string(), r[8].as_i64().unwrap_or(i64::MAX)))).collect();
+    let names = kept.packs.as_array().into_iter().flatten().filter_map(|p| Some((p["meta"]["id"].as_str()?.to_string(), p["meta"]["name"].as_str().unwrap_or("").to_string()))).collect();
+    Some(PackOrder { folders, books, names })
+}
+
 /// The root and its rows (just made, or read back from the kept ones).
 fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>, Value)> {
-    static C: OnceLock<Mutex<Option<(String, Arc<PackRoot>)>>> = OnceLock::new();
-    let c = C.get_or_init(|| Mutex::new(None));
+    let c = pack_kept();
     let key = format!("{root}\n{exact}\n{}", pack_key(paths));
     let kept = c.lock().as_ref().filter(|(k, _)| *k == key).map(|(_, v)| v.clone());
     if let Some(v) = kept {
