@@ -10,7 +10,8 @@ async function api<K extends keyof Engine.Commands>(request: APIRequestContext, 
   const r = await request.post('/api/' + cmd, { data: args ?? {} });
   return r.json();
 }
-const shot = async (page: Page, name: string) => { if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/' + name + '.png' }); };
+// a picture is taken once the side panel has come in (it fades in for 150 ms)
+const shot = async (page: Page, name: string) => { if (!process.env.OK_SHOTS) return; await page.waitForTimeout(260); await page.screenshot({ path: process.env.OK_SHOTS + '/' + name + '.png' }); };
 
 /** nothing of the tool is left in the engine (its data are one for all the tests of the run) */
 async function wipe(request: APIRequestContext) {
@@ -18,6 +19,7 @@ async function wipe(request: APIRequestContext) {
   const days = await api(request, 'work_days', { from: '2000-01-01', to: '2999-12-31' });
   for (const d of days.days) for (const r of d.recs) await api(request, 'work_rec_del', { id: r.id });
   for (const j of await api(request, 'work_jobs')) if (!j.gone && !j.parent) await api(request, 'work_job_del', { id: j.id });
+  for (const p of await api(request, 'work_pays', {})) await api(request, 'work_pay_del', { id: p.id });
   for (const k of await api(request, 'work_kinds')) await api(request, 'work_kind_del', { id: k.id });
   for (const g of await api(request, 'work_goals', { day: '2000-01-01', week: '2000-01-01', month: '2000-01-01' })) await api(request, 'work_goal_del', { id: g.id });
 }
@@ -281,4 +283,71 @@ test('a gap: away from the computer while the clock ran, the user is asked, and 
   const n = await api(request, 'work_now');
   expect([n.gap ?? null, n.rec?.brk, n.rec?.end ?? null]).toEqual([null, H, null]);
   await expect(page.locator('#wkClock')).toContainText('2:00');
+});
+
+test('money: what each client owes and paid, a payment made and taken back, and the report for a client', async ({ page, request }) => {
+  const { client } = await seed(request);
+  await api(request, 'work_pay_put', { id: 0, job: client, day: '2026-01-05', amount: 100, note: 'מקדמה' });
+  await start(page);
+  await open(page, 'money');
+  // 5.5 hours at 80 = 440, less the 100 paid
+  const row = page.locator(`.wkmoney .wkjob[data-client="${client}"]`);
+  await expect(row.locator('.wkmb b.owe')).toContainText('340');
+  await expect(row).toContainText('440');
+  await shot(page, 'work-money');
+  // a payment from the row's button
+  await row.locator('[data-a="pay"]').click();
+  await page.locator('#wpSum').fill('340');
+  await page.locator('#wpNote').fill('העברה בנקאית');
+  await page.locator('#wpOk').click();
+  await expect(row.locator('.wkmb b.even')).toBeVisible();
+  // the account: how the sum is made, and the payments; one is deleted and brought back
+  await row.click();
+  await expect(page.locator('#wkSide .wkacct')).toContainText('440');
+  await expect(page.locator('#wkSide .wkpay')).toHaveCount(2);
+  await shot(page, 'work-account');
+  await page.locator('#wkSide .wkpay', { hasText: 'מקדמה' }).click();
+  await page.locator('#wpDel').click();
+  await expect(row.locator('.wkmb b.owe')).toContainText('100');
+  expect((await api(request, 'work_pays', { job: client })).length).toBe(1);
+  await page.locator('.wkundo button, #wkUndo button').first().click();
+  await expect(row.locator('.wkmb b.even')).toBeVisible();
+  // the report: asked for in the side panel, laid out for printing
+  await row.locator('[data-a="report"]').click();
+  await page.locator('#wrpBal').check();
+  await shot(page, 'work-report-ask');
+  // the page is taken away when the printing ends: a copy of it is kept at that moment
+  await page.evaluate(() => { window.print = () => { const c = document.createElement('div'); c.id = 'repCopy'; c.hidden = true; c.innerHTML = document.querySelector('#wrPrintBox')?.innerHTML ?? ''; document.body.appendChild(c); }; });
+  await page.locator('#wrpPrint').click();
+  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.how ?? '')).toBe('print'); }).toPass();
+  const rep = page.locator('#repCopy .wkrep');
+  await expect(rep.locator('tr.ttl')).toContainText('מכון התורה');
+  await expect(rep.locator('tbody tr.first')).toHaveCount(2);
+  await expect(rep.locator('table.recs > tbody > tr.sum')).toContainText('5:30');
+  await expect(rep.locator('table.recs > tbody > tr.sum')).toContainText('440');
+  await expect(rep.locator('table.acct tr.sum')).toContainText('נותר לתשלום');
+  await expect(rep.locator('table.pays tr')).toHaveCount(1);
+  // for the preview: the report itself as a PDF file, long enough to run over several sheets
+  if (process.env.OK_SHOTS) {
+    const { book } = { book: (await api(request, 'work_jobs')).find(j => j.name === 'שולחן ערוך')?.id ?? 0 };
+    const now = new Date(), off = -now.getTimezoneOffset();
+    for (let d = 1; d <= 28; d++) for (const h of [8, 14]) {
+      const t = new Date(now.getFullYear(), now.getMonth() - 1, d, h).getTime();
+      await api(request, 'work_rec_put', { id: 0, job: book, start: t, end: t + 2 * H + d * 60000, off, brk: 0, note: h === 8 ? 'הגהת סימנים' : 'עריכת הערות ומראי מקומות', details: '', out: null, kind: 0 });
+    }
+    await page.evaluate(async client => {
+      const n = new Date(), iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const r = await wkReportHtml({ job: client, from: iso(new Date(n.getFullYear(), n.getMonth() - 1, 1)), to: iso(n), pay: true, balance: true });
+      const box = document.createElement('div');
+      box.id = 'wrPrintBox'; box.className = 'wpg';
+      box.innerHTML = `<style>${r.css}\n@page{size:210mm 297mm;margin:0}</style>${r.html}`;
+      document.body.appendChild(box);
+      document.body.classList.add('wrprinting');
+    }, client);
+    await page.pdf({ path: process.env.OK_SHOTS + '/work-report.pdf', preferCSSPageSize: true, printBackground: true });
+    await page.evaluate(() => { document.querySelector('#wrPrintBox')?.remove(); document.body.classList.remove('wrprinting'); });
+  }
+  // with the money hidden the section is not there
+  await page.evaluate(() => { S.workMoney = false; save(); wkGo('today'); });
+  await expect(page.locator('#toolSheet .mnsec[data-sec]')).toHaveCount(5);
 });

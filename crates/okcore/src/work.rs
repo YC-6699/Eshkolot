@@ -21,6 +21,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 pub mod clock;
+pub mod money;
 
 const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
 const DAY_MS: i64 = 24 * 3600 * 1000;
@@ -57,6 +58,8 @@ fn open(data: &Path) -> Result<Connection> {
          CREATE INDEX IF NOT EXISTS rec_start ON rec(start);
          CREATE TABLE IF NOT EXISTS goal(
            id INTEGER PRIMARY KEY, per TEXT NOT NULL, job INTEGER NOT NULL DEFAULT 0, mins INTEGER NOT NULL, t INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS pay(
+           id INTEGER PRIMARY KEY, job INTEGER NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL, gone INTEGER);
          CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     Ok(db)
@@ -940,6 +943,8 @@ pub struct All {
     pub goals: Vec<Goal>,
     #[serde(default)]
     pub kinds: Vec<Kind>,
+    #[serde(default)]
+    pub pays: Vec<money::Pay>,
 }
 pub(crate) fn work_all(data: &Path, _: Nothing) -> Result<All> {
     let db = open(data)?;
@@ -947,7 +952,7 @@ pub(crate) fn work_all(data: &Path, _: Nothing) -> Result<All> {
     let used: std::collections::HashSet<i64> = db.prepare("SELECT DISTINCT job FROM rec WHERE gone IS NULL")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let recs = db.prepare(&format!("SELECT {REC_COLS} FROM rec WHERE gone IS NULL ORDER BY start"))?.query_map([], rec_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     let goals = db.prepare("SELECT id, per, job, mins FROM goal ORDER BY id")?.query_map([], |r| Ok(Goal { id: r.get(0)?, per: r.get(1)?, job: r.get(2)?, mins: r.get(3)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(All { jobs: jobs.into_iter().filter(|(j, gone)| !gone || used.contains(&j.id)).map(|(j, _)| j).collect(), recs, goals, kinds: kinds_all(&db)? })
+    Ok(All { jobs: jobs.into_iter().filter(|(j, gone)| !gone || used.contains(&j.id)).map(|(j, _)| j).collect(), recs, goals, kinds: kinds_all(&db)?, pays: money::all(&db)? })
 }
 
 /// A backup is put back: what it holds is ADDED to what is kept, nothing twice — a job is known by the moment it
@@ -1031,6 +1036,7 @@ pub(crate) fn work_import(data: &Path, a: All) -> Result<usize> {
             added += 1;
         }
     }
+    added += money::import(&tx, &a.pays, &ids, at)?;
     tx.commit()?;
     Ok(added)
 }
@@ -1386,5 +1392,35 @@ mod tests {
         assert!(std::fs::metadata(&out).unwrap().len() > 1000);
         assert!(!d2.join("שעות.xlsx.part").exists());
         assert_eq!(clock(8 * 60 + 5), "8:05");
+    }
+    #[test]
+    fn a_clients_account_is_its_hours_and_agreed_prices_less_what_it_paid() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let client = job(d, json!({ "name": "מכון", "rate": 80.0 }));
+        let book = job(d, json!({ "name": "ספר", "parent": client }));
+        let index = job(d, json!({ "name": "מפתח", "parent": client, "fixed": 500.0 }));
+        rec(d, book, D24 + 6 * H, D24 + 8 * H);
+        // an agreed price: its hours earn nothing more
+        rec(d, index, D24 + 9 * H, D24 + 10 * H);
+        // a payment written at a job inside the client is the client's
+        let p = run(money::work_pay_put, d, &json!({ "job": book, "day": "2026-12-25", "amount": 300.0, "note": "העברה" })).unwrap().as_i64().unwrap();
+        run(money::work_pay_put, d, &json!({ "job": client, "day": "2026-12-20", "amount": 100.0 })).unwrap();
+        let m = money::work_money(d, Nothing {}).unwrap();
+        assert_eq!(m.len(), 1);
+        assert_eq!((m[0].job, m[0].ms, m[0].hourly, m[0].fixed, m[0].paid, m[0].owed, m[0].last.as_str()), (client, 3 * H, 160.0, 500.0, 400.0, 260.0, "2026-12-25"));
+        assert_eq!(money::work_pays(d, args(json!({ "job": client }))).unwrap().len(), 2);
+        // taken out and brought back
+        run(money::work_pay_del, d, &json!({ "id": p })).unwrap();
+        assert_eq!(money::work_money(d, Nothing {}).unwrap()[0].owed, 560.0);
+        run(money::work_pay_del, d, &json!({ "id": p, "back": true })).unwrap();
+        assert_eq!(money::work_money(d, Nothing {}).unwrap()[0].owed, 260.0);
+        assert!(run(money::work_pay_put, d, &json!({ "job": client, "day": "x", "amount": 5.0 })).is_err());
+        // a backup carries the payments, and putting it back adds none twice
+        let all = serde_json::to_value(work_all(d, Nothing {}).unwrap()).unwrap();
+        assert_eq!(run(work_import, d, &all).unwrap(), json!(0));
+        let other = tempfile::tempdir().unwrap();
+        run(work_import, other.path(), &all).unwrap();
+        assert_eq!(money::work_money(other.path(), Nothing {}).unwrap()[0].owed, 260.0);
     }
 }

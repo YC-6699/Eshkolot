@@ -1,0 +1,188 @@
+// ניהול זמן עבודה ← כספים (stage 2 of the tool; 87-work.ts is the tool itself): what each client owes — the hours
+// worked for him at their pay and the prices agreed for whole jobs — against what he paid; the payments; and the
+// report for a client: the records of a stretch of days as a page to print, to save as PDF or as an Excel file.
+// The sums are the engine's (work/money.rs: work_money, work_pays, work_pay_put, work_pay_del); the report's
+// records are work_days'. The section is there only while the tool shows money (S.workMoney).
+
+/** "2026-12-24" → "24.12.2026" */
+const wkDayText = (iso: string): string => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso); return m ? `${+need(m[3], 'day')}.${+need(m[2], 'month')}.${m[1]}` : iso; };
+/** the clients: the top of the jobs' tree, the deleted ones left out unless asked */
+const wkClients = (gone = false): WkJob[] => WK.jobs.filter(j => !j.parent && (gone || !j.gone));
+
+function wkBalanceText(b: Engine.WorkBalance): string {
+  if (b.owed > 0.004) return `<b class="owe">${wkMoney(b.owed)}</b><small>נותר לתשלום</small>`;
+  if (b.owed < -0.004) return `<b class="ahead">${wkMoney(-b.owed)}</b><small>שולם מראש</small>`;
+  return `<b class="even">שולם הכול</b>`;
+}
+
+async function wkDrawMoney(body: HTMLElement): Promise<void> {
+  const rows = await DESK.call('work_money', {});
+  const clients = wkClients();
+  wkHead(`<button class="pbtn pri" id="wkNewPay" ${clients.length ? '' : 'disabled'}>${ICON('plus')}תשלום שהתקבל</button>`);
+  const owed = rows.reduce((n, b) => n + Math.max(0, b.owed), 0);
+  body.innerHTML = rows.length ? `
+    <div class="wkbarrow"><div class="wksum"><span>סך הכול נותר לתשלום</span><b class="pay">${wkMoney(owed)}</b></div></div>
+    <div class="wkjobs wkmoney">${rows.map(b => `<div class="wkjob d0" data-client="${b.job}">
+        ${wkDot(b.job)}<span class="wkjn"><b>${esc(wkName(b.job))}</b></span>
+        <span class="wkmc"><small>זמן עבודה</small>${wkDur(b.ms)}</span>
+        <span class="wkmc"><small>לתשלום</small>${wkMoney(b.hourly + b.fixed)}</span>
+        <span class="wkmc"><small>שולם</small>${wkMoney(b.paid)}</span>
+        <span class="wkmb">${wkBalanceText(b)}</span>
+        <span class="wkja">
+          <button class="wkib" data-a="pay" title="תשלום שהתקבל מהלקוח">${ICON('plus')}</button>
+          <button class="wkib" data-a="report" title="דוח ללקוח">${ICON('file')}</button>
+        </span></div>`).join('')}</div>`
+    : `<div class="mnempty">${ICON('wallet')}<b>עוד אין חשבון להציג</b><span>כאן יופיע כל לקוח: כמה עבדת בשבילו, כמה מגיע לך לפי התעריף או המחיר שנקבע, כמה שולם וכמה נותר.</span></div>`;
+  need($('#wkNewPay'), '#wkNewPay').onclick = () => wkEditPay(null, 0);
+  $$('.wkjob[data-client]', body).forEach(row => {
+    const b = rows.find(x => x.job === +need(row.dataset['client'], 'a client')); if (!b) return;
+    $$('[data-a]', row).forEach(btn => btn.onclick = e => { e.stopPropagation(); if (btn.dataset['a'] === 'pay') wkEditPay(null, b.job); else wkReportAsk(b.job); });
+    row.onclick = () => { wkAccount(b).catch((e: unknown) => toast(wkErr(e))); };
+  });
+}
+
+/** a client's account in the side panel: how the sum is made, and his payments */
+async function wkAccount(b: Engine.WorkBalance): Promise<void> {
+  const pays = await DESK.call('work_pays', { job: b.job });
+  const side = wkSide(wkName(b.job), `
+      <div class="wkacct">
+        <div><span>זמן עבודה (${wkDur(b.ms)})</span><b>${wkMoney(b.hourly)}</b></div>
+        ${b.fixed ? `<div><span>מחירים קבועים לעבודות</span><b>${wkMoney(b.fixed)}</b></div>` : ''}
+        <div><span>שולם</span><b>${wkMoney(b.paid)}</b></div>
+        <div class="sum"><span>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</span><b>${wkMoney(Math.abs(b.owed))}</b></div>
+      </div>
+      <h4 class="wkh4">תשלומים</h4>
+      <div class="wkpays">${pays.map(p => `<button class="wkpay" data-pay="${p.id}"><span>${wkDayText(p.day)}</span><em>${esc(p.note)}</em><b>${wkMoney(p.amount)}</b></button>`).join('') || '<p class="wkmuted">עוד לא נרשם תשלום מהלקוח הזה.</p>'}</div>
+      <div class="wkfoot"><button class="pbtn" id="wkaRep">${ICON('file')}דוח ללקוח</button><span class="mngrow"></span><button class="pbtn pri" id="wkaPay">${ICON('plus')}תשלום</button></div>`);
+  need($('#wkaRep', side), '#wkaRep').onclick = () => wkReportAsk(b.job);
+  need($('#wkaPay', side), '#wkaPay').onclick = () => wkEditPay(null, b.job);
+  $$('.wkpay', side).forEach(btn => btn.onclick = () => { const p = pays.find(x => x.id === +need(btn.dataset['pay'], 'a payment')); if (p) wkEditPay(p, p.job); });
+}
+
+function wkEditPay(pay: Engine.WorkPay | null, client: number): void {
+  const clients = wkClients();
+  const now = new Date();
+  const sel = pay ? pay.job : (client || clients[0]?.id || 0);
+  const side = wkSide(pay ? 'עריכת תשלום' : 'תשלום שהתקבל', `
+      <label>לקוח<select id="wpJob">${clients.map(j => `<option value="${j.id}" ${j.id === sel ? 'selected' : ''}>${esc(j.name)}</option>`).join('')}</select></label>
+      <div class="wkrow2">
+        <label>סכום (₪)<input id="wpSum" type="number" step="any" value="${pay ? pay.amount : ''}"></label>
+        <label>יום<input id="wpDay" type="text" inputmode="numeric" maxlength="10" placeholder="24.12.2026" dir="ltr" value="${pay ? wkDayText(pay.day) : `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()}`}"></label>
+      </div>
+      <label>פרטים<input id="wpNote" type="text" value="${esc(pay ? pay.note : '')}" placeholder="למשל: העברה בנקאית, על חודש כסלו (לא חובה)"></label>
+      <div class="wkfoot">${pay ? `<button class="pbtn danger" id="wpDel">${ICON('trash')}מחיקה</button>` : ''}<span class="mngrow"></span><button class="pbtn" id="wpNo">ביטול</button><button class="pbtn pri" id="wpOk">שמירה</button></div>`);
+  const el = (id: string): HTMLInputElement => need($<HTMLInputElement>('#' + id, side), id);
+  el('wpNo').onclick = wkSideClose;
+  el('wpOk').onclick = async () => {
+    const day = wkDate(el('wpDay').value), amount = parseFloat(el('wpSum').value);
+    if (!day) { toast('היום אינו תאריך. כותבים כך: 24.12.2026'); el('wpDay').focus(); return; }
+    if (!Number.isFinite(amount) || !amount) { toast('חסר סכום'); el('wpSum').focus(); return; }
+    try { await DESK.call('work_pay_put', { id: pay ? pay.id : 0, job: +need($<HTMLSelectElement>('#wpJob', side), '#wpJob').value, day, amount, note: el('wpNote').value }); wkSideClose(); wkRedraw(); } catch (e) { toast(wkErr(e), 5000); }
+  };
+  const del = $('#wpDel', side);
+  if (del && pay) del.onclick = async () => {
+    try { await DESK.call('work_pay_del', { id: pay.id }); } catch (e) { toast(wkErr(e)); return; }
+    wkSideClose(); wkRedraw();
+    wkUndo('התשלום נמחק', () => DESK.call('work_pay_del', { id: pay.id, back: true }));
+  };
+  el('wpSum').focus();
+}
+
+/* ---------- the report for a client ---------- */
+interface WkReportAsk { job: number; from: string; to: string; pay: boolean; balance: boolean }
+
+/** the report's page: the client's records of the days asked for, a row a record, with the sums — and, when
+    asked, what each earned and the account's end. One long table; its head and foot repeat on every sheet and
+    keep the sheet's margins (the pages are printed with none of the printer's own). */
+async function wkReportHtml(a: WkReportAsk): Promise<{ html: string; css: string; n: number }> {
+  const d = await DESK.call('work_days', { from: a.from, to: a.to, job: a.job });
+  const kinds = WK.kinds.length > 0 && d.kinds.some(k => k.job !== 0);
+  const cols = 4 + (kinds ? 1 : 0) + (a.pay ? 1 : 0);
+  const rows = [...d.days].reverse().map(day => day.recs.map((r, i) => {
+    // the job's name inside the client: the client is the report's title
+    const inside = wkChain(r.job).slice(1).map(j => j.name).join(' · ');
+    const end = r.end != null ? wkClockOf(r.end) : '';
+    return `<tr${i === 0 ? ' class="first"' : ''}><td class="d">${i === 0 ? `<b>${wkDayText(day.day)}</b><small>${esc(day.heb)}</small>` : ''}</td>
+      <td>${esc([inside, r.note].filter(Boolean).join(': '))}</td>${kinds ? `<td>${esc(wkKindName(r.kind))}</td>` : ''}
+      <td class="n"><span dir="ltr">${wkClockOf(r.start)}${end ? '–' + end : ''}</span></td><td class="n">${wkDur(r.ms)}</td>${a.pay ? `<td class="n">${r.pay ? wkMoney(r.pay) : ''}</td>` : ''}</tr>`;
+  }).join('')).join('');
+  let account = '';
+  if (a.balance) {
+    const b = (await DESK.call('work_money', {})).find(x => x.job === a.job);
+    const pays = (await DESK.call('work_pays', { job: a.job })).filter(p => p.day >= a.from && p.day <= a.to);
+    if (pays.length) account += `<h2>תשלומים שהתקבלו בתקופה</h2><table class="pays"><tbody>${[...pays].reverse().map(p => `<tr><td class="d"><b>${wkDayText(p.day)}</b></td><td>${esc(p.note)}</td><td class="n">${wkMoney(p.amount)}</td></tr>`).join('')}</tbody></table>`;
+    if (b) account += `<h2>מצב החשבון היום</h2><table class="acct"><tbody>
+        <tr><td>זמן עבודה, מתחילת העבודה (${wkDur(b.ms)})</td><td class="n">${wkMoney(b.hourly)}</td></tr>
+        ${b.fixed ? `<tr><td>מחירים קבועים לעבודות</td><td class="n">${wkMoney(b.fixed)}</td></tr>` : ''}
+        <tr><td>שולם עד היום</td><td class="n">${wkMoney(b.paid)}</td></tr>
+        <tr class="sum"><td>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</td><td class="n">${wkMoney(Math.abs(b.owed))}</td></tr></tbody></table>`;
+  }
+  const html = `<div class="wpg-page wkrep" dir="rtl"><table class="recs">
+      <thead><tr class="gap"><td colspan="${cols}"></td></tr>
+        <tr class="ttl"><td colspan="${cols}"><h1>דוח שעות עבודה</h1><p><b>${esc(wkName(a.job))}</b><span>${wkDayText(a.from)} עד ${wkDayText(a.to)}</span></p></td></tr>
+        <tr class="h"><th>יום</th><th>מה נעשה</th>${kinds ? '<th>סוג עבודה</th>' : ''}<th>שעות</th><th>משך</th>${a.pay ? '<th>סכום</th>' : ''}</tr></thead>
+      <tfoot><tr class="gap"><td colspan="${cols}"></td></tr></tfoot>
+      <tbody>${rows || `<tr><td colspan="${cols}" class="none">אין רשומות בימים האלה</td></tr>`}
+        <tr class="sum"><td colspan="${cols - 1 - (a.pay ? 1 : 0)}">סך הכול בתקופה (${d.n} רשומות)</td><td class="n">${wkDur(d.ms)}</td>${a.pay ? `<td class="n">${wkMoney(d.pay)}</td>` : ''}</tr>
+        ${account ? `<tr class="more"><td colspan="${cols}">${account}</td></tr>` : ''}
+      </tbody></table></div>`;
+  const css = `#wrPrintBox .wkrep{break-inside:auto}
+    .wkrep{box-sizing:border-box;width:210mm;padding:0 16mm;background:#fff;color:#16242b;font:10.5pt 'Noto Sans Hebrew',sans-serif}
+    .wkrep table{width:100%;border-collapse:collapse}.wkrep thead{display:table-header-group}.wkrep tfoot{display:table-footer-group}
+    .wkrep tr.gap td{height:14mm;border:0;padding:0}
+    .wkrep h1{margin:0;font:600 17pt 'Noto Sans Hebrew',sans-serif;color:#005873}.wkrep .ttl p{display:flex;justify-content:space-between;margin:2mm 0 5mm;font-size:11pt}.wkrep .ttl td{padding:0;border:0}
+    .wkrep th{padding:1.6mm 2mm;border-bottom:.5mm solid #005873;text-align:start;font-weight:600;font-size:9pt;color:#005873}
+    .wkrep td{padding:1.5mm 2mm;border-bottom:.2mm solid #dfe5e8;vertical-align:top;text-align:start}
+    .wkrep tbody tr{break-inside:avoid}.wkrep tr.first td{border-top:.2mm solid #b9c4c9}
+    .wkrep td.d{white-space:nowrap}.wkrep td.d small{display:block;color:#6b7a81;font-size:8pt}
+    .wkrep td.n,.wkrep th:nth-last-child(-n+${a.pay ? 3 : 2}){white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}
+    .wkrep tr.sum td{border-top:.4mm solid #005873;border-bottom:0;font-weight:600;padding-top:2.4mm}
+    .wkrep td.none{padding:8mm 0;text-align:center;color:#6b7a81}
+    .wkrep tr.more>td{border:0;padding:6mm 0 0}.wkrep h2{margin:4mm 0 1.5mm;font:600 11pt 'Noto Sans Hebrew',sans-serif;color:#005873}
+    .wkrep table.acct,.wkrep table.pays{width:auto;min-width:95mm}`;
+  return { html, css, n: d.n };
+}
+
+/** the report is asked for in the side panel: the client, the days, what it shows, and the three ways out */
+function wkReportAsk(client: number): void {
+  const now = new Date();
+  const first = new Date(now.getFullYear(), now.getMonth(), 1);
+  const side = wkSide('דוח ללקוח', `
+      <label>לקוח<select id="wrpJob">${wkClients(true).map(j => `<option value="${j.id}" ${j.id === client ? 'selected' : ''}>${esc(j.name)}</option>`).join('')}</select></label>
+      <div class="wkrow2">
+        <label>מיום<input id="wrpFrom" type="text" inputmode="numeric" maxlength="10" dir="ltr" value="${wkDayText(wkIso(first))}"></label>
+        <label>עד יום<input id="wrpTo" type="text" inputmode="numeric" maxlength="10" dir="ltr" value="${wkDayText(wkIso(now))}"></label>
+      </div>
+      <div class="wkquick"><button class="wklink" data-m="0">החודש</button><button class="wklink" data-m="1">החודש שעבר</button><button class="wklink" data-m="y">השנה</button></div>
+      <label class="wkchk"><input id="wrpPay" type="checkbox" checked>הסכום של כל רשומה</label>
+      <label class="wkchk"><input id="wrpBal" type="checkbox">התשלומים שהתקבלו ומצב החשבון</label>
+      <p class="wkmuted">הדוח כולל את הרשומות של הלקוח בימים האלה, לפי הסדר, עם הסיכום שלהן.</p>
+      <div class="wkfoot"><button class="pbtn" id="wrpXls">Excel</button><span class="mngrow"></span><button class="pbtn" id="wrpPrint">${ICON('printer')}הדפסה</button><button class="pbtn pri" id="wrpPdf">${ICON('download')}PDF</button></div>`);
+  const el = (id: string): HTMLInputElement => need($<HTMLInputElement>('#' + id, side), id);
+  $$('.wkquick [data-m]', side).forEach(b => b.onclick = () => {
+    const m = b.dataset['m'];
+    const from = m === 'y' ? new Date(now.getFullYear(), 0, 1) : new Date(now.getFullYear(), now.getMonth() - (m === '1' ? 1 : 0), 1);
+    const to = m === '1' ? new Date(now.getFullYear(), now.getMonth(), 0) : now;
+    el('wrpFrom').value = wkDayText(wkIso(from)); el('wrpTo').value = wkDayText(wkIso(to));
+  });
+  const asked = (): WkReportAsk | null => {
+    const from = wkDate(el('wrpFrom').value), to = wkDate(el('wrpTo').value);
+    if (!from || !to || from > to) { toast('הימים אינם תקינים. כותבים כך: 24.12.2026'); return null; }
+    return { job: +need($<HTMLSelectElement>('#wrpJob', side), '#wrpJob').value, from, to, pay: el('wrpPay').checked, balance: el('wrpBal').checked };
+  };
+  const out = async (how: 'print' | 'pdf'): Promise<void> => {
+    const a = asked(); if (!a) return;
+    try {
+      const r = await wkReportHtml(a);
+      await writePagesOut(how, { title: `דוח שעות ${wkName(a.job)} ${wkDayText(a.from)}-${wkDayText(a.to)}`, w: 210, h: 297, css: r.css, html: r.html });
+    } catch (e) { toast(wkErr(e), 6000); }
+  };
+  el('wrpPdf').onclick = () => { out('pdf'); };
+  el('wrpPrint').onclick = () => { out('print'); };
+  el('wrpXls').onclick = async () => {
+    const a = asked(); if (!a) return;
+    const p: unknown = await DESK.saveAs(`שעות עבודה ${wkName(a.job)}.xlsx`);
+    if (typeof p !== 'string' || !p) return;
+    try { const n = await DESK.call('work_export', { from: a.from, to: a.to, job: a.job, path: p }); toast(`נשמרו ${n} רשומות`); } catch (e) { toast(wkErr(e), 6000); }
+  };
+}

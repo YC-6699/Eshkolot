@@ -297,8 +297,10 @@ function wkGo(sec: string): void {
   if (S.workSec !== sec) { S.workSec = sec; save(); }
   wkShow();
 }
+/** the sections shown: the money's only while the tool shows money */
+const wkSecs = (): WkSection[] => WK_SECS.filter(s => s.id !== 'money' || wkShowPay());
 function wkSec(): WkSection {
-  return WK_SECS.find(s => s.id === S.workSec) ?? need(WK_SECS[0], 'a section');
+  return wkSecs().find(s => s.id === S.workSec) ?? need(WK_SECS[0], 'a section');
 }
 function wkShow(): void {
   const view = toolSheetHost('work'); if (!view) return;
@@ -307,7 +309,7 @@ function wkShow(): void {
   view.innerHTML = `<div class="mn wk">
       <nav class="mnnav" aria-label="${WORK_NAME}">
         <div class="mnlogo wklogo">${ICON('work')}<b>${WORK_NAME}</b></div>
-        ${WK_SECS.map(s => `<button class="mnsec ${s.id === sec.id ? 'sel' : ''}" data-sec="${s.id}">${ICON(s.icon)}<span>${esc(s.name)}</span></button>`).join('')}
+        ${wkSecs().map(s => `<button class="mnsec ${s.id === sec.id ? 'sel' : ''}" data-sec="${s.id}">${ICON(s.icon)}<span>${esc(s.name)}</span></button>`).join('')}
         <div class="mngrow"></div>
         <button class="mnsec mnset" id="wkSet">${ICON('settings')}<span>הגדרות הכלי</span></button>
       </nav>
@@ -792,6 +794,7 @@ const WK_SECS: WkSection[] = [
   { id: 'today', name: 'היום', icon: 'work', about: 'השעון, מה שנעשה היום והיעדים', draw: wkDrawToday },
   { id: 'log', name: 'יומן', icon: 'calendar', about: 'כל יום והרשומות שלו; לחיצה על רשומה פותחת אותה לעריכה', draw: wkDrawLog },
   { id: 'jobs', name: 'עבודות', icon: 'folder', about: 'לקוחות, העבודות של כל לקוח והפריטים שבכל עבודה', draw: wkDrawJobs },
+  { id: 'money', name: 'כספים', icon: 'wallet', about: 'מה מגיע מכל לקוח, מה שולם ומה נותר; דוח ללקוח', draw: wkDrawMoney },
   { id: 'goals', name: 'יעדים', icon: 'target', about: 'שעות ליום, לשבוע, לחודש או לעבודה שלמה, והקצב אליהן', draw: wkDrawGoals },
   { id: 'stats', name: 'ניתוח', icon: 'chart', about: 'לאן הלך הזמן: לפי ימים, חודשים ועבודות', draw: wkDrawStats },
 ];

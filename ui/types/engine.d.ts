@@ -1738,7 +1738,36 @@ declare namespace Engine {
    * the line's text around the citation, the citation's words marked
    */
   snip: string, };
-  type WorkAll = { jobs: Array<WorkJob>, recs: Array<WorkRec>, goals: Array<WorkGoal>, kinds: Array<WorkKind>, };
+  type WorkAll = { jobs: Array<WorkJob>, recs: Array<WorkRec>, goals: Array<WorkGoal>, kinds: Array<WorkKind>, pays: Array<WorkPay>, };
+  type WorkBalance = {
+  /**
+   * the client
+   */
+  job: number,
+  /**
+   * the time worked for him (ms)
+   */
+  ms: number,
+  /**
+   * what the hours earned at their pay
+   */
+  hourly: number,
+  /**
+   * the prices agreed for whole jobs of his
+   */
+  fixed: number,
+  /**
+   * what he has paid
+   */
+  paid: number,
+  /**
+   * what is left to pay: hourly + fixed − paid (below zero = he paid ahead)
+   */
+  owed: number,
+  /**
+   * the day of his last payment ("" = none)
+   */
+  last: string, };
   type WorkDay = {
   /**
    * "2026-12-24"
@@ -1998,6 +2027,20 @@ declare namespace Engine {
    * true = a break begins, false = it ends
    */
   on: boolean, at?: number | null, };
+  type WorkPay = { id: number,
+  /**
+   * the client that paid (a job inside one is taken as its client)
+   */
+  job: number,
+  /**
+   * the day it was paid, "2026-12-24"
+   */
+  day: string, amount: number, note: string, };
+  type WorkPaysArgs = {
+  /**
+   * only this client's (not sent = every payment)
+   */
+  job?: number | null, };
   type WorkRec = { id: number, job: number,
   /**
    * began, and ended (none = the clock is running), ms UTC
@@ -2327,8 +2370,12 @@ declare namespace Engine {
     work_kind_del: { args: WorkOfId; answer: boolean };
     work_kind_put: { args: WorkKind; answer: number };
     work_kinds: { args: Nothing; answer: Array<WorkKind> };
+    work_money: { args: Nothing; answer: Array<WorkBalance> };
     work_now: { args: Nothing; answer: WorkNow };
     work_pause: { args: WorkPause; answer: WorkNow };
+    work_pay_del: { args: WorkOfId; answer: boolean };
+    work_pay_put: { args: WorkPay; answer: number };
+    work_pays: { args: WorkPaysArgs; answer: Array<WorkPay> };
     work_rec_del: { args: WorkOfId; answer: boolean };
     work_rec_put: { args: WorkRec; answer: number };
     work_start: { args: WorkStart; answer: WorkNow };
