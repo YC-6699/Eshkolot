@@ -591,7 +591,9 @@ test('tasks: a line adds one, the circle and the star, a list of my own, היו�
   await page.locator('.wktl[data-key="0"]').click();
   await expect(page.locator('.wktl[data-key="0"]')).toHaveClass(/sel/);
   await page.locator('#wktRows .wktrow', { hasText: 'דוח שבועי' }).locator('.wktchk').click();
+  // the row left in the list is the next one, not the one that was done
   await expect(page.locator('#wktRows .wktrow', { hasText: 'דוח שבועי' })).toHaveCount(1);
+  await expect(page.locator('#wktRows .wktrow', { hasText: 'דוח שבועי' })).not.toHaveAttribute('data-id', String(id));
   const all = (await api(request, 'work_tasks')).tasks.filter(t => t.title === 'דוח שבועי');
   expect(all.map(t => [t.id === id, t.done != null, t.rep]).sort()).toEqual([[false, false, 'week'], [true, true, '']]);
   // the tool's name, and its tasks in the backups
