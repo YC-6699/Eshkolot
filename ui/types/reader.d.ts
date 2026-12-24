@@ -571,9 +571,14 @@ declare namespace Reader {
     mikdashOff?: string[];
     mikdashCur?: string;
     mikdashAuto?: boolean;
-    /* ניהול זמן עבודה (73-work.ts) */
-    /** the section of the tool shown last: 'today', 'log', 'jobs', 'goals', 'stats' */
+    /* ניהול זמן (87-work.ts) */
+    /** the section of the tool shown last: 'today', 'tasks', 'seder', 'log', 'jobs', 'goals', 'stats' */
     workSec?: string;
+    /** the list of tasks shown last (88-work-tasks.ts): 'myday', 'star', 'plan', 'all', 'owed', or a list's number
+        as text ('0' = the general list) */
+    workList?: string;
+    /** the done tasks are shown under their list (88-work-tasks.ts) */
+    workDone?: boolean;
     /** the job the clock was started on last (its number in the engine) */
     workJob?: number;
     /** the pay is shown beside the hours (not `false`) */

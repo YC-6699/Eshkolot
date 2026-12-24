@@ -1,4 +1,4 @@
-/* ניהול זמן עבודה (reader/src/87-work.ts): the tool's page, inside the frame of .mn (mine.css). The themes' variables only;
+/* ניהול זמן (reader/src/87-work.ts): the tool's page, inside the frame of .mn (mine.css). The themes' variables only;
    a job's own colour comes from the page (--c, inline backgrounds). */
 .wk .wklogo{gap:9px;font-size:15.5px}.wk .wklogo svg.ic{width:22px;height:22px;color:var(--brand2)}
 .wkmain{position:relative}
@@ -180,3 +180,74 @@
 /* the tool's quiet offers (88-work-nudge.ts) */
 .wknudge{position:fixed;inset-block-end:22px;inset-inline-end:22px;z-index:900;display:flex;align-items:center;gap:10px;padding:10px 12px 10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font:13.5px var(--ui);box-shadow:0 10px 30px rgba(0,0,0,.16)}
 .wknudge>svg.ic{width:18px;height:18px;color:var(--brand)}.wknudge span{margin-inline-end:6px}
+
+/* משימות וסדר יום (88-work-tasks.ts) */
+.mnbody:has(> .wkt){overflow:hidden;display:flex;flex-direction:column;padding-bottom:0}
+.wkt{flex:1;min-height:0;display:grid;grid-template-columns:218px minmax(0,1fr);gap:22px}
+.wktnav{display:flex;flex-direction:column;gap:2px;overflow:auto;padding:2px 0 16px;border-inline-end:1px solid var(--line);padding-inline-end:14px}
+.wktnav hr{width:100%;margin:8px 0;border:0;border-top:1px solid var(--line)}
+.wktl{display:flex;align-items:center;gap:10px;width:100%;padding:8px 11px;border:0;border-radius:9px;background:transparent;color:var(--ink);font:14px var(--ui);text-align:start;cursor:pointer}
+.wktl:hover{background:color-mix(in srgb,var(--brand) 6%,transparent)}
+.wktl.sel{background:var(--brandSoft);color:var(--brand);font-weight:600}
+.wktl svg.ic{flex:none;width:17px;height:17px;color:var(--muted)}.wktl.sel svg.ic{color:var(--brand)}
+.wktl span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wktl small{flex:none;min-width:20px;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--muted);font-size:11.5px;text-align:center;font-variant-numeric:tabular-nums}
+.wktl.add{color:var(--muted)}
+.wktmain{min-height:0;display:flex;flex-direction:column;overflow:auto;padding-bottom:0}
+.wktttl{flex:none;display:flex;align-items:baseline;gap:12px;margin:2px 0 12px}.wktttl h3{margin:0;font:600 19px var(--ui);color:var(--brand)}.wktttl small{color:var(--muted);font-size:13px}
+.wktrows{display:flex;flex-direction:column;gap:5px}
+.wktrow{display:flex;align-items:center;gap:4px;min-height:46px;padding:0 6px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:14px var(--ui)}
+.wktrow:hover{border-color:color-mix(in srgb,var(--brand) 40%,var(--line))}
+.wktrow.drag{opacity:.45}.wktrow.over{box-shadow:0 -2px 0 var(--brand)}
+.wktchk{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;background:none;color:var(--brand);cursor:pointer}
+.wktchk::before{content:"";grid-area:1/1;width:19px;height:19px;border:1.6px solid var(--muted);border-radius:50%;box-sizing:border-box}
+.wktchk:hover::before{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,transparent)}
+.wktchk[aria-checked=true]::before{display:none}.wktchk svg.ic{grid-area:1/1;width:21px;height:21px}
+.wktchk.sm{width:28px;height:28px}.wktchk.sm::before{width:16px;height:16px}.wktchk.sm svg.ic{width:18px;height:18px}
+.wktbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;padding:7px 4px;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.wktbody b{font-weight:500;overflow-wrap:anywhere}
+.wktbody small{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted);font-size:12px}.wktbody small i{font-style:normal;opacity:.6}
+.wktbody small span{display:inline-flex;align-items:center;gap:3px}.wktbody small svg.ic{width:12.5px;height:12.5px}
+.wktbody small .late{color:#b3403a}.wktbody small .in{color:var(--brand)}.wktbody small .wkdot{width:8px;height:8px;margin-inline-end:4px}
+.wktrow.done .wktbody b{color:var(--muted);text-decoration:line-through}
+.wktstar{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;background:none;color:color-mix(in srgb,var(--muted) 70%,transparent);cursor:pointer}
+.wktstar svg.ic{width:17px;height:17px}.wktstar:hover{color:var(--brand2)}.wktstar.on{color:var(--brand2)}.wktstar.on svg.ic{fill:currentColor}
+button.wktrow.owed{width:100%;gap:12px;padding:0 16px;cursor:pointer;text-align:start}.wktsum{font:600 15px var(--ui);color:var(--brand);font-variant-numeric:tabular-nums}
+.wktdone{align-self:flex-start;display:inline-flex;align-items:center;gap:7px;margin:14px 0 8px;padding:6px 12px;border:0;border-radius:8px;background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink);font:500 13px var(--ui);cursor:pointer}
+.wktdone svg.ic{width:13px;height:13px;transition:transform .15s;transform:rotate(90deg)}.wktdone.open svg.ic{transform:rotate(0)}[dir=ltr] .wktdone svg.ic{transform:rotate(-90deg)}
+.wktdone small{color:var(--muted)}
+.wktadd{flex:none;position:sticky;inset-block-end:0;display:flex;align-items:center;gap:8px;margin-top:auto;padding:14px 0 18px;background:linear-gradient(to top,var(--bg) 78%,transparent)}
+.wktadd svg.ic{position:absolute;inset-inline-start:14px;width:17px;height:17px;color:var(--brand);pointer-events:none}
+.wktadd input{flex:1;min-width:0;box-sizing:border-box;padding:12px 14px;padding-inline-start:42px;border:1px solid var(--line);border-radius:11px;background:var(--paper);color:var(--ink);font:14.5px var(--ui)}
+.wktadd input:focus{outline:2px solid color-mix(in srgb,var(--brand) 35%,transparent);border-color:var(--brand)}
+.wktempty{margin:18px 2px;max-width:520px;line-height:1.55}
+.wktsteps{display:flex;flex-direction:column;gap:5px}
+.wktstep{display:flex;align-items:center;gap:4px}.wktstep input{flex:1}.wktstep.done input{color:var(--muted);text-decoration:line-through}
+.wktmine{justify-content:flex-start}.wktmine svg.ic{color:var(--muted)}.wktmine.on{border-color:var(--brand);color:var(--brand)}.wktmine.on svg.ic{color:var(--brand)}
+.wktsg{display:flex;flex-direction:column;gap:2px}
+.wktsr{display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.wktsr:first-child{border-top:0}.wktsr span{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13.5px}.wktsr small{color:var(--muted);font-size:11.5px}.wktsr .wkib{color:var(--brand)}
+/* סדר יום */
+.wksdday{max-width:900px;margin-bottom:16px}
+.wkstrip.tall{height:14px;margin:0;border-radius:7px}.wkstrip.tall i{border-radius:5px;opacity:.85}
+.wkstrip u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-inline-start:-1px;border-radius:1px;background:var(--ink)}
+.wksdhours{display:flex;justify-content:space-between;margin-top:5px;color:var(--muted);font-size:11px;direction:ltr;font-variant-numeric:tabular-nums}
+.wksds{max-width:900px}.wksds+.wkmuted{max-width:900px;margin-top:12px}
+.wksd{gap:14px;border-inline-start:3px solid var(--c)}.wksd.off{opacity:.62}
+.wksdh{flex:none;min-width:92px;color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.wksdw{flex:none;display:flex;gap:4px;direction:ltr}.wksdw i{width:9px;height:9px;border-radius:50%;box-sizing:border-box;border:1.5px solid color-mix(in srgb,var(--muted) 55%,transparent)}
+.wksdw i.k0{border-style:dotted;opacity:.45}.wksdw i.k2{border-color:var(--brand);background:var(--brand)}
+.wksds>.wksd .wksds,.wksd .wksds{flex:none;min-width:86px;max-width:none;color:var(--muted);font-size:12.5px;text-align:end}
+.wksd .wksds.kept{color:var(--brand);font-weight:600}.wksd .wksds.now{color:var(--brand2);font-weight:600}
+.wk .pbtn.sm{padding:5px 11px;font-size:12.5px;border-radius:8px}.wk .pbtn.sm.on{border-color:var(--brand);color:var(--brand)}.wk .pbtn.sm svg.ic{width:14px;height:14px}
+.wksdpick{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:12.5px}.wksdpick div{display:flex;gap:6px}
+.wksdb{flex:1;padding:7px 0;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:500 13px var(--ui);cursor:pointer}
+.wksdb.on{border-color:var(--brand);background:var(--brandSoft);color:var(--brand)}
+/* היום: the day's tasks and sedarim */
+.wkmine{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;margin-top:18px}.wkmine:empty{display:none}
+.wkminecard{display:flex;flex-direction:column;gap:10px;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:var(--paper)}
+.wkminecard h3{display:flex;align-items:center;gap:8px;margin:0;font:600 14.5px var(--ui);color:var(--brand)}.wkminecard h3 svg.ic{width:17px;height:17px}
+.wkminecard .wktadd{position:relative;margin:0;padding:0;background:none}.wkminecard .wktadd input{padding-block:9px}
+.wkminecard .wktrow{border-color:color-mix(in srgb,var(--line) 70%,transparent)}
+.wkminecard .wklink{align-self:flex-start}.wkminecard .wksds{border:0}.wkminecard .wksd{padding-inline:10px}
+@media (max-width:860px){.wkt{grid-template-columns:1fr}.wktnav{flex-direction:row;flex-wrap:wrap;border:0;padding:0}.wktl{width:auto}.wktnav hr{display:none}}
