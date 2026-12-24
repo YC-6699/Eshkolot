@@ -1,5 +1,5 @@
 /* =====================================================================
-   לוח שנה – a tool of כלים (the owner's request, Dec 2026): a full Hebrew calendar in ONE tab (#cal=1).
+   לוח שנה – a tool of כלים (the owner's request, Dec 2026): a full Hebrew calendar in ONE sheet that slides down over the page like the settings (72-tool-sheet.ts; the owner's wish, Dec 2026: no tab).
    Everything that is a calculation is the engine's (crates/okcore/src/hcal: `hcal_*` commands): the dates of both
    calendars, festivals and fasts (Israel or the diaspora), Rosh Chodesh and the molad, the special Shabbatot, the
    portion, the Omer, the tekufot, the daily learning, the times of the day by the opinions, the user's own days
@@ -66,15 +66,20 @@ async function calDays(from, n){
   const out = []; for (let i = 0; i < n; i++) out.push(CAL.days.get(calAdd(from, i)));
   return out;
 }
-/* ---------- the tab ---------- */
-function calTabIdx(){ return (S.tabs || []).findIndex(t => t && t.params && t.params.cal); }
+/* ---------- the sheet: it slides down over the page like the settings, never a tab (the owner's wish, Dec 2026) ---------- */
 // (a function of the page is window.calOpen too: the taskbar date opens the calendar through it)
-function calOpen(date){
+// `toggle`: the tools menu's row closes it when it is shown; the taskbar date and a date to jump to never do
+function calOpen(date, toggle){
   if (date) CAL.sel = date;
-  const i = calTabIdx();
-  if (i >= 0) { S.tabIdx = i; save(); ST.hl = null; go(S.tabs[i].params); if (date) calJump(date); return; }
-  const cur = parseHash();
-  if (Object.keys(cur).length) openInNewTab({ cal: 1 }); else go({ cal: 1 });
+  if (toolSheetOn('cal') && !toggle) { if (date) calJump(date); return; }
+  toolSheetOpen('cal', host => { calShow(host); });
+}
+// a tab of an older version that showed the calendar is dropped: the calendar is no longer a place of a tab
+if (Array.isArray(S.tabs) && S.tabs.some(t => t && t.params && t.params.cal)) {
+  const keep = S.tabs.filter(t => !(t && t.params && t.params.cal));
+  S.tabs = keep.length ? keep : [{ params: {} }];
+  S.tabIdx = Math.min(S.tabIdx || 0, S.tabs.length - 1);
+  save();
 }
 
 async function calJump(iso){
@@ -86,10 +91,8 @@ async function calJump(iso){
   calDraw();
 }
 
-async function calShow(){
-  ST.bookId = null; markTree();
-  document.body.classList.remove('fpv');
-  setTimeout(syncTab, 0);
+/** @param {HTMLElement} host the sheet's content box */
+async function calShow(host){
   await calMeta();
   if (!CAL.view) CAL.view = calSet().view === 'gm' ? 'gm' : 'hm';
   if (!CAL.sel) CAL.sel = calToday();
@@ -98,9 +101,9 @@ async function calShow(){
     CAL.hy = c.h[0]; CAL.hm = c.h[1];
     const [y, m] = CAL.sel.split('-').map(Number); CAL.gy = y; CAL.gm = m;
   }
-  if (!parseHash().cal) return;
-  if (!$('#calRoot')) {
-    $('#view').innerHTML = `<div id="calRoot">
+  if (toolSheetHost('cal') !== host) return;
+  if (!$('#calRoot', host)) {
+    host.innerHTML = `<div id="calRoot">
       <div class="calbar">
         <div class="calnav"><button class="calbtn" id="calNext" title="הבא">${ICON('next')}</button><h2 id="calTitle"></h2><button class="calbtn" id="calPrev" title="הקודם">${ICON('prev')}</button>
           <button class="calpill" id="calToday">היום</button></div>
@@ -135,7 +138,7 @@ function calStep(d){
 }
 
 async function calDraw(){
-  const root = $('#calRoot'); if (!root || !parseHash().cal) return;
+  const root = $('#calRoot'); if (!root || !toolSheetOn('cal')) return;
   const tok = ++CAL.draw;
   $$('#calViews button').forEach(b => b.classList.toggle('on', b.dataset.v === CAL.view));
   root.dataset.view = CAL.view;
@@ -351,7 +354,7 @@ async function calConverter(){
   $('#cvHy', w).onchange = async () => { await fillMonths(+$('#cvHy', w).value, +$('#cvHm', w).value); showH(); };
   $('#cvT', w).oninput = showT;
   $('#cvA', w).oninput = showAB; $('#cvB', w).oninput = showAB;
-  $('#cvJump', w).onclick = () => { calDlgClose(); if (!parseHash().cal) calOpen(target); else calJump(target); };
+  $('#cvJump', w).onclick = () => { calDlgClose(); if (!toolSheetOn('cal')) calOpen(target); else calJump(target); };
   showG(); showH(); showAB();
 }
 
@@ -438,7 +441,7 @@ function calTraySync(){
 }
 
 /* ---------- the settings (הגדרות ← כלים ← לוח שנה) ---------- */
-function calAfter(){ save(); CAL.days.clear(); CAL.zm.clear(); calTraySync(); if ($('#calRoot')) calDraw(); }
+function calAfter(){ save(); CAL.days.clear(); CAL.zm.clear(); calTraySync(); if (toolSheetOn('cal') && $('#calRoot')) calDraw(); }
 /** @returns {Reader.Group[]} */
 function calSettings(){
   const cv = (kind, k, t, d, more) => Object.assign({ kind, k: 'cal.' + k, t, d, get: () => calSet()[k], set: v => { calSet()[k] = v; }, after: calAfter }, more || {});
@@ -586,8 +589,6 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 @media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}}`;
 document.head.appendChild(calStyle);
 
-// the tab: one only; opening the tool again goes to it
-TABVIEWS.push({ key: 'cal', show: calShow, title: () => 'לוח שנה' });   // (10-navigation.js)
-TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, וימים אישיים', open: () => calOpen(), settings: calSettings, toggled: () => calTraySync() });
+TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, וימים אישיים', open: () => calOpen(undefined, true), settings: calSettings, toggled: () => calTraySync() });
 // the date in the taskbar: once the page is up, and (`toggled`) whenever the tool is turned on or off
 setTimeout(calTraySync, 1500);
