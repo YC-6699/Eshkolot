@@ -212,6 +212,18 @@ impl Tree {
         }
         self.kinds.get(&kind).copied().unwrap_or(0.0)
     }
+    /// The pay for an hour as it would be with no agreed price anywhere: the same rule, the agreed prices passed over.
+    fn rate_free(&self, id: i64, kind: i64) -> f64 {
+        for j in self.chain(id) {
+            if let Some(r) = j.rates.iter().find(|r| r.0 == kind && kind != 0) {
+                return r.1;
+            }
+            if let Some(r) = j.rate {
+                return r;
+            }
+        }
+        self.kinds.get(&kind).copied().unwrap_or(0.0)
+    }
     /// The kind of work the clock takes on the job: its own usual one, or of the nearest job above it.
     fn kind(&self, id: i64) -> i64 {
         self.chain(id).iter().map(|j| j.kind).find(|&k| k != 0).unwrap_or(0)
@@ -1410,6 +1422,10 @@ mod tests {
         let m = money::work_money(d, Nothing {}).unwrap();
         assert_eq!(m.len(), 1);
         assert_eq!((m[0].job, m[0].ms, m[0].hourly, m[0].fixed, m[0].paid, m[0].owed, m[0].last.as_str()), (client, 3 * H, 160.0, 500.0, 400.0, 260.0, "2026-12-25"));
+        // the agreed price against the hours: 500 for one hour, which by the client's pay would have been 80
+        let q = money::work_quote(d, args(json!({ "id": index }))).unwrap().unwrap();
+        assert_eq!((q.fixed, q.ms, q.hour, q.by_hour, q.rate), (500.0, H, 500.0, 80.0, 80.0));
+        assert!(money::work_quote(d, args(json!({ "id": book }))).unwrap().is_none());
         // an expense, for a client or for the work at large, changes no client's account
         run(money::work_pay_put, d, &json!({ "job": 0, "day": "2026-12-21", "amount": 50.0, "note": "נייר", "out": true })).unwrap();
         run(money::work_pay_put, d, &json!({ "job": book, "day": "2026-11-30", "amount": 70.0, "out": true })).unwrap();

@@ -195,3 +195,20 @@ function wkReportAsk(client: number): void {
     try { const n = await DESK.call('work_export', { from: a.from, to: a.to, job: a.job, path: p }); toast(`נשמרו ${n} רשומות`); } catch (e) { toast(wkErr(e), 6000); }
   };
 }
+
+/** in the panel of a job with an agreed price: the price against the hours, line by line (the owner's wish: only
+    where it is looked for, and the calculation said in full) */
+async function wkQuoteBox(job: number, side: HTMLElement): Promise<void> {
+  if (!wkShowPay()) return;
+  const q = await DESK.call('work_quote', { id: job });
+  const at = $('#wjFixed', side)?.closest('.wkrow2');
+  if (!q || !q.ms || !at || !side.isConnected) return;
+  const diff = q.fixed - q.by_hour;
+  at.insertAdjacentHTML('afterend', `<div class="wkacct wkquote">
+      <div><span>המחיר שנקבע</span><b>${wkMoney(q.fixed)}</b></div>
+      <div><span>זמן העבודה עד עכשיו</span><b>${wkDur(q.ms)}</b></div>
+      <div><span>יוצא לשעה (${wkMoney(q.fixed)} חלקי ${wkDur(q.ms)})</span><b>${wkMoney(q.hour)}</b></div>
+      ${q.rate ? `<div><span>אותן שעות לפי ${wkMoney(q.rate)} לשעה</span><b>${wkMoney(q.by_hour)}</b></div>
+      <div class="sum"><span>${diff >= 0 ? 'המחיר הקבוע גבוה ב־' : 'המחיר הקבוע נמוך ב־'}</span><b>${wkMoney(Math.abs(diff))}</b></div>` : ''}
+    </div>`);
+}

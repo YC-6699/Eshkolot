@@ -356,6 +356,15 @@ test('money: what each client owes and paid, a payment made and taken back, and 
     await page.pdf({ path: process.env.OK_SHOTS + '/work-report.pdf', preferCSSPageSize: true, printBackground: true });
     await page.evaluate(() => { document.querySelector('#wrPrintBox')?.remove(); document.body.classList.remove('wrprinting'); });
   }
+  // a job with an agreed price shows, in its panel, the price against its hours
+  const fixed = await api(request, 'work_job_put', { id: 0, parent: client, name: 'מפתח', details: '', color: '', fixed: 300, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [] });
+  const t0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1, 9).getTime();
+  await api(request, 'work_rec_put', { id: 0, job: fixed, start: t0, end: t0 + 2 * H, off: -new Date().getTimezoneOffset(), brk: 0, note: '', details: '', out: null, kind: 0 });
+  await open(page, 'jobs');
+  await page.locator(`.wkjob[data-job="${fixed}"] [data-a="edit"]`).click();
+  await expect(page.locator('.wkquote')).toContainText('150');
+  await expect(page.locator('.wkquote .sum')).toContainText('140');
+  await shot(page, 'work-quote');
   // with the money hidden the section is not there
   await page.evaluate(() => { S.workMoney = false; save(); wkGo('today'); });
   await expect(page.locator('#toolSheet .mnsec[data-sec]')).toHaveCount(6);

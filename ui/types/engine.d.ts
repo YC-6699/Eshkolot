@@ -2131,6 +2131,24 @@ declare namespace Engine {
    * true = the expenses, not the payments received
    */
   out?: boolean | null, };
+  type WorkQuote = {
+  /**
+   * the agreed price
+   */
+  fixed: number,
+  /**
+   * the time worked on the job and inside it (ms)
+   */
+  ms: number,
+  /**
+   * what an hour of it came to: the price over the hours (0 while nothing was worked)
+   */
+  hour: number,
+  /**
+   * what the same records would have earned by the hour — each at the pay it would have had with no agreed
+   * price — and the pay for an hour that this comes to (0 = no pay by the hour is set anywhere above the job)
+   */
+  by_hour: number, rate: number, };
   type WorkRec = { id: number, job: number,
   /**
    * began, and ended (none = the clock is running), ms UTC
@@ -2468,6 +2486,7 @@ declare namespace Engine {
     work_pay_del: { args: WorkOfId; answer: boolean };
     work_pay_put: { args: WorkPay; answer: number };
     work_pays: { args: WorkPaysArgs; answer: Array<WorkPay> };
+    work_quote: { args: WorkOfId; answer: WorkQuote | null };
     work_rec_del: { args: WorkOfId; answer: boolean };
     work_rec_put: { args: WorkRec; answer: number };
     work_start: { args: WorkStart; answer: WorkNow };

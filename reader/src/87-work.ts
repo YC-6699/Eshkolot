@@ -610,6 +610,7 @@ function wkEditJob(job: WkJob | null, parent = 0): void {
       <label>פרטים<textarea id="wjDet" rows="3">${esc(job ? job.details : '')}</textarea></label>
       <label class="wkchk"><input id="wjHid" type="checkbox" ${job && job.hidden ? 'checked' : ''}> הסתרה מרשימת הבחירה של השעון</label>
       <div class="wkfoot">${job ? `<button class="pbtn danger" id="wjDel">${ICON('trash')}מחיקה</button>` : ''}<span class="mngrow"></span><button class="pbtn" id="wjNo">ביטול</button><button class="pbtn pri" id="wjOk">שמירה</button></div>`);
+  if (job && job.fixed != null) wkQuoteBox(job.id, side).catch((e: unknown) => console.warn('work', e));
   const el = <T extends HTMLElement = HTMLInputElement>(id: string): T => need($<T>('#' + id, side), id);
   let col = color;
   $$('.wkc', side).forEach(b => b.onclick = () => { col = b.dataset['c'] ?? ''; $$('.wkc', side).forEach(x => x.classList.toggle('sel', x === b)); });

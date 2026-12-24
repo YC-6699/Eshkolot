@@ -186,6 +186,42 @@ fn balances(db: &Connection, at: i64) -> Result<Vec<Balance>> {
     Ok(out)
 }
 
+/// A job done for an agreed price against the same hours paid by the hour.
+#[derive(Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WorkQuote"))]
+pub struct Quote {
+    /// the agreed price
+    pub fixed: f64,
+    /// the time worked on the job and inside it (ms)
+    #[cfg_attr(test, ts(type = "number"))]
+    pub ms: i64,
+    /// what an hour of it came to: the price over the hours (0 while nothing was worked)
+    pub hour: f64,
+    /// what the same records would have earned by the hour — each at the pay it would have had with no agreed
+    /// price — and the pay for an hour that this comes to (0 = no pay by the hour is set anywhere above the job)
+    pub by_hour: f64,
+    pub rate: f64,
+}
+/// The account of a job with an agreed price → none when it has no such price.
+pub(crate) fn work_quote(data: &Path, a: OfId) -> Result<Option<Quote>> {
+    let db = open(data)?;
+    let tree = Tree::of(&db)?;
+    let Some(fixed) = tree.by.get(&a.id).and_then(|j| j.fixed) else { return Ok(None) };
+    let at = now();
+    let (mut ms, mut by_hour) = (0i64, 0.0);
+    let mut q = db.prepare(&format!("SELECT {REC_COLS} FROM rec WHERE gone IS NULL"))?;
+    for rec in q.query_map([], rec_row)?.collect::<rusqlite::Result<Vec<_>>>()? {
+        if !tree.inside(rec.job, a.id) {
+            continue;
+        }
+        let worked = rec.worked(at);
+        ms += worked;
+        by_hour += worked as f64 / 3_600_000.0 * tree.rate_free(rec.job, rec.kind);
+    }
+    let hours = ms as f64 / 3_600_000.0;
+    Ok(Some(Quote { fixed, ms, hour: if ms > 0 { fixed / hours } else { 0.0 }, by_hour, rate: if ms > 0 { by_hour / hours } else { 0.0 } }))
+}
+
 /// The payments of a backup are added, none twice: a payment is known by its client, day, sum and line.
 pub(super) fn import(tx: &Connection, pays: &[Pay], ids: &HashMap<i64, i64>, at: i64) -> Result<usize> {
     let mut added = 0;

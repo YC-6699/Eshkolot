@@ -263,6 +263,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("work_pay_del", crate::work::money::work_pay_del),
     cmd!("work_pay_put", crate::work::money::work_pay_put),
     cmd!("work_pays", crate::work::money::work_pays),
+    cmd!("work_quote", crate::work::money::work_quote),
     cmd!("work_rec_del", crate::work::work_rec_del),
     cmd!("work_rec_put", crate::work::work_rec_put),
     cmd!("work_start", crate::work::work_start),
