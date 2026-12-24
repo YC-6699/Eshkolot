@@ -76,4 +76,22 @@ test('a link to a book and to words in it opens them, and a book that is not her
   // the link to the book opens its beginning
   expect(await page.evaluate(u => linkOpen(u), bookLink)).toBe(true);
   await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId]?.title === 'בראשית' && ST.line == null);
+
+  // a link put in by hand: pasted into the library's filter (inside other text), it opens and is not pasted
+  const n3 = await page.evaluate(() => (S.tabs ?? []).length);
+  await page.evaluate(u => {
+    const box = document.querySelector('#libfilter');
+    if (!(box instanceof HTMLInputElement)) throw new Error('no filter');
+    const dt = new DataTransfer(); dt.setData('text/plain', `ראה כאן: <${u}> תודה`);
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, placeLink);
+  await page.waitForFunction(({ n, l }) => (S.tabs ?? []).length === n + 1 && ST.line === l, { n: n3, l: want?.l ?? -1 });
+  expect(await page.locator('#libfilter').inputValue()).toBe('');
+
+  // written in the home page's box, Enter opens it
+  await page.evaluate(() => go({}));
+  const n4 = await page.evaluate(() => (S.tabs ?? []).length);
+  await page.locator('#hmQi').fill(bookLink);
+  await page.locator('#hmQi').press('Enter');
+  await page.waitForFunction(n => (S.tabs ?? []).length === n + 1 && ST.bookId != null && LIB.files[ST.bookId]?.title === 'בראשית', n4);
 });

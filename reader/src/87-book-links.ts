@@ -159,3 +159,31 @@ async function linkArg(): Promise<void> {
 Object.assign(window, { linkArg, linkOpen });
 // a desk in another window, and the split view's pane, leave the link to the main window
 if (DESK.T && !/[?&](ws|split)=/.test(location.search)) setTimeout(() => { void linkArg(); }, 300);
+
+/* A link put into the program by hand (his wish, for a link the mail does not let click): pasted, or written
+   and Enter, in the home page's box or the library list's filter, it opens its place. Inside other text too. */
+function linkIn(text: string): string | null {
+  for (const w of String(text || '').split(/\s+/)) {
+    const s = w.replace(/^[<("'\[]+|[>)"'\].,]+$/g, '');
+    if (linkParse(s)) return s;
+  }
+  return null;
+}
+const LINK_BOXES = '#hmQi, #libfilter';
+function linkBox(t: EventTarget | null): HTMLInputElement | null {
+  return t instanceof HTMLInputElement && t.matches(LINK_BOXES) ? t : null;
+}
+document.addEventListener('paste', ev => {
+  const box = linkBox(ev.target); if (!box) return;
+  const url = linkIn(ev.clipboardData?.getData('text') || ''); if (!url) return;
+  ev.preventDefault(); ev.stopPropagation();
+  void linkOpen(url);
+}, true);
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter') return;
+  const box = linkBox(ev.target); if (!box) return;
+  const url = linkIn(box.value); if (!url) return;
+  ev.preventDefault(); ev.stopPropagation();
+  box.value = ''; box.dispatchEvent(new Event('input'));
+  void linkOpen(url);
+}, true);
