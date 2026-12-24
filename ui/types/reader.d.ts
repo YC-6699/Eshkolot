@@ -581,6 +581,9 @@ declare namespace Reader {
     /** while the user writes in a document of האשכול שלי and the work clock rests, a card offers once to start
         it (not `false`; 88-work-nudge.ts) */
     workOffer?: boolean;
+    /** the words written in האשכול שלי when the running record began: `rec` its id, `n` the words of all the
+        documents then (88-work-nudge.ts: offered as the output of a job counted in words) */
+    workWords?: { rec: number; n: number };
     /** the minutes of work with no break after which a card offers a break (not set or 0 = never) */
     workLong?: number;
     /** while the clock runs, the top row shows it (not `false`) */

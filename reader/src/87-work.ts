@@ -236,6 +236,7 @@ async function wkStart(job: number, note = '', kind: number | null = null): Prom
     const t = Date.now();
     wkSetNow(await DESK.call('work_start', { job, off: wkOff(t), ...(note ? { note } : {}), ...(kind != null ? { kind } : {}) }));
     if (S.workJob !== job) { S.workJob = job; save(); }
+    await wkWordsMark();
   } catch (e) { toast(wkErr(e)); }
   wkRedraw();
 }
@@ -244,7 +245,8 @@ async function wkStop(): Promise<void> {
   const unit = wkUnit(r.job);
   let out: number | null = null;
   if (unit) {
-    const v = await okPrompt(`כמה ${unit} נעשו? (אפשר להשאיר ריק)`, '', { title: 'סיום העבודה', ok: 'סיום' });
+    const wrote = await wkWordsDone(r.id, unit);
+    const v = await okPrompt(wrote != null ? `כמה ${unit} נעשו? נספרו ${wrote} מילים שנכתבו בתוכנה מאז שהשעון הופעל.` : `כמה ${unit} נעשו? (אפשר להשאיר ריק)`, wrote != null ? wrote : '', { title: 'סיום העבודה', ok: 'סיום' });
     if (v == null) return;
     const n = parseFloat(v.replace(',', '.'));
     if (Number.isFinite(n) && n >= 0) out = n;

@@ -53,3 +53,25 @@ function wkLongCheck(): void {
     { name: 'ממשיכים', run: () => { WKN.since = Date.now(); WKN.told = false; } },
   ]);
 }
+
+/* ---------- the words written in the program, for a job whose output is counted in words ---------- */
+const wkInWords = (unit: string): boolean => /מי?לים/.test(unit);
+async function wkWordsNow(): Promise<number> {
+  return (await DESK.call('mine_docs', {})).reduce((n, d) => n + d.words, 0);
+}
+/** The clock began (wkStart): the words written so far are noted, when the job's output is words. */
+async function wkWordsMark(): Promise<void> {
+  const r = wkRunning();
+  if (!r || !wkInWords(wkUnit(r.job))) return;
+  try { S.workWords = { rec: r.id, n: await wkWordsNow() }; save(); } catch (e) { console.warn('work', e); }
+}
+/** The clock ends (wkStop): the words written in the program since this record began, or null when not known. */
+async function wkWordsDone(rec: number, unit: string): Promise<number | null> {
+  const at = S.workWords;
+  if (!wkInWords(unit) || !at || typeof at !== 'object' || at.rec !== rec || typeof at.n !== 'number') return null;
+  try {
+    for (const f of $$<HTMLIFrameElement>('iframe')) { try { await f.contentWindow?.WRITE?.flush(); } catch { /* a frame that is no editor */ } }
+    const n = await wkWordsNow() - at.n;
+    return n > 0 ? n : null;
+  } catch (e) { console.warn('work', e); return null; }
+}

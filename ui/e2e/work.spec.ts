@@ -414,3 +414,18 @@ test('the quiet offers: the clock is offered while writing, and a long stretch i
   await page.locator('#wkNudge .pbtn.pri').click();
   await expect.poll(async () => (await api(request, 'work_now')).rec?.paused ?? null).not.toBeNull();
 });
+
+test('a job counted in words: the words written in the program since the clock began are offered as its output', async ({ page, request }) => {
+  await seed(request);
+  const job = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כתיבת מאמר', details: '', color: '', unit: 'מילים', hidden: false, ord: 0, t: 0, kind: 0, rates: [] });
+  await start(page);
+  await page.evaluate(async id => { await wkLoad(); await wkStart(id); }, job);
+  const para = (text: string) => ({ type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main' }, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }] });
+  await api(request, 'mine_doc_put', { kind: 'notebook', title: 'מאמר', body: JSON.stringify(para('אחת שתים שלוש ארבע חמש שש שבע')) });
+  await page.evaluate(() => { void wkStop(); });
+  await expect(page.locator('.okdlg')).toContainText('נספרו');
+  const offered = Number(await page.locator('.okdlg-in').inputValue());
+  expect(offered).toBeGreaterThan(0);
+  await page.locator('.okdlg-ok').click();
+  await expect.poll(async () => (await api(request, 'work_now')).rec ?? null).toBeNull();
+});
