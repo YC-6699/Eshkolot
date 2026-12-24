@@ -45,10 +45,10 @@ test('the text and what each commentary says on the verse at hand, chosen in one
   await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=mg');
   await expect(page.locator('#mg2 #baseText')).toContainText('יהי אור');
   await expect(page.locator('#baseText .v .vn')).toHaveText(['א׳', 'ב׳', 'ג׳']);
-  // the first verse: only the first commentary speaks on it, and the other is named as silent
+  // the first verse: only the first commentary speaks on it, and the silent one is not named
   await expect(page.locator('#mg2cb .mgc')).toHaveCount(1);
   await expect(page.locator('#mg2cb')).toContainText('פירוש ראשון של המפרש הראשון');
-  await expect(page.locator('#mg2cb .mg2more')).toContainText('רמב');
+  await expect(page.locator('#mg2cb .mg2more')).toHaveCount(0);
   // a click on the second verse: the second commentary
   await page.locator('#baseText .v', { hasText: 'והארץ היתה' }).click();
   await expect(page.locator('#mg2cb')).toContainText('פירוש שני');
