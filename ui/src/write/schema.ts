@@ -21,6 +21,48 @@ const align = (el: HTMLElement): string => {
   const a = el.style.textAlign || el.getAttribute('align') || '';
   return a === 'center' || a === 'left' || a === 'justify' || a === 'right' ? a : '';
 };
+/** What a paragraph has of its own over its style (a Word file's paragraph that is not as the others of its style):
+ *  the space before and after it (em), the height of its lines, the indent of its first line (em). */
+export interface BlockFmt {
+  b?: number;
+  a?: number;
+  l?: number;
+  f?: number;
+}
+export function fmtOf(v: unknown): BlockFmt | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o: Record<string, unknown> = { ...v };
+  const out: BlockFmt = {};
+  const take = (k: 'b' | 'a' | 'l' | 'f', min: number, max: number): void => {
+    const n = o[k];
+    if (typeof n === 'number' && Number.isFinite(n)) out[k] = Math.max(min, Math.min(max, n));
+  };
+  take('b', 0, 6);
+  take('a', 0, 6);
+  take('l', 1, 3);
+  take('f', 0, 6);
+  return Object.keys(out).length ? out : null;
+}
+/** the same as declarations of a style sheet */
+export function fmtCss(v: unknown): string[] {
+  const f = fmtOf(v);
+  const css: string[] = [];
+  if (f?.b !== undefined) css.push(`margin-top:${f.b}em`);
+  if (f?.a !== undefined) css.push(`margin-bottom:${f.a}em`);
+  if (f?.l !== undefined) css.push(`line-height:${f.l}`);
+  if (f?.f !== undefined) css.push(`text-indent:${f.f}em`);
+  return css;
+}
+const fmtFromDom = (el: HTMLElement): BlockFmt | null => {
+  const raw = el.dataset['fmt'];
+  if (!raw) return null;
+  try {
+    const v: unknown = JSON.parse(raw);
+    return fmtOf(v);
+  } catch {
+    return null;
+  }
+};
 /** what a paragraph or heading says of itself in the page */
 function blockAttrs(a: Attrs, more: Record<string, string> = {}): Record<string, string> {
   const out: Record<string, string> = { ...more };
@@ -31,17 +73,23 @@ function blockAttrs(a: Attrs, more: Record<string, string> = {}): Record<string,
   const css: string[] = [];
   if (a['align']) css.push('text-align:' + str(a['align']));
   if (a['indent']) css.push('margin-inline-start:' + Number(a['indent']) * 2 + 'em');
+  const fmt = fmtOf(a['fmt']);
+  if (fmt) {
+    css.push(...fmtCss(fmt));
+    out['data-fmt'] = JSON.stringify(fmt);
+  }
   if (css.length) out['style'] = css.join(';');
   if (a['id']) out['data-pid'] = str(a['id']);
   if (a['of']) out['data-of'] = str(a['of']);
   if (a['ln'] !== null && a['ln'] !== undefined) out['data-ln'] = String(a['ln']);
   return out;
 }
-const blockDefaults = { align: { default: '' }, style: { default: '' }, indent: { default: 0 }, id: { default: '' }, of: { default: '' }, ln: { default: null } };
+const blockDefaults = { align: { default: '' }, style: { default: '' }, indent: { default: 0 }, fmt: { default: null }, id: { default: '' }, of: { default: '' }, ln: { default: null } };
 const blockFromDom = (el: HTMLElement): Attrs => ({
   align: align(el),
   style: (/\bst-([\w-]+)/.exec(el.className) || [])[1] || '',
   indent: Math.max(0, Math.min(8, Math.round((parseFloat(el.style.marginInlineStart || el.style.marginRight || '0') || 0) / 2))),
+  fmt: fmtFromDom(el),
   id: '',
   of: '',
   ln: null,

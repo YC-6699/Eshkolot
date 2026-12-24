@@ -145,6 +145,9 @@ struct Out<'a> {
     pic: usize,
     /// the notes begin again at every heading of the first level
     by_chapter: bool,
+    /// the document's styles, and the size (points) of the text where they name none
+    styles: &'a Value,
+    size: f64,
 }
 
 const REL_LINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -292,13 +295,38 @@ impl<'a> Out<'a> {
             }
         }
         ppr.push_str("<w:bidi/>");
+        // what the paragraph has of its own over its style (`fmt`): its spaces, its lines' height, its first line
+        let fmt = n.get("attrs").and_then(|a| a.get("fmt")).filter(|f| f.is_object());
+        let own = |k: &str| fmt.and_then(|f| f.get(k)).and_then(|v| v.as_f64()).filter(|v| (0.0..=6.0).contains(v));
+        let key = if kind(n) == "heading" { format!("h{}", (num_attr(n, "level") as i64).clamp(1, 4)) } else { Some(attr(n, "style")).filter(|s| !s.is_empty()).unwrap_or("normal").to_string() };
+        let pt = self.styles.get(&key).and_then(|s| s.get("size")).and_then(|v| v.as_f64()).filter(|s| *s >= 4.0).unwrap_or(self.size);
+        if own("b").is_some() || own("a").is_some() || own("l").is_some() {
+            ppr.push_str("<w:spacing");
+            if let Some(b) = own("b") {
+                let _ = write!(ppr, " w:before=\"{}\"", (b * pt * 20.0).round() as i64);
+            }
+            if let Some(a) = own("a") {
+                let _ = write!(ppr, " w:after=\"{}\"", (a * pt * 20.0).round() as i64);
+            }
+            if let Some(l) = own("l").filter(|l| *l >= 0.8) {
+                let _ = write!(ppr, " w:line=\"{}\" w:lineRule=\"auto\"", (l * 200.0).round() as i64);
+            }
+            ppr.push_str("/>");
+        }
         let indent = num_attr(n, "indent") as i64;
         let list_in = match ctx.list {
             Some((_, lvl)) if !ctx.item_first => 720 * (lvl as i64 + 1),
             _ => 0,
         };
-        if indent > 0 || list_in > 0 {
-            let _ = write!(ppr, "<w:ind w:left=\"{}\"/>", indent * 567 + list_in);
+        if indent > 0 || list_in > 0 || own("f").is_some() {
+            ppr.push_str("<w:ind");
+            if indent > 0 || list_in > 0 {
+                let _ = write!(ppr, " w:left=\"{}\"", indent * 567 + list_in);
+            }
+            if let Some(f) = own("f") {
+                let _ = write!(ppr, " w:firstLine=\"{}\"", (f * pt * 20.0).round() as i64);
+            }
+            ppr.push_str("/>");
         }
         // in a paragraph written right to left Word's "left" is the side the line begins at
         match attr(n, "align") {
@@ -634,10 +662,10 @@ fn styles_xml(styles: &Value, font: &str, size: f64) -> String {
         if b.is_some() || a.is_some() || line.is_some() {
             p.push_str("<w:spacing");
             if let Some(b) = b {
-                let _ = write!(p, " w:before=\"{}\"", (b * pt * 24.0).round() as i64);
+                let _ = write!(p, " w:before=\"{}\"", (b * pt * 20.0).round() as i64);
             }
             if let Some(a) = a {
-                let _ = write!(p, " w:after=\"{}\"", (a * pt * 24.0).round() as i64);
+                let _ = write!(p, " w:after=\"{}\"", (a * pt * 20.0).round() as i64);
             }
             if let Some(l) = line {
                 let _ = write!(p, " w:line=\"{}\" w:lineRule=\"auto\"", (l * 200.0).round() as i64);
@@ -837,7 +865,7 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
     let (foot_fmt, end_fmt) = (fmt_of(Slot::Foot), fmt_of(Slot::End));
     let pars: Vec<&Value> = streams.iter().filter(|s| s.kind == "par").map(|s| s.node).collect();
     let after: Vec<(&Value, &str)> = streams.iter().skip(1).filter(|s| s.slot == Slot::Listed && s.kind != "par").map(|s| (s.node, s.kind)).collect();
-    let mut o = Out { db, doc, streams, notes, lemma, label, foot: String::new(), end: String::new(), n_foot: 0, n_end: 0, rels: Vec::new(), media: Vec::new(), lists: Vec::new(), pic: 0, by_chapter };
+    let mut o = Out { db, doc, streams, notes, lemma, label, foot: String::new(), end: String::new(), n_foot: 0, n_end: 0, rels: Vec::new(), media: Vec::new(), lists: Vec::new(), pic: 0, by_chapter, styles, size };
 
     let note_pr = |restart: bool| {
         format!("<w:footnotePr><w:numFmt w:val=\"{foot_fmt}\"/>{0}</w:footnotePr><w:endnotePr><w:numFmt w:val=\"{end_fmt}\"/>{0}</w:endnotePr>", if restart { "<w:numStart w:val=\"1\"/><w:numRestart w:val=\"eachSect\"/>" } else { "" })
