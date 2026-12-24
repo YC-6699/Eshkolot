@@ -575,6 +575,9 @@ declare namespace Reader {
     workMoney?: boolean;
     /** the week of the goals and the charts begins on Sunday (0, the usual) or on Monday (1) */
     workWeek?: number;
+    /** the weekdays counted as days of work in the month's board and its forecast, as digits, 0 = Sunday …
+        5 = Friday (not set = '01234', Sunday to Thursday); Shabbat and festivals never count (88-work-board.ts) */
+    workDays?: string;
     /** while the clock runs, the top row shows it (not `false`) */
     workChip?: boolean;
     /** the work clock's icon beside the system's clock, there also while the program is closed (87-work.ts,

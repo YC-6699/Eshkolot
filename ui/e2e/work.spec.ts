@@ -349,5 +349,26 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   }
   // with the money hidden the section is not there
   await page.evaluate(() => { S.workMoney = false; save(); wkGo('today'); });
-  await expect(page.locator('#toolSheet .mnsec[data-sec]')).toHaveCount(5);
+  await expect(page.locator('#toolSheet .mnsec[data-sec]')).toHaveCount(6);
+});
+
+test('the month board: a square a day with its Hebrew day and work, the forecast, and a day opens in the journal', async ({ page, request }) => {
+  await seed(request);
+  await api(request, 'work_goal_put', { id: 0, per: 'month', job: 0, mins: 80 * 60 });
+  await start(page);
+  await open(page, 'board');
+  const now = new Date(), last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  await expect(page.locator('.wkboard .wkbc:not(.void)')).toHaveCount(last);
+  await expect(page.locator('.wkboard .wkbc.today')).toHaveCount(1);
+  await expect(page.locator('.wkboard .wkbc.has')).toHaveCount(2);
+  await expect(page.locator('.wkboard .wkbc.today .wkbt')).toHaveText('2:30');
+  // every Shabbat of the month is a day of rest of its own kind
+  const sat = Array.from({ length: last }, (_, i) => new Date(now.getFullYear(), now.getMonth(), i + 1).getDay()).filter(d => d === 6).length;
+  expect(await page.locator('.wkboard .wkbc.yt').count()).toBeGreaterThanOrEqual(sat);
+  await expect(page.locator('.wkbfacts')).toContainText('היעד החודשי');
+  await expect(page.locator('.wkbfacts')).toContainText('80:00');
+  await shot(page, 'work-board');
+  await page.locator('.wkboard .wkbc.today').click();
+  await expect(page.locator('#toolSheet .mnsec.sel')).toHaveText('יומן');
+  await expect(page.locator('.wkday.open')).toHaveCount(1);
 });

@@ -793,6 +793,7 @@ function wkNice(max: number): number[] {
 const WK_SECS: WkSection[] = [
   { id: 'today', name: 'היום', icon: 'work', about: 'השעון, מה שנעשה היום והיעדים', draw: wkDrawToday },
   { id: 'log', name: 'יומן', icon: 'calendar', about: 'כל יום והרשומות שלו; לחיצה על רשומה פותחת אותה לעריכה', draw: wkDrawLog },
+  { id: 'board', name: 'לוח חודשי', icon: 'grid', about: 'החודש במבט אחד: ימי העבודה, מה נעשה בכל יום, והצפי לסוף החודש', draw: wkDrawBoard },
   { id: 'jobs', name: 'עבודות', icon: 'folder', about: 'לקוחות, העבודות של כל לקוח והפריטים שבכל עבודה', draw: wkDrawJobs },
   { id: 'money', name: 'כספים', icon: 'wallet', about: 'מה מגיע מכל לקוח, מה שולם ומה נותר; דוח ללקוח', draw: wkDrawMoney },
   { id: 'goals', name: 'יעדים', icon: 'target', about: 'שעות ליום, לשבוע, לחודש או לעבודה שלמה, והקצב אליהן', draw: wkDrawGoals },
@@ -810,6 +811,7 @@ function wkSettings(): Reader.Group[] {
     Object.assign(sw('workMoney', 'הצגת השכר', 'הסכום שכל רשומה, יום ועבודה הרוויחו מוצג ליד השעות, לפי התעריף של העבודה.'), { on: () => S.workMoney !== false, after: again }),
     Object.assign(sw('workOpen', 'ימים פתוחים ביומן', 'כל יום ביומן מוצג עם הרשומות שלו. כשכבוי: רק שורת היום והפס שלה, ולחיצה פותחת.'), { after: again }),
     Object.assign(sw('workChip', 'השעון בשורה העליונה', 'כשהשעון פועל, הזמן מוצג בשורה העליונה של התוכנה בכל לשונית. לחיצה עליו פותחת את הכלי.'), { on: () => S.workChip !== false, after: again }),
+    Object.assign(sel('workDays', 'ימי העבודה', 'הימים שנספרים כימי עבודה בלוח החודשי ובצפי. שבתות וימים טובים לעולם אינם נספרים.', [['01234', 'ראשון עד חמישי'], ['012345', 'ראשון עד שישי'], ['12345', 'שני עד שישי']]), { get: () => (typeof S.workDays === 'string' ? S.workDays : '01234'), after: again }),
     Object.assign(sel('workWeek', 'תחילת השבוע', 'היום שממנו נספר היעד השבועי.', [[0, 'יום ראשון'], [1, 'יום שני']]), { after: again }),
   ] }, { name: 'ליד השעון של Windows', rows: DESK.T ? [
     Object.assign(sw('workTray', 'סמל ליד השעון', 'מראה אם השעון פועל, גם כשהתוכנה סגורה. לחיצה מפסיקה או ממשיכה, לחיצה כפולה פותחת את הכלי.'), { on: wkTrayOn, after: tray }),

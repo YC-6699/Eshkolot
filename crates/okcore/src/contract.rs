@@ -256,6 +256,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("work_kind_put", crate::work::work_kind_put),
     cmd!("work_kinds", crate::work::work_kinds),
     cmd!("work_money", crate::work::money::work_money),
+    cmd!("work_month", crate::work::month::work_month),
     cmd!("work_now", crate::work::work_now),
     cmd!("work_pause", crate::work::work_pause),
     cmd!("work_pay_del", crate::work::money::work_pay_del),

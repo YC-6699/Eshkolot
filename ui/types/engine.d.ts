@@ -1991,6 +1991,77 @@ declare namespace Engine {
    * the general pay for an hour of it (none = the job's)
    */
   rate?: number | null, ord: number, t: number, };
+  type WorkMonth = {
+  /**
+   * the Hebrew months the civil one runs over, "כסלו – טבת תשפ״ז"
+   */
+  heb: string, cells: Array<WorkMonthDay>, ms: number, pay: number,
+  /**
+   * the days that have work in them
+   */
+  worked: number,
+  /**
+   * the month's working days: all, those that passed (today is one of them once it has work), those left
+   */
+  all: number, passed: number, left: number,
+  /**
+   * the time worked for a working day that passed (ms; 0 = none passed)
+   */
+  pace: number,
+  /**
+   * where the month ends at that pace (ms): what was worked + the pace over the days left
+   */
+  forecast: number,
+  /**
+   * the month's goal for all the work (ms), when there is one, and what each day left needs to reach it
+   */
+  goal: number | null, need: number | null, };
+  type WorkMonthArgs = {
+  /**
+   * "2026-12"
+   */
+  month: string,
+  /**
+   * today by the user's clock, "2026-12-24"
+   */
+  today: string,
+  /**
+   * the weekdays the user works on, 0 = Sunday … 5 = Friday (not sent = Sunday to Thursday)
+   */
+  days?: Array<number> | null,
+  /**
+   * in the land of Israel (so when none is said): the festivals' second days
+   */
+  israel?: boolean | null, };
+  type WorkMonthDay = {
+  /**
+   * "2026-12-24"
+   */
+  day: string,
+  /**
+   * the day of the civil month, 1 … 31
+   */
+  d: number,
+  /**
+   * the day of the Hebrew month in letters, "י״ד", and the month's name where it begins (and at the first square)
+   */
+  hd: string, hm: string,
+  /**
+   * 0 = Sunday … 6 = Shabbat
+   */
+  dow: number,
+  /**
+   * "work" a day the user works on, "rest" one he does not, "yt" Shabbat or a festival
+   */
+  kind: string,
+  /**
+   * what the calendar says of the day (a festival, a fast, Rosh Chodesh), "" = nothing
+   */
+  note: string, ms: number, pay: number,
+  /**
+   * the day's time by job: [job, ms], the longest first
+   */
+  by: [number, number][], };
   type WorkNow = {
   /**
    * the running record
@@ -2371,6 +2442,7 @@ declare namespace Engine {
     work_kind_put: { args: WorkKind; answer: number };
     work_kinds: { args: Nothing; answer: Array<WorkKind> };
     work_money: { args: Nothing; answer: Array<WorkBalance> };
+    work_month: { args: WorkMonthArgs; answer: WorkMonth };
     work_now: { args: Nothing; answer: WorkNow };
     work_pause: { args: WorkPause; answer: WorkNow };
     work_pay_del: { args: WorkOfId; answer: boolean };

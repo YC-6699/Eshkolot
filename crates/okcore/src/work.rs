@@ -22,6 +22,7 @@ use std::sync::Mutex;
 
 pub mod clock;
 pub mod money;
+pub mod month;
 
 const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
 const DAY_MS: i64 = 24 * 3600 * 1000;
