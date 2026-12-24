@@ -23,6 +23,7 @@ use std::sync::Mutex;
 pub mod clock;
 pub mod money;
 pub mod month;
+pub mod tasks;
 
 const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
 const DAY_MS: i64 = 24 * 3600 * 1000;
@@ -61,7 +62,16 @@ fn open(data: &Path) -> Result<Connection> {
            id INTEGER PRIMARY KEY, per TEXT NOT NULL, job INTEGER NOT NULL DEFAULT 0, mins INTEGER NOT NULL, t INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS pay(
            id INTEGER PRIMARY KEY, job INTEGER NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL, gone INTEGER, out INTEGER NOT NULL DEFAULT 0);
-         CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS tlist(id INTEGER PRIMARY KEY, name TEXT NOT NULL, ord INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, gone INTEGER);
+         CREATE TABLE IF NOT EXISTS task(
+           id INTEGER PRIMARY KEY, list INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', star INTEGER NOT NULL DEFAULT 0,
+           done INTEGER, myday TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', rep TEXT NOT NULL DEFAULT '', job INTEGER NOT NULL DEFAULT 0,
+           steps TEXT NOT NULL DEFAULT '[]', ord INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, mt INTEGER NOT NULL, gone INTEGER);
+         CREATE TABLE IF NOT EXISTS seder(
+           id INTEGER PRIMARY KEY, name TEXT NOT NULL, from_m INTEGER NOT NULL, to_m INTEGER NOT NULL, days INTEGER NOT NULL, job INTEGER NOT NULL DEFAULT 0,
+           ord INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, gone INTEGER);
+         CREATE TABLE IF NOT EXISTS seder_done(seder INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(seder, day));",
     )?;
     Ok(db)
 }
@@ -958,6 +968,15 @@ pub struct All {
     pub kinds: Vec<Kind>,
     #[serde(default)]
     pub pays: Vec<money::Pay>,
+    #[serde(default)]
+    pub lists: Vec<tasks::List>,
+    #[serde(default)]
+    pub tasks: Vec<tasks::Task>,
+    #[serde(default)]
+    pub seders: Vec<tasks::Seder>,
+    /// the days a seder was marked kept
+    #[serde(default)]
+    pub marks: Vec<tasks::Mark>,
 }
 pub(crate) fn work_all(data: &Path, _: Nothing) -> Result<All> {
     let db = open(data)?;
@@ -965,7 +984,17 @@ pub(crate) fn work_all(data: &Path, _: Nothing) -> Result<All> {
     let used: std::collections::HashSet<i64> = db.prepare("SELECT DISTINCT job FROM rec WHERE gone IS NULL")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let recs = db.prepare(&format!("SELECT {REC_COLS} FROM rec WHERE gone IS NULL ORDER BY start"))?.query_map([], rec_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     let goals = db.prepare("SELECT id, per, job, mins FROM goal ORDER BY id")?.query_map([], |r| Ok(Goal { id: r.get(0)?, per: r.get(1)?, job: r.get(2)?, mins: r.get(3)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(All { jobs: jobs.into_iter().filter(|(j, gone)| !gone || used.contains(&j.id)).map(|(j, _)| j).collect(), recs, goals, kinds: kinds_all(&db)?, pays: money::all(&db)? })
+    Ok(All {
+        jobs: jobs.into_iter().filter(|(j, gone)| !gone || used.contains(&j.id)).map(|(j, _)| j).collect(),
+        recs,
+        goals,
+        kinds: kinds_all(&db)?,
+        pays: money::all(&db)?,
+        lists: tasks::lists_all(&db)?,
+        tasks: tasks::tasks_all(&db)?,
+        seders: tasks::seders_all(&db)?,
+        marks: tasks::marks_all(&db)?,
+    })
 }
 
 /// A backup is put back: what it holds is ADDED to what is kept, nothing twice — a job is known by the moment it
@@ -1050,6 +1079,7 @@ pub(crate) fn work_import(data: &Path, a: All) -> Result<usize> {
         }
     }
     added += money::import(&tx, &a.pays, &ids, at)?;
+    added += tasks::import(&tx, &a, &ids, at)?;
     tx.commit()?;
     Ok(added)
 }

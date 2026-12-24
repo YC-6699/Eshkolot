@@ -9,7 +9,7 @@
    only draws. Its timers run only while a clock runs (the second's tick only while its page shows it).
    Its settings are the page tool-work of the settings, and only there. Styles: reader/work.css.
    ===================================================================== */
-const WORK_NAME = 'ניהול זמן עבודה';
+const WORK_NAME = 'ניהול זמן';
 type WkJob = Engine.WorkJobRow;
 interface WkSection { id: string; name: string; icon: string; about: string; draw: (body: HTMLElement) => Promise<void> }
 const WK: {
@@ -229,7 +229,7 @@ function wkChip(): void {
   chip.classList.toggle('run', !!r);
   chip.classList.toggle('paused', r?.paused != null);
   chip.classList.toggle('ask', !!r && !!WK.now?.gap);
-  chip.title = r ? `${r.paused != null ? 'בהפסקה' : 'השעון פועל'}: ${wkName(r.job)}` : 'ניהול זמן עבודה';
+  chip.title = r ? `${r.paused != null ? 'בהפסקה' : 'השעון פועל'}: ${wkName(r.job)}` : WORK_NAME;
   need($('span', chip), 'the chip').textContent = r ? wkDur(wkElapsed()) : 'ניהול זמן';
 }
 
@@ -413,12 +413,14 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
         <button class="wklink" id="wkToGoals">ליעדים${ICON('next')}</button>
       </div>
     </div>
+    <div id="wkMine" class="wkmine"></div>
     <h3 class="wkh">היום <small>${wkDur(d ? d.ms : 0)}${wkShowPay() && d && d.pay ? ' · ' + wkMoney(d.pay) : ''}</small></h3>
     ${d ? `<div class="wkday open today" data-day="${d.day}">${wkStrip(d)}<div class="wkrecs">${d.recs.slice().reverse().map(wkRecHtml).join('')}</div></div>` : `<p class="wkmuted">עוד לא נרשמה עבודה היום.</p>`}`;
   need($('#wkAdd'), '#wkAdd').onclick = () => wkEditRec(null);
   const first = $('#wkFirst'); if (first) first.onclick = () => wkEditJob(null);
   if (!any) return;
   wkWireDays(body, days.days);
+  wkTodayMine().catch((e: unknown) => console.warn('work', e));
   const sel = need($<HTMLSelectElement>('#wkJob'), '#wkJob');
   sel.onchange = async () => {
     const id = +sel.value; if (!id) return;
@@ -798,7 +800,9 @@ function wkNice(max: number): number[] {
 }
 
 const WK_SECS: WkSection[] = [
-  { id: 'today', name: 'היום', icon: 'work', about: 'השעון, מה שנעשה היום והיעדים', draw: wkDrawToday },
+  { id: 'today', name: 'היום', icon: 'work', about: 'השעון, המשימות וסדר היום, ומה שנעשה היום', draw: wkDrawToday },
+  { id: 'tasks', name: 'משימות', icon: 'wktask', about: 'רשימות של משימות; לחיצה על משימה פותחת את הפרטים שלה', draw: wkDrawTasks },
+  { id: 'seder', name: 'סדר יום', icon: 'wkseder', about: 'החלקים הקבועים של היום, ומה מהם התקיים', draw: wkDrawSeder },
   { id: 'log', name: 'יומן', icon: 'calendar', about: 'כל יום והרשומות שלו; לחיצה על רשומה פותחת אותה לעריכה', draw: wkDrawLog },
   { id: 'board', name: 'לוח חודשי', icon: 'grid', about: 'החודש במבט אחד: ימי העבודה, מה נעשה בכל יום, והצפי לסוף החודש', draw: wkDrawBoard },
   { id: 'jobs', name: 'עבודות', icon: 'folder', about: 'לקוחות, העבודות של כל לקוח והפריטים שבכל עבודה', draw: wkDrawJobs },
@@ -806,7 +810,7 @@ const WK_SECS: WkSection[] = [
   { id: 'goals', name: 'יעדים', icon: 'target', about: 'שעות ליום, לשבוע, לחודש או לעבודה שלמה, והקצב אליהן', draw: wkDrawGoals },
   { id: 'stats', name: 'ניתוח', icon: 'chart', about: 'לאן הלך הזמן: לפי ימים, חודשים ועבודות', draw: wkDrawStats },
 ];
-TOOLS.add({ id: 'work', icon: 'work', name: WORK_NAME, about: 'שעון עבודה, יומן שעות, לקוחות ועבודות, יעדים וניתוח', open: () => workOpen(), settings: wkSettings, toggled: () => { wkChip(); wkTraySync().catch((e: unknown) => console.warn('work', e)); } });
+TOOLS.add({ id: 'work', icon: 'work', name: WORK_NAME, about: 'שעון עבודה ויומן שעות, משימות, סדר יום, לקוחות ועבודות, כספים ויעדים', open: () => workOpen(), settings: wkSettings, toggled: () => { wkChip(); wkTraySync().catch((e: unknown) => console.warn('work', e)); } });
 KEYS.add({ id: 'work-clock', g: 'tools', name: 'שעון העבודה: התחלה או סיום', d: 'מפעיל את השעון על העבודה האחרונה, או מסיים ושומר את מה שפועל.', keys: [], run: () => { wkToggle(); }, when: () => TOOLS.on('work') });
 
 /** the key combinations offered for the clock from any program (named as the program's shortcuts are) */
@@ -831,10 +835,10 @@ function wkSettings(): Reader.Group[] {
 }
 /* the hours in the program's backups and in a settings file (59-settings-backup.js) */
 BK_EXTRA.push({
-  id: 'work', name: 'שעות העבודה', def: true,
-  d: 'העבודות, כל רשומות הזמן והיעדים של הכלי ניהול זמן עבודה',
-  make: async () => { const all = await DESK.call('work_all', {}); return all.jobs.length ? all : null; },
-  count: (v: Partial<Engine.WorkAll> | null) => (v && Array.isArray(v.recs) ? v.recs.length : 0),
+  id: 'work', name: 'ניהול זמן', def: true,
+  d: 'העבודות, רשומות הזמן, התשלומים והיעדים, המשימות וסדר היום',
+  make: async () => { const all = await DESK.call('work_all', {}); return all.jobs.length || all.tasks.length || all.lists.length || all.seders.length ? all : null; },
+  count: (v: Partial<Engine.WorkAll> | null) => (v ? (Array.isArray(v.recs) ? v.recs.length : 0) + (Array.isArray(v.tasks) ? v.tasks.length : 0) : 0),
   apply: async (v: Engine.WorkAll | null) => { if (v && Array.isArray(v.jobs)) await DESK.call('work_import', v); },
 });
 /* a clock left running when the program was closed is asked about once the window is up */
