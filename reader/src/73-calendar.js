@@ -70,7 +70,8 @@ async function calDays(from, n){
 // (a function of the page is window.calOpen too: the taskbar date opens the calendar through it)
 // `toggle`: the tools menu's row closes it when it is shown; the taskbar date and a date to jump to never do
 function calOpen(date, toggle){
-  if (date) CAL.sel = date;
+  // a day asked for: its month is shown (calShow reads it again)
+  if (date) { CAL.sel = date; CAL.hy = 0; }
   if (toolSheetOn('cal') && !toggle) { if (date) calJump(date); return; }
   toolSheetOpen('cal', host => { calShow(host); });
 }
@@ -431,12 +432,15 @@ function calTraySync(){
   const c = calSet(), p = calPlace();
   const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
-    style: c.trayStyle || 'icon', pos: calTrayPosSent() } }).then(r => {
+    style: c.trayStyle || 'icon', pos: calTrayPosSent(),
+    // the small calendar that comes up from the date shows what the calendar's own settings say
+    minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', zm: calZm(), shab_end: calShabEnd(), candles: +(c.candles || (p && p.candles) || 18) } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray !== false) { c.tray = false; save(); }
     // the program was opened by a click on the date: the calendar, once the library is up
-    if (r.open) { let n = 0; const go = () => { if (LIB.ready || n++ > 60) calOpen(); else setTimeout(go, 300); }; go(); }
+    // (at the day chosen in the small calendar that comes up from the date, when it asked for one)
+    if (r.open) { const day = r.day || undefined; let n = 0; const go = () => { if (LIB.ready || n++ > 60) calOpen(day); else setTimeout(go, 300); }; go(); }
   }).catch(() => {});
 }
 

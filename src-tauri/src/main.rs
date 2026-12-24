@@ -5,6 +5,8 @@
 use std::sync::Arc;
 use tauri::Manager;
 
+#[cfg(windows)]
+mod cal_flyout;
 mod print;
 #[cfg(windows)]
 mod taskbar_text;
@@ -374,6 +376,9 @@ fn main() {
     // `--ai-host`: started by the bridge to answer the tools, with no window until the user opens the program
     let ai_host = argv.iter().any(|a| a == ARG_AI_HOST);
     let open_cal = argv.iter().any(|a| a == tray::ARG_CAL);
+    if open_cal {
+        tray::note_day(&argv);
+    }
     let open_work = argv.iter().any(|a| a == work_tray::ARG_WORK);
     let open_file = pack_file_arg(&argv);
     let open_link = link_arg(&argv);

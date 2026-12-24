@@ -237,7 +237,7 @@ fn rect(h: HWND) -> Option<RECT> {
 }
 
 /// The taskbar's theme: true = dark (white letters)
-fn dark_taskbar() -> bool {
+pub(crate) fn dark_taskbar() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
     winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme")).map(|v| v == 0).unwrap_or(true)
 }
