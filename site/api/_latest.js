@@ -36,7 +36,11 @@ export async function latest() {
 // installer test and every update from inside the program raise them too.
 // Clicks marked ?src=test… are ours and are left out.
 const OPENED = '2026-12-23';
-let dl = { n: 0, at: 0 };
+// The owner's estimate of the copies people had before the count began, most of
+// them passed from one to another (his decision, Dec 24 2026). To show only the
+// site's own exact count, set it to 0.
+const BEFORE = 112;
+let dl = { n: BEFORE, at: 0 };
 export async function downloads() {
   if (dl.at && Date.now() - dl.at < 60 * 1000) return dl.n;
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -57,7 +61,7 @@ export async function downloads() {
     const days = (all || []).filter((d) => d >= OPENED);
     // by source, as a flat list: [source, clicks, source, clicks, …]
     const srcs = days.length ? await call(days.map((d) => ['HGETALL', `dl:${d}:src`])) : [];
-    let n = 0;
+    let n = BEFORE;
     for (const list of srcs) for (let i = 0; i + 1 < (list || []).length; i += 2) if (!/^test/i.test(list[i])) n += Number(list[i + 1]) || 0;
     dl = { n, at: Date.now() };
   } catch {}
