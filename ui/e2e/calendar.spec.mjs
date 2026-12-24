@@ -1,4 +1,4 @@
-// The tool "לוח שנה" (reader/src/73-calendar.js, the engine's crates/okcore/src/hcal): a tab of its own with the
+// The tool "לוח שנה" (reader/src/73-calendar.js, the engine's crates/okcore/src/hcal): a sheet that slides down over the page with the
 // Hebrew month, the chosen day in full, the converter, the user's own days (no Google, no export, for now).
 import { test, expect } from '@playwright/test';
 
@@ -19,13 +19,14 @@ async function openLibrary(page) {
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
 }
 
-test('the calendar opens from כלים in one tab: a Hebrew month, festivals, the portion, the day in full', async ({ page }) => {
+test('the calendar slides down from כלים, no tab: a Hebrew month, festivals, the portion, the day in full', async ({ page }) => {
   await openLibrary(page);
   await page.evaluate(() => { S.cal = { israel: true }; save(); });
   await page.locator('#tbTools').click();
   await page.locator('#toolsPop [data-t="cal"]').click();
-  await expect(page.locator('#calRoot .calgrid')).toBeVisible();
-  expect(await page.evaluate(() => S.tabs[S.tabIdx].title)).toBe('לוח שנה');
+  await expect(page.locator('#toolSheet #calRoot .calgrid')).toBeVisible();
+  const tabs = await page.evaluate(() => S.tabs.length);
+  expect(await page.evaluate(() => toolSheetOn('cal') && !S.tabs.some(t => t.params && t.params.cal))).toBe(true);
   // Tishrei 5787: Rosh Hashana on Shabbat 12 September 2026, Yom Kippur, Sukkot
   await page.evaluate(() => calJump('2026-09-12'));
   await expect(page.locator('#calTitle')).toContainText('תשרי תשפ״ז');
@@ -57,11 +58,18 @@ test('the calendar opens from כלים in one tab: a Hebrew month, festivals, th
   await expect(page.locator('.calmini')).toHaveCount(13); // 5787 is a leap year
   await page.locator('#calViews [data-v="list"]').click();
   await expect(page.locator('.callist b', { hasText: /^פורים קטן$/ })).toHaveCount(1);
-  // another tab hides it; opening the tool again goes back to its one tab
-  await page.evaluate(() => openInNewTab({}));
+  // the tools menu's row closes it again, and opens it again; no tab was ever made
+  await page.evaluate(() => TOOLS.list.find(t => t.id === 'cal').open());
+  await expect(page.locator('#calRoot')).toBeHidden();
   await page.evaluate(() => TOOLS.list.find(t => t.id === 'cal').open());
   await expect(page.locator('#calRoot')).toBeVisible();
-  expect(await page.evaluate(() => S.tabs.filter(t => t.params && t.params.cal).length)).toBe(1);
+  // the taskbar date never closes it
+  await page.evaluate(() => calOpen());
+  await expect(page.locator('#calRoot')).toBeVisible();
+  // Esc closes it
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#calRoot')).toBeHidden();
+  expect(await page.evaluate(() => S.tabs.length)).toBe(tabs);
 });
 
 test('the converter and the user\'s own days', async ({ page }) => {
