@@ -128,11 +128,18 @@ foreach ($light in 0, 1) {
   $c = $base.Clone(); $c.style = 'text'; $c.pos = 'right'; $c.place_name = -join [char[]](0x05D9, 0x05E8, 0x05D5, 0x05E9, 0x05DC, 0x05D9, 0x05DD); $c.candles = 40
   $c.zm = @('alot72', 'misheyakir115', 'netz', 'shma_mga', 'shma_gra', 'tfila_gra', 'chatzot', 'mincha_g', 'plag', 'shkia', 'tzeit85', 'rt72')
   [IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
-  $p = Start-Process $exe -ArgumentList '--tray' -PassThru
-  Start-Sleep 5
-  $t = [W]::FindWindow('EshkolotHebrewDateText', $null)
+  $err = Join-Path $out 'helper-err.txt'
+  $p = Start-Process $exe -ArgumentList '--tray' -PassThru -RedirectStandardError $err
   $tag = $(if ($light) { 'light' } else { 'dark' })
-  if ($t -eq [IntPtr]::Zero) { $bad += "no text to click ($tag)"; continue }
+  $t = [IntPtr]::Zero
+  for ($i = 0; $i -lt 20 -and $t -eq [IntPtr]::Zero; $i++) { Start-Sleep 1; $t = [W]::FindWindow('EshkolotHebrewDateText', $null) }
+  if ($t -eq [IntPtr]::Zero) {
+    $why = $(if ($p.HasExited) { "the helper closed, exit $($p.ExitCode)" } else { 'the helper runs' })
+    $bad += "no text to click ($tag): $why"
+    if (Test-Path $err) { Get-Content $err | Select-Object -First 30 | ForEach-Object { Write-Host "  helper: $_" } }
+    Write-Host ("  tray.json: " + (Get-Content (Join-Path $dir 'tray.json') -Raw))
+    continue
+  }
   $r = New-Object W+RECT
   [W]::GetWindowRect($t, [ref]$r) | Out-Null
   [W]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2)) | Out-Null
