@@ -390,3 +390,27 @@ test('the month board: a square a day with its Hebrew day and work, the forecast
   await expect(page.locator('#toolSheet .mnsec.sel')).toHaveText('יומן');
   await expect(page.locator('.wkday.open')).toHaveCount(1);
 });
+
+test('the quiet offers: the clock is offered while writing, and a long stretch is told once', async ({ page, request }) => {
+  const { book } = await seed(request);
+  await start(page);
+  await page.evaluate(job => { S.workJob = job; save(); }, book);
+  // writing with the clock at rest: one card, which starts the clock on the job used last
+  await page.evaluate(() => wkWriting());
+  await expect(page.locator('#wkNudge')).toContainText('שעון העבודה לא פועל');
+  await page.evaluate(() => wkWriting());
+  await expect(page.locator('#wkNudge')).toHaveCount(1);
+  await page.locator('#wkNudge .pbtn.pri').click();
+  await expect(page.locator('#wkNudge')).toHaveCount(0);
+  await expect.poll(async () => (await api(request, 'work_now')).rec?.job).toBe(book);
+  // with the clock running nothing is offered, and "not again" is kept
+  await page.evaluate(() => { WKN.offered = 0; wkWriting(); });
+  await page.waitForTimeout(300);
+  await expect(page.locator('#wkNudge')).toHaveCount(0);
+  // a long stretch: told once, and a break is one click
+  await page.evaluate(() => { S.workLong = 45; save(); WKN.since = Date.now() - 50 * 60000; wkLongCheck(); wkLongCheck(); });
+  await expect(page.locator('#wkNudge')).toContainText('בלי הפסקה');
+  await shot(page, 'work-nudge');
+  await page.locator('#wkNudge .pbtn.pri').click();
+  await expect.poll(async () => (await api(request, 'work_now')).rec?.paused ?? null).not.toBeNull();
+});

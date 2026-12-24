@@ -128,6 +128,7 @@ function wkTimers(): void {
 async function wkBeat(): Promise<void> {
   const t = Date.now(), last = WK.beatAt;
   WK.beatAt = t;
+  wkLongCheck();
   const r = wkRunning();
   if (r && r.paused == null && !wkTrayOn()) {
     if (last && t - last > 3 * 60000) await DESK.call('work_gap', { from: last, to: t });   // the computer slept
@@ -814,6 +815,9 @@ function wkSettings(): Reader.Group[] {
     Object.assign(sw('workChip', 'השעון בשורה העליונה', 'כשהשעון פועל, הזמן מוצג בשורה העליונה של התוכנה בכל לשונית. לחיצה עליו פותחת את הכלי.'), { on: () => S.workChip !== false, after: again }),
     Object.assign(sel('workDays', 'ימי העבודה', 'הימים שנספרים כימי עבודה בלוח החודשי ובצפי. שבתות וימים טובים לעולם אינם נספרים.', [['01234', 'ראשון עד חמישי'], ['012345', 'ראשון עד שישי'], ['12345', 'שני עד שישי']]), { get: () => (typeof S.workDays === 'string' ? S.workDays : '01234'), after: again }),
     Object.assign(sel('workWeek', 'תחילת השבוע', 'היום שממנו נספר היעד השבועי.', [[0, 'יום ראשון'], [1, 'יום שני']]), { after: again }),
+  ] }, { name: 'תזכורות', rows: [
+    Object.assign(sw('workOffer', 'הצעה להפעיל בזמן כתיבה', 'כשכותבים במסמך של האשכול שלי והשעון לא פועל, מוצעת פעם אחת הפעלה על העבודה האחרונה. השעון לא נעצר כשעוזבים את המסמך.'), { on: () => S.workOffer !== false }),
+    sel('workLong', 'תזכורת להפסקה', 'אחרי זמן עבודה רצוף בלי הפסקה מוצגת הודעה קטנה אחת, עם אפשרות להפסקה. השעון ממשיך עד שתחליט.', [[0, 'בלי תזכורת'], [45, 'אחרי 45 דקות'], [60, 'אחרי שעה'], [90, 'אחרי שעה וחצי'], [120, 'אחרי שעתיים']]),
   ] }, { name: 'ליד השעון של Windows', rows: DESK.T ? [
     Object.assign(sw('workTray', 'סמל ליד השעון', 'מראה אם השעון פועל, גם כשהתוכנה סגורה. לחיצה מפסיקה או ממשיכה, לחיצה כפולה פותחת את הכלי.'), { on: wkTrayOn, after: tray }),
     Object.assign(sel('workHotkey', 'קיצור מכל תוכנה', 'צירוף מקשים שמפסיק וממשיך את השעון מכל תוכנה, כמו לחיצה על הסמל. פועל רק כשהסמל מוצג.', WK_HOTKEYS), { get: wkHotkey, after: tray }),

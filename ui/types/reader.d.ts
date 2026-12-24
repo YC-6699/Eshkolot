@@ -578,6 +578,11 @@ declare namespace Reader {
     /** the weekdays counted as days of work in the month's board and its forecast, as digits, 0 = Sunday …
         5 = Friday (not set = '01234', Sunday to Thursday); Shabbat and festivals never count (88-work-board.ts) */
     workDays?: string;
+    /** while the user writes in a document of האשכול שלי and the work clock rests, a card offers once to start
+        it (not `false`; 88-work-nudge.ts) */
+    workOffer?: boolean;
+    /** the minutes of work with no break after which a card offers a break (not set or 0 = never) */
+    workLong?: number;
     /** while the clock runs, the top row shows it (not `false`) */
     workChip?: boolean;
     /** the work clock's icon beside the system's clock, there also while the program is closed (87-work.ts,
