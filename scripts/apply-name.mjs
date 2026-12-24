@@ -44,6 +44,7 @@ const AUTORUN = 'EshkolotHebrewDate';
 function installerHooks(a, ident) {
   const q = s => s.replace(/["$`\\]/g, '');
   const sc = startMenuName(a);
+  const scheme = (a.linkScheme || 'eshkolot').toLowerCase().replace(/[^a-z0-9+.-]/g, '');
   const D = '$'; // NSIS variables start with $, which is special in these JS templates
   const one = n => `
   ; ---- "${q(n)}"
@@ -156,6 +157,11 @@ function installerHooks(a, ident) {
   ${D}{EndIf}
   ; a new icon: Windows keeps the old picture of a shortcut pinned to the taskbar in its icon cache,
   ; so it is told that icons changed and asked to read them again
+  ; links to a book (${scheme}://…, 87-book-links.ts) open the program; it writes the same at every start
+  WriteRegStr HKCU "Software\\Classes\\${scheme}" "" "URL:${q(a.nameEn)}"
+  WriteRegStr HKCU "Software\\Classes\\${scheme}" "URL Protocol" ""
+  WriteRegStr HKCU "Software\\Classes\\${scheme}\\DefaultIcon" "" '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe",0'
+  WriteRegStr HKCU "Software\\Classes\\${scheme}\\shell\\open\\command" "" '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe" "%1"'
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   nsExec::Exec '"${D}SYSDIR\\ie4uinit.exe" -show'
   ; the date in the taskbar was on: it starts with Windows from the new file, and again now
@@ -175,6 +181,7 @@ function installerHooks(a, ident) {
   ${D}{If} ${D}UpdateMode <> 1
     Delete "${D}SMPROGRAMS\\${sc}.lnk"
     DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${AUTORUN}"
+    DeleteRegKey HKCU "Software\\Classes\\${scheme}"
   ${D}{EndIf}
 !macroend
 `;

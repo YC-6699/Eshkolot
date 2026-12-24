@@ -13,6 +13,7 @@
   ],
   "packsIndex": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/index.json",
   "packExt": "eshkolot",
+  "linkScheme": "eshkolot",
   "whatsnewUrl": "https://raw.githubusercontent.com/YC-6699/Eshkolot/main/whatsnew/",
   "garsinanManifest": "https://github.com/YC-6699/Eshkolot/releases/download/data-garsinan/manifest.json",
   "mikdashModels": [

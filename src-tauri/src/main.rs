@@ -36,6 +36,42 @@ pub fn pack_file_arg(argv: &[String]) -> Option<String> {
         .cloned()
 }
 
+/// A link to a book or a place in it (`eshkolot://open?…`, app.json → linkScheme; 87-book-links.ts): Windows starts the
+/// program with it (the scheme is registered for the user, `register_links`), or a running copy gets it
+/// (`tray::second_start`); the window takes it once it is up (`open_link_arg`) and opens the place.
+#[derive(Default)]
+pub struct OpenLink(pub std::sync::Mutex<Option<String>>);
+
+/// The link among the program's arguments, if any
+pub fn link_arg(argv: &[String]) -> Option<String> {
+    let pre = concat!(env!("OK_LINK_SCHEME"), ":");
+    argv.iter().skip(1).find(|a| a.len() > pre.len() && a.get(..pre.len()).is_some_and(|h| h.eq_ignore_ascii_case(pre))).cloned()
+}
+
+#[tauri::command]
+fn open_link_arg(app: tauri::AppHandle) -> Option<String> {
+    app.try_state::<OpenLink>().and_then(|o| o.0.lock().ok().and_then(|mut g| g.take()))
+}
+
+/// Windows opens the links' scheme with this program: HKCU\Software\Classes\<scheme>, written at every start (the
+/// program may have moved; the installer writes it too, and the uninstaller removes it)
+fn register_links() {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let Ok(exe) = std::env::current_exe() else { return };
+        let Ok((key, _)) = winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(concat!(r"Software\Classes\", env!("OK_LINK_SCHEME"))) else { return };
+        let _ = key.set_value("", &concat!("URL:", env!("OK_APP_NAME_EN")));
+        let _ = key.set_value("URL Protocol", &"");
+        if let Ok((icon, _)) = key.create_subkey("DefaultIcon") {
+            let _ = icon.set_value("", &format!("\"{}\",0", exe.display()));
+        }
+        if let Ok((cmd, _)) = key.create_subkey(r"shell\open\command") {
+            let _ = cmd.set_value("", &format!("\"{}\" \"%1\"", exe.display()));
+        }
+    }
+}
+
 #[tauri::command]
 fn open_file_arg(app: tauri::AppHandle) -> Option<String> {
     app.try_state::<OpenFile>().and_then(|o| o.0.lock().ok().and_then(|mut g| g.take()))
@@ -274,6 +310,7 @@ fn main() {
     }
     let open_cal = argv.iter().any(|a| a == tray::ARG_CAL);
     let open_file = pack_file_arg(&argv);
+    let open_link = link_arg(&argv);
     tauri::Builder::default()
         // one program: another start (a click on the taskbar's date, or opening the program again) brings this one forward
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| tray::second_start(app, &argv)))
@@ -303,6 +340,8 @@ fn main() {
             app.manage(PendingUpdate::default());
             app.manage(tray::OpenCal(std::sync::atomic::AtomicBool::new(open_cal)));
             app.manage(OpenFile(std::sync::Mutex::new(open_file.clone())));
+            app.manage(OpenLink(std::sync::Mutex::new(open_link.clone())));
+            register_links();
             // the window starts hidden (and opens maximized) and the page shows it once the opening screen is drawn (no white
             // flash); if the page could not, it is shown anyway after a few seconds
             if let Some(w) = app.get_webview_window("main") {
@@ -317,7 +356,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, print_pdf, tray::cal_tray, open_file_arg])
+        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, print_pdf, tray::cal_tray, open_file_arg, open_link_arg])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {

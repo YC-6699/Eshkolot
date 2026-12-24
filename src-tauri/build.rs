@@ -3,6 +3,9 @@ fn main() {
     println!("cargo:rerun-if-changed=../app.json");
     let app: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("../app.json").expect("app.json")).expect("app.json is not valid JSON");
     println!("cargo:rustc-env=OK_APP_NAME={}", app["name"].as_str().expect("app.json: name"));
+    println!("cargo:rustc-env=OK_APP_NAME_EN={}", app["nameEn"].as_str().expect("app.json: nameEn"));
+    // the scheme of the links to a book (main.rs → register_links, 87-book-links.ts)
+    println!("cargo:rustc-env=OK_LINK_SCHEME={}", app["linkScheme"].as_str().unwrap_or("eshkolot").to_ascii_lowercase());
     // the extension of the library files the user sees: a double click on one opens the program with it (main.rs)
     println!("cargo:rustc-env=OK_PACK_EXT={}", app["packExt"].as_str().unwrap_or("eshkolot").trim_start_matches('.').to_ascii_lowercase());
     // PDFium, the PDF viewer's engine, goes into the installer from src-tauri/pdfium (scripts/get-pdfium.mjs brings

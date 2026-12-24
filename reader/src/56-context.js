@@ -57,6 +57,8 @@ const CTX_ITEMS = {
   copy: { t: 'העתקה', ic: 'copy', key: 'Ctrl+C', run: si => ctxCopy(si) },
   copysrc: { t: 'העתקה עם מקור', ic: 'copySrc', get key(){ return keysHint('copysrc'); }, run: si => ctxCopySrc(si) },   // its keys are the user's choice (80-shortcuts.js)
   copybib: { t: 'העתקה עם מידע ביבליוגרפי', ic: 'quote', run: si => ctxCopyBib(si) },
+  // a link that opens this book at these words, to send to a friend (87-book-links.ts)
+  link: { t: 'העתקת קישור למקום הזה', ic: 'link', when: si => linkCanSel(si), run: si => linkCopySel(si) },
   // the other way from the copy settings: shown only when the text has niqqud
   copyalt: { t: () => S.copyOpt.nik ? 'העתקה בלי ניקוד' : 'העתקה עם ניקוד', ic: 'copy', when: si => hasNikud(si.text) || hasNikud(window.getSelection().toString()),
     run: si => { const was = S.copyOpt.nik; S.copyOpt.nik = !was; try { return ctxCopy(si); } finally { S.copyOpt.nik = was; } } },
@@ -78,7 +80,7 @@ const CTX_ITEMS = {
   mesorat: { t: 'מסורת התלמוד', ic: 'link', when: si => mesoretCtxHas(si, 'mesorat'), run: si => mesoretCtxOpen(si, 'mesorat') },
   einm: { t: 'עין משפט', ic: 'list', when: si => mesoretCtxHas(si, 'ein_mishpat'), run: si => mesoretCtxOpen(si, 'ein_mishpat') },
 };
-const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', '-',
+const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', 'link', '-', 'bm', 'note', 'clip', '-',
   { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc'] },
   { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
   { g: 'more', t: 'מראי מקום', ic: 'quote', items: ['cited', 'mesorat', 'einm'] },
