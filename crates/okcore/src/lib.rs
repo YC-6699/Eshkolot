@@ -15,6 +15,7 @@ pub mod corpus;
 pub mod dups;
 pub mod engine;
 pub mod extract;
+pub mod extsearch;
 pub mod feedback;
 pub mod fixes;
 pub mod fonts;

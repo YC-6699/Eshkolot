@@ -611,6 +611,48 @@ declare namespace Engine {
   type DupStartArgs = { books: Array<DupBook>, };
   type DupStatus = { done: boolean, groups?: Array<DupGroup>, stopped?: boolean, msg?: string, };
   type ExportArgs = { opts: SearchOpts, file: string, };
+  type ExtSearchArgs = { prog: ExtSearchProg, q: SearchQuery, };
+  type ExtSearchLine = {
+  /**
+   * The search, in the program's own syntax.
+   */
+  text: string,
+  /**
+   * What of our search the program cannot be asked (told to the user in a line).
+   */
+  notes: Array<string>,
+  /**
+   * Otzar HaChochma's two switches beside its box: the words right after one another, and letters before a word.
+   */
+  adjacent: boolean, prefixes: boolean, };
+  type ExtSearchProg = "responsa" | "otzar";
+  type ExtSearchProgram = { prog: ExtSearchProg,
+  /**
+   * Its name, as the user knows it.
+   */
+  name: string,
+  /**
+   * The program's file; none = it is not on this computer.
+   */
+  exe: string | null, };
+  type ExtSearchSent = {
+  /**
+   * The search ran in the program. Not so = the program is open and the line is on the clipboard.
+   */
+  ok: boolean,
+  /**
+   * The line that was sent (and is on the clipboard).
+   */
+  text: string, notes: Array<string>,
+  /**
+   * Why it did not run, in words for the user.
+   */
+  why: string | null, };
+  type ExtSearchStatus = {
+  /**
+   * A search can be typed into another program on this computer (Windows).
+   */
+  can: boolean, programs: Array<ExtSearchProgram>, };
   type FeedbackFlushed = { sent: number, left: number, };
   type FeedbackPending = {
   /**
@@ -2352,6 +2394,9 @@ declare namespace Engine {
     dup_status: { args: Nothing; answer: DupStatus };
     dup_stop: { args: Nothing; answer: boolean };
     export: { args: ExportArgs; answer: number };
+    ext_search_line: { args: ExtSearchArgs; answer: ExtSearchLine };
+    ext_search_send: { args: ExtSearchArgs; answer: ExtSearchSent };
+    ext_search_status: { args: Nothing; answer: ExtSearchStatus };
     feedback_flush: { args: Nothing; answer: FeedbackFlushed };
     feedback_pending: { args: Nothing; answer: FeedbackPending };
     feedback_send: { args: FeedbackReport; answer: FeedbackSent };

@@ -70,6 +70,10 @@ const CTX_ITEMS = {
   searchbook: { t: 'בספר', ic: 'find', run: si => { openSearch('family'); $('#sq').value = si.text; runSearch(); } },
   search: { t: 'בספרייה', ic: 'library', run: si => { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
   parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
+  // the same words searched in another program of this computer (97-ext-search.ts); `home` = the group a layout
+  // that does not name the item yet puts it in
+  extresp: { t: 'בפרויקט השו"ת', ic: 'extsearch', home: 'search', when: () => extHas('responsa'), run: si => extSend('responsa', extQueryOfText(si.text)) },
+  extotzar: { t: 'באוצר החכמה', ic: 'extsearch', home: 'search', when: () => extHas('otzar'), run: si => extSend('otzar', extQueryOfText(si.text)) },
   conc: { t: 'קונקורדנציה', ic: 'list', when: () => { const f = ST.bookId != null ? LIB.files[ST.bookId] : null; return !!f && corpOfFile(f) === 'tanakh'; }, run: si => { openSearch('tanakh'); $('#sq').value = si.text; runSearch(); } },
   dict: { t: 'חיפוש במילון', ic: 'dict', run: si => openDict(si.text) },
   ja: { t: 'באותיות ערביות', ic: 'text', run: si => { showTip(document.body, `<div class="tt">באותיות ערביות</div><div dir="rtl" style="font-size:20px;font-family:'Traditional Arabic','Arabic Typesetting','Segoe UI',serif">${esc(ja2ar(si.text))}</div>`); $('#tip').style.left = '30%'; $('#tip').style.top = '120px'; } },
@@ -81,7 +85,7 @@ const CTX_ITEMS = {
   einm: { t: 'עין משפט', ic: 'list', when: si => mesoretCtxHas(si, 'ein_mishpat'), run: si => mesoretCtxOpen(si, 'ein_mishpat') },
 };
 const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', 'link', '-', 'bm', 'note', 'clip', '-',
-  { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc'] },
+  { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc', 'extresp', 'extotzar'] },
   { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
   { g: 'more', t: 'מראי מקום', ic: 'quote', items: ['cited', 'mesorat', 'einm'] },
   '-', 'hl'];
@@ -95,6 +99,8 @@ function ctxLayout(){
     if (typeof x === 'string') { if (CTX_ITEMS[x] && !seen.has(x)) { seen.add(x); L.push(x); } continue; }
     if (x && x.g) { const items = (x.items || []).filter(id => CTX_ITEMS[id] && !seen.has(id) && seen.add(id)); L.push({ g: x.g, t: x.t || x.g, ic: x.ic || 'more', items }); }
   }
+  // a new item that belongs in a group the layout has goes there (the owner's rule for the searches in other programs)
+  for (const id of Object.keys(CTX_ITEMS)) { const it = CTX_ITEMS[id]; if (seen.has(id) || !it.home) continue; const g = L.find(x => x && x.g === it.home); if (g) { g.items.push(id); seen.add(id); } }
   const missing = Object.keys(CTX_ITEMS).filter(id => !seen.has(id) && !hidden.has(id));
   if (missing.length) {
     let more = L.find(x => x && x.g === 'more');
