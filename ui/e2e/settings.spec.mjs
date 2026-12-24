@@ -94,6 +94,13 @@ test('the source of a copy follows the form chosen for its corpus, a ready form,
   await page.locator('#okSet .setreset').click();
   await page.evaluate(() => { S.cite.pos = 'after'; S.cite.lines = 0; S.cite.open = '('; S.cite.close = ')'; save(); });
   expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית א, ב)');
+  // the boxes of the marks are right to left, as the source is: the mark before it looks there as it does in the copy
+  await page.evaluate(() => openSettings(['copy', 'cite']));
+  const open = page.locator('#okSet input[aria-label="סימן לפני המקור"]'), close = page.locator('#okSet input[aria-label="סימן אחרי המקור"]');
+  await expect(open).toHaveValue('(');
+  await expect(close).toHaveValue(')');
+  expect(await open.evaluate(e => getComputedStyle(e).direction)).toBe('rtl');
+  expect(await close.evaluate(e => getComputedStyle(e).direction)).toBe('rtl');
 });
 
 test("an older version's copy settings become the forms of every corpus", async ({ page }) => {
