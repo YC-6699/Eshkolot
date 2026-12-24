@@ -429,3 +429,35 @@ test('a job counted in words: the words written in the program since the clock b
   await page.locator('.okdlg-ok').click();
   await expect.poll(async () => (await api(request, 'work_now')).rec ?? null).toBeNull();
 });
+
+test('the sheet belongs to its own button: ספרייה rests unpressed while a sheet or the settings are down, and is pressed again after', async ({ page, request }) => {
+  await seed(request);
+  await start(page);
+  const lib = page.locator('#tbLib');
+  if (!(await lib.evaluate(el => el.classList.contains('on')))) await lib.click();
+  const look = () => page.evaluate(() => {
+    const strip = (id: string) => { const c = getComputedStyle(need(document.querySelector(id), id), '::before'); return c.content !== 'none' && c.display !== 'none'; };
+    return { lib: strip('#tbLib'), tools: strip('#tbTools'), set: strip('#tbSet'), bg: getComputedStyle(need(document.querySelector('#tbLib'), 'lib')).backgroundColor };
+  });
+  const before = await look();
+  expect(before.lib).toBe(true);
+  await page.evaluate(() => workOpen('today'));
+  await expect(page.locator('body')).toHaveClass(/tool-open/);
+  const during = await look();
+  expect(during.lib).toBe(false);
+  expect(during.tools).toBe(true);
+  expect(during.bg).toBe('rgba(0, 0, 0, 0)');
+  await shot(page, 'work-top');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/tool-open/);
+  expect(await look()).toEqual(before);
+  await page.evaluate(() => openSettings());
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  const set = await look();
+  expect(set.lib).toBe(false);
+  expect(set.set).toBe(true);
+  await shot(page, 'work-top-set');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  expect(await look()).toEqual(before);
+});
