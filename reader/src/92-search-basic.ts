@@ -244,7 +244,9 @@ function sbTags(): void {
   SB.formsT = window.setTimeout(async () => {
     let forms: string[][] = [];
     try { forms = await DESK.call('search_forms', { terms }); } catch(e) { forms = []; }
-    if (SB.formsKey !== key) return;
+    // (the search of these very words ended meanwhile and the line says what it found: an answer that comes late
+    //  never writes what the engine expected over it)
+    if (SB.formsKey !== key || exl.classList.contains('found')) return;
     const parts = terms.map((t, i) => ({ w: t.text, f: forms[i] || [] })).filter(x => x.f.length);
     exl.innerHTML = parts.length ? `<span class="sbexh">ימצא גם:</span> ${parts.map(x => `<span class="sbexw">${x.f.map(esc).join(', ')}</span>`).join('<span class="sbexsep">·</span>')}` : (terms.length ? '<span class="sbexh">רק המילים כפי שהוקלדו</span>' : '');
     exl.title = parts.length ? 'ימצא גם: ' + parts.map(x => x.f.join(', ')).join(' · ') : '';
