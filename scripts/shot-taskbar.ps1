@@ -145,7 +145,16 @@ foreach ($light in 0, 1) {
   [W]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2)) | Out-Null
   [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
   Start-Sleep 2
-  if (-not (Flyout "flyout-$tag")) { $bad += "the small calendar did not open ($tag)"; continue }
+  if (-not (Flyout "flyout-$tag")) {
+    $bad += "the small calendar did not open ($tag)"
+    # the whole screen, to see what the click did
+    Add-Type -AssemblyName System.Windows.Forms
+    $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+    [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+    $bmp.Save((Join-Path $out "noflyout-$tag.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+    continue
+  }
   # the cursor away from the window, so no day is under it
   [W]::SetCursorPos(5, 5) | Out-Null
   Key 0x22; Key 0x25; Key 0x25

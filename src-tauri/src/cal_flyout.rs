@@ -85,6 +85,8 @@ struct St {
     rounded: bool,
     anchor: POINT,
     edge: Edge,
+    /// it is shown and was given the front: only from then does losing the focus close it
+    live: bool,
 }
 
 thread_local! {
@@ -239,14 +241,44 @@ pub fn toggle(o: Open) {
     let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
     let pref: u32 = DWMWCP_ROUND as u32;
     let rounded = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &pref as *const u32 as *const _, 4) } == 0;
-    let mut st = St { hwnd, today: o.today, civil: o.civil, month, sel: o.today, day, det_h: 0, hover: Hit::None, tracking: false, dpi, dark: crate::taskbar_text::dark_taskbar(), rounded, anchor, edge: Edge::Bottom, cfg: o.cfg };
+    let mut st =
+        St { hwnd, today: o.today, civil: o.civil, month, sel: o.today, day, det_h: 0, hover: Hit::None, tracking: false, dpi, dark: crate::taskbar_text::dark_taskbar(), rounded, anchor, edge: Edge::Bottom, cfg: o.cfg, live: false };
     st.det_h = month_det_h(&st);
     ST.with(|s| *s.borrow_mut() = Some(st));
     place();
     unsafe {
         ShowWindow(hwnd, SW_SHOW);
-        SetForegroundWindow(hwnd);
+        if SetForegroundWindow(hwnd) == 0 {
+            // Windows gives the front only to the program the last input went to; a key of Alt pressed and let go by
+            // this program counts as such input, so the second ask is granted
+            keybd_event(VK_MENU as u8, 0, KEYEVENTF_EXTENDEDKEY, 0);
+            keybd_event(VK_MENU as u8, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, 0);
+            SetForegroundWindow(hwnd);
+        }
         SetFocus(hwnd);
+        // still not in front: no focus will be lost to close it, so a click outside it is watched for instead
+        if GetForegroundWindow() != hwnd {
+            SetTimer(hwnd, WATCH, 120, None);
+        }
+    }
+    with_st(|st| st.live = true);
+}
+
+/// the timer that watches for a click outside the window while it did not get the front
+const WATCH: usize = 1;
+
+/// a button of the mouse is down outside the window
+fn clicked_outside(hwnd: HWND) -> bool {
+    unsafe {
+        let down = |k: u16| GetAsyncKeyState(k as i32) as u16 & 0x8000 != 0;
+        if !(down(VK_LBUTTON) || down(VK_RBUTTON) || down(VK_MBUTTON)) {
+            return false;
+        }
+        let mut p = POINT { x: 0, y: 0 };
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetCursorPos(&mut p);
+        GetWindowRect(hwnd, &mut r);
+        p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom
     }
 }
 
@@ -429,7 +461,16 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         }
         WM_ERASEBKGND => 1,
         WM_ACTIVATE => {
-            if (wp & 0xffff) as u32 == WA_INACTIVE {
+            if (wp & 0xffff) as u32 == WA_INACTIVE && with_st(|st| st.live).unwrap_or(false) {
+                close();
+            }
+            0
+        }
+        WM_TIMER if wp == WATCH => {
+            if GetForegroundWindow() == hwnd {
+                // it got the front after all (a click on it): from now losing the focus closes it
+                KillTimer(hwnd, WATCH);
+            } else if clicked_outside(hwnd) {
                 close();
             }
             0
