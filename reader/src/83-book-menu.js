@@ -58,6 +58,13 @@ function bmBarMenu(f){
     more.appendChild(x);
     bmSubOn(x, () => bookExportItems(f, 'text'), () => more.classList.remove('open'));
   }
+  // a link to the book, to send to a friend (87-book-links.ts)
+  if (!$('#bLink5', more)) {
+    const x = document.createElement('button'); x.className = 'bt'; x.id = 'bLink5'; x.title = 'קישור שפותח את הספר בתוכנה';
+    x.innerHTML = '<span>העתקת קישור לספר</span>';
+    x.onclick = () => { more.classList.remove('open'); linkCopyBook(ST.bookId != null ? LIB.files[ST.bookId] : f); };
+    more.appendChild(x);
+  }
   // אודות הספר (85-book-about.ts): of the book shown now, the edition chosen included
   if (!$('#bAbout5', more)) {
     const x = document.createElement('button'); x.className = 'bt'; x.id = 'bAbout5'; x.title = 'המחבר, הספר, המהדורה, המקור והרישיון';

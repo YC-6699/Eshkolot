@@ -253,6 +253,15 @@ pub fn second_start(app: &AppHandle, argv: &[String]) {
             }
             let _ = w.eval("window.packFileArg && window.packFileArg()");
         }
+        // a link to a book clicked while the program runs: the window opens it (`open_link_arg`, 87-book-links.ts)
+        if let Some(l) = crate::link_arg(argv) {
+            if let Some(o) = app.try_state::<crate::OpenLink>() {
+                if let Ok(mut g) = o.0.lock() {
+                    *g = Some(l);
+                }
+            }
+            let _ = w.eval("window.linkArg && window.linkArg()");
+        }
     }
 }
 
