@@ -177,7 +177,7 @@ jobs:
             books=src/repo; for d in "src/repo/ספרים" "src/repo/אוצריא" "src/repo/books"; do [ -d "$d" ] && books="$d" && break; done
             echo "files by type in $books:"; find "$books" -type f | sed 's/.*\.//' | sort | uniq -c | sort -rn | head -20
             meta=(); [ -f src/repo/metadata.json ] && meta=(--metadata src/repo/metadata.json)
-            $RUNNER_TEMP/packtool build-otzaria "$books" $ID.okpack "${meta[@]}" --id extra --name "ספרים שאינם באוצריא" --priority 20 --kind extra \
+            $RUNNER_TEMP/packtool build-otzaria "$books" $ID.okpack "${meta[@]}" --id extra --name "השלמה לאוצריא" --priority 20 --kind extra \
               --source "Otzarya-Unofficial-Books" --version "$ver" --update-url "$url"
           fi
           rm -rf src
