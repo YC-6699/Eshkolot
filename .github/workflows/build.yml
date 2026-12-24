@@ -99,6 +99,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # and the same in this log (each failed test's error-context.md, the page as it was): a failure that came
+      # once is then understood by whoever reads the log, without the artifact
+      - name: What the page showed when a browser test failed
+        if: failure()
+        run: |
+          Get-ChildItem ui/test-results -Recurse -Filter error-context.md -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Output "::group::$($_.Directory.Name)"
+            Get-Content $_.FullName -Encoding utf8 -TotalCount 1500
+            Write-Output "::endgroup::"
+          }
+
       - name: Build the program and an installer (not signed for updates)
         working-directory: src-tauri
         run: |
