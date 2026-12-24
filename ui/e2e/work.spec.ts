@@ -231,8 +231,7 @@ test('kinds of work: made in the jobs page, chosen beside the clock, with a pay 
   await page.waitForTimeout(400);
   await shot(page, 'work-kinds');
   await page.locator('#wjOk').click();
-  const row = (await api(request, 'work_jobs')).find(j => j.id === client);
-  expect(row?.rates).toEqual([[edit, 95]]);
+  await expect.poll(async () => (await api(request, 'work_jobs')).find(j => j.id === client)?.rates).toEqual([[edit, 95]]);
   // the clock offers the usual kind of the job chosen; another one is chosen and kept on the record
   await open(page, 'today');
   await page.locator('#wkJob').selectOption({ index: 2 });
