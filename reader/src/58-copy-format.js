@@ -293,8 +293,10 @@ SET_MORE.push(secs => {
     Object.assign(ci(seg('pos', 'מקום המקור', '', [['after', 'אחרי הטקסט'], ['before', 'לפני הטקסט'], ['none', 'בלי מקור']]), 'pos'), {
       subOn: () => S.cite.pos !== 'none', sub: () => [
         ci(num('lines', 'שורות בין המקור לטקסט', '0 = באותה שורה.', 0, 5), 'lines'),
-        ci(txt('open', 'סימן לפני המקור', 'למשל ( או [, או ריק.', { dir: 'ltr' }), 'open'),
-        ci(txt('close', 'סימן אחרי המקור', 'למשל ) או ], או ריק.', { dir: 'ltr' }), 'close'),
+        // right to left, as the source itself is written: the mark before it then looks as it does in the copied
+        // text (the bracket at the right, open toward the source); in a left-to-right box it looked reversed
+        ci(txt('open', 'סימן לפני המקור', 'למשל ( או [, או ריק.'), 'open'),
+        ci(txt('close', 'סימן אחרי המקור', 'למשל ) או ], או ריק.'), 'close'),
       ] }),
     ci(seg('q', 'גרשיים', '', [['heb', 'ש״א ט׳'], ['ascii', 'ש"א ט\'']]), 'q'),
   );
