@@ -566,6 +566,19 @@ declare namespace Reader {
     mikdashOff?: string[];
     mikdashCur?: string;
     mikdashAuto?: boolean;
+    /* ניהול זמן עבודה (73-work.ts) */
+    /** the section of the tool shown last: 'today', 'log', 'jobs', 'goals', 'stats' */
+    workSec?: string;
+    /** the job the clock was started on last (its number in the engine) */
+    workJob?: number;
+    /** the pay is shown beside the hours (not `false`) */
+    workMoney?: boolean;
+    /** the week of the goals and the charts begins on Sunday (0, the usual) or on Monday (1) */
+    workWeek?: number;
+    /** while the clock runs, the top row shows it (not `false`) */
+    workChip?: boolean;
+    /** the journal's days are shown open, with their records */
+    workOpen?: boolean;
     /** הכי גרסינן (76-garsinan.js): a corpus → the base witness / the last unit / the witnesses' order */
     grBase?: Record<string, string>;
     grLast?: Record<string, any>;

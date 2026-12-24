@@ -1,0 +1,132 @@
+/* ניהול זמן עבודה (reader/src/87-work.ts): the tool's page, inside the frame of .mn (mine.css). The themes' variables only;
+   a job's own colour comes from the page (--c, inline backgrounds). */
+.wk .wklogo{gap:9px;font-size:15.5px}.wk .wklogo svg.ic{width:22px;height:22px;color:var(--brand2)}
+.wkmain{position:relative}
+.wkheadbtn{display:flex;gap:8px;flex:none}
+.wk .pbtn.danger{color:#b3403a;border-color:color-mix(in srgb,#b3403a 35%,var(--line))}
+.wk .pbtn.danger:hover{border-color:#b3403a;color:#b3403a}
+.wk .pbtn.big{padding:11px 30px;font-size:15.5px;border-radius:11px}
+.wkmuted{color:var(--muted);font-size:13.5px;margin:6px 0}
+.wkh{margin:26px 0 10px;font:600 15px var(--ui);color:var(--ink)}.wkh small{margin-inline-start:8px;color:var(--muted);font-weight:400}
+.wkdot{flex:none;display:inline-block;width:10px;height:10px;border-radius:50%}
+.wklink{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:var(--brand);font:500 13px var(--ui);cursor:pointer}
+.wklink svg.ic{width:13px;height:13px;transform:scaleX(-1)}
+.wkib{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+.wkib:hover{background:color-mix(in srgb,var(--brand) 10%,transparent);color:var(--brand)}
+.wkib svg.ic{width:16px;height:16px}
+.wkin,.wksel,.wkfind input,.wkform input,.wkform select,.wkform textarea{box-sizing:border-box;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:var(--ink);font:14px var(--ui)}
+.wkin:focus,.wksel:focus,.wkfind input:focus,.wkform input:focus,.wkform select:focus,.wkform textarea:focus{outline:2px solid color-mix(in srgb,var(--brand) 35%,transparent);border-color:var(--brand)}
+.wkin.num{width:84px}
+
+/* היום: the clock and the goals */
+.wktop{display:grid;grid-template-columns:minmax(340px,1.25fr) minmax(260px,1fr);gap:18px;align-items:stretch}
+.wkclockcard,.wkgoalcard{padding:22px 24px;border:1px solid var(--line);border-radius:16px;background:var(--paper)}
+.wkclockcard{display:flex;flex-direction:column;gap:11px;border-top:3px solid var(--line)}
+.wkclockcard.on{border-top-color:var(--brand)}.wkclockcard.paused{border-top-color:var(--brand2)}
+.wkpick{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}.wkpick select{flex:1;min-width:0;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:var(--ink);font:500 14.5px var(--ui)}
+.wkclock{margin-top:6px;font:300 60px/1.05 var(--ui);letter-spacing:.02em;text-align:center;color:var(--ink);font-variant-numeric:tabular-nums;direction:ltr}
+.wkclockcard.on .wkclock{color:var(--brand)}
+.wkstate{text-align:center;color:var(--muted);font-size:13px}
+.wkbtns{display:flex;justify-content:center;gap:10px;margin-top:6px}
+.wkgoalcard{display:flex;flex-direction:column;gap:12px}
+.wkgoalcard h3,.wknewgoal h3{margin:0;font:600 14.5px var(--ui);color:var(--brand)}
+.wkgoalcard .wklink{margin-top:auto;align-self:flex-start}
+.wkgl{display:flex;align-items:baseline;gap:8px;font-size:13.5px}.wkgl small{display:inline-flex;align-items:center;gap:5px;color:var(--muted)}.wkgl span{margin-inline-start:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+.wkbar{height:7px;margin-top:6px;border-radius:4px;background:color-mix(in srgb,var(--brand) 12%,transparent);overflow:hidden}
+.wkbar i{display:block;height:100%;border-radius:4px;background:var(--brand);transition:width .25s}
+.wkgoal.done .wkbar i{background:var(--brand2)}
+
+/* a row above a list: the month, filters, the sums */
+.wkbarrow{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.wkmonth{display:flex;align-items:center;gap:2px}.wkmonth b{min-width:118px;text-align:center;font:600 15px var(--ui)}
+.wkfind{position:relative;width:210px}.wkfind input{width:100%;padding-inline-start:32px}
+.wkfind svg.ic{position:absolute;inset-inline-start:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted);pointer-events:none}
+.wksum{display:flex;align-items:baseline;gap:14px;color:var(--muted);font-size:13px}.wksum b{font:600 17px var(--ui);color:var(--ink);font-variant-numeric:tabular-nums}.wksum b.pay{color:var(--brand)}
+.wkseg{display:inline-flex;padding:2px;border-radius:9px;background:color-mix(in srgb,var(--brand) 9%,transparent)}
+.wkseg button{padding:5px 13px;border:0;border-radius:7px;background:transparent;color:var(--ink);font:500 13px var(--ui);cursor:pointer}
+.wkseg button.sel{background:var(--paper);color:var(--brand);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+
+/* a day: its row, the strip of its 24 hours, its records */
+.wkdays{display:flex;flex-direction:column;gap:8px}
+.wkday{border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:hidden}
+.wkdh{display:flex;align-items:center;gap:16px;width:100%;padding:12px 16px 9px;border:0;background:transparent;color:var(--ink);font:14px var(--ui);text-align:start;cursor:pointer}
+.wkdh:hover{background:color-mix(in srgb,var(--brand) 4%,transparent)}
+.wkdn{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px}.wkdn b{font-weight:600}.wkdn small{color:var(--muted);font-size:12.5px;direction:ltr}
+.wkdp{color:var(--muted);font-size:13px}.wkdt{font:600 16px var(--ui);font-variant-numeric:tabular-nums;min-width:52px;text-align:end}
+.wkchev{width:14px;height:14px;color:var(--muted);transition:transform .15s}.wkday.open .wkchev{transform:rotate(180deg)}
+.wkstrip{position:relative;height:5px;margin:0 16px 10px;border-radius:3px;background:color-mix(in srgb,var(--ink) 7%,transparent);direction:ltr}
+.wkstrip i{position:absolute;top:0;bottom:0;border-radius:3px}
+.wkday.today .wkstrip{margin-top:14px}
+.wkrecs{display:none;padding:0 10px 8px}.wkday.open .wkrecs{display:block}
+.wkrec{display:flex;align-items:center;gap:16px;width:100%;padding:8px 12px;border:0;border-inline-start:3px solid var(--c);border-radius:4px 8px 8px 4px;margin-top:4px;background:transparent;color:var(--ink);font:13.5px var(--ui);text-align:start;cursor:pointer}
+.wkrec:hover{background:color-mix(in srgb,var(--c) 9%,transparent)}
+.wkrec.run{background:color-mix(in srgb,var(--c) 7%,transparent)}
+.wkrn{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}.wkrn b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wkrn small{color:var(--muted);font-size:12.5px}
+.wkrt,.wkrout,.wkrp{color:var(--muted);font-size:12.5px;white-space:nowrap}.wkrt{direction:ltr}
+.wkrd{font-weight:600;font-variant-numeric:tabular-nums;min-width:44px;text-align:end}
+
+/* the side panel of a record or a job (as WorkingHours opens one: beside the list, never over the whole page) */
+.wkside{position:absolute;inset-block:0;inset-inline-end:0;width:372px;max-width:100%;display:flex;flex-direction:column;background:var(--paper);border-inline-start:1px solid var(--line);box-shadow:-10px 0 28px rgba(0,0,0,.09);z-index:3}
+.wkside[hidden]{display:none}
+.wkside header{flex:none;display:flex;align-items:center;justify-content:space-between;padding:16px 20px 8px;font:600 16px var(--ui);color:var(--brand)}
+.wkform{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:8px 20px 18px}
+.wkform label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:12.5px}
+.wkform input,.wkform select,.wkform textarea{width:100%;min-width:0}
+.wkform label{min-width:0}
+.wkform label.wkchk input{width:auto}
+.wkform textarea{resize:vertical;min-height:58px}
+.wkrow2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.wkrun{padding:9px 0}
+.wkform label.wkchk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:13.5px}
+.wktotal{display:flex;justify-content:space-between;align-items:baseline;padding:10px 0 0;border-top:1px solid var(--line);color:var(--muted);font-size:13px}.wktotal b{font:600 19px var(--ui);color:var(--ink);font-variant-numeric:tabular-nums}
+.wkfoot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:12px}
+.wkcolors{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:var(--muted);font-size:12.5px}.wkcolors span{margin-inline-end:4px}
+.wkc{width:22px;height:22px;padding:0;border:2px solid var(--paper);border-radius:50%;cursor:pointer;box-shadow:0 0 0 1px var(--line)}
+.wkc.sel{box-shadow:0 0 0 2px var(--brand)}
+.wkc.auto{background:var(--bg);color:var(--muted);font:600 11px var(--ui);line-height:1}
+.wkundo{position:absolute;inset-block-end:18px;inset-inline-start:30px;display:flex;align-items:center;gap:16px;padding:10px 16px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:13.5px;z-index:4}
+.wkundo .wklink{color:inherit;text-decoration:underline}
+
+/* עבודות */
+.wkjobs{border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:hidden}
+.wkjob{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent);cursor:pointer;font-size:14px}
+.wkjob:first-child{border-top:0}.wkjob:hover{background:color-mix(in srgb,var(--brand) 4%,transparent)}
+.wkjob.d1{padding-inline-start:44px}.wkjob.d2{padding-inline-start:72px}
+.wkjob.d0 .wkjn b{font-weight:600}.wkjob.d1 .wkjn b,.wkjob.d2 .wkjn b{font-weight:500}
+.wkjob.hid .wkjn b{color:var(--muted)}
+.wkjn{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px}.wkjn small{color:var(--muted);font-size:12px}
+.wkjr,.wkjo{color:var(--muted);font-size:12.5px;white-space:nowrap}
+.wkjt{font-weight:600;font-variant-numeric:tabular-nums;min-width:52px;text-align:end}
+.wkja{display:flex;gap:2px;opacity:.45}.wkjob:hover .wkja,.wkja:focus-within{opacity:1}
+
+/* יעדים */
+.wkgoals{display:flex;flex-direction:column;gap:10px;max-width:760px}
+.wkgrow{position:relative;padding:14px 52px 14px 18px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+[dir=rtl] .wkgrow,.wk .wkgrow{padding:14px 18px;padding-inline-end:52px}
+.wkgrow>.wkib{position:absolute;inset-inline-end:12px;top:10px}
+.wknewgoal{display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:760px;margin-top:20px;padding:14px 18px;border:1px dashed var(--line);border-radius:12px}
+.wknewgoal h3{margin-inline-end:6px}.wknewgoal label{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
+
+/* ניתוח */
+.wkchartbox{padding:14px 16px 8px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.wkchart{display:block;width:100%;height:auto;direction:ltr}
+.wkchart .grid{stroke:color-mix(in srgb,var(--ink) 9%,transparent);stroke-width:1}
+.wkchart .ax{fill:var(--muted);font:10.5px var(--ui)}.wkchart .ax.dim{opacity:.45}
+.wkchart .hit{fill:transparent}.wkchart g:hover .hit{fill:color-mix(in srgb,var(--brand) 6%,transparent)}
+.wkchart .payb{fill:var(--brand)}
+.wklegend{display:flex;flex-direction:column;margin-top:14px}
+.wklg{display:flex;align-items:center;gap:12px;padding:8px 6px;border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent);font-size:13.5px}
+.wklg:first-child{border-top:0}.wklg small{min-width:34px;text-align:end;color:var(--muted)}
+.wkshare{flex:none;width:160px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--ink) 7%,transparent);overflow:hidden}.wkshare i{display:block;height:100%;border-radius:3px}
+
+/* the clock in the top row, while it runs */
+#tbWork span{font-variant-numeric:tabular-nums;direction:ltr}
+#tbWork svg.ic{color:var(--brand)}#tbWork.paused svg.ic{color:var(--brand2)}
+@media (max-width:900px){.wktop{grid-template-columns:1fr}}
+/* the kinds of work */
+.wkpicks{display:flex;gap:14px;flex-wrap:wrap}.wkpicks .wkpick{flex:2 1 200px;min-width:0}.wkpicks .wkpick.kind{flex:1 1 150px}
+.wkdot.kind{background:var(--brand2)}.wkshare i{background:var(--brand2)}
+.wkkinds{display:flex;flex-wrap:wrap;gap:8px}
+.wkkind{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);font:500 13.5px var(--ui);cursor:pointer}
+.wkkind:hover{border-color:var(--brand)}.wkkind small{color:var(--muted);font-weight:400}.wkkind.add{border-style:dashed;color:var(--muted)}.wkkind svg{width:14px;height:14px}
+.wkkrates{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}.wkkrates>span{grid-column:1/-1;color:var(--muted);font-size:12.5px}
