@@ -88,7 +88,9 @@ function wkTaskWire(root: HTMLElement, again: () => void): void {
 
 /* ---------- משימות ---------- */
 async function wkDrawTasks(body: HTMLElement): Promise<void> {
+  const n = WK.n;
   await wkTasksLoad();
+  if (n !== WK.n || !body.isConnected) return; // a newer drawing was asked for meanwhile: this one would put old rows over it
   const key = wkListKey(), today = wkToday();
   const count = (k: string): number => wkTasksOf(k).filter(t => !t.done).length;
   const navRow = (k: string, name: string, icon: string, n: number): string =>
@@ -291,7 +293,9 @@ function wkSederWire(root: HTMLElement, rows: Engine.WorkSederRow[], again: () =
   });
 }
 async function wkDrawSeder(body: HTMLElement): Promise<void> {
+  const n = WK.n;
   const rows = await DESK.call('work_seders', { day: wkToday() });
+  if (n !== WK.n || !body.isConnected) return;
   wkHead(`<button class="pbtn pri" id="wkNewSeder">${ICON('plus')}סדר חדש</button>`);
   const d = new Date(), now = (d.getHours() * 60 + d.getMinutes()) / 1440 * 100;
   const todays = rows.filter(r => r.on);

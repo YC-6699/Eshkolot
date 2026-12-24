@@ -510,6 +510,7 @@ test('tasks: a line adds one, the circle and the star, a list of my own, היו�
   await expect(page.locator('.wktl.sel')).toContainText('היום שלי');
   // the general list: two tasks by the line, the newest first
   await page.locator('.wktl[data-key="0"]').click();
+  await expect(page.locator('.wktl[data-key="0"]')).toHaveClass(/sel/);
   for (const title of ['לשלוח הגהה', 'לבדוק את העימוד']) { await page.fill('#wktNew', title); await page.keyboard.press('Enter'); await expect(page.locator('#wktRows .wktrow b').first()).toHaveText(title); }
   await expect(page.locator('#wktNew')).toBeFocused();
   await expect(page.locator('#wktRows .wktrow')).toHaveCount(2);
@@ -546,6 +547,7 @@ test('tasks: a line adds one, the circle and the star, a list of my own, היו�
   await expect(page.locator('.wktl[data-key="all"] small')).toHaveText('3');
   // היום שלי: the task put there, and the suggestions offer the others
   await page.locator('.wktl[data-key="myday"]').click();
+  await expect(page.locator('.wktl[data-key="myday"]')).toHaveClass(/sel/);
   await expect(page.locator('#wktRows .wktrow')).toHaveCount(1);
   await page.click('#wktSugg');
   await expect(page.locator('#wkSide .wktsr')).toHaveCount(2);
@@ -565,6 +567,7 @@ test('tasks: a line adds one, the circle and the star, a list of my own, היו�
   await expect(page.locator('#wktRows .wktrow')).toHaveCount(2);
   // who owes: the client, from the accounts
   await page.locator('.wktl[data-key="owed"]').click();
+  await expect(page.locator('.wktl[data-key="owed"]')).toHaveClass(/sel/);
   await expect(page.locator('.wktrow.owed')).toContainText('מכון התורה');
   await shot(page, 'tasks-owed');
   await page.locator('.wktrow.owed').click();
@@ -586,6 +589,7 @@ test('tasks: a line adds one, the circle and the star, a list of my own, היו�
   // a task that repeats leaves its next one when done
   const id = (await api(request, 'work_task_put', { id: 0, list: 0, title: 'דוח שבועי', note: '', star: false, done: null, myday: '', due: '2020-01-05', rep: 'week', job: 0, steps: [], ord: 0, t: 0 })).id;
   await page.locator('.wktl[data-key="0"]').click();
+  await expect(page.locator('.wktl[data-key="0"]')).toHaveClass(/sel/);
   await page.locator('#wktRows .wktrow', { hasText: 'דוח שבועי' }).locator('.wktchk').click();
   await expect(page.locator('#wktRows .wktrow', { hasText: 'דוח שבועי' })).toHaveCount(1);
   const all = (await api(request, 'work_tasks')).tasks.filter(t => t.title === 'דוח שבועי');
