@@ -19,7 +19,7 @@ const KEYS = {
   add(a){ const i = this.acts.findIndex(x => x.id === a.id); if (i >= 0) this.acts[i] = a; else this.acts.push(a); this.map = null; return a; },
   // every action, the tools' too
   all(){
-    const tools = TOOLS.list.map(t => ({ id: 'tool:' + t.id, g: 'tools', name: t.name, keys: [], run: () => t.open(), when: () => TOOLS.on(t.id) }));
+    const tools = TOOLS.list.filter(t => !t.download).map(t => ({ id: 'tool:' + t.id, g: 'tools', name: t.name, keys: [], run: () => t.open(), when: () => TOOLS.on(t.id) }));
     return this.acts.concat(tools);
   },
   def: a => a.keys || [],

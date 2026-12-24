@@ -40,7 +40,7 @@ TOOLS.add({ id: 'calc', icon: 'calc', name: 'חשבון ושיעורים', about
 function toolsMenu(){
   const old = $('#toolsPop'); if (old) { old.remove(); return; }
   const btn = $('#tbTools'), r = btn.getBoundingClientRect();
-  const items = TOOLS.list.filter(t => TOOLS.on(t.id));
+  const items = TOOLS.list.filter(t => !t.download && TOOLS.on(t.id));
   const p = document.createElement('div'); p.id = 'toolsPop'; p.className = 'deskpop toolspop';
   p.innerHTML = (items.length ? items.map(t => `<button class="tlrow" data-t="${esc(t.id)}">${ICON(t.icon || 'tools')}<span><b>${esc(t.name)}</b><small>${esc(t.about || '')}</small></span></button>`).join('')
       : '<div class="tlempty">כל הכלים כבויים</div>')
@@ -60,6 +60,8 @@ $('#tbTools').onclick = toolsMenu;
 // the settings section "כלים", after ספרייה
 SET_MORE.push(secs => {
   const rows = TOOLS.list.map(t => {
+    // a program of its own: only the way to download it, no switch (it is in no menu)
+    if (t.download) return act(t.name, t.about || '', 'הורדה', () => t.open(), { kw: 'כלי כלים תוכנה הורדה' });
     /** @type {Reader.Row} */
     const r = { kind: 'toggle', k: `tool:${t.id}`, t: t.name, d: t.about || '', kw: 'כלי כלים תפריט',
       on: () => TOOLS.on(t.id), set: v => TOOLS.set(t.id, v) };
