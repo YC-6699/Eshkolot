@@ -60,7 +60,7 @@ const GR_BOOKW = { bavli: 'מסכת', rambam: 'ספר', mishnah: 'מסכת', tos
 .grchk{display:inline-flex;gap:5px;align-items:center;cursor:pointer;user-select:none}
 .grtitle{font-weight:600;color:var(--brand);font-size:15px}
 .grbody{flex:1;overflow:auto;padding:14px 22px 40px}
-#content .grbody{overflow:visible;padding:10px 0 30px}
+#content .grbody{padding:10px 0 30px}
 .grleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--line)}
 .grleg span{display:inline-flex;gap:5px;align-items:center}
 .grseg1{margin:0 auto 18px;max-width:var(--pageW,900px)}
@@ -83,8 +83,7 @@ const GR_BOOKW = { bavli: 'מסכת', rambam: 'ספר', mishnah: 'מסכת', tos
 .grtab td.n{background:color-mix(in srgb,var(--line) 35%,transparent)}
 .grbody{position:relative}
 .grbody .grtab th{top:-14px}
-#content .grbody .grtab th{top:0}
-#content .grtabw{overflow:auto;max-width:100%}
+#content .grbody .grtab th{top:-10px}
 .grfull th{max-width:none;min-width:17em}
 .grfull th .grcp{float:left;border:0;background:transparent;color:var(--muted);cursor:pointer;padding:0;line-height:0}
 .grfull th .grcp:hover{color:var(--brand)}
@@ -596,6 +595,7 @@ async function grDraw(host, id, opt = {}){
   const keep = host.querySelector('.grbody') ? host.querySelector('.grbody').scrollTop : 0;
   host.innerHTML = `<div class="grwrap" style="${opt.nav ? 'flex:1;min-height:0' : ''}">${bar}${u ? grLegend() : ''}<div class="grbody">${u ? grBodyHtml(u) : '<div class="grempty">בחרו מסכת ודף או ספר ופרק</div>'}</div></div>`;
   const redraw = () => grDraw(host, id, opt);
+  if (host.id === 'content') grFitInline(host);
   const body = host.querySelector('.grbody');
   if (opt.keepScroll) body.scrollTop = keep;
   // the bar
@@ -659,7 +659,7 @@ async function grDraw(host, id, opt = {}){
   // the body
   if (u) {
     body.onclick = ev => {
-      const sup = ev.target.closest('.grbase sup'); if (sup) { const e = body.querySelector(`.grae[data-n="${sup.dataset.n}"]`); if (e) { e.scrollIntoView({ block: 'center' }); e.classList.add('grhit'); setTimeout(() => e.classList.remove('grhit'), 1500); } return; }
+      const sup = ev.target.closest('.grbase sup'); if (sup) { const e = (sup.closest('.grseg1') || body).querySelector(`.grae[data-n="${sup.dataset.n}"]`); if (e) { e.scrollIntoView({ block: 'center' }); e.classList.add('grhit'); setTimeout(() => e.classList.remove('grhit'), 1500); } return; }
       const cp = ev.target.closest('[data-copy]');
       if (cp) { navigator.clipboard.writeText(grFullText(u, +cp.dataset.copy)).then(() => toast('נוסח ' + u.wits[+cp.dataset.copy].n + ' הועתק'), e => toast('ההעתקה נכשלה: ' + (e.message || e), 5000)); return; }
       const n = ev.target.closest('th[data-w]'); if (n) return grWitInfo(n, u);
@@ -668,6 +668,15 @@ async function grDraw(host, id, opt = {}){
     if (GR.amudNow === 'ב' && !opt.keepScroll) grToAmud(host, 'ב');
   }
 }
+// beside a daf in the reader the tool is as high as the window shows, and only its body scrolls: so the bar,
+// and the witnesses' row of the tables, stay on top (a user's report: they were scrolled away with the page)
+function grFitInline(host){
+  const w = host.querySelector(':scope > .grwrap'), main = $('#main'); if (!w || !main) return;
+  const top = w.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+  const pad = parseFloat(getComputedStyle(host).paddingBottom) || 0;
+  w.style.height = Math.max(320, main.clientHeight - top - pad - 2) + 'px';
+}
+window.addEventListener('resize', () => { const c = $('#content'); if (c && c.querySelector(':scope > .grwrap')) grFitInline(c); });
 // to an amud of the daf shown
 function grToAmud(host, a){
   const body = host.querySelector('.grbody'), el = a === 'ב' && host.querySelector('.gramud[data-amud="ב"]');

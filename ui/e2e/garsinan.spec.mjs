@@ -88,6 +88,14 @@ test('downloaded at the first opening; the readings of a daf in three views, aga
   await page.locator('#grMinor').uncheck();
   await expect(page.locator('.grae')).toHaveCount(2);
   await expect(page.locator('.grav.m')).toHaveCount(1);
+  // a siglum inside a reading with a title of its own: only our tip, the titles around it wait meanwhile (Windows
+  // showed the reading's beside it)
+  await page.locator('.grav.m .sg').first().hover();
+  await expect(page.locator('#otip.on')).toContainText('מינכן 95');
+  expect(await page.evaluate(() => [...document.querySelectorAll('.grav.m [title], .grav.m[title]')].length)).toBe(0);
+  await page.mouse.move(5, 5);
+  await expect(page.locator('#otip.on')).toHaveCount(0);
+  await expect(page.locator('.grav.m')).toHaveAttribute('title', 'הבדל של כתיב או קיצור');
   await page.locator('#grMinor').check();
   // the key of the sigla
   await page.locator('#grKey').click();
@@ -155,6 +163,14 @@ test('from a daf open in the reader: its readings beside the text, and in the to
   await page.locator('#bGr5').click();
   await expect(page.locator('#content .grtext')).toContainText('בשלשה מקומות');
   await expect(page.locator('#bGr5')).toHaveText('חזרה לספר');
+  // beside the daf the tool is as high as the window and only its body scrolls, so the witnesses' row stays on top
+  await page.locator('[data-view="full"]').click();
+  const fit = await page.evaluate(() => {
+    const m = document.querySelector('#main'), b = document.querySelector('#content .grbody');
+    return { page: m.scrollHeight - m.clientHeight, body: getComputedStyle(b).overflowY, th: getComputedStyle(document.querySelector('#content .grfull th')).position };
+  });
+  expect(fit).toEqual({ page: 0, body: 'auto', th: 'sticky' });
+  await page.locator('[data-view="app"]').click();
   await page.locator('#grTab').click();
   await expect(page.locator('#grBox .grtext')).toContainText('בשלשה מקומות');
   await page.evaluate(() => DESK.call('garsinan_remove', {}));
@@ -173,6 +189,12 @@ test('the apparatus, the search in the witnesses, their order, the view copied a
   await expect(page.locator('.grbase')).toContainText('בשלשה מקומות הכהנים שומרים');
   await expect(page.locator('.grae')).toHaveCount(1);
   await expect(page.locator('.grae').first()).toContainText('שומרים בבית');
+  // a note's number leads to the note of its own passage: the numbers begin again in every passage
+  await page.evaluate(() => { const s = document.querySelector('.grseg1'); s.after(s.cloneNode(true)); });
+  await page.locator('.grseg1').nth(1).locator('.grbase sup[data-n="1"]').click();
+  await expect(page.locator('.grseg1').nth(1).locator('.grae.grhit')).toHaveCount(1);
+  await expect(page.locator('.grseg1').nth(0).locator('.grae.grhit')).toHaveCount(0);
+  await page.evaluate(() => document.querySelectorAll('.grseg1')[1].remove());
   await expect(page.locator('.grae').first()).toContainText('עומדים בית');
   await expect(page.locator('.grae .sg', { hasText: 'מ95' })).toHaveCount(1);
   // spelling too: one more place

@@ -7,14 +7,23 @@
    waits in `data-otip`, so that Windows' own tip does not come up beside ours, and it is put back when
    the mouse leaves. No cost while nothing is pointed at: one `mouseover` listener, and one timer only
    while the mouse rests on something that has a tip. */
-/** the tip's window, the element it speaks of now, the timer that waits to show it, and the mouse's place (in `doc`) */
-const OTIP: { el: HTMLElement | null; on: HTMLElement | null; t: number; x: number; y: number; doc: Document } = { el: null, on: null, t: 0, x: 0, y: 0, doc: document };
+/** the tip's window, the element it speaks of now, the elements around it whose titles wait meanwhile, the timer
+    that waits to show it, and the mouse's place (in `doc`) */
+const OTIP: { el: HTMLElement | null; on: HTMLElement | null; up: HTMLElement[]; t: number; x: number; y: number; doc: Document } = { el: null, on: null, up: [], t: 0, x: 0, y: 0, doc: document };
 /** the pages inside the program that are already watched */
 const OTIP_DOCS = new WeakSet<Document>();
 /** the element's title goes to wait in `data-otip`, so that Windows' own tip does not come up */
 function otipTake(e: HTMLElement){
   const title = e.getAttribute('title');
   if (title !== null) { e.dataset.otip = title; e.removeAttribute('title'); }
+}
+/** the titles of the elements around `e` wait too (in `data-otip-up`): else Windows shows the nearest of them
+    beside our tip — a witness's siglum inside a reading that has a title of its own showed two (a user's report) */
+function otipTakeUp(e: HTMLElement){
+  for (let a = e.parentElement; a; a = a.parentElement) {
+    const title = a.getAttribute('title');
+    if (title !== null) { a.dataset.otipUp = title; a.removeAttribute('title'); OTIP.up.push(a); }
+  }
 }
 function otipBox(){
   if (OTIP.el) return OTIP.el;
@@ -28,6 +37,8 @@ function otipHide(){
   const e = OTIP.on; OTIP.on = null;
   // the title goes back, unless the program wrote a new one meanwhile
   if (e && e.dataset.otip != null) { if (!e.hasAttribute('title')) e.setAttribute('title', e.dataset.otip); delete e.dataset.otip; }
+  for (const a of OTIP.up) { if (a.dataset.otipUp != null && !a.hasAttribute('title')) a.setAttribute('title', a.dataset.otipUp); delete a.dataset.otipUp; }
+  OTIP.up = [];
 }
 function otipShow(){
   OTIP.t = 0;
@@ -49,12 +60,13 @@ function otipWatch(doc: Document){
   // an element of a page inside the program is an Element of that page's own window, not of this one
   const view = doc.defaultView; if (!view) return;
   doc.addEventListener('mouseover', ev => {
-    const t = ev.target, e = t instanceof view.Element ? t.closest('[title], [data-otip]') : null;
+    const t = ev.target, e = t instanceof view.Element ? t.closest('[title], [data-otip], [data-otip-up]') : null;
     if (e === OTIP.on) return;
     otipHide();
     if (!(e instanceof view.HTMLElement)) return;
     otipTake(e);
     if (!e.dataset.otip) { delete e.dataset.otip; return; }
+    otipTakeUp(e);
     OTIP.on = e; OTIP.doc = doc; OTIP.x = ev.clientX; OTIP.y = ev.clientY;
     OTIP.t = setTimeout(otipShow, 500);
   }, true);
