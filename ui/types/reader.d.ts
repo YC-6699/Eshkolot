@@ -977,6 +977,9 @@ declare namespace Reader {
     settings?: (() => (Row | Group)[]) | ToolSettings;
     /** it was turned on or off */
     toggled?: (on: boolean) => any;
+    /** a program of its own, NOT installed with this one (the owner's wish, Dec 24 2026): the settings' list of tools
+        offers to download it from this address (`open` opens it), and it is never in the menu of כלים nor has a shortcut */
+    download?: string;
   }
 
   /** A tool's settings in their long form: its own page (`groups`, with a line under its name and more of the page's own
