@@ -25,6 +25,7 @@ const TOOLS = {
   set(id, on){
     const off = new Set(S.toolsOff || []); on ? off.delete(id) : off.add(id); S.toolsOff = [...off]; save();
     const t = this.list.find(x => x.id === id); if (t && t.toggled) t.toggled(on);
+    toolsPinDraw();
   },
 };
 if (!Array.isArray(S.toolsOff)) S.toolsOff = [];
@@ -69,6 +70,8 @@ SET_MORE.push(secs => {
     const own = t.settings;
     /** @type {Reader.ToolSettings} */
     const st = typeof own === 'function' ? { groups: () => { const g = own() || []; return /** @type {Reader.Group[]} */ (g.length && !(/** @type {Reader.Group} */ (g[0])).rows ? [{ name: '', rows: g }] : g); } } : own;
+    // the small pin of the row: the tool's button of the top row (70-tools-pin.ts)
+    r.extra = () => toolsPinHtml(t);
     if (st && (st.groups || st.path)) {
       r.sub = () => [st.groups
         ? page('tool-' + t.id, 'הגדרות ' + t.name, st.about || '', st.groups, st.opt || {})

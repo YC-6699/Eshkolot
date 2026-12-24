@@ -547,6 +547,9 @@ declare namespace Reader {
     // ---- the tools ----
     /** the ids of the tools turned off (70-tools.js) */
     toolsOff?: string[];
+    /** the tools pinned to the top row: each has a button of its own there, always (70-tools-pin.ts);
+        not set = the work clock alone */
+    toolsPin?: string[];
     /** the lesson tool ירוץ קורא (71-yk.js): its settings and fonts */
     yk?: Partial<typeof YK_DEF>;
     ykFont?: string;
@@ -970,6 +973,8 @@ declare namespace Reader {
     /** a name of `ICON` */
     icon: string;
     name: string;
+    /** a shorter name, for its button of the top row when it is pinned there */
+    short?: string;
     /** the line under its name */
     about: string;
     open: () => any;
@@ -1030,6 +1035,8 @@ declare namespace Reader {
     /** rows shown under it while it is on (`subOn`, when that is not the switch itself) */
     sub?: () => Row[];
     subOn?: () => boolean;
+    /** a small control of its own, as HTML, put in the row before its switch (a tool's pin to the top row) */
+    extra?: () => string;
     /** a change draws the book again */
     redraw?: boolean;
     /** runs after a change */

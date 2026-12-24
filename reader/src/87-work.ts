@@ -213,21 +213,24 @@ function wkTick(): void {
   if (!el || !wkRunning()) { wkTimers(); return; }
   el.textContent = wkDur(wkElapsed(), true);
 }
-/** while a clock runs, the top row says so (a click opens the tool) */
+/** the tool's button of the top row: while a clock runs it says so, and when the tool is pinned there
+    (`toolsPinned`) it is always there, with the tool's name while the clock rests; a click opens the tool */
 function wkChip(): void {
-  const r = wkRunning();
+  const r = wkRunning(), pin = toolsPinned('work');
   let chip = $('#tbWork');
-  if (!r || S.workChip === false || !TOOLS.on('work')) { chip?.remove(); return; }
+  if (!TOOLS.on('work') || !(pin || (r && S.workChip !== false))) { chip?.remove(); return; }
   if (!chip) {
     const after = $('#tbMine') ?? $('#tbDesk'); if (!after) return;
-    after.insertAdjacentHTML('afterend', `<button class="tb2" id="tbWork">${ICON('work')}<span></span></button>`);
+    after.insertAdjacentHTML('afterend', `<button class="tb2" id="tbWork" data-tool="work">${ICON('work')}<span></span></button>`);
     chip = need($('#tbWork'), '#tbWork');
-    chip.onclick = () => workOpen('today');
+    chip.onclick = () => { if (document.body.classList.contains('set-open')) setClose(); workOpen('today'); };
+    toolsPinMark();
   }
-  chip.classList.toggle('paused', r.paused != null);
-  chip.classList.toggle('ask', !!WK.now?.gap);
-  chip.title = `${r.paused != null ? 'בהפסקה' : 'השעון פועל'}: ${wkName(r.job)}`;
-  need($('span', chip), 'the chip').textContent = wkDur(wkElapsed());
+  chip.classList.toggle('run', !!r);
+  chip.classList.toggle('paused', r?.paused != null);
+  chip.classList.toggle('ask', !!r && !!WK.now?.gap);
+  chip.title = r ? `${r.paused != null ? 'בהפסקה' : 'השעון פועל'}: ${wkName(r.job)}` : 'ניהול זמן עבודה';
+  need($('span', chip), 'the chip').textContent = r ? wkDur(wkElapsed()) : 'ניהול זמן';
 }
 
 /* ---------- the clock's actions ---------- */
