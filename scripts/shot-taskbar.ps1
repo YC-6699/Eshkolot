@@ -107,7 +107,7 @@ foreach ($f in @(@('text', 'right'), @('both', 'right'), @('text', 'left'))) {
 # the small calendar that comes up from the date (cal_flyout.rs): the text clicked, the window photographed; then
 # the next month (PageDown) and a day chosen in it (the arrow keys)
 function Flyout($name) {
-  $f = [W]::FindWindow('EshkolotHebrewCalendarFlyout', $null)
+  $f = [W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value)
   if ($f -eq [IntPtr]::Zero) { return $false }
   $r = New-Object W+RECT
   [W]::GetWindowRect($f, [ref]$r) | Out-Null
@@ -132,7 +132,7 @@ foreach ($light in 0, 1) {
   $p = Start-Process $exe -ArgumentList '--tray' -PassThru -RedirectStandardError $err
   $tag = $(if ($light) { 'light' } else { 'dark' })
   $t = [IntPtr]::Zero
-  for ($i = 0; $i -lt 20 -and $t -eq [IntPtr]::Zero; $i++) { Start-Sleep 1; $t = [W]::FindWindow('EshkolotHebrewDateText', $null) }
+  for ($i = 0; $i -lt 20 -and $t -eq [IntPtr]::Zero; $i++) { Start-Sleep 1; $t = [W]::FindWindow('EshkolotHebrewDateText', [NullString]::Value) }
   if ($t -eq [IntPtr]::Zero) {
     $why = $(if ($p.HasExited) { "the helper closed, exit $($p.ExitCode)" } else { 'the helper runs' })
     $bad += "no text to click ($tag): $why"
@@ -152,7 +152,7 @@ foreach ($light in 0, 1) {
   Flyout "flyout-$tag-next" | Out-Null
   Key 0x1B
   Start-Sleep 1
-  if ([W]::FindWindow('EshkolotHebrewCalendarFlyout', $null) -ne [IntPtr]::Zero) { $bad += "Esc did not close the small calendar ($tag)" }
+  if ([W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value) -ne [IntPtr]::Zero) { $bad += "Esc did not close the small calendar ($tag)" }
 }
 Set-ItemProperty $adv2 -Name TaskbarAl -Value 1 -Type DWord
 Stop-Helper
