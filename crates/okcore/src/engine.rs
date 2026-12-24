@@ -184,6 +184,10 @@ impl Engine {
         let _ = crate::booktext::OCR_DIR.set(data_dir.join("ocr"));
         // updates of book packs that could not take the old pack's place last time (nothing holds them now)
         crate::okpack::finish_pending(&crate::packget::dir(data_dir));
+        // the user connected an AI program: the tools it asks for are answered from now on (ai/mod.rs)
+        if crate::ai::is_on(data_dir) {
+            let _ = crate::ai::host_start(data_dir);
+        }
         let idx_dir = data_dir.join("index");
         // a new index format means a fresh index; the file list is reset with it
         let ver_file = data_dir.join("index.version");

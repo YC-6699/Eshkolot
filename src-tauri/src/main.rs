@@ -301,6 +301,62 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+/// The main window, made from the configuration ("create": false there, as the date helper and the host of an AI
+/// program's tools have none). It starts hidden (and opens maximized) and the page shows it once the opening
+/// screen is drawn (no white flash); if the page could not, it is shown anyway after a few seconds.
+pub(crate) fn main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    if app.get_webview_window("main").is_some() {
+        return Ok(());
+    }
+    let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main") else { return Ok(()) };
+    let w = tauri::WebviewWindowBuilder::from_config(app, cfg)?.build()?;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        if !w.is_visible().unwrap_or(true) {
+            let _ = w.maximize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    });
+    Ok(())
+}
+
+/* ---------------- the library as a source for the user's AI program (okcore's ai/mod.rs) ---------------- */
+
+const ARG_MCP: &str = "--mcp";
+pub(crate) const ARG_AI_HOST: &str = "--ai-host";
+
+/// The program's name and its links' scheme, for the texts the AI reads.
+fn ai_names() {
+    let _ = okcore::ai::APP.set(env!("OK_APP_NAME").to_string());
+    let _ = okcore::ai::LINKS.set(env!("OK_LINK_SCHEME").to_string());
+}
+
+/// `--mcp`: speaks the protocol with the AI program that started this process, and asks the running program for
+/// each tool; when none runs, it starts one with no window.
+fn ai_bridge() {
+    ai_names();
+    let Some(dir) = okcore::ai::data_dir_of(env!("OK_APP_ID")) else { return };
+    let start = || {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).arg(ARG_AI_HOST).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        }
+    };
+    let _ = okcore::ai::bridge(&dir, std::io::stdin().lock(), std::io::stdout().lock(), &start);
+}
+
+/// A program started only to answer the tools closes itself when it has no window and nobody asked for half an
+/// hour; the bridge starts it again when a tool is asked for.
+fn ai_host_watch(app: tauri::AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        if app.webview_windows().is_empty() && okcore::ai::idle_secs() > 30 * 60 {
+            app.exit(0);
+            return;
+        }
+    });
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     // `--tray`: only the Hebrew date in the taskbar, with no window (tray.rs)
@@ -308,6 +364,14 @@ fn main() {
         tray::helper_main();
         return;
     }
+    // `--mcp`: the bridge the user's AI program starts (okcore's ai/mod.rs): no window and no engine, only the
+    // protocol on the standard streams; each tool is asked of the running program
+    if argv.iter().any(|a| a == ARG_MCP) {
+        ai_bridge();
+        return;
+    }
+    // `--ai-host`: started by the bridge to answer the tools, with no window until the user opens the program
+    let ai_host = argv.iter().any(|a| a == ARG_AI_HOST);
     let open_cal = argv.iter().any(|a| a == tray::ARG_CAL);
     let open_file = pack_file_arg(&argv);
     let open_link = link_arg(&argv);
@@ -322,11 +386,18 @@ fn main() {
         .on_page_load(|wv, _| no_browser_menu(wv))
         .setup(move |app| {
             // the main window is made here, not by the configuration ("create": false), as the date helper has none
-            if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main") {
-                tauri::WebviewWindowBuilder::from_config(app.handle(), cfg)?.build()?;
-            }
             let dir = app.path().app_data_dir()?;
             let _ = std::fs::create_dir_all(&dir);
+            ai_names();
+            if ai_host {
+                // nothing to answer for: the user turned the connection off
+                if !okcore::ai::is_on(&dir) {
+                    std::process::exit(0);
+                }
+                ai_host_watch(app.handle().clone());
+            } else {
+                main_window(app.handle())?;
+            }
             okcore::guard::install_panic_log(&dir);
             let _ = okcore::guard::APP_VERSION.set(app.package_info().version.to_string());
             let eng = okcore::Engine::open(&dir).map_err(|e| e.to_string())?;
@@ -342,18 +413,6 @@ fn main() {
             app.manage(OpenFile(std::sync::Mutex::new(open_file.clone())));
             app.manage(OpenLink(std::sync::Mutex::new(open_link.clone())));
             register_links();
-            // the window starts hidden (and opens maximized) and the page shows it once the opening screen is drawn (no white
-            // flash); if the page could not, it is shown anyway after a few seconds
-            if let Some(w) = app.get_webview_window("main") {
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(6));
-                    if !w.is_visible().unwrap_or(true) {
-                        let _ = w.maximize();
-                        let _ = w.show();
-                        let _ = w.set_focus();
-                    }
-                });
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, print_pdf, tray::cal_tray, open_file_arg, open_link_arg])

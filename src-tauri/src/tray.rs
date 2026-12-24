@@ -237,6 +237,34 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
 
 /// Another start of the program (a click on the date, or the user opened it again): the running copy comes forward
 pub fn second_start(app: &AppHandle, argv: &[String]) {
+    // the bridge of an AI program asked for a host while the program runs: it is the host, and nothing comes forward
+    if argv.iter().any(|a| a == crate::ARG_AI_HOST) {
+        return;
+    }
+    // the program runs with no window (it was started to answer an AI program's tools): now it gets one
+    if app.get_webview_window("main").is_none() {
+        if argv.iter().any(|a| a == ARG_CAL) {
+            if let Some(o) = app.try_state::<OpenCal>() {
+                o.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        if let Some(p) = crate::pack_file_arg(argv) {
+            if let Some(o) = app.try_state::<crate::OpenFile>() {
+                if let Ok(mut g) = o.0.lock() {
+                    *g = Some(p);
+                }
+            }
+        }
+        if let Some(l) = crate::link_arg(argv) {
+            if let Some(o) = app.try_state::<crate::OpenLink>() {
+                if let Ok(mut g) = o.0.lock() {
+                    *g = Some(l);
+                }
+            }
+        }
+        let _ = crate::main_window(app);
+        return;
+    }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();

@@ -448,7 +448,7 @@ impl Source {
         }
         Some(format!("{VERSION}|{len}|{mt}"))
     }
-    fn book_src(&self) -> booktext::Src {
+    pub(crate) fn book_src(&self) -> booktext::Src {
         match self {
             Source::File { p } => booktext::Src::File { path: p.clone(), name: Path::new(p).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default() },
             Source::Db { db, id, n } => booktext::Src::Db { db: db.clone(), id: *id, lines: *n },
@@ -486,16 +486,16 @@ impl Source {
 #[derive(Debug, Deserialize, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusBook"))]
 pub struct BookIn {
-    k: String,
+    pub(crate) k: String,
     #[serde(flatten)]
-    src: Source,
+    pub(crate) src: Source,
 }
 
 #[derive(Deserialize, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusSyncArgs"))]
 pub struct SyncArgs {
     /// Every book of the library the search should hold.
-    books: Vec<BookIn>,
+    pub(crate) books: Vec<BookIn>,
 }
 
 #[derive(Deserialize)]
@@ -546,6 +546,8 @@ pub struct ScanArgs {
 
 /// `corpus_sync`: the reader's list of books → the search's state (as `corpus_status`).
 pub(crate) fn corpus_sync(data_dir: &Path, a: SyncArgs) -> Result<Untyped> {
+    // the library's list for the user's AI program (ai/mod.rs; kept only while that is turned on)
+    crate::ai::note(data_dir, &a, false);
     Ok(Untyped(get(data_dir)?.sync(a)?))
 }
 /// `corpus_status`: how far the index is, and the books it will not hold.
@@ -1131,6 +1133,12 @@ impl Corpus {
         let w = c.clone();
         std::thread::Builder::new().name("corpus".into()).spawn(move || w.work())?;
         Ok(c)
+    }
+
+    /// The list of books the window gave last, when it gave one in this run.
+    pub(crate) fn last_list(&self) -> Option<SyncArgs> {
+        let last = self.last_sync.lock().clone()?;
+        serde_json::from_value(last.get()).ok()
     }
 
     /// The reader's list of books: new and changed ones are indexed in the background, removed ones are dropped.
@@ -2166,6 +2174,16 @@ pub(crate) fn corpus_rows(data_dir: &Path, a: RowsArgs) -> Result<Rows> {
         Some(f) => c.rows(&f, &a.want),
         None => Ok(Rows { gone: true, ..Default::default() }),
     }
+}
+
+/// `corpus_hits` and `corpus_rows` for the engine's own use (the tools of the user's AI program, ai/tools.rs).
+pub(crate) fn hits_for(data_dir: &Path, q: rsearch::QueryIn, only: Option<Vec<String>>) -> Result<Hits> {
+    corpus_hits(data_dir, HitsArgs { q, skip: None, only })
+}
+/// `want`: (book, from, how many, the best first).
+pub(crate) fn rows_for(data_dir: &Path, id: &str, want: &[(String, u32, u32, bool)]) -> Result<Rows> {
+    let want = want.iter().map(|(k, from, n, rel)| RowsWant { k: k.clone(), from: *from, n: *n, by: if *rel { "rel".into() } else { String::new() } }).collect();
+    corpus_rows(data_dir, RowsArgs { id: id.to_string(), want })
 }
 
 /// a line found: its document (the searcher, the part of the index, the document) and how well it answers

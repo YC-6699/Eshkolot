@@ -60,8 +60,11 @@ pub fn remember(src: &crate::booktext::Src, title: &str, p: Arc<Parsed>) {
 /// The parsed book: the one the reader opened last, or read and parsed now.
 fn book(data_dir: &Path, a: &BookIn) -> Result<Arc<Parsed>> {
     let src = a.src.src()?;
-    let title = a.title();
-    let k = key_of(&src, title);
+    book_of(data_dir, &src, a.title())
+}
+/// The same, by the book's source itself.
+pub(crate) fn book_of(data_dir: &Path, src: &crate::booktext::Src, title: &str) -> Result<Arc<Parsed>> {
+    let k = key_of(src, title);
     crate::rest::used();
     {
         // the one used last goes to the end: the base text, used for every commentary, is never the first thrown away
@@ -73,9 +76,9 @@ fn book(data_dir: &Path, a: &BookIn) -> Result<Arc<Parsed>> {
             return Ok(p);
         }
     }
-    let bt = crate::booktext::get(data_dir, &src)?;
+    let bt = crate::booktext::get(data_dir, src)?;
     let p = Arc::new(crate::bookparse::parse_book(&bt.text, title));
-    remember(&src, title, p.clone());
+    remember(src, title, p.clone());
     Ok(p)
 }
 

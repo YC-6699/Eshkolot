@@ -237,6 +237,7 @@ function setSections(){
           return `<span class="setmuted">${s.pending ? `בבנייה · ${s.ok.toLocaleString()} מתוך ${(s.books - s.skip.length).toLocaleString()} ספרים` : `מוכן · ${s.ok.toLocaleString()} ספרים`}</span>`;
         }),
       ])]),
+      P('ai', 'חיבור ל־AI', [G('', [])]),                         // 97-ai-connect.ts
     ] },
     { id: 'copy', name: 'העתקה וסימון', icon: 'copy', subs: [
       P('what', 'הטקסט המועתק', [G('ברירת המחדל של העתקה', [], { note: 'כך מועתק טקסט. בלחיצה ימנית יש תמיד גם האפשרות ההפוכה, למשל "העתקה בלי ניקוד".' })]),   // 58-copy-format.js
