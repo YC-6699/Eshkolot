@@ -3,31 +3,31 @@
   "id": "eshkolot",
   "name": "אשכולות",
   "kind": "open",
-  "version": "2026.12.24.0744",
+  "version": "2026.12.25.0758",
   "books_hash": "01be34a5ee493fd8",
   "file": {
     "name": "eshkolot.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.24.0744/eshkolot.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.25.0758/eshkolot.okpack",
     "size": 19152896,
-    "sha256": "24bf70b7df0e0e75bf60513a4c14e27d24e344b298b32adfce41ee602a850774"
+    "sha256": "8becc8193ffbb170320819bc804fafabc45d38b7658db93aa833d8b291b86405"
   },
   "deltas": [
     {
-      "name": "eshkolot-from-445cbbb9bf1f.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.24.0744/eshkolot-from-445cbbb9bf1f.okdelta",
-      "size": 9306112,
-      "sha256": "eb8a8aecea36cd6fa7c142bb929370d1ed82f8ab4af79ae744555b54c9199c72",
-      "from": "2026.12.23.0737",
-      "from_hash": "445cbbb9bf1ff9f8"
+      "name": "eshkolot-from-01be34a5ee49.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.25.0758/eshkolot-from-01be34a5ee49.okdelta",
+      "size": 622592,
+      "sha256": "05ad23129f59bdd43cda3fea67d45f158b187bf9e53c2b46dd5c86317f39afba",
+      "from": "2026.12.24.0744",
+      "from_hash": "01be34a5ee493fd8"
     }
   ],
   "index": {
     "name": "eshkolot.okindex",
-    "size": 7594216,
-    "sha256": "d0cf97ffae4989057ef754d3d67930acb59f5787163a17e2d83012b922b5857c",
+    "size": 7593011,
+    "sha256": "fc9c94c6d229bfa08885b8f7787e242ae24cc791f6cc692f92e3b47ef3db6139",
     "corpus_version": 5,
     "books_hash": "01be34a5ee493fd8",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.24.0744/eshkolot.okindex"
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.25.0758/eshkolot.okindex"
   },
-  "source_version": "v44-20261218123905+mam-e4bf77c0+order-649092d6+fixes-136e711c+about-fbe6b62d+esh-66a002f8+ix5"
+  "source_version": "v44-20261218123905+mam-e4bf77c0+order-6a0e0c5c+fixes-136e711c+about-10f204a8+esh-66a002f8+ix5"
 }
