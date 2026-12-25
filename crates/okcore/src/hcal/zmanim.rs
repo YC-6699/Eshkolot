@@ -67,6 +67,7 @@ pub(super) fn dip(elev: f64) -> f64 {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Place {
     pub lat: f64,
     pub lon: f64,
@@ -365,6 +366,7 @@ pub fn places() -> Value {
         "learn": learn::CYCLES.iter().map(|c| json!({ "id": c.0, "name": c.1 })).collect::<Vec<_>>(),
         "zmanim": times(fixed_from_greg(2026, 1, 1), &Place { lat: 31.78, lon: 35.23, elev: 0.0 }).iter().map(|x| json!({ "id": x.0, "g": x.1, "name": x.2 })).collect::<Vec<_>>(),
         "luach": luach::TIMES.iter().map(|x| json!({ "id": x.0, "name": x.1 })).collect::<Vec<_>>(),
+        "kinds": holidays::GROUPS.iter().map(|g| json!({ "id": g.0, "name": g.1 })).collect::<Vec<_>>(),
         "zgroups": GROUPS.iter().map(|g| json!({ "id": g.0, "name": g.1 })).collect::<Vec<_>>(),
     })
 }

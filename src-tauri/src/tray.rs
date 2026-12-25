@@ -8,7 +8,7 @@
 //
 // The program and the helper share only files in `<data>/calendar`:
 //   tray.json – the setting, written by the program (`cal_tray`, sent by the window's calTraySync): {on, israel,
-//               sunset, lat, lon, elev, style: icon|text|both, pos: clock|left|right}; `off_by_user` when the helper's menu hid the date (the window then turns its
+//               turn: midnight|sunset|night, lat, lon, elev, style: icon|text|both, pos: clock|left|right, parts, size, ink, hide, walled …}; `off_by_user` when the helper's menu hid the date (the window then turns its
 //               own setting off)
 //   tray.lock – held by the running helper (one helper at a time; the program starts one when none holds it)
 //   tray.pid  – the helper's process, closed by the installer before it installs (NSIS_HOOK_PREINSTALL, apply-name.mjs)
@@ -37,12 +37,21 @@ const ID: &str = "hebrew-date";
 pub struct Cfg {
     pub on: bool,
     pub israel: bool,
-    pub sunset: bool,
+    /// when the Hebrew day turns: at midnight, at sunset or at the stars' coming out
+    pub turn: hcal::barline::Turn,
     pub place: Option<(f64, f64, f64)>,
     /// how: "icon" (the day in a picture, in the notification area), "text" (two lines beside the clock) or "both"
     pub style: String,
     /// where the text stands: "clock" (beside the notification area), "left" or "right" (that side of the taskbar)
     pub pos: String,
+    /// the text beside the clock: what stands in it (hcal::barline::PARTS), its size (small | normal | large) and its colour
+    /// (auto | gold | teal)
+    pub parts: Vec<String>,
+    pub size: String,
+    pub ink: String,
+    /// the groups of days not told, and Purim as in the walled cities
+    pub hide: Vec<String>,
+    pub walled: bool,
     /// what the small calendar that comes up from the date shows (cal_flyout.rs), as the calendar tool's settings say:
     /// the minhag (Ashkenaz), the place's name, the times of the day wanted
     pub ashkenaz: bool,
@@ -59,7 +68,12 @@ impl Cfg {
         Cfg {
             on: v.get("on").and_then(|x| x.as_bool()).unwrap_or(false),
             israel: v.get("israel").and_then(|x| x.as_bool()).unwrap_or(true),
-            sunset: v.get("sunset").and_then(|x| x.as_bool()).unwrap_or(false),
+            // `sunset` alone: written by a version before the choice of three
+            turn: match v.get("turn").and_then(|x| x.as_str()) {
+                Some(t) => hcal::barline::Turn::of(t),
+                None if v.get("sunset").and_then(|x| x.as_bool()) == Some(true) => hcal::barline::Turn::Sunset,
+                None => Default::default(),
+            },
             place: match (f("lat"), f("lon")) {
                 (Some(a), Some(b)) => Some((a, b, f("elev").unwrap_or(0.0))),
                 _ => None,
@@ -73,6 +87,11 @@ impl Cfg {
                 Some(s @ ("left" | "right")) => s.to_string(),
                 _ => "clock".to_string(),
             },
+            parts: texts(v.get("parts")).unwrap_or_else(|| hcal::barline::PARTS_DEF.map(String::from).to_vec()),
+            size: one_of(v, "size", &["normal", "small", "large"]),
+            ink: one_of(v, "ink", &["auto", "gold", "teal"]),
+            hide: texts(v.get("hide")).unwrap_or_default(),
+            walled: v.get("walled").and_then(|x| x.as_bool()).unwrap_or(false),
             ashkenaz: v.get("minhag").and_then(|x| x.as_str()) == Some("ash"),
             place_name: v.get("place_name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
             want: want(v),
@@ -81,9 +100,8 @@ impl Cfg {
         }
     }
     /// The small calendar's settings
-    #[cfg_attr(not(windows), allow(dead_code))]
     fn flyout(&self) -> hcal::flyout::Cfg {
-        hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), want: self.want.clone(), events: self.events.clone() }
+        hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), want: self.want.clone(), events: self.events.clone(), hide: self.hide.clone(), walled: self.walled }
     }
     #[cfg_attr(not(windows), allow(dead_code))]
     fn icon(&self) -> bool {
@@ -98,7 +116,7 @@ impl Cfg {
             Some((a, b, c)) => (Some(a), Some(b), Some(c)),
             None => (None, None, None),
         };
-        json!({ "on": self.on, "israel": self.israel, "sunset": self.sunset, "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos,
+        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "ink": self.ink, "hide": self.hide, "walled": self.walled,
             "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.want.zm, "shab_end": self.want.shab_end, "candles": self.want.candles,
             "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly })
     }
@@ -115,6 +133,12 @@ fn want(v: &Value) -> hcal::luach::Want {
         candles: v.get("candles").and_then(|x| x.as_i64()).filter(|m| (0..=90).contains(m)),
         round: v.get("round").and_then(|x| x.as_bool()).unwrap_or(true),
     }
+}
+
+/// The text of a setting when it is one of those, else the first of them
+fn one_of(v: &Value, k: &str, of: &[&str]) -> String {
+    let x = v.get(k).and_then(|x| x.as_str()).unwrap_or("");
+    of.iter().find(|o| **o == x).unwrap_or(&of[0]).to_string()
 }
 
 /// A list of texts, or nothing when it is not one
@@ -140,55 +164,18 @@ fn write_json(data: &Path, v: &Value) {
     }
 }
 
-/// The Hebrew day shown now: the civil date of the computer, or the next day after sunset; and the ms until sunset
-fn today(cfg: &Cfg) -> (i64, Option<i64>) {
-    let now = chrono::Local::now();
-    let d = now.date_naive();
+/// The computer's civil day now
+fn civil_today() -> i64 {
     use chrono::Datelike;
-    let mut rd = hcal::fixed_from_greg(d.year() as i64, d.month() as i64, d.day() as i64);
-    let mut next_sunset = None;
-    if let (true, Some((lat, lon, elev))) = (cfg.sunset, cfg.place) {
-        let p = hcal::zmanim::Place { lat, lon, elev };
-        let utc_ms = now.timestamp_millis();
-        let set = |rd: i64| -> Option<i64> { hcal::zmanim::times(rd, &p).into_iter().find(|x| x.0 == "shkia").and_then(|x| x.3).map(|m| ((rd - 719163) as f64 * 86400000.0 + m * 60000.0) as i64) };
-        if let Some(s) = set(rd) {
-            if utc_ms >= s {
-                rd += 1;
-                next_sunset = set(rd).map(|x| x - utc_ms);
-            } else {
-                next_sunset = Some(s - utc_ms);
-            }
-        }
-    }
-    (rd, next_sunset)
+    let d = chrono::Local::now().date_naive();
+    hcal::fixed_from_greg(d.year() as i64, d.month() as i64, d.day() as i64)
 }
 
-fn tip(rd: i64, israel: bool) -> String {
-    let (y, m, d) = hcal::hebrew_from_fixed(rd);
-    let mut s = format!("יום {}, {} {} {}", hcal::DAY_NAMES[hcal::dow(rd) as usize], hcal::day_label(d), hcal::month_name(y, m), hcal::year_label(y, true));
-    let o = hcal::Opts { israel, ashkenaz: true, learn: vec![], events: vec![] };
-    let mut yc = hcal::holidays::YearCache::default();
-    for (t, k) in yc.items(rd, &o) {
-        if k != "info" {
-            s.push('\n');
-            s.push_str(t.split(" – המולד").next().unwrap_or(&t));
-        }
-    }
-    if let Some(p) = hcal::parasha::of_week(rd, israel) {
-        s.push_str(&format!("\nפרשת {p}"));
-    }
-    s
-}
-
-/// The text beside the clock: the weekday with the day's festival (or the week's portion), and the date
-#[cfg_attr(not(windows), allow(dead_code))]
-fn lines(rd: i64, israel: bool) -> [String; 2] {
-    let o = hcal::Opts { israel, ashkenaz: true, learn: vec![], events: vec![] };
-    let mut yc = hcal::holidays::YearCache::default();
-    let day = yc.items(rd, &o).into_iter().find(|(_, k)| *k != "info").map(|(t, _)| t);
-    let what = day.or_else(|| hcal::parasha::of_week(rd, israel).map(|p| format!("פרשת {p}")));
-    let wd = format!("יום {}", hcal::DAY_NAMES[hcal::dow(rd) as usize]);
-    [what.map(|w| format!("{wd} · {w}")).unwrap_or(wd), hcal::hebrew_text(rd)]
+/// The Hebrew day shown now (the day of the computer, or the next one once its evening came, by the setting), and
+/// the ms until it turns next
+fn today(cfg: &Cfg) -> (i64, Option<i64>) {
+    let place = cfg.place.map(|(lat, lon, elev)| hcal::zmanim::Place { lat, lon, elev });
+    cfg.turn.day(civil_today(), chrono::Local::now().timestamp_millis(), place)
 }
 
 fn picture(rd: i64) -> Option<tauri::image::Image<'static>> {
@@ -278,7 +265,7 @@ pub fn note_day(argv: &[String]) -> Option<String> {
     Some(d.to_string())
 }
 
-/// The window's setting changed, or the page started: {on, israel, sunset, lat?, lon?, elev?}
+/// The window's setting changed, or the page started: {on, israel, turn, lat?, lon?, elev? …} (Cfg)
 /// → {off: the user hid the date from the helper's menu (the window turns its setting off), open: open the calendar}
 #[tauri::command]
 pub fn cal_tray(app: AppHandle, args: Value) -> Value {
@@ -435,6 +422,14 @@ pub(crate) fn promote_icon() {
     }
 }
 
+/// The text beside the clock as it is this minute
+#[cfg_attr(not(windows), allow(dead_code))]
+fn text_now(rd: i64, cfg: &Cfg) -> hcal::barline::Lines {
+    use chrono::Timelike;
+    let n = chrono::Local::now();
+    hcal::barline::lines(rd, civil_today(), (n.hour(), n.minute()), &cfg.parts, &cfg.flyout().opts())
+}
+
 /// The day as the setting wants it: the picture in the notification area, the text beside the clock, or both
 fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
     #[cfg(windows)]
@@ -445,7 +440,7 @@ fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
                 "right" => crate::taskbar_text::Pos::Right,
                 _ => crate::taskbar_text::Pos::Clock,
             };
-            crate::taskbar_text::show(lines(rd, cfg.israel), pos);
+            crate::taskbar_text::show(crate::taskbar_text::Text { lines: text_now(rd, cfg), size: cfg.size.clone(), ink: cfg.ink.clone() }, pos);
         } else {
             crate::taskbar_text::hide();
         }
@@ -454,7 +449,7 @@ fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
             return;
         }
     }
-    let text = tip(rd, cfg.israel);
+    let text = hcal::barline::tip(rd, &cfg.flyout().opts());
     if let Some(t) = app.tray_by_id(ID) {
         let _ = t.set_icon(picture(rd));
         let _ = t.set_tooltip(Some(&text));
@@ -502,9 +497,7 @@ fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
 fn flyout(app: &AppHandle) {
     let cfg = reload(&app.state::<Helper>());
     let (today, _) = self::today(&cfg);
-    use chrono::Datelike;
-    let n = chrono::Local::now().date_naive();
-    let civil = hcal::fixed_from_greg(n.year() as i64, n.month() as i64, n.day() as i64);
+    let civil = civil_today();
     crate::cal_flyout::toggle(crate::cal_flyout::Open { cfg: cfg.flyout(), show: hcal::flyview::Show::of(&cfg.fly), today, civil });
 }
 
@@ -562,6 +555,8 @@ pub fn helper_main() {
             // changed; while the work clock's icon is on (work_tray.rs) it looks at that clock every two seconds
             std::thread::spawn(move || {
                 let mut shown: Option<(i64, Cfg)> = None;
+                #[cfg(windows)]
+                let mut minute = String::new();
                 loop {
                     let cfg = reload(&handle.state::<Helper>());
                     let work = crate::work_tray::tick(&handle);
@@ -571,7 +566,7 @@ pub fn helper_main() {
                     }
                     let mut ms = 20_000u64;
                     if cfg.on {
-                        let (rd, to_sunset) = today(&cfg);
+                        let (rd, to_turn) = today(&cfg);
                         if shown.as_ref() != Some(&(rd, cfg.clone())) {
                             let a = handle.clone();
                             let c = cfg.clone();
@@ -579,9 +574,20 @@ pub fn helper_main() {
                             shown = Some((rd, cfg.clone()));
                         }
                         let now = chrono::Local::now();
+                        // the hour in the text: written again as the minute turns, and nothing else of the date
+                        #[cfg(windows)]
+                        if cfg.text() && cfg.parts.iter().any(|p| p == "hour") {
+                            use chrono::Timelike;
+                            let l = text_now(rd, &cfg);
+                            if l.clock[0] != minute {
+                                minute = l.clock[0].clone();
+                                let _ = handle.run_on_main_thread(move || crate::taskbar_text::lines(l));
+                            }
+                            ms = ms.min(60_000 - (now.second() as u64 * 1000 + now.timestamp_subsec_millis() as u64).min(59_900) + 30);
+                        }
                         let midnight = (now.date_naive() + chrono::Days::new(1)).and_hms_opt(0, 0, 1).unwrap();
                         ms = ms.min((midnight - now.naive_local()).num_milliseconds().max(1000) as u64);
-                        if let Some(s) = to_sunset {
+                        if let Some(s) = to_turn {
                             ms = ms.min(s.max(1000) as u64 + 1000);
                         }
                     } else if shown.take().is_some() {

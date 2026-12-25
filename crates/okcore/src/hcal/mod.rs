@@ -10,6 +10,7 @@
 //! - `zmanim.rs`    – the times of the day by the opinions, for a place
 //! - `icon.rs`      – the picture of today's date for the taskbar
 
+pub mod barline;
 pub mod flyout;
 pub mod flyview;
 pub mod holidays;
@@ -428,6 +429,10 @@ pub struct Opts {
     pub ashkenaz: bool,
     pub learn: Vec<String>,
     pub events: Vec<Value>,
+    /// the groups of days the user does not want told (`holidays::GROUPS`)
+    pub hide: Vec<String>,
+    /// Purim as in a city walled since Joshua's days: on the 15th of Adar
+    pub walled: bool,
 }
 
 /// The same as the window sends them: the calendar's settings and the user's own days, which are the user's
@@ -451,11 +456,26 @@ pub struct OptsIn {
     #[serde(default, deserialize_with = "lenient::list")]
     #[cfg_attr(test, ts(optional = nullable))]
     events: Option<Vec<Untyped>>,
+    /// the groups of days not told, by their ids (`hcal_places`' `kinds`)
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    hide: Option<Vec<String>>,
+    /// Purim on the 15th of Adar, as in the walled cities
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    walled: Option<bool>,
 }
 
 impl From<OptsIn> for Opts {
     fn from(a: OptsIn) -> Opts {
-        Opts { israel: a.israel.unwrap_or(true), ashkenaz: a.minhag.as_deref().unwrap_or("sef") != "sef", learn: a.learn.unwrap_or_else(|| vec!["daf".into()]), events: a.events.unwrap_or_default().into_iter().map(|x| x.0).collect() }
+        Opts {
+            israel: a.israel.unwrap_or(true),
+            ashkenaz: a.minhag.as_deref().unwrap_or("sef") != "sef",
+            learn: a.learn.unwrap_or_else(|| vec!["daf".into()]),
+            events: a.events.unwrap_or_default().into_iter().map(|x| x.0).collect(),
+            hide: a.hide.unwrap_or_default(),
+            walled: a.walled.unwrap_or(false),
+        }
     }
 }
 

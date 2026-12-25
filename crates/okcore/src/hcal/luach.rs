@@ -296,7 +296,7 @@ pub fn shown(rd: i64, p: &Place, name: &str, israel: bool, w: &Want, holy: Holy)
 
 /// What the day rd is, for its times
 pub fn holy(rd: i64, israel: bool) -> Holy {
-    let o = Opts { israel, ashkenaz: false, learn: vec![], events: vec![] };
+    let o = Opts { israel, ashkenaz: false, learn: vec![], events: vec![], hide: vec![], walled: false };
     let mut yc = holidays::YearCache::default();
     let mut on = |rd: i64| dow(rd) == 6 || yc.items(rd, &o).iter().any(|(_, k)| *k == "yt");
     let (now, next) = (on(rd), on(rd + 1));

@@ -119,7 +119,19 @@ declare namespace Reader {
     tray?: boolean;
     trayStyle?: 'icon' | 'text' | 'both';
     trayPos?: 'left' | 'right';
+    /** kept by a version before trayTurn: the day turns at sunset */
     traySunset?: boolean;
+    /** when the taskbar's Hebrew date turns (not set = midnight; 'night' = the stars' coming out) */
+    trayTurn?: 'midnight' | 'sunset' | 'night';
+    /** what stands beside the Hebrew date in the taskbar's text: weekday, event, hour, civil (not set = the first two) */
+    trayParts?: string[];
+    traySize?: 'small' | 'normal' | 'large';
+    /** the colour of the Hebrew date in the taskbar's text */
+    trayInk?: 'auto' | 'gold' | 'teal';
+    /** the groups of days not told (the engine's `holidays::GROUPS`) */
+    hide?: string[];
+    /** Purim on the 15th of Adar (not set = where the place chosen is Jerusalem) */
+    walled?: boolean;
     /** the calendar shown in the small calendar that comes up from the taskbar's date (not set = both) */
     flyCal?: 'both' | 'hebrew' | 'civil';
   }

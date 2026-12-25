@@ -94,7 +94,7 @@ fn month(db: &Connection, a: &MonthArgs, at: i64) -> Result<Month> {
     };
     let found = days(db, &DaysArgs { from: hcal::iso(first), to: hcal::iso(last), job: None, q: None, kind: None, lean: Some(true) }, at)?;
     let by_day: HashMap<&str, &Day> = found.days.iter().map(|d| (d.day.as_str(), d)).collect();
-    let opts = hcal::Opts { israel: a.israel.unwrap_or(true), ashkenaz: false, learn: Vec::new(), events: Vec::new() };
+    let opts = hcal::Opts { israel: a.israel.unwrap_or(true), ashkenaz: false, learn: Vec::new(), events: Vec::new(), hide: Vec::new(), walled: false };
     let mut yc = hcal::holidays::YearCache::default();
 
     let mut cells = Vec::with_capacity(31);

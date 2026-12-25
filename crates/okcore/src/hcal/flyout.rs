@@ -17,17 +17,20 @@ pub struct Cfg {
     pub want: luach::Want,
     /// the user's own days (yahrzeits, birthdays …), as the calendar tool keeps them
     pub events: Vec<Value>,
+    /// the groups of days not told, and Purim as in the walled cities (Opts)
+    pub hide: Vec<String>,
+    pub walled: bool,
 }
 
 impl Default for Cfg {
     fn default() -> Cfg {
-        Cfg { israel: true, ashkenaz: false, place: None, place_name: String::new(), want: luach::Want::default(), events: vec![] }
+        Cfg { israel: true, ashkenaz: false, place: None, place_name: String::new(), want: luach::Want::default(), events: vec![], hide: vec![], walled: false }
     }
 }
 
 impl Cfg {
-    fn opts(&self) -> Opts {
-        Opts { israel: self.israel, ashkenaz: self.ashkenaz, learn: vec![], events: self.events.clone() }
+    pub fn opts(&self) -> Opts {
+        Opts { israel: self.israel, ashkenaz: self.ashkenaz, learn: vec![], events: self.events.clone(), hide: self.hide.clone(), walled: self.walled }
     }
 }
 

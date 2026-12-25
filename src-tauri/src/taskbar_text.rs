@@ -14,6 +14,7 @@
 // Everything here runs on the helper's main thread, whose message loop (Tauri's) serves this window too.
 #![cfg(windows)]
 
+use okcore::hcal::barline::Lines;
 use std::cell::RefCell;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
@@ -40,6 +41,23 @@ pub enum Act {
     Hide,
 }
 
+/// What is written, how large and in which colour
+#[derive(Clone, PartialEq)]
+pub struct Text {
+    pub lines: Lines,
+    /// small | normal | large
+    pub size: String,
+    /// auto (the taskbar's own) | gold | teal: the Hebrew date's; the hour and the civil date are always the taskbar's
+    pub ink: String,
+}
+
+/// The size of the letters in tenths of a point, the taskbar's scale, and where the columns stand
+#[derive(Clone, Copy)]
+struct Look {
+    pt: i32,
+    dpi: u32,
+}
+
 static ON_ACT: OnceLock<Box<dyn Fn(Act) + Send + Sync>> = OnceLock::new();
 
 /// The helper says once what its clicks do
@@ -47,12 +65,12 @@ pub fn on_act(f: impl Fn(Act) + Send + Sync + 'static) {
     let _ = ON_ACT.set(Box::new(f));
 }
 
-/// (x, y, w, h, dpi, dark, lines, halo, align)
-type Drawn = (i32, i32, i32, i32, u32, bool, [String; 2], bool, u32);
+/// (x, y, w, h, dpi, dark, text, halo, align)
+type Drawn = (i32, i32, i32, i32, u32, bool, Text, bool, u32);
 
 struct State {
     hwnd: HWND,
-    lines: [String; 2],
+    text: Text,
     pos: Pos,
     /// what the window was last drawn for: (x, y, w, h, dpi, dark, lines, pos); drawn again only when it changes
     drawn: Option<Drawn>,
@@ -164,20 +182,28 @@ fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Show (or change) the text: two lines
-pub fn show(lines: [String; 2], pos: Pos) {
+/// The minute turned: other lines, everything else as it is
+pub fn lines(l: Lines) {
+    let on = ST.with(|s| s.borrow_mut().as_mut().map(|st| st.text.lines = l).is_some());
+    if on {
+        refresh();
+    }
+}
+
+/// Show (or change) the text
+pub fn show(text: Text, pos: Pos) {
     let exists = ST.with(|s| s.borrow().is_some());
     if !exists {
         let Some(hwnd) = create() else { return };
         let hook = unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(front), 0, 0, WINEVENT_OUTOFCONTEXT) };
-        ST.with(|s| *s.borrow_mut() = Some(State { hwnd, lines, pos, drawn: None, hidden: true, hook }));
+        ST.with(|s| *s.borrow_mut() = Some(State { hwnd, text, pos, drawn: None, hidden: true, hook }));
         unsafe {
             SetTimer(hwnd, TIMER, 1500, None);
         }
     } else {
         ST.with(|s| {
             if let Some(st) = s.borrow_mut().as_mut() {
-                st.lines = lines;
+                st.text = text;
                 st.pos = pos;
             }
         });
@@ -270,7 +296,7 @@ fn fullscreen_app(taskbar: HWND) -> bool {
 
 /// Where and how large: measured with the font at the taskbar's scale
 fn refresh() {
-    let Some((hwnd, lines, pos, drawn, hidden)) = ST.with(|s| s.borrow().as_ref().map(|st| (st.hwnd, st.lines.clone(), st.pos, st.drawn.clone(), st.hidden))) else { return };
+    let Some((hwnd, text, pos, drawn, hidden)) = ST.with(|s| s.borrow().as_ref().map(|st| (st.hwnd, st.text.clone(), st.pos, st.drawn.clone(), st.hidden))) else { return };
     unsafe {
         let Some((bar, t, n)) = bar_rects() else {
             set_hidden(hwnd, true, hidden);
@@ -291,8 +317,19 @@ fn refresh() {
         let dpi = GetDpiForWindow(bar).max(96);
         let dark = dark_taskbar();
         let horizontal = (t.right - t.left) > (t.bottom - t.top);
-        // measure the two lines
-        let (tw, th) = measure(&lines, dpi);
+        // measured in the size chosen, made smaller while a low taskbar does not hold it
+        let mut look = Look {
+            pt: match text.size.as_str() {
+                "small" => 80,
+                "large" => 105,
+                _ => 90,
+            },
+            dpi,
+        };
+        while horizontal && look.pt > 70 && measure(&text.lines, look).1 > t.bottom - t.top {
+            look.pt -= 5;
+        }
+        let (tw, th) = measure(&text.lines, look);
         let pad = (6 * dpi / 96) as i32;
         let gap = (4 * dpi / 96) as i32;
         let (mut wdt, mut hgt) = (tw + 2 * pad, th + pad);
@@ -359,8 +396,8 @@ fn refresh() {
         // never past the screen's edge
         x = x.clamp(m.left, (m.right - wdt).max(m.left));
         y = y.clamp(m.top, (m.bottom - hgt).max(m.top));
-        let key = (x, y, wdt, hgt, dpi, dark, lines.clone(), halo, align);
-        if drawn.as_ref() != Some(&key) && paint(hwnd, x, y, wdt, hgt, dpi, dark, halo, align, &lines) {
+        let key = (x, y, wdt, hgt, dpi, dark, text.clone(), halo, align);
+        if drawn.as_ref() != Some(&key) && paint(hwnd, x, y, wdt, hgt, look, dark, halo, align, !at.map_or(notify_right, |a| a.1), &text) {
             ST.with(|s| {
                 if let Some(st) = s.borrow_mut().as_mut() {
                     st.drawn = Some(key);
@@ -387,9 +424,9 @@ fn set_hidden(hwnd: HWND, hide: bool, was: bool) {
     });
 }
 
-fn font(dpi: u32, bold: bool) -> HFONT {
-    // the size of the taskbar's clock: 9 points at the taskbar's scale
-    let h = -((9 * dpi as i32 + 36) / 72);
+fn font(k: Look, bold: bool) -> HFONT {
+    // 9 points at the taskbar's scale are the size of the taskbar's own clock
+    let h = -((k.pt * k.dpi as i32 + 360) / 720);
     let face = w("Segoe UI");
     unsafe {
         CreateFontW(
@@ -413,14 +450,18 @@ fn font(dpi: u32, bold: bool) -> HFONT {
 
 const FMT: u32 = DT_SINGLELINE | DT_NOPREFIX | DT_RTLREADING;
 
-/// The width and height of the two lines together
-fn measure(lines: &[String; 2], dpi: u32) -> (i32, i32) {
+/// The space between the two columns, the thin line in its middle
+fn between(k: Look) -> i32 {
+    (20 * k.dpi / 96) as i32
+}
+
+/// The width and height of a column's lines (an empty one takes no room); the Hebrew date itself is a little bolder
+fn column(l: &[String; 2], k: Look, heb: bool) -> (i32, i32) {
     unsafe {
         let dc = CreateCompatibleDC(null_mut());
-        let mut wmax = 0;
-        let mut hsum = 0;
-        for (i, l) in lines.iter().enumerate() {
-            let f = font(dpi, i == 1);
+        let (mut wmax, mut hsum) = (0, 0);
+        for (i, l) in l.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
+            let f = font(k, heb && i == 1);
             let old = SelectObject(dc, f as HGDIOBJ);
             let t: Vec<u16> = l.encode_utf16().collect();
             let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -435,10 +476,16 @@ fn measure(lines: &[String; 2], dpi: u32) -> (i32, i32) {
     }
 }
 
+/// The width and height of the whole text
+fn measure(l: &Lines, k: Look) -> (i32, i32) {
+    let (a, b) = (column(&l.heb, k, true), column(&l.clock, k, false));
+    (a.0 + if b.0 > 0 { b.0 + between(k) } else { 0 }, a.1.max(b.1))
+}
+
 /// Draw the lines into the window: white letters on black give each pixel's cover, which becomes the alpha of the
 /// theme's colour (grey smoothing, which keeps its edges right on any background)
 #[allow(clippy::too_many_arguments)]
-fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, halo: bool, align: u32, lines: &[String; 2]) -> bool {
+fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, k: Look, dark: bool, halo: bool, align: u32, clock_left: bool, text: &Text) -> bool {
     if wdt <= 0 || hgt <= 0 {
         return false;
     }
@@ -462,33 +509,55 @@ fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, h
         let oldb = SelectObject(dc, bmp as HGDIOBJ);
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, 0x00FF_FFFF);
-        let (_, th) = measure(lines, dpi);
-        let mut top = (hgt - th) / 2;
-        for (i, l) in lines.iter().enumerate() {
-            let f = font(dpi, i == 1);
-            let old = SelectObject(dc, f as HGDIOBJ);
-            let t: Vec<u16> = l.encode_utf16().collect();
-            let mut m = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut m, FMT | DT_CALCRECT);
-            let lh = m.bottom - m.top;
-            let pad = (6 * dpi / 96) as i32;
-            let mut r = RECT { left: pad, top, right: wdt - pad, bottom: top + lh };
-            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r, FMT | align);
-            top += lh;
-            SelectObject(dc, old);
-            DeleteObject(f as HGDIOBJ);
+        // the Hebrew date, and at its outer side (the clock's end of the taskbar) the hour and the civil date
+        let pad = (6 * k.dpi / 96) as i32;
+        let clock_w = column(&text.lines.clock, k, false).0;
+        let split = if clock_w == 0 { 0 } else { clock_w + between(k) };
+        let (heb, clock) = if clock_left { ((pad + split, wdt - pad), (pad, pad + clock_w)) } else { ((pad, wdt - pad - split), (wdt - pad - clock_w, wdt - pad)) };
+        for (l, (x0, x1), bold, align) in [(&text.lines.heb, heb, true, align), (&text.lines.clock, clock, false, DT_CENTER)] {
+            let mut top = (hgt - column(l, k, bold).1) / 2;
+            for (i, l) in l.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
+                let f = font(k, bold && i == 1);
+                let old = SelectObject(dc, f as HGDIOBJ);
+                let t: Vec<u16> = l.encode_utf16().collect();
+                let mut m = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut m, FMT | DT_CALCRECT);
+                let lh = m.bottom - m.top;
+                let mut r = RECT { left: x0, top, right: x1, bottom: top + lh };
+                DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r, FMT | align);
+                top += lh;
+                SelectObject(dc, old);
+                DeleteObject(f as HGDIOBJ);
+            }
         }
         GdiFlush();
         // white letters on black → the cover of each pixel → the letters' colour with that alpha (premultiplied);
         // the rest alpha 1, so a click anywhere on the text's box reaches the window
         let (cr, cg, cb) = if dark { (255u32, 255u32, 255u32) } else { (28u32, 28u32, 28u32) };
         let (hr, hg, hb) = if dark { (0u32, 0u32, 0u32) } else { (255u32, 255u32, 255u32) };
+        // the colour the user chose for the Hebrew date, in a shade that reads well on this taskbar
+        let own = match (text.ink.as_str(), dark) {
+            ("gold", true) => (240u32, 207u32, 159u32),
+            ("gold", false) => (122u32, 80u32, 28u32),
+            ("teal", true) => (140u32, 214u32, 234u32),
+            ("teal", false) => (0u32, 88u32, 115u32),
+            _ => (cr, cg, cb),
+        };
         let px = std::slice::from_raw_parts_mut(bits as *mut u32, (wdt * hgt) as usize);
+        // the thin line between the columns
+        if clock_w > 0 {
+            let at = if clock_left { heb.0 - between(k) / 2 } else { heb.1 + between(k) / 2 };
+            for y in hgt / 4..hgt - hgt / 4 {
+                px[(y * wdt + at.clamp(0, wdt - 1)) as usize] = 0x0060_6060;
+            }
+        }
         let cov: Vec<u32> = px.iter().map(|p| ((p >> 8) & 0xFF).max((p >> 16) & 0xFF).max(p & 0xFF)).collect();
         // the halo: the letters' cover spread by about two pixels (at the screen's scale) and softened
-        let hal = if halo { spread(&cov, wdt as usize, hgt as usize, ((dpi as f32 / 96.0) * 2.0).round().max(2.0) as usize) } else { vec![] };
+        let hal = if halo { spread(&cov, wdt as usize, hgt as usize, ((k.dpi as f32 / 96.0) * 2.0).round().max(2.0) as usize) } else { vec![] };
         for (i, p) in px.iter_mut().enumerate() {
             let c = cov[i];
+            let at = i as i32 % wdt;
+            let (cr, cg, cb) = if at >= heb.0 && at < heb.1 { own } else { (cr, cg, cb) };
             // letters over the halo, premultiplied: the halo nearly opaque close to the letters (88%), fading out, and only where the letters are not
             let h = if halo { (hal[i] * 2).min(255) * 88 / 100 * (255 - c) / 255 } else { 0 };
             let a = (c + h).clamp(1, 255);

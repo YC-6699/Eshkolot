@@ -117,5 +117,20 @@ test('the converter and the user\'s own days', async ({ page }) => {
   expect(await page.evaluate(() => S.cal.trayPos)).toBe('right');
   await row('צד הטקסט').locator('.setseg button', { hasText: 'שמאל' }).click();
   expect(await page.evaluate(() => S.cal.trayPos)).toBe('left');
+  // what stands in the text, and when the day turns (an older setting is read as it was)
+  await row('מה כתוב בו').locator('label', { hasText: 'השעה' }).click();
+  expect(await page.evaluate(() => S.cal.trayParts)).toEqual(['weekday', 'event', 'hour']);
+  await page.evaluate(() => { S.cal.traySunset = true; });
+  expect(await page.evaluate(() => calTurn())).toBe('sunset');
+  await row('התאריך מתחלף').locator('.setseg button', { hasText: 'בצאת הכוכבים' }).click();
+  expect(await page.evaluate(() => calTurn())).toBe('night');
+  // a group of days left out, and Purim of a walled city
+  await row('הימים שיוצגו').locator('label', { hasText: 'שבת מברכים' }).click();
+  await row('פורים בט״ו באדר').locator('.setsw').click();
+  const told = await page.evaluate(async () => {
+    const d = await calDays('2027-03-24', 1), all = await calDays('2027-01-01', 60);
+    return [S.cal.hide, d[0].items.map(i => i.t), all.some(x => x.items.some(i => i.t.includes('מברכים')))];
+  });
+  expect(told).toEqual([['mev'], ['פורים (בערים המוקפות חומה)'], false]);
   await page.evaluate(() => { S.calEvents = []; save(); localStorage.clear(); });
 });
