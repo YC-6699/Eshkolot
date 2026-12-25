@@ -11,6 +11,8 @@ mod print;
 #[cfg(windows)]
 mod taskbar_text;
 mod tray;
+#[cfg(windows)]
+mod win_clock;
 mod work_tray;
 
 struct AppState(Arc<okcore::Engine>);

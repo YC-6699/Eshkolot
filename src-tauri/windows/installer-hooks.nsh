@@ -138,5 +138,16 @@
     Delete "$SMPROGRAMS\אשכולות - Eshkolot.lnk"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "EshkolotHebrewDate"
     DeleteRegKey HKCU "Software\Classes\eshkolot"
+    ; Windows' own clock, when the date stood in its place (src-tauri/src/win_clock.rs): its switch as it was (2 = never touched)
+    ClearErrors
+    ReadRegDWORD $R7 HKCU "Software\org.aholeikedem.search" "WindowsClockBefore"
+    ${IfNot} ${Errors}
+      ${If} $R7 = 2
+        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "ShowSystrayDateTimeValueName"
+      ${Else}
+        WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "ShowSystrayDateTimeValueName" $R7
+      ${EndIf}
+      DeleteRegValue HKCU "Software\org.aholeikedem.search" "WindowsClockBefore"
+    ${EndIf}
   ${EndIf}
 !macroend

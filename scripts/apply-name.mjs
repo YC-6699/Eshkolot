@@ -182,6 +182,17 @@ function installerHooks(a, ident) {
     Delete "${D}SMPROGRAMS\\${sc}.lnk"
     DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${AUTORUN}"
     DeleteRegKey HKCU "Software\\Classes\\${scheme}"
+    ; Windows' own clock, when the date stood in its place (src-tauri/src/win_clock.rs): its switch as it was (2 = never touched)
+    ClearErrors
+    ReadRegDWORD ${D}R7 HKCU "Software\\${ident}" "WindowsClockBefore"
+    ${D}{IfNot} ${D}{Errors}
+      ${D}{If} ${D}R7 = 2
+        DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced" "ShowSystrayDateTimeValueName"
+      ${D}{Else}
+        WriteRegDWORD HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced" "ShowSystrayDateTimeValueName" ${D}R7
+      ${D}{EndIf}
+      DeleteRegValue HKCU "Software\\${ident}" "WindowsClockBefore"
+    ${D}{EndIf}
   ${D}{EndIf}
 !macroend
 `;

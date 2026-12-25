@@ -48,6 +48,8 @@ pub struct Cfg {
     /// (auto | gold | teal)
     pub parts: Vec<String>,
     pub size: String,
+    /// the text stands in place of Windows' own clock (win_clock.rs): the hour and the civil date are then always in it
+    pub clock: bool,
     pub ink: String,
     /// the groups of days not told, and Purim as in the walled cities
     pub hide: Vec<String>,
@@ -88,6 +90,7 @@ impl Cfg {
                 _ => "clock".to_string(),
             },
             parts: texts(v.get("parts")).unwrap_or_else(|| hcal::barline::PARTS_DEF.map(String::from).to_vec()),
+            clock: v.get("clock").and_then(|x| x.as_bool()).unwrap_or(false),
             size: one_of(v, "size", &["normal", "small", "large"]),
             ink: one_of(v, "ink", &["auto", "gold", "teal"]),
             hide: texts(v.get("hide")).unwrap_or_default(),
@@ -103,6 +106,20 @@ impl Cfg {
     fn flyout(&self) -> hcal::flyout::Cfg {
         hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), want: self.want.clone(), events: self.events.clone(), hide: self.hide.clone(), walled: self.walled }
     }
+    /// Does the text stand in place of Windows' clock
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn instead(&self) -> bool {
+        self.on && self.clock && self.text()
+    }
+    /// What stands in the text beside the Hebrew date
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn parts(&self) -> Vec<String> {
+        let mut p = self.parts.clone();
+        if self.clock {
+            p.extend(["hour", "civil"].map(String::from));
+        }
+        p
+    }
     #[cfg_attr(not(windows), allow(dead_code))]
     fn icon(&self) -> bool {
         self.style != "text"
@@ -116,7 +133,7 @@ impl Cfg {
             Some((a, b, c)) => (Some(a), Some(b), Some(c)),
             None => (None, None, None),
         };
-        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "ink": self.ink, "hide": self.hide, "walled": self.walled,
+        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "ink": self.ink, "hide": self.hide, "walled": self.walled,
             "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.want.zm, "shab_end": self.want.shab_end, "candles": self.want.candles,
             "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly })
     }
@@ -277,9 +294,21 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
         // the helper's menu hid it: that wins over the window's older setting
         write_json(&data, &Cfg { on: false, ..Cfg::from_json(&args) }.to_json());
         autorun_now(&data);
+        #[cfg(windows)]
+        crate::win_clock::apply(false);
         return json!({ "off": true, "open": open, "day": day });
     }
-    let cfg = Cfg::from_json(&args);
+    let mut cfg = Cfg::from_json(&args);
+    // the user turned Windows' clock on again: that wins over the window's older setting, once
+    let clock_off = old.get("clock_off").and_then(|v| v.as_bool()) == Some(true);
+    if clock_off {
+        cfg.clock = false;
+        write_json(&data, &cfg.to_json());
+    }
+    #[cfg(windows)]
+    let clock = crate::win_clock::supported();
+    #[cfg(not(windows))]
+    let clock = false;
     if old.is_null() || Cfg::from_json(&old) != cfg {
         write_json(&data, &cfg.to_json());
     }
@@ -287,7 +316,12 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
     if cfg.on && !helper_running(&data) {
         spawn_self(ARG_TRAY);
     }
-    json!({ "open": open, "day": day })
+    // the helper does not run, or was closed by force: Windows' clock comes back from here
+    #[cfg(windows)]
+    if !cfg.instead() {
+        crate::win_clock::apply(false);
+    }
+    json!({ "open": open, "day": day, "clock": clock, "clock_off": clock_off })
 }
 
 /// Another start of the program (a click on the date, or the user opened it again): the running copy comes forward
@@ -378,6 +412,8 @@ fn hide_by_user(app: &AppHandle) {
     v["off_by_user"] = json!(true);
     write_json(&h.data, &v);
     autorun_now(&h.data);
+    #[cfg(windows)]
+    crate::win_clock::apply(false);
     if crate::work_tray::on(&h.data) {
         // the helper stays for the work clock's icon; the date goes now
         hide_date(app);
@@ -427,7 +463,7 @@ pub(crate) fn promote_icon() {
 fn text_now(rd: i64, cfg: &Cfg) -> hcal::barline::Lines {
     use chrono::Timelike;
     let n = chrono::Local::now();
-    hcal::barline::lines(rd, civil_today(), (n.hour(), n.minute()), &cfg.parts, &cfg.flyout().opts())
+    hcal::barline::lines(rd, civil_today(), (n.hour(), n.minute()), &cfg.parts(), &cfg.flyout().opts())
 }
 
 /// The day as the setting wants it: the picture in the notification area, the text beside the clock, or both
@@ -560,6 +596,11 @@ pub fn helper_main() {
                 loop {
                     let cfg = reload(&handle.state::<Helper>());
                     let work = crate::work_tray::tick(&handle);
+                    // Windows' clock comes back before the text goes, and goes only once the text is there (below)
+                    #[cfg(windows)]
+                    if !cfg.instead() {
+                        crate::win_clock::apply(false);
+                    }
                     if !cfg.on && !work {
                         handle.exit(0);
                         return;
@@ -574,9 +615,20 @@ pub fn helper_main() {
                             shown = Some((rd, cfg.clone()));
                         }
                         let now = chrono::Local::now();
+                        #[cfg(windows)]
+                        if cfg.instead() && !crate::win_clock::apply(true) {
+                            // the user turned it on again in Windows' settings: our setting goes off, here and in the window
+                            let h = handle.state::<Helper>();
+                            let mut v = read_json(&h.data);
+                            if v.is_object() {
+                                v["clock"] = json!(false);
+                                v["clock_off"] = json!(true);
+                                write_json(&h.data, &v);
+                            }
+                        }
                         // the hour in the text: written again as the minute turns, and nothing else of the date
                         #[cfg(windows)]
-                        if cfg.text() && cfg.parts.iter().any(|p| p == "hour") {
+                        if cfg.text() && cfg.parts().iter().any(|p| p == "hour") {
                             use chrono::Timelike;
                             let l = text_now(rd, &cfg);
                             if l.clock[0] != minute {

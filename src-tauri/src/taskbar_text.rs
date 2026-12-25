@@ -19,6 +19,7 @@ use std::cell::RefCell;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -75,6 +76,10 @@ struct State {
     /// what the window was last drawn for: (x, y, w, h, dpi, dark, lines, pos); drawn again only when it changes
     drawn: Option<Drawn>,
     hidden: bool,
+    /// told when the taskbar's own parts move (an icon added, the clock gone): the text follows at once
+    moves: (HWND, HWINEVENTHOOK),
+    /// the side the text stands on now, and since when Windows has room for it only on the other
+    side: Option<(bool, Option<Instant>)>,
     /// told when another window comes to the front (the taskbar clicked, a program going full screen)
     hook: HWINEVENTHOOK,
 }
@@ -97,6 +102,8 @@ static LEFT_END: AtomicI32 = AtomicI32::new(0);
 static RIGHT_END: AtomicI32 = AtomicI32::new(0);
 /// the thread looks only while the text is shown inside the taskbar
 static ROOM_WANT: AtomicBool = AtomicBool::new(false);
+/// where the text last stood inside the taskbar
+static LAST_X: AtomicI32 = AtomicI32::new(0);
 static ROOM_THREAD: OnceLock<()> = OnceLock::new();
 
 fn room_thread() {
@@ -196,7 +203,7 @@ pub fn show(text: Text, pos: Pos) {
     if !exists {
         let Some(hwnd) = create() else { return };
         let hook = unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(front), 0, 0, WINEVENT_OUTOFCONTEXT) };
-        ST.with(|s| *s.borrow_mut() = Some(State { hwnd, text, pos, drawn: None, hidden: true, hook }));
+        ST.with(|s| *s.borrow_mut() = Some(State { hwnd, text, pos, drawn: None, hidden: true, moves: (null_mut(), null_mut()), side: None, hook }));
         unsafe {
             SetTimer(hwnd, TIMER, 1500, None);
         }
@@ -204,7 +211,11 @@ pub fn show(text: Text, pos: Pos) {
         ST.with(|s| {
             if let Some(st) = s.borrow_mut().as_mut() {
                 st.text = text;
-                st.pos = pos;
+                // another side chosen: there at once
+                if st.pos != pos {
+                    st.pos = pos;
+                    st.side = None;
+                }
             }
         });
     }
@@ -216,8 +227,10 @@ pub fn hide() {
     let st = ST.with(|s| s.borrow_mut().take());
     if let Some(st) = st {
         unsafe {
-            if !st.hook.is_null() {
-                UnhookWinEvent(st.hook);
+            for h in [st.hook, st.moves.1] {
+                if !h.is_null() {
+                    UnhookWinEvent(h);
+                }
             }
             KillTimer(st.hwnd, TIMER);
             KillTimer(st.hwnd, TIMER_SOON);
@@ -302,6 +315,7 @@ fn refresh() {
             set_hidden(hwnd, true, hidden);
             return;
         };
+        follow(bar);
         // the taskbar is hidden (auto-hide) when almost all of it is off its screen
         let mon = MonitorFromWindow(bar, MONITOR_DEFAULTTOPRIMARY);
         let mut mi: MONITORINFO = std::mem::zeroed();
@@ -366,7 +380,7 @@ fn refresh() {
                         Pos::Left => false,
                         Pos::Clock => notify_right,
                     };
-                    at = side(first).or_else(|| side(!first));
+                    at = keep_side(side(first).or_else(|| side(!first)), &side);
                 }
                 _ => {}
             }
@@ -377,6 +391,7 @@ fn refresh() {
         let mut align = DT_CENTER;
         if let Some((ax, right)) = at {
             hgt = t.bottom - t.top;
+            LAST_X.store(ax, Ordering::Relaxed);
             x = ax;
             y = t.top;
             halo = false;
@@ -407,6 +422,80 @@ fn refresh() {
         set_hidden(hwnd, false, hidden);
         // the taskbar is always on top too: keep in front of it
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+}
+
+/// The text stays on its side while the room for it comes and goes (a program opened and closed, a remote connection
+/// that rebuilds the taskbar): it crosses to the other side only when that is so for three seconds
+fn keep_side(want: Option<(i32, bool)>, at: &dyn Fn(bool) -> Option<(i32, bool)>) -> Option<(i32, bool)> {
+    let now = want.map(|w| w.1);
+    let (stay, soon) = ST.with(|s| {
+        let mut b = s.borrow_mut();
+        let Some(st) = b.as_mut() else { return (None, false) };
+        match (st.side, now) {
+            (Some((was, _)), Some(new)) if was == new => {
+                st.side = Some((was, None));
+                (None, false)
+            }
+            (Some((was, since)), _) => {
+                let since = since.unwrap_or_else(Instant::now);
+                if since.elapsed() < Duration::from_secs(3) {
+                    st.side = Some((was, Some(since)));
+                    (Some(was), true)
+                } else {
+                    st.side = now.map(|n| (n, None));
+                    (None, false)
+                }
+            }
+            (None, n) => {
+                st.side = n.map(|n| (n, None));
+                (None, false)
+            }
+        }
+    });
+    match stay {
+        // no room there this moment: where it stood (`LAST_X`), and it is looked at again soon
+        Some(s) if soon => at(s).or(Some((LAST_X.load(Ordering::Relaxed), s))),
+        _ => want,
+    }
+}
+
+/// Hear of every move of the taskbar's own windows; again when the taskbar itself was made anew (Explorer restarted)
+fn follow(bar: HWND) {
+    let old = ST.with(|s| s.borrow().as_ref().map(|st| st.moves));
+    let Some(old) = old.filter(|o| o.0 != bar) else { return };
+    unsafe {
+        if !old.1.is_null() {
+            UnhookWinEvent(old.1);
+        }
+        let mut pid = 0;
+        let thread = GetWindowThreadProcessId(bar, &mut pid);
+        let hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, null_mut(), Some(moved), pid, thread, WINEVENT_OUTOFCONTEXT);
+        ST.with(|s| {
+            if let Some(st) = s.borrow_mut().as_mut() {
+                st.moves = (bar, hook);
+            }
+        });
+    }
+}
+
+/// A part of the taskbar moved: the notification area or the taskbar itself is all that matters here
+unsafe extern "system" fn moved(_h: HWINEVENTHOOK, _ev: u32, w_: HWND, obj: i32, _child: i32, _thread: u32, _time: u32) {
+    if obj != OBJID_WINDOW || w_.is_null() {
+        return;
+    }
+    let bar = FindWindowW(w("Shell_TrayWnd").as_ptr(), null_mut());
+    if w_ == bar || w_ == FindWindowExW(bar, null_mut(), w("TrayNotifyWnd").as_ptr(), null_mut()) {
+        refresh();
+    }
+}
+
+/// Has the taskbar a clock that is a window of its own (Windows 10, or its taskbar brought back to 11)
+pub fn has_clock_window() -> bool {
+    unsafe {
+        let bar = FindWindowW(w("Shell_TrayWnd").as_ptr(), null_mut());
+        let notify = FindWindowExW(bar, null_mut(), w("TrayNotifyWnd").as_ptr(), null_mut());
+        !notify.is_null() && !FindWindowExW(notify, null_mut(), w("TrayClockWClass").as_ptr(), null_mut()).is_null()
     }
 }
 
@@ -583,6 +672,8 @@ fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, k: Look, dark: bool, ha
 /// gone full screen; so look again in a moment instead of at the next tick
 unsafe extern "system" fn front(_h: HWINEVENTHOOK, _ev: u32, _w: HWND, _obj: i32, _child: i32, _thread: u32, _time: u32) {
     if let Some(hwnd) = ST.with(|s| s.borrow().as_ref().map(|st| st.hwnd)) {
+        // in front of the taskbar at once, so the text does not blink when it is clicked; and again when Windows is done
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         SetTimer(hwnd, TIMER_SOON, 120, None);
     }
 }

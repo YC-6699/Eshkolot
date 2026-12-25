@@ -6,12 +6,12 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayParts, traySize, trayInk, trayTurn, flyCal}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayParts, traySize, trayInk, trayTurn, flyCal}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
    on and told the place by calTraySync(); ON by default, as an icon (the owner's choice, Dec 16 2026). The date's own
    menu (a right click) hides it, and then the setting is off (false) until the user turns it on again.
    ===================================================================== */
-const CAL = { view: null, hy: 0, hm: 0, gy: 0, gm: 0, sel: null, meta: null, days: new Map(), zm: new Map(), draw: 0 };
+const CAL = { view: null, hy: 0, hm: 0, gy: 0, gm: 0, sel: null, meta: null, days: new Map(), zm: new Map(), draw: 0, clock: false };
 const CAL_ZM_DEF = ['alot72', 'misheyakir115', 'netz', 'shma_mga', 'shma_gra', 'tfila_gra', 'chatzot', 'mincha_g', 'plag', 'shkia', 'tzeit85', 'rt72'];
 const CAL_LEARN_DEF = ['daf', 'mishna', 'rambam3', 'tehillim'];
 
@@ -435,13 +435,16 @@ function calTraySync(){
   const c = calSet(), p = calPlace();
   const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), turn: p ? calTurn() : 'midnight', lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
-    style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), size: c.traySize || 'normal', ink: c.trayInk || 'auto', ...calTold(),
+    style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true, size: c.traySize || 'normal', ink: c.trayInk || 'auto', ...calTold(),
     // the small calendar that comes up from the date shows what the calendar's own settings say
     minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', ...calWant(),
     fly: c.flyCal || 'both', events: calEvents() } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray !== false) { c.tray = false; save(); }
+    // Windows' clock was turned on again in its own settings: ours follows; and whether this Windows can do without it
+    if (r.clock_off && c.trayClock) { c.trayClock = false; save(); }
+    CAL.clock = !!r.clock;
     // the program was opened by a click on the date: the calendar, once the library is up
     // (at the day chosen in the small calendar that comes up from the date, when it asked for one)
     if (r.open) { const day = r.day || undefined; let n = 0; const go = () => { if (LIB.ready || n++ > 60) calOpen(day); else setTimeout(go, 300); }; go(); }
@@ -512,8 +515,9 @@ function calSettings(){
         cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון. טקסט: שתי שורות ליד השעון, עם החג או הפרשה.', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
         ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
           cv('seg', 'trayPos', 'צד הטקסט', 'בצד של השעון הטקסט עומד לידו, ובצד השני בפינת המסך. רק במקום פנוי: אם אין מקום בצד שנבחר הוא עובר לצד השני', { opts: [['left', 'שמאל'], ['right', 'ימין']], get: () => calTrayPos() }),
+          ...(CAL.clock ? [cv('toggle', 'trayClock', 'במקום השעון של Windows', 'השעה והתאריך הלועזי נכתבים ליד התאריך העברי. בכיבוי השעון של Windows חוזר', { get: () => calSet().trayClock === true, after: () => { calAfter(); setRedraw(); } })] : []),
           { kind: 'html', t: 'מה כתוב בו', d: 'התאריך העברי כתוב תמיד. השעה והתאריך הלועזי עומדים בטור משלהם, לצידו', wideRow: true, kw: 'שעה שעון תאריך לועזי יום בשבוע פרשה',
-            html: () => checks([{ id: 'weekday', name: 'היום בשבוע' }, { id: 'event', name: 'המועד או הפרשה' }, { id: 'hour', name: 'השעה' }, { id: 'civil', name: 'התאריך הלועזי' }], calParts(), 'trayParts'),
+            html: () => checks([{ id: 'weekday', name: 'היום בשבוע' }, { id: 'event', name: 'המועד או הפרשה' }, ...(calSet().trayClock && CAL.clock ? [] : [{ id: 'hour', name: 'השעה' }, { id: 'civil', name: 'התאריך הלועזי' }])], calParts(), 'trayParts'),
             wire: el => $$('input', el).forEach(i => i.onchange = () => { calSet().trayParts = $$('input', el).filter(x => x.checked).map(x => x.dataset.id); calAfter(); }) },
           cv('seg', 'traySize', 'גודל הטקסט', 'בשורת משימות נמוכה הטקסט קטן לפי המקום', { opts: [['small', 'קטן'], ['normal', 'רגיל'], ['large', 'גדול']], get: () => calSet().traySize || 'normal' }),
           cv('seg', 'trayInk', 'צבע התאריך', 'רגיל: כמו השעון של Windows. הגוון מתאים את עצמו לשורה בהירה או כהה', { opts: [['auto', 'רגיל'], ['gold', 'זהב'], ['teal', 'טורקיז']], get: () => calSet().trayInk || 'auto' }),

@@ -125,6 +125,8 @@ declare namespace Reader {
     trayTurn?: 'midnight' | 'sunset' | 'night';
     /** what stands beside the Hebrew date in the taskbar's text: weekday, event, hour, civil (not set = the first two) */
     trayParts?: string[];
+    /** the text in place of Windows' own clock (win_clock.rs; Windows 11 only) */
+    trayClock?: boolean;
     traySize?: 'small' | 'normal' | 'large';
     /** the colour of the Hebrew date in the taskbar's text */
     trayInk?: 'auto' | 'gold' | 'teal';
