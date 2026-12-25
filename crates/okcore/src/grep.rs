@@ -85,13 +85,15 @@ impl Query {
         None
     }
 
-    /// a whole word: no Hebrew letter (with its marks) right before it, and none right after it
+    /// a whole word: no letter (a Hebrew one with its marks, a Latin one or a digit) right before it, and none
+    /// right after it
     fn whole_ok(&self, hay: &str, s: usize, e: usize) -> bool {
+        let of_word = |c: char| is_letter(c) || c.is_ascii_alphanumeric();
         let before = hay[..s].chars().rev().find(|&c| !(c == '\u{200B}' || is_mark(c)));
-        if before.is_some_and(is_letter) {
+        if before.is_some_and(of_word) {
             return false;
         }
-        !hay[e..].chars().next().is_some_and(is_letter)
+        !hay[e..].chars().next().is_some_and(of_word)
     }
 
     /// the first match in a line of a book, with its snippet; None for no match
@@ -226,6 +228,14 @@ pub(crate) fn text_grep(data_dir: &Path, a: GrepArgs) -> Result<Untyped> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_word_in_latin_letters_too() {
+        let text = "<h1>Book</h1>\nDelta and Deltas, page 12 of 120";
+        let n = |q: &str, whole: bool| book(text, &Query::new(q, true, whole, false).unwrap(), 10).len();
+        assert_eq!((n("Delt", false), n("Delt", true), n("Delta", true)), (1, 0, 1));
+        assert_eq!((n("12", true), n("120", true), n("20", true)), (1, 1, 0));
+    }
 
     #[test]
     fn like_the_reader() {

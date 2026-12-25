@@ -110,6 +110,8 @@
 .pdfmenu hr{border:0;border-top:1px solid var(--line);margin:5px 8px}
 .pdfbar .bt.on{background:var(--accent-soft,rgba(80,140,255,.15))}
 .pdffind input{width:130px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font-family:var(--ui)}
+.pdffind .pfwh{border:1px solid var(--line);border-radius:6px;padding:3px 8px;font:12px var(--ui);background:var(--paper);color:var(--ink);cursor:pointer;white-space:nowrap}
+.pdffind .pfwh[aria-pressed="true"]{background:var(--brandSoft);border-color:var(--brand);color:var(--brand)}
 .pdffind #pFindN{color:var(--muted);font-size:12px;min-width:3em;white-space:nowrap}
 .pdffind #pFindN.notext{color:var(--accent);white-space:normal;max-width:260px;line-height:1.3}
 .pdfprint{display:flex;flex-direction:column;gap:10px;min-width:320px;font-family:var(--ui)}
@@ -836,18 +838,19 @@ async function pdfFindRun(q){
   const f = LIB.files[ST.bookId]; const out = $('#pFindN');
   q = String(q || '').trim();
   if (!q) { PDFV.find = null; PDFV.hlRe = null; pdfRemark(); if (out) out.textContent = ''; return; }
-  if (PDFV.find && PDFV.find.q === q) return;
+  const whole = fbWhole();
+  if (PDFV.find && PDFV.find.q === q && PDFV.find.whole === whole) return;
   const tok = PDFV.token; if (out) out.textContent = '…';
   if (await pdfNoTextNote()) return;
   let pages = [];
   try {
     const src = BOOKENG.src(f);
-    const r = await DESK.call('text_grep', { books: [src], q, ignoreMarks: true, whole: false, regex: false, max: 20000, ms: 5000 });
+    const r = await DESK.call('text_grep', { books: [src], q, ignoreMarks: true, whole, regex: false, max: 20000, ms: 5000 });
     pages = [...new Set((r.hits || []).map(h => pdfPageOfUnitTitle({ title: h[2] })).filter(Boolean))].sort((a, b) => a - b);
   } catch(e) { if (out) out.textContent = 'החיפוש נכשל'; return; }
   if (tok !== PDFV.token) return;
-  PDFV.find = { q, pages, i: -1 };
-  PDFV.hlRe = makeSearchRe(q, { ignoreMarks: true }); PDFV.hlOpts = { ignoreMarks: true };
+  PDFV.find = { q, pages, i: -1, whole };
+  PDFV.hlRe = makeSearchRe(q, { ignoreMarks: true, whole }); PDFV.hlOpts = { ignoreMarks: true };
   pdfRemark();
   if (!pages.length) { if (out) out.textContent = 'לא נמצא'; return; }
   const i = pages.findIndex(p => p >= PDFV.cur);
@@ -1304,7 +1307,7 @@ async function renderPdfView(f, token){
     <span class="grow"></span>
     <span class="pdfgrp pdftools">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}</span>
     <button class="bt" id="pViewMenu" title="עוד אפשרויות: סיבוב, צבעי העמוד, כלים, מסך מלא, מאפייני המסמך">⋯</button>
-    <span class="pdffind" id="pFindBox" hidden><input id="pFind" type="search" placeholder="חיפוש במסמך" title="Enter: העמוד הבא שבו המילים. Esc: סגירה">${b('pFindUp', 'pup', 'הקודם (Shift+Enter)')}${b('pFindDn', 'pdown', 'הבא (Enter)')}<small id="pFindN"></small>${b('pFindX', 'close', 'סגירה (Esc)')}</span>
+    <span class="pdffind" id="pFindBox" hidden><input id="pFind" type="search" placeholder="חיפוש במסמך" title="Enter: העמוד הבא שבו המילים. Esc: סגירה">${b('pFindUp', 'pup', 'הקודם (Shift+Enter)')}${b('pFindDn', 'pdown', 'הבא (Enter)')}<button id="pFindWh" class="pfwh" aria-pressed="${fbWhole()}" title="רק המילה כפי שנכתבה, ולא כחלק ממילה אחרת">מילה שלמה</button><small id="pFindN"></small>${b('pFindX', 'close', 'סגירה (Esc)')}</span>
     <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)" hidden></button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)" hidden></button>`;
   view.innerHTML = ''; view.appendChild(bar);
   const c = document.createElement('div'); c.id = 'content'; c.className = 'pdfcontent';
@@ -1329,6 +1332,8 @@ async function renderPdfView(f, token){
   $('#pdfPg').onkeydown = e => { if (e.key === 'Enter') { pdfGoPage(+e.target.value); e.target.blur(); } };
   $('#pFind').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pdfFindStep(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); pdfFindClose(); } };
   $('#pFindX').onclick = pdfFindClose;
+  // only the whole word (the same choice as the find bar's, 94-find-bar.ts)
+  $('#pFindWh').onclick = e => { S.findWhole = !fbWhole(); save(); e.currentTarget.setAttribute('aria-pressed', String(fbWhole())); const i = $('#pFind'); if (i.value.trim()) pdfFindRun(i.value); i.focus(); };
   $('#pFind').oninput = e => { if (!e.target.value) pdfFindRun(''); };
   $('#pFindUp').onclick = () => pdfFindStep(-1); $('#pFindDn').onclick = () => pdfFindStep(1);
   $('#pZo').onclick = () => pdfZoomStep(-1); $('#pZi').onclick = () => pdfZoomStep(1);

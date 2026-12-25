@@ -3,7 +3,8 @@
    screen. Every place found on the page is marked, the current one more strongly. In a book the search goes on past
    the chapter shown (the engine's `text_grep` over this book gives the lines, and the arrows open the chapter of the
    next one); where the book has chapters a choice keeps it to this chapter. A button takes the words to the search in
-   the books (the side panel). A PDF has its own find box (`36-pdf-viewer.js`), which says at once when the book is a
+   the books (the side panel). The button "מילה שלמה" (`S.findWhole`, kept) finds the word only as it was written, not
+   inside another word; the PDF's find box has the same button. A PDF has its own find box (`36-pdf-viewer.js`), which says at once when the book is a
    scan with no text. Its keys are actions of `KEYS` (80-shortcuts.js): find, the next (F3) and the previous. */
 type FbParsed = { E: { raw: number }[]; units: { start: number; end: number }[] };
 const FIND = {
@@ -50,6 +51,7 @@ function findOpen(text?: string): void {
     <span class="fbn" id="fbN"></span>
     <button class="fbb fbup" id="fbUp" title="הקודם (Shift+Enter)" aria-label="הקודם">${ICON('chev')}</button>
     <button class="fbb" id="fbDn" title="הבא (Enter)" aria-label="הבא">${ICON('chev')}</button>
+    <button id="fbWh" class="fbsc fbwh" aria-pressed="${fbWhole()}" title="רק המילה כפי שנכתבה, ולא כחלק ממילה אחרת (ארץ בלי והארץ)">מילה שלמה</button>
     ${fbHasUnits() ? `<button id="fbSc" class="fbsc" title="לחיצה מחליפה: בכל הספר / בפרק הזה">${fbScName()}</button>` : ''}
     <button class="fbb" id="fbAll" title="חיפוש המילים בכל הספרים (בחלונית החיפוש)" aria-label="חיפוש בכל הספרים">${ICON('library')}</button>
     <button class="fbb" id="fbX" title="סגירה (Esc)" aria-label="סגירה">${ICON('close')}</button>`;
@@ -68,12 +70,16 @@ function findOpen(text?: string): void {
   need($<HTMLButtonElement>('#fbDn', bar), '#fbDn').onclick = () => fbStep(1);
   need($<HTMLButtonElement>('#fbX', bar), '#fbX').onclick = () => findClose();
   need($<HTMLButtonElement>('#fbAll', bar), '#fbAll').onclick = () => fbToSearch();
+  const wh = need($<HTMLButtonElement>('#fbWh', bar), '#fbWh');
+  wh.onclick = () => { S.findWhole = !fbWhole(); save(); wh.setAttribute('aria-pressed', String(fbWhole())); FIND.hitsOf = ''; fbRun(0); inp.focus({ preventScroll: true }); };
   const sc = $<HTMLButtonElement>('#fbSc', bar);
   if (sc) sc.onclick = () => { FIND.scope = FIND.scope === 'unit' ? 'book' : 'unit'; sc.textContent = fbScName(); fbCount(); inp.focus({ preventScroll: true }); };
   inp.focus(); inp.select();
   if (want) fbRun(0); else fbCount();
 }
 /** the name of where the arrows go: the whole book, or only this chapter (one button that turns over) */
+/** only the word as it was written, never a part of another word (the bar's button; kept, and the PDF's find box follows it) */
+function fbWhole(): boolean { return S.findWhole === true; }
 function fbScName(): string { return FIND.scope === 'unit' ? 'בפרק הזה' : 'בכל הספר'; }
 function findClose(): void {
   fbClear(); FIND.q = ''; FIND.hits = []; FIND.hitsOf = '';
@@ -95,7 +101,7 @@ function fbRun(dir: number): void {
   const inp = $<HTMLInputElement>('#fbQ'); if (!inp) return;
   const q = inp.value.trim(); FIND.q = q;
   if (!q) { fbCount(); return; }
-  const re = makeSearchRe(q, { ignoreMarks: true });
+  const re = makeSearchRe(q, { ignoreMarks: true, whole: fbWhole() });
   if (!re) { fbSay('ביטוי לא תקין'); return; }
   const root = fbRoot(); if (root) FIND.marks = fbMark(root, re);
   FIND.cur = FIND.marks.length ? fbFirst(dir) : -1;
@@ -173,7 +179,7 @@ async function fbBookHits(f: Reader.Book, q: string): Promise<void> {
   const src = bookSrc(f); if (!src) return;
   const gen = ++FIND.gen;
   try {
-    const r = await DESK.call('text_grep', { books: [src], q, ignoreMarks: true, max: 20000, ms: 3000 });
+    const r = await DESK.call('text_grep', { books: [src], q, ignoreMarks: true, whole: fbWhole(), max: 20000, ms: 3000 });
     if (gen !== FIND.gen) return;
     const hits: unknown[] = Array.isArray(r && r.hits) ? r.hits : [];
     FIND.hits = hits.map(h => Array.isArray(h) ? Number(h[1]) : NaN).filter(n => Number.isFinite(n)).sort((a, b) => a - b);

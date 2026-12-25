@@ -805,7 +805,7 @@ function makeSearchRe(q, o){
       // allow vowel marks / placeholders between letters
       if (o.ignoreMarks) t = t.split('').map(ch => /[א-ת]/.test(ch) ? ch + '[\\u200B\\u0591-\\u05C7]*' : ch === ' ' ? '\\s+' : ch).join('');
       if (o.ignoreMarks) t = t.replace(/\\s\+/g, '[\\s\\u05BE]+');
-      src = o.whole ? `(?<![א-ת][\u200B\u0591-\u05C7]*)${t}(?![א-ת])` : t;
+      src = o.whole ? `(?<![א-תA-Za-z0-9][\u200B\u0591-\u05C7]*)${t}(?![א-תA-Za-z0-9])` : t;
     }
     return new RegExp(src, 'g');
   } catch(e) { return null; }
