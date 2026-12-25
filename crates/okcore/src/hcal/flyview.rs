@@ -686,7 +686,7 @@ mod tests {
     }
     fn view(show: Show, dark: bool, rd: i64) -> View {
         let zm = ["alot72", "misheyakir115", "netz", "shma_mga", "shma_gra", "tfila_gra", "chatzot", "mincha_g", "plag", "shkia", "tzeit85", "rt72"].map(String::from).to_vec();
-        View::new(Cfg { place: Some((31.778, 35.2354, 754.0)), place_name: "ירושלים".into(), candles: 40, zm, ..Cfg::default() }, show, rd, rd, dark, hm)
+        View::new(Cfg { place: Some((31.778, 35.2354, 754.0)), place_name: "ירושלים".into(), want: luach::Want { zm, ..Default::default() }, ..Cfg::default() }, show, rd, rd, dark, hm)
     }
     /// 09:20 in Israel on that civil day
     fn at(rd: i64) -> i64 {

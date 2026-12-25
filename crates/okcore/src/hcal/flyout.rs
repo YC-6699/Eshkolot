@@ -13,28 +13,15 @@ pub struct Cfg {
     pub place: Option<(f64, f64, f64)>,
     /// the place's name, said under the times
     pub place_name: String,
-    /// the times shown, by their ids (zmanim.rs), in the order of the day
-    pub zm: Vec<String>,
-    /// the times of the end of Shabbat and festival shown on that day
-    pub shab_end: Vec<String>,
-    /// minutes before sunset for the candles
-    pub candles: i64,
+    /// the times of the day the user wants shown (luach.rs)
+    pub want: luach::Want,
     /// the user's own days (yahrzeits, birthdays …), as the calendar tool keeps them
     pub events: Vec<Value>,
 }
 
 impl Default for Cfg {
     fn default() -> Cfg {
-        Cfg {
-            israel: true,
-            ashkenaz: false,
-            place: None,
-            place_name: String::new(),
-            zm: ["netz", "shma_gra", "shkia", "tzeit85"].map(String::from).to_vec(),
-            shab_end: ["tzeit85", "rt72"].map(String::from).to_vec(),
-            candles: 30,
-            events: vec![],
-        }
+        Cfg { israel: true, ashkenaz: false, place: None, place_name: String::new(), want: luach::Want::default(), events: vec![] }
     }
 }
 
@@ -198,35 +185,17 @@ pub fn day(rd: i64, cfg: &Cfg) -> Day {
     let mut times = vec![];
     let mut sun = None;
     if let Some((lat, lon, elev)) = cfg.place {
-        let list = zmanim::times(rd, &zmanim::Place { lat, lon, elev });
+        let p = zmanim::Place { lat, lon, elev };
         let base = (rd - RD_1970) as f64 * 86400000.0;
         let at = |m: f64| (base + m * 60000.0).round() as i64;
-        let get = |id: &str| list.iter().find(|x| x.0 == id);
-        if let (Some((_, _, _, Some(a))), Some((_, _, _, Some(b)))) = (get("netz"), get("shkia")) {
-            sun = Some((at(*a), at(*b)));
+        // sunrise and sunset whatever was chosen, as the same calendar and the same rounding have them
+        let both = luach::Want { off: vec![], zm: ["netz", "shkia"].map(String::from).to_vec(), ..cfg.want.clone() };
+        let list = luach::shown(rd, &p, &cfg.place_name, cfg.israel, &both, luach::Holy::default());
+        let get = |id: &str| list.iter().find(|x| x.id == id).map(|x| at(x.t));
+        sun = get("netz").zip(get("shkia"));
+        for x in luach::shown(rd, &p, &cfg.place_name, cfg.israel, &cfg.want, luach::holy(rd, cfg.israel)) {
+            times.push(Time { name: if x.hi { x.name } else { short_name(&x.name) }, t: at(x.t), hi: x.hi });
         }
-        for id in &cfg.zm {
-            if let Some((_, _, name, Some(t))) = get(id) {
-                times.push(Time { name: short_name(name), t: at(*t), hi: false });
-            }
-        }
-        // the candles on the eve of Shabbat or of a festival, the end of Shabbat or of a festival after it
-        let mut holy = |rd: i64| dow(rd) == 6 || yc.items(rd, &o).iter().any(|(_, k)| *k == "yt");
-        if holy(rd + 1) && !holy(rd) {
-            if let Some((_, _, _, Some(s))) = get("shkia") {
-                times.push(Time { name: "הדלקת נרות".into(), t: at(*s - cfg.candles as f64), hi: true });
-            }
-        }
-        if holy(rd) && !holy(rd + 1) {
-            let w = if dow(rd) == 6 { "השבת" } else { "החג" };
-            for id in &cfg.shab_end {
-                if let Some((_, _, name, Some(t))) = get(id) {
-                    let what = name.trim_start_matches("צאת הכוכבים").trim().trim_start_matches('(').trim_end_matches(')').to_string();
-                    times.push(Time { name: if what.is_empty() { format!("צאת {w}") } else { format!("צאת {w} – {what}") }, t: at(*t), hi: true });
-                }
-            }
-        }
-        times.sort_by_key(|x| x.t);
     }
     let (notes, items): (Vec<_>, Vec<_>) = items.into_iter().partition(|(_, k)| *k == "info");
     let mine = holidays::personal(rd, &o.events).into_iter().filter_map(|e| e.get("t").and_then(|t| t.as_str()).map(String::from));
@@ -334,9 +303,9 @@ mod tests {
         assert_eq!(names, ["הנץ החמה", "סוף זמן קריאת שמע – גר״א", "הדלקת נרות", "שקיעה", "צאת הכוכבים"]);
         assert!(d.times.windows(2).all(|w| w[0].t < w[1].t) && d.times[2].hi);
         assert_eq!(d.sun, Some((d.times[0].t, d.times[3].t)));
-        // the candles 30 minutes before sunset, in Jerusalem a little after 16:00 Israel time
+        // the candles 40 minutes before sunset, in Jerusalem a little after 16:00 Israel time
         let shkia = d.times[3].t;
-        assert_eq!(shkia - d.times[2].t, 30 * 60000);
+        assert_eq!(shkia - d.times[2].t, 40 * 60000);
         let local_min = ((d.times[2].t / 60000) + 120).rem_euclid(1440);
         assert!((960..990).contains(&local_min), "{local_min}");
         // Shabbat: the end of Shabbat by both opinions

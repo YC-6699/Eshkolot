@@ -40,7 +40,7 @@ fn noon(rd: i64, lon: f64) -> f64 {
     t
 }
 /// The moment the sun's centre is at `zenith` degrees from the point overhead, in the morning or the evening
-fn at_zenith(rd: i64, lat: f64, lon: f64, zenith: f64, morning: bool) -> Option<f64> {
+pub(super) fn at_zenith(rd: i64, lat: f64, lon: f64, zenith: f64, morning: bool) -> Option<f64> {
     let mut t = noon(rd, lon) + if morning { -360.0 } else { 360.0 };
     for _ in 0..4 {
         let (eq, decl) = sun(century(rd, t));
@@ -53,6 +53,18 @@ fn at_zenith(rd: i64, lat: f64, lon: f64, zenith: f64, morning: bool) -> Option<
         t = if morning { n - 4.0 * ha } else { n + 4.0 * ha };
     }
     Some(t)
+}
+
+/// The sun's rim at the horizon, with the air's bending: its centre is that many degrees below
+pub(super) const SUN: f64 = 0.833;
+
+/// How far below the level the horizon is seen from a height in metres, in degrees
+pub(super) fn dip(elev: f64) -> f64 {
+    if elev > 0.0 {
+        deg((6356.9 / (6356.9 + elev / 1000.0)).acos())
+    } else {
+        0.0
+    }
 }
 
 pub struct Place {
@@ -88,7 +100,7 @@ pub type Zman = (&'static str, &'static str, &'static str, Option<f64>);
 pub fn times(rd: i64, p: &Place) -> Vec<Zman> {
     let (lat, lon) = (p.lat, p.lon);
     let z = |deg_below: f64, m: bool| at_zenith(rd, lat, lon, 90.0 + deg_below, m);
-    let dip = if p.elev > 0.0 { deg((6356.9 / (6356.9 + p.elev / 1000.0)).acos()) } else { 0.0 };
+    let dip = dip(p.elev);
     let rise = z(0.833, true);
     let set = z(0.833, false);
     let rise_v = z(0.833 + dip, true);
@@ -225,14 +237,56 @@ pub struct DayArgs {
     #[serde(default, deserialize_with = "lenient::float")]
     #[cfg_attr(test, ts(optional = nullable))]
     elev: Option<f64>,
+    /// the place's name (its own customs), and what the user wants shown (the calendar's settings)
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    name: Option<String>,
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    israel: Option<bool>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    luach: Option<String>,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    luach_off: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    zm: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    shab_end: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable, type = "number"))]
+    candles: Option<i64>,
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    round: Option<bool>,
 }
 
-/// → {times: [{id, name, t}], hour: the length of an hour zmanit (GRA) in minutes}
+impl DayArgs {
+    pub fn want(&self) -> luach::Want {
+        let d = luach::Want::default();
+        luach::Want {
+            luach: luach::Luach::of(self.luach.as_deref().unwrap_or("")),
+            off: self.luach_off.clone().unwrap_or_default(),
+            zm: self.zm.clone().unwrap_or(d.zm),
+            shab_end: self.shab_end.clone().unwrap_or(d.shab_end),
+            candles: self.candles.filter(|m| (0..=90).contains(m)),
+            round: self.round.unwrap_or(true),
+        }
+    }
+}
+
+/// → {times: every opinion [{id, name, t}], shown: the day's times as the user wants them [{id, name, t, hi}]
+/// (luach.rs), hour: the length of an hour zmanit (GRA) in minutes}
 pub fn day(a: &DayArgs) -> Result<Value> {
     let rd = a.date.as_deref().and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין"))?;
     let p = Place { lat: a.lat.ok_or_else(|| anyhow!("חסר מיקום"))?, lon: a.lon.ok_or_else(|| anyhow!("חסר מיקום"))?, elev: a.elev.unwrap_or(0.0) };
     let base = (rd - RD_1970) as f64 * 86400000.0;
     let list = times(rd, &p);
+    let israel = a.israel.unwrap_or(true);
+    let shown = luach::shown(rd, &p, a.name.as_deref().unwrap_or(""), israel, &a.want(), luach::holy(rd, israel));
     let get = |id: &str| list.iter().find(|x| x.0 == id).and_then(|x| x.3);
     let hour = match (get("netz"), get("shkia")) {
         (Some(r), Some(s)) => Some((s - r) / 12.0),
@@ -240,6 +294,7 @@ pub fn day(a: &DayArgs) -> Result<Value> {
     };
     Ok(json!({
         "times": list.iter().map(|(id, g, name, t)| json!({ "id": id, "g": g, "name": name, "t": t.map(|m| (base + m * 60000.0).round() as i64) })).collect::<Vec<_>>(),
+        "shown": shown.iter().map(|x| json!({ "id": x.id, "name": x.name, "t": (base + x.t * 60000.0).round() as i64, "hi": x.hi })).collect::<Vec<_>>(),
         "hour": hour,
     }))
 }
@@ -272,6 +327,15 @@ pub const PLACES: &[(&str, f64, f64, f64, &str, i64)] = &[
     ("עמנואל", 32.1610, 35.1350, 400.0, "Asia/Jerusalem", 30),
     ("טבריה", 32.7959, 35.5310, 0.0, "Asia/Jerusalem", 30),
     ("צפת", 32.9646, 35.4960, 850.0, "Asia/Jerusalem", 30),
+    ("ראשון לציון", 31.9730, 34.7925, 30.0, "Asia/Jerusalem", 22),
+    ("הרצליה", 32.1663, 34.8436, 30.0, "Asia/Jerusalem", 22),
+    ("עכו", 32.9280, 35.0817, 5.0, "Asia/Jerusalem", 30),
+    ("כרמיאל", 32.9186, 35.2952, 220.0, "Asia/Jerusalem", 30),
+    ("קרית שמונה", 33.2075, 35.5697, 150.0, "Asia/Jerusalem", 30),
+    ("אריאל", 32.1058, 35.1749, 550.0, "Asia/Jerusalem", 30),
+    ("מעלה אדומים", 31.7728, 35.2975, 490.0, "Asia/Jerusalem", 40),
+    ("דימונה", 31.0689, 35.0325, 585.0, "Asia/Jerusalem", 22),
+    ("אילת", 29.5577, 34.9519, 10.0, "Asia/Jerusalem", 20),
     ("ניו יורק", 40.7128, -74.0060, 10.0, "America/New_York", 18),
     ("ברוקלין", 40.6782, -73.9442, 20.0, "America/New_York", 18),
     ("לייקווד", 40.0821, -74.2097, 20.0, "America/New_York", 18),
@@ -300,6 +364,7 @@ pub fn places() -> Value {
         "places": PLACES.iter().map(|p| json!({ "name": p.0, "lat": p.1, "lon": p.2, "elev": p.3, "tz": p.4, "candles": p.5 })).collect::<Vec<_>>(),
         "learn": learn::CYCLES.iter().map(|c| json!({ "id": c.0, "name": c.1 })).collect::<Vec<_>>(),
         "zmanim": times(fixed_from_greg(2026, 1, 1), &Place { lat: 31.78, lon: 35.23, elev: 0.0 }).iter().map(|x| json!({ "id": x.0, "g": x.1, "name": x.2 })).collect::<Vec<_>>(),
+        "luach": luach::TIMES.iter().map(|x| json!({ "id": x.0, "name": x.1 })).collect::<Vec<_>>(),
         "zgroups": GROUPS.iter().map(|g| json!({ "id": g.0, "name": g.1 })).collect::<Vec<_>>(),
     })
 }

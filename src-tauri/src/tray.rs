@@ -44,12 +44,10 @@ pub struct Cfg {
     /// where the text stands: "clock" (beside the notification area), "left" or "right" (that side of the taskbar)
     pub pos: String,
     /// what the small calendar that comes up from the date shows (cal_flyout.rs), as the calendar tool's settings say:
-    /// the minhag (Ashkenaz), the place's name, the times chosen, the times of the end of Shabbat, the candles' minutes
+    /// the minhag (Ashkenaz), the place's name, the times of the day wanted
     pub ashkenaz: bool,
     pub place_name: String,
-    pub zm: Vec<String>,
-    pub shab_end: Vec<String>,
-    pub candles: i64,
+    pub want: hcal::luach::Want,
     /// the user's own days (S.calEvents), marked in it, and the calendar it shows: "both", "hebrew" or "civil"
     pub events: Vec<Value>,
     pub fly: String,
@@ -77,9 +75,7 @@ impl Cfg {
             },
             ashkenaz: v.get("minhag").and_then(|x| x.as_str()) == Some("ash"),
             place_name: v.get("place_name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-            zm: texts(v.get("zm")).unwrap_or_else(|| hcal::flyout::Cfg::default().zm),
-            shab_end: texts(v.get("shab_end")).unwrap_or_else(|| hcal::flyout::Cfg::default().shab_end),
-            candles: v.get("candles").and_then(|x| x.as_i64()).filter(|m| (0..=90).contains(m)).unwrap_or(18),
+            want: want(v),
             events: v.get("events").and_then(|x| x.as_array()).cloned().unwrap_or_default(),
             fly: hcal::flyview::Show::of(v.get("fly").and_then(|x| x.as_str()).unwrap_or("")).name().to_string(),
         }
@@ -87,7 +83,7 @@ impl Cfg {
     /// The small calendar's settings
     #[cfg_attr(not(windows), allow(dead_code))]
     fn flyout(&self) -> hcal::flyout::Cfg {
-        hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), zm: self.zm.clone(), shab_end: self.shab_end.clone(), candles: self.candles, events: self.events.clone() }
+        hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), want: self.want.clone(), events: self.events.clone() }
     }
     #[cfg_attr(not(windows), allow(dead_code))]
     fn icon(&self) -> bool {
@@ -103,7 +99,21 @@ impl Cfg {
             None => (None, None, None),
         };
         json!({ "on": self.on, "israel": self.israel, "sunset": self.sunset, "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos,
-            "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.zm, "shab_end": self.shab_end, "candles": self.candles, "events": self.events, "fly": self.fly })
+            "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.want.zm, "shab_end": self.want.shab_end, "candles": self.want.candles,
+            "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly })
+    }
+}
+
+/// The times of the day the user wants shown (S.cal, as calWant of the window sends them)
+fn want(v: &Value) -> hcal::luach::Want {
+    let d = hcal::luach::Want::default();
+    hcal::luach::Want {
+        luach: hcal::luach::Luach::of(v.get("luach").and_then(|x| x.as_str()).unwrap_or("")),
+        off: texts(v.get("luach_off")).unwrap_or_default(),
+        zm: texts(v.get("zm")).unwrap_or(d.zm),
+        shab_end: texts(v.get("shab_end")).unwrap_or(d.shab_end),
+        candles: v.get("candles").and_then(|x| x.as_i64()).filter(|m| (0..=90).contains(m)),
+        round: v.get("round").and_then(|x| x.as_bool()).unwrap_or(true),
     }
 }
 

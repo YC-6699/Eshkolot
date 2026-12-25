@@ -6,7 +6,7 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, shabEnd, learn, tray, trayStyle, trayPos, traySunset, flyCal}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, tray, trayStyle, trayPos, traySunset, flyCal}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
    on and told the place by calTraySync(); ON by default, as an icon (the owner's choice, Dec 16 2026). The date's own
    menu (a right click) hides it, and then the setting is off (false) until the user turns it on again.
@@ -26,6 +26,8 @@ const calIsrael = () => calSet().israel !== false;
 const CAL_SHAB_DEF = ['tzeit85', 'rt72'];
 const calShabEnd = () => Array.isArray(calSet().shabEnd) ? calSet().shabEnd : CAL_SHAB_DEF;
 const calZm = () => Array.isArray(calSet().zm) ? calSet().zm : CAL_ZM_DEF;
+// the times of the day as the user wants them shown (the engine's luach.rs makes the list, here and in the small calendar)
+const calWant = () => { const c = calSet(); return { luach: c.luach || '', luach_off: Array.isArray(c.luachOff) ? c.luachOff : [], zm: calZm(), shab_end: calShabEnd(), candles: c.candles ? +c.candles : null, round: c.round !== false }; };
 const calLearn = () => Array.isArray(calSet().learn) ? calSet().learn : CAL_LEARN_DEF;
 const calEvents = () => Array.isArray(S.calEvents) ? S.calEvents : [];
 function calOpts(extra){ return Object.assign({ israel: calIsrael(), minhag: calSet().minhag || 'sef', learn: calLearn(), events: calEvents() }, extra || {}); }
@@ -51,7 +53,7 @@ function calTime(ms, tz){
 }
 
 /* ---------- the engine ---------- */
-async function calMeta(){ if (!CAL.meta) { try { CAL.meta = await DESK.call('hcal_places', {}); } catch(e) { CAL.meta = { places: [], learn: [], zmanim: [] }; } } return CAL.meta; }
+async function calMeta(){ if (!CAL.meta) { try { CAL.meta = await DESK.call('hcal_places', {}); } catch(e) { CAL.meta = { places: [], learn: [], zmanim: [], luach: [] }; } } return CAL.meta; }
 const calKey = () => JSON.stringify([calIsrael(), calSet().minhag || 'sef', calLearn(), calEvents()]);
 // the days from `from`, n of them, kept while nothing that changes them changed
 async function calDays(from, n){
@@ -252,7 +254,7 @@ async function calDrawDay(){
   if (place) {
     const k = iso + '|' + place.lat + '|' + place.lon + '|' + (place.elev || 0);
     zm = CAL.zm.get(k);
-    if (!zm) { try { zm = await DESK.call('hcal_zmanim', { date: iso, lat: place.lat, lon: place.lon, elev: place.elev || 0 }); CAL.zm.set(k, zm); } catch(e) { zm = null; } }
+    if (!zm) { try { zm = await DESK.call('hcal_zmanim', { date: iso, lat: place.lat, lon: place.lon, elev: place.elev || 0, name: place.name || '', israel: calIsrael(), ...calWant() }); CAL.zm.set(k, zm); } catch(e) { zm = null; } }
   }
   if (iso !== (CAL.sel || calToday())) return;
   const items = d.items || [];
@@ -269,16 +271,7 @@ async function calDrawDay(){
   if (d.learn && d.learn.length) h += `<section><h5>לימוד יומי</h5>${d.learn.map((l, i) => `<button class="cdlearn" data-l="${i}"><span>${esc(l.name)}</span><b>${esc(l.t)}</b></button>`).join('')}</section>`;
   // the times of the day
   if (zm) {
-    const tz = place.tz, by = id => (zm.times.find(x => x.id === id) || {}).t;
-    const want = calZm();
-    const rows = zm.times.filter(x => want.includes(x.id)).map(x => `<div class="cdz"><span>${esc(x.name)}</span><b>${calTime(x.t, tz)}</b></div>`);
-    const yt = items.some(x => x.k === 'yt'), nextDay = CAL.days.get(calAdd(iso, 1));
-    const erev = d.dow === 5 || (nextDay && (nextDay.items || []).some(x => x.k === 'yt') && !yt);
-    const shk = by('shkia');
-    if (erev && shk != null) rows.unshift(`<div class="cdz hi"><span>הדלקת נרות (${calSet().candles || place.candles || 18} דקות לפני השקיעה)</span><b>${calTime(shk - (calSet().candles || place.candles || 18) * 60000, tz)}</b></div>`);
-    const last = (d.dow === 6 || yt) && !(nextDay && (nextDay.items || []).some(x => x.k === 'yt') && d.dow !== 6) && !(d.dow === 6 && nextDay && (nextDay.items || []).some(x => x.k === 'yt'));
-    if (last) { const w = d.dow === 6 && !yt ? 'השבת' : 'השבת / החג';
-      for (const id of calShabEnd()) { const x = zm.times.find(t => t.id === id); if (x && x.t != null) rows.push(`<div class="cdz hi"><span>צאת ${w} – ${esc(x.name.replace(/^צאת הכוכבים ?/, '').replace(/^\((.*)\)$/, '$1'))}</span><b>${calTime(x.t, tz)}</b></div>`); } }
+    const rows = zm.shown.map(x => `<div class="cdz${x.hi ? ' hi' : ''}"><span>${esc(x.name)}</span><b>${calTime(x.t, place.tz)}</b></div>`);
     h += `<section><h5>זמני היום – ${esc(place.name || 'מיקום אישי')}<button class="cdlink" id="cdPlace">שינוי</button></h5>${rows.join('')}<div class="cdnote">הזמנים מחושבים לפי מיקום המקום וגובהו; לשימוש להלכה יש להשוות ללוח המקומי.</div></section>`;
   } else {
     h += `<section><h5>זמני היום</h5><div class="cdit muted">כדי לראות את זמני היום בחרו מקום בהגדרות.</div><button class="cdlink" id="cdPlace">בחירת מקום</button></section>`;
@@ -436,7 +429,7 @@ function calTraySync(){
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
     style: c.trayStyle || 'icon', pos: calTrayPosSent(),
     // the small calendar that comes up from the date shows what the calendar's own settings say
-    minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', zm: calZm(), shab_end: calShabEnd(), candles: +(c.candles || (p && p.candles) || 18),
+    minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', ...calWant(),
     fly: c.flyCal || 'both', events: calEvents() } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
@@ -482,11 +475,20 @@ function calSettings(){
       ...(custom ? [{ kind: 'html', t: 'המיקום', d: 'קו רוחב (צפון חיובי), קו אורך (מזרח חיובי), גובה במטרים, ואזור הזמן (למשל Asia/Jerusalem)', kw: 'קו רוחב אורך גובה',
         html: () => `<div class="calplace">${[['lat', 'רוחב'], ['lon', 'אורך'], ['elev', 'גובה'], ['tz', 'אזור זמן']].map(([k, n]) => `<label>${n}<input data-p="${k}" value="${esc(String(cur[k] ?? ''))}" ${k === 'tz' ? 'dir="ltr" style="width:150px"' : 'type="number" step="any" style="width:90px"'}></label>`).join('')}</div>`,
         wire: el => $$('input', el).forEach(i => i.onchange = () => { const p = calSet().place; p[i.dataset.p] = i.dataset.p === 'tz' ? i.value.trim() : +i.value; calAfter(); }) }] : []),
-      cv('num', 'candles', 'הדלקת נרות', 'כמה דקות לפני השקיעה', { min: 0, max: 60, get: () => calSet().candles || (calPlace() || {}).candles || 18 }),
-      { kind: 'html', t: 'הזמנים שיוצגו', d: '', wideRow: true, kw: 'זמנים עלות השחר הנץ קריאת שמע שקיעה צאת הכוכבים רבנו תם',
-        html: () => meta ? zmChecks('zm', calZm()) : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'zm', CAL_ZM_DEF) },
-      { kind: 'html', t: 'צאת השבת והחג לפי', d: 'הזמנים שיוצגו במוצאי שבת ויום טוב', wideRow: true, kw: 'מוצאי שבת צאת השבת רבנו תם',
-        html: () => meta ? zmChecks('shabEnd', calShabEnd(), ['tzeit', 'rt']) : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'shabEnd', CAL_SHAB_DEF) },
+      cv('select', 'luach', 'הזמנים לפי', 'לפי לוח מודפס, או לפי השיטות שתבחרו אחת אחת', { opts: [['', 'השיטות שאבחר'], ['itim', 'לוח עתים לבינה'], ['ohc', 'לוח אור החיים']], get: () => calSet().luach || '', after: () => { calAfter(); setRedraw(); } }),
+      cv('toggle', 'round', 'עיגול הזמנים לחומרא', 'סוף זמן מעוגל לדקה שלפניו, ותחילת זמן לדקה שאחריו. כשזה כבוי: לדקה הקרובה', { get: () => calSet().round !== false }),
+      cv('toggle', 'candlesOwn', 'הדלקת נרות כמנהג המקום', 'כשזה כבוי בוחרים כאן כמה דקות לפני השקיעה', { get: () => !calSet().candles, set: v => { calSet().candles = v ? undefined : (calPlace() || {}).candles || 18; }, after: () => { calAfter(); setRedraw(); } }),
+      ...(calSet().candles ? [cv('num', 'candles', 'דקות לפני השקיעה', '', { min: 1, max: 60 })] : []),
+      ...(calSet().luach ? [
+        { kind: 'html', t: 'הזמנים שיוצגו', d: 'רבנו תם מוצג רק במוצאי שבת וחג, וזמני החמץ בערב פסח', wideRow: true, kw: 'זמנים עלות השחר הנץ קריאת שמע שקיעה צאת הכוכבים רבנו תם',
+          html: () => meta ? checks(meta.luach, meta.luach.map(x => x.id).filter(id => !(calSet().luachOff || []).includes(id)), 'luachOff') : '<span class="setmuted">טוען…</span>',
+          wire: el => meta && $$('input', el).forEach(i => i.onchange = () => { calSet().luachOff = $$('input', el).filter(x => !x.checked).map(x => x.dataset.id); calAfter(); }) },
+      ] : [
+        { kind: 'html', t: 'הזמנים שיוצגו', d: '', wideRow: true, kw: 'זמנים עלות השחר הנץ קריאת שמע שקיעה צאת הכוכבים רבנו תם',
+          html: () => meta ? zmChecks('zm', calZm()) : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'zm', CAL_ZM_DEF) },
+        { kind: 'html', t: 'צאת השבת והחג לפי', d: 'הזמנים שיוצגו במוצאי שבת ויום טוב', wideRow: true, kw: 'מוצאי שבת צאת השבת רבנו תם',
+          html: () => meta ? zmChecks('shabEnd', calShabEnd(), ['tzeit', 'rt']) : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'shabEnd', CAL_SHAB_DEF) },
+      ]),
     ] },
     { name: 'לימוד יומי', rows: [
       { kind: 'html', t: 'המסלולים שיוצגו בכל יום', d: 'לחיצה על מסלול בלוח פותחת את המקום בספרייה', wideRow: true, kw: 'דף יומי משנה יומית רמב"ם תהלים',
