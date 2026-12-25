@@ -513,7 +513,7 @@ function mgComms(){
   } else wait.length = 0;
   let foot = '';
   if (wait.length) foot += `<div class="mg2more loading">טוען ${wait.length === 1 ? 'מפרש' : wait.length + ' מפרשים'}…</div>`;
-  if (none.length && parts.length) foot += `<div class="mg2more">אין כאן פירוש של: ${none.map(k => esc(mgLab(k))).join(' · ')}</div>`;
+  // the commentaries that say nothing on this passage are not named (a user's report, the owner's decision: the line only took room)
   let empty = '';
   if (!parts.length && !wait.length) {
     const trOnly = MG.kids.length && !kids.length;

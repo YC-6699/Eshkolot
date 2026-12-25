@@ -40,7 +40,7 @@ test('the welcome screen is built around the libraries, with no Otzaria pickers'
   await expect(page.locator('#fxGo')).toBeDisabled();
 });
 
-test('the libraries are listed in one fixed order: אשכולות, אוצריא, ספרים שאינם באוצריא, then the others as added', async ({ page }) => {
+test('the libraries are listed in one fixed order: אשכולות, אוצריא, השלמה לאוצריא, then the others as added', async ({ page }) => {
   await fresh(page, null);
   const ids = ['private-b', 'extra', 'private-a', 'otzaria', 'eshkolot'];
   expect(await page.evaluate(ids => packOrder(ids, x => x).map(i => ids[i]), ids)).toEqual(['eshkolot', 'otzaria', 'extra', 'private-b', 'private-a']);

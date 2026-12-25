@@ -219,7 +219,7 @@ function setSections(){
           })),
           // a pack book that is a more exact text of another pack's book (the extra books' כתאב אלתאג' commentaries) is
           // served under that book's name and place (libscan.rs); such books are never listed themselves
-          ...(app ? [Object.assign(sw('exactTexts', 'נוסח מדויק יותר, כשיש', 'ספר שיש לו נוסח מדויק יותר במאגר "ספרים שאינם באוצריא" נפתח בנוסח הזה, באותו שם ובאותו מקום.'),
+          ...(app ? [Object.assign(sw('exactTexts', 'נוסח מדויק יותר, כשיש', 'ספר שיש לו נוסח מדויק יותר במאגר "השלמה לאוצריא" נפתח בנוסח הזה, באותו שם ובאותו מקום.'),
             { on: () => S.exactTexts !== false, kw: 'כתאב אלתאג נוסח מדויק מפרשים טקסטים מדוייקים', after: async () => { if (!LIB.ready) return; await scanLibrary(); afterScan(); } })] : []),
         ]),
       ], { kw: 'מקומות הספרייה' }),

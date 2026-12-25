@@ -278,16 +278,36 @@ test('a document goes out as a Word file and a Word file comes in as a document,
   const out = join(lib.base, 'האשכול שלי - חיבור.docx');
   rmSync(out, { force: true });
   await start(page, [out, out]);
-  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור ל־Word', body: JSON.stringify(longBook()) });
+  // its first paragraph has a space before it and a height of lines of its own
+  const book = longBook();
+  const first = book.doc.content[0]?.content[2];
+  if (!first || typeof first !== 'object' || !('attrs' in first) || typeof first.attrs !== 'object' || first.attrs === null) throw new Error('no first paragraph');
+  Object.assign(first.attrs, { fmt: { b: 2, l: 2.4 } });
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור ל־Word', body: JSON.stringify(book) });
   await page.locator('#tbMine').click();
   await page.locator('.mnsec[data-sec=write]').click();
   await page.locator('#dcList .mdrow', { hasText: 'חיבור ל־Word' }).locator('.mbmore').click();
+  // the file is written in a font that is not the editor's own
+  await page.evaluate(() => { S.wrFont = 'Noto Serif Hebrew'; });
   await page.locator('#ctx button', { hasText: 'ייצוא ל־Word' }).click();
   await expect(async () => { expect(existsSync(out) && statSync(out).size > 2000).toBe(true); }).toPass();
+  await page.evaluate(() => { delete S.wrFont; });
   // the file read back: a new document, the file itself untouched
   const size = statSync(out).size;
   await page.locator('#dcWord').click();
   const fr = await editor(page);
+  // it looks as the file does: the file's font and size are the document's usual style, whatever the editor's are
+  const look = await fr.locator('section.ws-main > p').first().evaluate(p => { const c = getComputedStyle(p); return { font: c.fontFamily, px: parseFloat(c.fontSize), own: getComputedStyle(document.documentElement).getPropertyValue('--wfont') }; });
+  expect(look.font).toMatch(/^"?Noto Serif Hebrew"?,/);
+  expect(look.own).not.toContain('Noto Serif Hebrew');
+  expect(Math.abs(look.px - 13 * 96 / 72)).toBeLessThan(0.1);
+  // and a paragraph that is not as the others of its style keeps what it has of its own
+  const pars = await fr.locator('section.ws-main > p', { hasText: /פסקה מספר [12] של/ }).evaluateAll(ps => ps.slice(0, 2).map(p => { const c = getComputedStyle(p); return { top: parseFloat(c.marginTop) / parseFloat(c.fontSize), line: parseFloat(c.lineHeight) / parseFloat(c.fontSize), fmt: p.getAttribute('data-fmt') }; }));
+  expect(pars[0]?.fmt).toBe('{"b":2,"l":2.4}');
+  expect(Math.abs((pars[0]?.top ?? 0) - 2)).toBeLessThan(0.02);
+  expect(Math.abs((pars[0]?.line ?? 0) - 2.4)).toBeLessThan(0.02);
+  expect(pars[1]?.fmt).toBeNull();
+  expect(pars[1]?.top ?? 9).toBeLessThan(0.02);
   await expect(fr.locator('section.ws-main h1')).toHaveText(['פרק ראשון', 'פרק שני', 'פרק שלישי', 'ביאור']);
   await expect(fr.locator('section.ws-notes .wnote')).toHaveCount(14);
   await expect(fr.locator('section.ws-notes .wnote').first()).toContainText('הערה מספר 1.');

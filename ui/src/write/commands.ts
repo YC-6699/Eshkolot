@@ -137,6 +137,7 @@ export function setStyle(style: string): Command {
     if (!dispatch) return true;
     const tr = state.tr;
     eachBlock(state, (node, pos) => {
+      // what a paragraph had of its own over its old style (`fmt`) is not kept: it now looks as its new style does
       const keep = { align: node.attrs['align'], indent: node.attrs['indent'], id: node.attrs['id'], of: node.attrs['of'], ln: node.attrs['ln'] };
       if (h) tr.setNodeMarkup(pos, nodeType('heading'), { ...keep, style: '', level: Number(h[1]) });
       else tr.setNodeMarkup(pos, nodeType('paragraph'), { ...keep, style: style === 'normal' ? '' : style });
