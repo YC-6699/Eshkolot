@@ -136,6 +136,14 @@ declare namespace Reader {
     walled?: boolean;
     /** the calendar shown in the small calendar that comes up from the taskbar's date (not set = both) */
     flyCal?: 'both' | 'hebrew' | 'civil';
+    /** the reminders before times of the day (73-cal-alerts.ts) */
+    alerts?: CalAlert[];
+  }
+  /** A reminder before a time of the day: the time's id ('candles', 'end' = the end of Shabbat and of a festival) and the minutes before it. */
+  interface CalAlert {
+    id: string;
+    before: number;
+    sound: boolean;
   }
   /** How the PDF viewer shows the pages (`S.pdfv`, `pdfOpt`, 36-pdf-viewer.js). */
   interface PdfView {

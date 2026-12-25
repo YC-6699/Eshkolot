@@ -153,26 +153,33 @@ fn month_box(i: usize, n: usize) -> Rect {
 
 /* ---------------- colours: the program's (its light theme "clear", and its dark one) ---------------- */
 
-struct Pal {
-    bg: u32,
-    ink: u32,
-    muted: u32,
-    line: u32,
+pub(super) struct Pal {
+    pub(super) bg: u32,
+    pub(super) ink: u32,
+    pub(super) muted: u32,
+    pub(super) line: u32,
     /// the head and today
-    fill: u32,
+    pub(super) fill: u32,
     /// the line of the next time, the foot
-    soft: u32,
-    hover: u32,
-    brand: u32,
-    gold: u32,
+    pub(super) soft: u32,
+    pub(super) hover: u32,
+    pub(super) brand: u32,
+    pub(super) gold: u32,
     /// the column of Shabbat
-    shab: u32,
-    head2: u32,
-    head3: u32,
+    pub(super) shab: u32,
+    pub(super) head2: u32,
+    pub(super) head3: u32,
 }
 
 const LIGHT: Pal = Pal { bg: 0xffffff, ink: 0x1d2025, muted: 0x656b74, line: 0xe1e6ea, fill: 0x005873, soft: 0xeef4f6, hover: 0xdfeaee, brand: 0x005873, gold: 0xb2834b, shab: 0xf5f8f9, head2: 0xd5e6ec, head3: 0xf0cf9f };
 const DARK: Pal = Pal { bg: 0x1e2225, ink: 0xe6e8ea, muted: 0x9aa3aa, line: 0x343a3f, fill: 0x0f5a70, soft: 0x252b2f, hover: 0x32404a, brand: 0x7cc4d8, gold: 0xd6aa72, shab: 0x23292c, head2: 0xcfe2e8, head3: 0xf0cf9f };
+pub(super) fn pal(dark: bool) -> &'static Pal {
+    if dark {
+        &DARK
+    } else {
+        &LIGHT
+    }
+}
 
 /// the settings' wheel of the program's own icons (00-icons.ts), as points in a square of 24
 const GEAR: &[(f32, f32)] = &[
@@ -447,7 +454,7 @@ impl View {
 
     /// The picture at `k` pixels of the screen for a logical one, at the moment `now` (ms since 1970)
     pub fn draw(&self, k: f32, now: i64) -> Canvas {
-        let c = if self.dark { &DARK } else { &LIGHT };
+        let c = pal(self.dark);
         let mut g = Canvas::new(W, H, k, c.bg);
         self.draw_head(&mut g, c);
         self.draw_line(&mut g, c, now);
@@ -676,6 +683,15 @@ fn mix(a: u32, b: u32, part: f32) -> u32 {
     f(16) | f(8) | f(0)
 }
 
+/// A picture to look at (OK_FLYVIEW_SHOTS)
+#[cfg(test)]
+pub(super) fn save_png(g: &Canvas, path: &std::path::Path) {
+    let mut e = png::Encoder::new(std::fs::File::create(path).unwrap(), g.w as u32, g.h as u32);
+    e.set_color(png::ColorType::Rgb);
+    let rgb: Vec<u8> = g.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
+    e.write_header().unwrap().write_image_data(&rgb).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -763,11 +779,7 @@ mod tests {
                     assert_eq!((g.w, g.h), ((W * k).round() as usize, (H * k).round() as usize));
                     n += 1;
                     if let Some(dir) = &out {
-                        let f = std::fs::File::create(dir.join(format!("{}-{name}-{state}-{k}.png", if dark { "dark" } else { "light" }))).unwrap();
-                        let mut e = png::Encoder::new(f, g.w as u32, g.h as u32);
-                        e.set_color(png::ColorType::Rgb);
-                        let rgb: Vec<u8> = g.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
-                        e.write_header().unwrap().write_image_data(&rgb).unwrap();
+                        save_png(&g, &dir.join(format!("{}-{name}-{state}-{k}.png", if dark { "dark" } else { "light" })));
                     }
                 }
             }

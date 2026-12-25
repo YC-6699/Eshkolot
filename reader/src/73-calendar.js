@@ -6,7 +6,7 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayParts, traySize, trayInk, trayTurn, flyCal}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayParts, traySize, trayInk, trayTurn, flyCal, alerts (73-cal-alerts.ts)}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
    on and told the place by calTraySync(); ON by default, as an icon (the owner's choice, Dec 16 2026). The date's own
    menu (a right click) hides it, and then the setting is off (false) until the user turns it on again.
@@ -430,15 +430,17 @@ function calTrayPos(){
   if (p === 'left' || p === 'right') return p;
   return /^(he|iw|ar|fa|ur|yi)\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'left' : 'right';
 }
-function calTraySync(){
+async function calTraySync(){
   if (!DESK.T) return;
+  // the engine's places first: until the user chose one, Jerusalem is the first of them
+  await calMeta();
   const c = calSet(), p = calPlace();
   const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), turn: p ? calTurn() : 'midnight', lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
     style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true, size: c.traySize || 'normal', ink: c.trayInk || 'auto', ...calTold(),
     // the small calendar that comes up from the date shows what the calendar's own settings say
     minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', ...calWant(),
-    fly: c.flyCal || 'both', events: calEvents() } }).then(r => {
+    fly: c.flyCal || 'both', events: calEvents(), alerts: TOOLS.on('cal') ? calAlerts() : [] } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray !== false) { c.tray = false; save(); }
@@ -526,6 +528,7 @@ function calSettings(){
       ] : []),
       ...(calSet().tray !== false ? [cv('seg', 'trayTurn', 'התאריך מתחלף', 'לפי המקום שנבחר למעלה. צאת הכוכבים: 8.5° מתחת לאופק', { opts: [['midnight', 'בחצות'], ['sunset', 'בשקיעה'], ['night', 'בצאת הכוכבים']], get: () => calTurn() })] : []),
     ] },
+    calAlertsGroup(meta),
   ];
 }
 
@@ -615,6 +618,7 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .calzg{width:100%;margin-bottom:8px}.calzg h6{margin:6px 0 4px;font:600 13px var(--ui);color:var(--brand)}
 .calchecks{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:4px 16px;width:100%}
 .calchecks label{display:flex;gap:6px;align-items:center;cursor:pointer;font-size:14px}
+.calals{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%}.calal{display:flex;align-items:center;gap:14px;font-size:14px}.calal select{width:290px;font:14px var(--ui);padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}.calal .calalw{width:135px}
 .calplace{display:flex;flex-wrap:wrap;gap:10px}.calplace label{display:flex;gap:6px;align-items:center;font-size:13px}
 .calplace input{font:14px var(--ui);padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
 @media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}}`;

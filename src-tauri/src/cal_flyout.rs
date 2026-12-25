@@ -48,7 +48,7 @@ pub fn on_ask(f: impl Fn(Ask) + Send + Sync + 'static) {
 }
 
 /// the mouse left the window (TrackMouseEvent's message; windows-sys keeps it with the controls)
-const WM_MOUSELEAVE_: u32 = 0x02A3;
+pub(crate) const WM_MOUSELEAVE_: u32 = 0x02A3;
 
 /// Which edge of its screen the taskbar is on: the window stands against it
 #[derive(Clone, Copy, PartialEq)]
@@ -90,7 +90,7 @@ fn size(dpi: u32) -> (i32, i32) {
 }
 
 /// A moment by the computer's clock
-fn hm(t: i64) -> String {
+pub(crate) fn hm(t: i64) -> String {
     use chrono::TimeZone;
     chrono::Local.timestamp_millis_opt(t).single().map(|d| d.format("%H:%M").to_string()).unwrap_or_default()
 }
@@ -381,6 +381,11 @@ fn paint(hwnd: HWND) {
         }
         c
     });
+    put(hwnd, pic);
+}
+
+/// A picture of the engine's into the window that asks to be painted
+pub(crate) fn put(hwnd: HWND, pic: Option<okcore::hcal::paint::Canvas>) {
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
         let hdc = BeginPaint(hwnd, &mut ps);

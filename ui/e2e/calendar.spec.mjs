@@ -132,5 +132,18 @@ test('the converter and the user\'s own days', async ({ page }) => {
     return [S.cal.hide, d[0].items.map(i => i.t), all.some(x => x.items.some(i => i.t.includes('מברכים')))];
   });
   expect(told).toEqual([['mev'], ['פורים (בערים המוקפות חומה)'], false]);
+  // reminders: one is added, its time and minutes chosen, a second at the end of Shabbat has no minutes; one is taken out
+  const rem = page.locator('#okSet .calals');
+  await rem.locator('[data-a="add"]').click();
+  await rem.locator('select').selectOption({ label: 'הדלקת נרות' });
+  await rem.locator('[data-a="before"]').fill('25');
+  await rem.locator('[data-a="before"]').press('Tab');
+  await rem.locator('[data-a="add"]').click();
+  await rem.locator('select').nth(1).selectOption({ label: 'צאת השבת והחג' });
+  await expect(rem.locator('[data-a="before"]')).toHaveCount(1);
+  await rem.locator('[data-a="sound"]').nth(1).uncheck();
+  expect(await page.evaluate(() => S.cal.alerts)).toEqual([{ id: 'candles', before: 25, sound: true }, { id: 'end', before: 10, sound: false }]);
+  await rem.locator('[data-a="del"]').first().click();
+  expect(await page.evaluate(() => S.cal.alerts.map(a => a.id))).toEqual(['end']);
   await page.evaluate(() => { S.calEvents = []; save(); localStorage.clear(); });
 });
