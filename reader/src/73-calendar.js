@@ -70,6 +70,8 @@ async function calDays(from, n){
 // (a function of the page is window.calOpen too: the taskbar date opens the calendar through it)
 // `toggle`: the tools menu's row closes it when it is shown; the taskbar date and a date to jump to never do
 function calOpen(date, toggle){
+  // the gear of the small calendar that comes up from the taskbar's date: the calendar's settings
+  if (date === 'settings') { openSettings(['tools', 'tool-cal']); return; }
   // a day asked for: its month is shown (calShow reads it again)
   if (date) { CAL.sel = date; CAL.hy = 0; }
   if (toolSheetOn('cal') && !toggle) { if (date) calJump(date); return; }

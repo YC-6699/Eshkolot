@@ -3,22 +3,26 @@
 // there at once, also while the program is closed). A click on the date's icon or text opens it above the taskbar;
 // a click anywhere else, Esc, or a second click on the date closes it.
 //
-// What it shows (okcore::hcal::flyout gives all of it): a card of today (the Hebrew date, the civil one, the
-// festival or the week's portion, "after sunset" when the day already turned), the Hebrew month as six weeks — each
-// day its Hebrew letters and its civil day, Shabbat and festivals in the brand's colour, a small gold dot for Rosh
-// Chodesh, a fast, chol hamoed, Chanuka … —, and beside it the chosen day: what falls on it, the portion, the times
-// the user chose in the calendar's settings (the candles on an eve, the end of Shabbat or a festival). Under them
-// "היום" and "לוח השנה המלא", which opens the calendar tool in the program at the chosen day (a double click on a day
-// or Enter does the same). The arrows, PageUp / PageDown and the wheel go a month back or on; the arrow keys move
-// the chosen day (right to left, as the grid is), Home goes back to today.
+// Its form is the one of Windows 11's own calendar (the owner's choice, Dec 25 2026, after the Tarichon's: one
+// narrow column): at the head the chosen day — its Hebrew date, the civil one and the portion, and what falls on it
+// in a chip — with a button that folds the month away and, when another day is chosen, one back to today; under it
+// the times of the day the user chose in the calendar's settings, the next one of today marked; then the month as
+// six weeks, its arrows up (the month before) and down (the month after), today a full circle, the chosen day a
+// ring, Shabbat and festivals in the brand's colour, a small dot for Rosh Chodesh, a fast, chol hamoed …; at the
+// foot the choice of the calendar shown — Hebrew with the civil days under them, Hebrew alone, or the civil months
+// with the Hebrew days under them —, the full calendar of the program at the chosen day, and its settings.
+// The wheel, PageUp / PageDown go a month back or on; the arrow keys move the chosen day (right to left, as the grid
+// is), Home goes back to today, Enter or a double click on a day opens the full calendar there.
 //
-// The shapes (the card, today's square, the dots) are drawn into the picture's pixels with smoothed edges, the
-// letters by Windows (ClearType) over them; light or dark as the taskbar is. Everything runs on the helper's main
-// thread, whose message loop (Tauri's) serves this window too.
+// Everything it says comes from okcore::hcal::flyout. The shapes are drawn into the picture's pixels with smoothed
+// edges, the letters by Windows (ClearType) over them; light or dark as the taskbar is. The choice of the calendar
+// and the fold are kept in `<data>/calendar/flyout.json`. Everything runs on the helper's main thread, whose message
+// loop (Tauri's) serves this window too.
 #![cfg(windows)]
 
-use okcore::hcal::{self, flyout};
+use okcore::hcal::flyout;
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -30,31 +34,54 @@ use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-/// What the window needs to open: the settings, today's Hebrew day (after sunset the next one) and the civil today
+/// What the window needs to open: the settings, today's Hebrew day (after sunset the next one), the civil today, and
+/// the file that keeps its own choices
 pub struct Open {
     pub cfg: flyout::Cfg,
     pub today: i64,
     pub civil: i64,
+    pub keep: PathBuf,
 }
 
-static ON_FULL: OnceLock<Box<dyn Fn(i64) + Send + Sync>> = OnceLock::new();
+/// What the helper does for the window: open the program's calendar at a day, or its settings
+pub enum Ask {
+    Full(i64),
+    Settings,
+}
 
-/// The helper says once how the calendar tool is opened at a day ("לוח השנה המלא")
-pub fn on_full(f: impl Fn(i64) + Send + Sync + 'static) {
-    let _ = ON_FULL.set(Box::new(f));
+static ON_ASK: OnceLock<Box<dyn Fn(Ask) + Send + Sync>> = OnceLock::new();
+
+/// The helper says once how the program is asked ("לוח השנה המלא", the settings)
+pub fn on_ask(f: impl Fn(Ask) + Send + Sync + 'static) {
+    let _ = ON_ASK.set(Box::new(f));
 }
 
 /// the mouse left the window (TrackMouseEvent's message; windows-sys keeps it with the controls)
 const WM_MOUSELEAVE_: u32 = 0x02A3;
 
+/// The calendar shown: Hebrew months with the civil days under the Hebrew ones, Hebrew alone, or civil months
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Mode {
+    Both,
+    Hebrew,
+    Civil,
+}
+
+const MODES: [(Mode, &str, &str, i32); 3] = [(Mode::Both, "both", "עברי ולועזי", 92), (Mode::Hebrew, "hebrew", "עברי", 52), (Mode::Civil, "civil", "לועזי", 56)];
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hit {
     None,
+    /// back to today (the head's button)
     Today,
+    /// the month folded away or shown again
+    Fold,
     Prev,
     Next,
     Day(i64),
+    Mode(Mode),
     Full,
+    Settings,
 }
 
 /// Which edge of its screen the taskbar is on: the window stands against it
@@ -69,14 +96,19 @@ enum Edge {
 struct St {
     hwnd: HWND,
     cfg: flyout::Cfg,
+    keep: PathBuf,
     today: i64,
     civil: i64,
+    mode: Mode,
+    /// the month folded away: the head, the times and the foot alone
+    fold: bool,
     month: flyout::Month,
     sel: i64,
     day: flyout::Day,
-    /// the height the chosen day's part needs at most in this month (logical pixels), so the window keeps its size
-    /// while days are chosen
-    det_h: i32,
+    /// what the parts need at most over the month shown (logical pixels), so the window keeps its size while days
+    /// are chosen: a chip at the head, the rows of times
+    chip: bool,
+    rows: i32,
     hover: Hit,
     tracking: bool,
     dpi: u32,
@@ -98,95 +130,132 @@ thread_local! {
 
 /* ---------------- sizes, in logical pixels (96 dpi) ---------------- */
 
-const M: i32 = 16;
-const W_DET: i32 = 272;
-const GAP: i32 = 24;
+const W: i32 = 340;
+const P: i32 = 16;
+const BTN: i32 = 32;
+/// the head: the day's two lines, and its chip when a day of the month has one
+const HEAD_LINES: i32 = 12 + 22 + 18;
+const CHIP_H: i32 = 24;
+/// the times: a heading and a row each
+const T_TOP: i32 = 8;
+const T_HEAD: i32 = 24;
+const ROW: i32 = 30;
+/// the month: its names and arrows, the days of the week, six weeks
+const M_TOP: i32 = 10;
+const M_HEAD: i32 = 44;
+const WD_H: i32 = 30;
 const CW: i32 = 44;
-const CH: i32 = 40;
-const W_CAL: i32 = 7 * CW;
-const W: i32 = M + W_DET + GAP + W_CAL + M;
-const CARD_H: i32 = 64;
-const Y_NAV: i32 = M + CARD_H + 14;
-const NAV_H: i32 = 44;
-const Y_WD: i32 = Y_NAV + NAV_H;
-const Y_GRID: i32 = Y_WD + 22;
-const GRID_BOTTOM: i32 = Y_GRID + 6 * CH;
-const BTN_H: i32 = 32;
-/// the lines of the chosen day's part
-const L_FULL: i32 = 24;
-const L_SUB: i32 = 20;
-const L_ITEM: i32 = 20;
-const L_TIME: i32 = 21;
+const CH: i32 = 46;
+const FOOT: i32 = 52;
 
-fn det_height(d: &flyout::Day, place: bool) -> i32 {
-    let items = d.items.len() as i32;
-    let mut h = L_FULL + L_SUB + 8 + items * L_ITEM + if items > 0 { 10 } else { 0 };
-    h += L_SUB;
-    if place {
-        h += d.times.len() as i32 * L_TIME;
+fn head_h(st: &St) -> i32 {
+    HEAD_LINES + if st.chip { CHIP_H + 8 } else { 0 } + 12
+}
+fn times_y(st: &St) -> i32 {
+    head_h(st)
+}
+fn times_h(st: &St) -> i32 {
+    T_TOP + T_HEAD + st.rows.max(1) * ROW + 10
+}
+fn month_y(st: &St) -> i32 {
+    times_y(st) + times_h(st)
+}
+fn grid_y(st: &St) -> i32 {
+    month_y(st) + M_TOP + M_HEAD + WD_H
+}
+fn foot_y(st: &St) -> i32 {
+    if st.fold {
+        month_y(st)
+    } else {
+        grid_y(st) + 6 * CH + 10
     }
-    h
-}
-
-fn body_bottom(st: &St) -> i32 {
-    GRID_BOTTOM.max(Y_NAV + st.det_h)
-}
-fn sep_y(st: &St) -> i32 {
-    body_bottom(st) + 12
-}
-fn btn_y(st: &St) -> i32 {
-    sep_y(st) + 8
 }
 fn height(st: &St) -> i32 {
-    btn_y(st) + BTN_H + M - 4
+    foot_y(st) + FOOT
 }
 
-/// The calendar's column: from its left edge (the grid is right to left: Sunday at the right)
-fn xc0() -> i32 {
-    W - M - W_CAL
+type R = (i32, i32, i32, i32);
+
+/// the head's buttons, at its left end: folding, and back to today
+fn fold_btn() -> R {
+    (P - 4, 12, P - 4 + BTN, 12 + BTN)
 }
-fn cell_rect(i: usize) -> (i32, i32, i32, i32) {
+fn today_btn() -> R {
+    (P - 4 + BTN + 4, 12, P + 2 * BTN, 12 + BTN)
+}
+fn cell_rect(st: &St, i: usize) -> R {
     let col = (i % 7) as i32;
     let row = (i / 7) as i32;
-    let x = W - M - (col + 1) * CW;
-    let y = Y_GRID + row * CH;
+    let x = W - P - (col + 1) * CW;
+    let y = grid_y(st) + row * CH;
     (x, y, x + CW, y + CH)
 }
-fn prev_rect() -> (i32, i32, i32, i32) {
-    (W - M - 34, Y_NAV + 4, W - M - 2, Y_NAV + 36)
+fn prev_rect(st: &St) -> R {
+    let y = month_y(st) + M_TOP + 6;
+    (P + BTN + 2, y, P + 2 * BTN + 2, y + BTN)
 }
-fn next_rect() -> (i32, i32, i32, i32) {
-    (xc0() + 2, Y_NAV + 4, xc0() + 34, Y_NAV + 36)
+fn next_rect(st: &St) -> R {
+    let y = month_y(st) + M_TOP + 6;
+    (P - 4, y, P - 4 + BTN, y + BTN)
 }
-fn today_btn(st: &St) -> (i32, i32, i32, i32) {
-    (W - M - 84, btn_y(st), W - M, btn_y(st) + BTN_H)
+/// the choice of the calendar, at the foot's right (where a line begins)
+fn mode_rects(st: &St) -> Vec<(Mode, R)> {
+    let y = foot_y(st) + (FOOT - BTN) / 2;
+    let mut x = W - P;
+    MODES
+        .iter()
+        .map(|&(m, _, _, w)| {
+            let r = (x - w, y + 3, x, y + BTN - 3);
+            x -= w;
+            (m, r)
+        })
+        .collect()
 }
-fn full_btn(st: &St) -> (i32, i32, i32, i32) {
-    (M, btn_y(st), M + 150, btn_y(st) + BTN_H)
+fn modes_box(st: &St) -> R {
+    let all = mode_rects(st);
+    (all.last().map(|x| x.1 .0).unwrap_or(0) - 3, all[0].1 .1 - 3, W - P + 3, all[0].1 .3 + 3)
+}
+fn settings_btn(st: &St) -> R {
+    let y = foot_y(st) + (FOOT - BTN) / 2;
+    (P - 4, y, P - 4 + BTN, y + BTN)
+}
+fn full_btn(st: &St) -> R {
+    let y = foot_y(st) + (FOOT - BTN) / 2;
+    (P + BTN, y, P + 2 * BTN + 4, y + BTN)
 }
 
 /// What is under a point (logical pixels)
 fn hit(st: &St, x: i32, y: i32) -> Hit {
-    let inr = |r: (i32, i32, i32, i32)| x >= r.0 && x < r.2 && y >= r.1 && y < r.3;
-    if inr((M, M, W - M, M + CARD_H)) {
+    let inr = |r: R| x >= r.0 && x < r.2 && y >= r.1 && y < r.3;
+    if inr(fold_btn()) {
+        return Hit::Fold;
+    }
+    if st.sel != st.today && inr(today_btn()) {
         return Hit::Today;
     }
-    if inr(prev_rect()) {
-        return Hit::Prev;
+    if !st.fold {
+        if inr(prev_rect(st)) {
+            return Hit::Prev;
+        }
+        if inr(next_rect(st)) {
+            return Hit::Next;
+        }
+        for (i, c) in st.month.cells.iter().enumerate() {
+            if inr(cell_rect(st, i)) {
+                return Hit::Day(c.rd);
+            }
+        }
     }
-    if inr(next_rect()) {
-        return Hit::Next;
+    for (m, r) in mode_rects(st) {
+        if inr(r) {
+            return Hit::Mode(m);
+        }
     }
-    if inr(today_btn(st)) {
-        return Hit::Today;
+    if inr(settings_btn(st)) {
+        return Hit::Settings;
     }
     if inr(full_btn(st)) {
         return Hit::Full;
-    }
-    for (i, c) in st.month.cells.iter().enumerate() {
-        if inr(cell_rect(i)) {
-            return Hit::Day(c.rd);
-        }
     }
     Hit::None
 }
@@ -194,11 +263,15 @@ fn hit(st: &St, x: i32, y: i32) -> Hit {
 /* ---------------- colours ---------------- */
 
 struct Pal {
+    /// the surface, and the head's and foot's a little deeper (as Windows 11's own)
     bg: u32,
+    foot: u32,
     text: u32,
     faint: u32,
     sep: u32,
     hover: u32,
+    /// a light wash of the brand: the next time, the chip
+    soft: u32,
     brand: u32,
     fill: u32,
     gold: u32,
@@ -207,15 +280,29 @@ struct Pal {
 
 fn pal(dark: bool) -> Pal {
     if dark {
-        Pal { bg: 0x2b2b2b, text: 0xf2f2f2, faint: 0x8e8e8e, sep: 0x3d3d3d, hover: 0x3a4043, brand: 0x6cc0d8, fill: 0x13708c, gold: 0xd6aa72, border: 0x454545 }
+        Pal { bg: 0x2c2c2c, foot: 0x242424, text: 0xf2f2f2, faint: 0x9a9a9a, sep: 0x3b3b3b, hover: 0x3a3a3a, soft: 0x263d45, brand: 0x6cc0d8, fill: 0x13708c, gold: 0xd6aa72, border: 0x454545 }
     } else {
-        Pal { bg: 0xfafafa, text: 0x1b1b1b, faint: 0x8a8a8a, sep: 0xe2e2e2, hover: 0xe8eff2, brand: 0x005873, fill: 0x005873, gold: 0xb2834b, border: 0xcfcfcf }
+        Pal { bg: 0xf9f9f9, foot: 0xf0f0f0, text: 0x1b1b1b, faint: 0x6e6e6e, sep: 0xe3e3e3, hover: 0xeaeaea, soft: 0xe3eef1, brand: 0x005873, fill: 0x005873, gold: 0xb2834b, border: 0xcfcfcf }
     }
 }
 
 /// 0xRRGGBB → GDI's COLORREF (0x00BBGGRR)
 fn cref(rgb: u32) -> u32 {
     ((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff)
+}
+
+/* ---------------- what it keeps ---------------- */
+
+fn keep_read(path: &PathBuf) -> (Mode, bool) {
+    let v: serde_json::Value = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mode = v.get("mode").and_then(|x| x.as_str()).and_then(|m| MODES.iter().find(|x| x.1 == m)).map(|x| x.0).unwrap_or(Mode::Both);
+    (mode, v.get("fold").and_then(|x| x.as_bool()).unwrap_or(false))
+}
+
+fn keep_write(st: &St) {
+    let name = MODES.iter().find(|x| x.0 == st.mode).map(|x| x.1).unwrap_or("both");
+    let v = serde_json::json!({ "mode": name, "fold": st.fold });
+    let _ = std::fs::write(&st.keep, v.to_string());
 }
 
 /* ---------------- opening and closing ---------------- */
@@ -235,15 +322,16 @@ pub fn toggle(o: Open) {
         GetCursorPos(&mut anchor);
     }
     let Some(hwnd) = create(anchor) else { return };
-    let (y, m, _) = hcal::hebrew_from_fixed(o.today);
-    let month = flyout::month(y, m, &o.cfg);
+    let (mode, fold) = keep_read(&o.keep);
+    let month = flyout::month_of(o.today, mode == Mode::Civil, &o.cfg);
     let day = flyout::day(o.today, &o.cfg);
     let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
     let pref: u32 = DWMWCP_ROUND as u32;
     let rounded = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &pref as *const u32 as *const _, 4) } == 0;
+    let dark = crate::taskbar_text::dark_taskbar();
     let mut st =
-        St { hwnd, today: o.today, civil: o.civil, month, sel: o.today, day, det_h: 0, hover: Hit::None, tracking: false, dpi, dark: crate::taskbar_text::dark_taskbar(), rounded, anchor, edge: Edge::Bottom, cfg: o.cfg, live: false };
-    st.det_h = month_det_h(&st);
+        St { hwnd, today: o.today, civil: o.civil, mode, fold, month, sel: o.today, day, chip: false, rows: 0, hover: Hit::None, tracking: false, dpi, dark, rounded, anchor, edge: Edge::Bottom, cfg: o.cfg, keep: o.keep, live: false };
+    measure(&mut st);
     ST.with(|s| *s.borrow_mut() = Some(st));
     place();
     unsafe {
@@ -292,9 +380,17 @@ fn close() {
     }
 }
 
-fn month_det_h(st: &St) -> i32 {
-    let place = st.cfg.place.is_some();
-    st.month.cells.iter().filter(|c| c.inside).map(|c| det_height(&flyout::day(c.rd, &st.cfg), place)).max().unwrap_or(0).max(det_height(&st.day, place))
+/// What the parts need at most over the month shown, so the window keeps its size while days are chosen in it
+fn measure(st: &mut St) {
+    let days: Vec<flyout::Day> = st.month.cells.iter().filter(|c| c.inside && c.rd != st.sel).map(|c| flyout::day(c.rd, &st.cfg)).collect();
+    let all = days.iter().chain(std::iter::once(&st.day));
+    let (mut chip, mut rows) = (false, 1);
+    for d in all {
+        chip |= !d.items.is_empty();
+        rows = rows.max(d.times.len() as i32);
+    }
+    st.chip = chip;
+    st.rows = if st.cfg.place.is_some() { rows } else { 1 };
 }
 
 fn create(at: POINT) -> Option<HWND> {
@@ -386,13 +482,12 @@ fn redraw() {
     }
 }
 
-/// Show the month of y/m (the chosen day stays when it is in it)
-fn show_month(y: i64, m: i64) {
+/// The window's parts changed: measured again, sized and placed again when its height changed, drawn again
+fn refresh() {
     let resized = with_st(|st| {
-        st.month = flyout::month(y, m, &st.cfg);
-        let before = st.det_h;
-        st.det_h = month_det_h(st);
-        before != st.det_h
+        let before = height(st);
+        measure(st);
+        before != height(st)
     });
     if resized == Some(true) {
         place();
@@ -401,29 +496,41 @@ fn show_month(y: i64, m: i64) {
 }
 
 fn step_month(by: i64) {
-    if let Some((y, m)) = with_st(|st| flyout::step(st.month.y, st.month.m, by)) {
-        show_month(y, m);
-    }
+    with_st(|st| {
+        if !st.fold {
+            st.month = flyout::step_month(&st.month, by, &st.cfg);
+        }
+    });
+    refresh();
 }
 
 /// Choose a day; its month is shown when it is not the one shown
 fn choose(rd: i64) {
-    let other = with_st(|st| {
+    with_st(|st| {
         st.sel = rd;
         st.day = flyout::day(rd, &st.cfg);
-        let (y, m, _) = hcal::hebrew_from_fixed(rd);
-        ((y, m) != (st.month.y, st.month.m)).then_some((y, m))
+        if !st.month.cells.iter().any(|c| c.inside && c.rd == rd) {
+            st.month = flyout::month_of(rd, st.mode == Mode::Civil, &st.cfg);
+        }
     });
-    match other {
-        Some(Some((y, m))) => show_month(y, m),
-        _ => redraw(),
-    }
+    refresh();
 }
 
-fn open_full(rd: i64) {
+fn set_mode(m: Mode) {
+    with_st(|st| {
+        if st.mode != m {
+            st.mode = m;
+            st.month = flyout::month_of(st.sel, m == Mode::Civil, &st.cfg);
+            keep_write(st);
+        }
+    });
+    refresh();
+}
+
+fn ask(a: Ask) {
     close();
-    if let Some(f) = ON_FULL.get() {
-        f(rd);
+    if let Some(f) = ON_ASK.get() {
+        f(a);
     }
 }
 
@@ -434,14 +541,23 @@ fn act(h: Hit) {
                 choose(t);
             }
         }
+        Hit::Fold => {
+            with_st(|st| {
+                st.fold = !st.fold;
+                keep_write(st);
+            });
+            refresh();
+        }
         Hit::Prev => step_month(-1),
         Hit::Next => step_month(1),
         Hit::Day(rd) => choose(rd),
+        Hit::Mode(m) => set_mode(m),
         Hit::Full => {
             if let Some(rd) = with_st(|st| st.sel) {
-                open_full(rd);
+                ask(Ask::Full(rd));
             }
         }
+        Hit::Settings => ask(Ask::Settings),
         Hit::None => {}
     }
 }
@@ -502,11 +618,6 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             redraw();
             0
         }
-        WM_SETCURSOR => {
-            let hand = with_st(|st| st.hover != Hit::None).unwrap_or(false);
-            SetCursor(LoadCursorW(null_mut(), if hand { IDC_HAND } else { IDC_ARROW }));
-            1
-        }
         WM_LBUTTONUP => {
             if let Some((x, y)) = logical(lp) {
                 if let Some(h) = with_st(|st| hit(st, x, y)) {
@@ -518,7 +629,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         WM_LBUTTONDBLCLK => {
             if let Some((x, y)) = logical(lp) {
                 if let Some(Hit::Day(rd)) = with_st(|st| hit(st, x, y)) {
-                    open_full(rd);
+                    ask(Ask::Full(rd));
                 }
             }
             0
@@ -541,7 +652,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     VK_RIGHT => choose(sel - 1),
                     VK_UP => choose(sel - 7),
                     VK_DOWN => choose(sel + 7),
-                    VK_RETURN => open_full(sel),
+                    VK_RETURN => ask(Ask::Full(sel)),
                     _ => {}
                 }
             }
@@ -614,34 +725,36 @@ fn font(dpi: u32, pt10: i32, weight: i32, face: &str) -> HFONT {
 }
 
 struct Fonts {
-    big: HFONT,
-    title: HFONT,
-    bold: HFONT,
-    norm: HFONT,
-    small: HFONT,
-    tiny: HFONT,
+    head: HFONT,
+    body: HFONT,
+    strong: HFONT,
+    cap: HFONT,
+    cap_b: HFONT,
     day: HFONT,
     day_b: HFONT,
+    tiny: HFONT,
     icons: HFONT,
 }
 
 impl Fonts {
     fn new(dpi: u32) -> Fonts {
         let (n, sb) = (FW_NORMAL as i32, FW_SEMIBOLD as i32);
+        // Windows 11's own icons when they are there, else Windows 10's (the same code points)
+        let icons = if has_face("Segoe Fluent Icons") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" };
         Fonts {
-            big: font(dpi, 145, sb, "Segoe UI"),
-            title: font(dpi, 110, sb, "Segoe UI"),
-            bold: font(dpi, 100, sb, "Segoe UI"),
-            norm: font(dpi, 95, n, "Segoe UI"),
-            small: font(dpi, 85, n, "Segoe UI"),
-            tiny: font(dpi, 70, n, "Segoe UI"),
+            head: font(dpi, 110, sb, "Segoe UI"),
+            body: font(dpi, 105, n, "Segoe UI"),
+            strong: font(dpi, 105, sb, "Segoe UI"),
+            cap: font(dpi, 90, n, "Segoe UI"),
+            cap_b: font(dpi, 90, sb, "Segoe UI"),
             day: font(dpi, 110, n, "Segoe UI"),
             day_b: font(dpi, 110, sb, "Segoe UI"),
-            icons: font(dpi, 90, n, "Segoe MDL2 Assets"),
+            tiny: font(dpi, 75, n, "Segoe UI"),
+            icons: font(dpi, 100, n, icons),
         }
     }
     fn free(&self) {
-        for f in [self.big, self.title, self.bold, self.norm, self.small, self.tiny, self.day, self.day_b, self.icons] {
+        for f in [self.head, self.body, self.strong, self.cap, self.cap_b, self.day, self.day_b, self.tiny, self.icons] {
             unsafe {
                 DeleteObject(f as HGDIOBJ);
             }
@@ -649,11 +762,31 @@ impl Fonts {
     }
 }
 
+/// A font of that name is installed
+fn has_face(name: &str) -> bool {
+    unsafe extern "system" fn found(_: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, l: LPARAM) -> i32 {
+        *(l as *mut bool) = true;
+        0
+    }
+    let mut lf: LOGFONTW = unsafe { std::mem::zeroed() };
+    for (i, c) in name.encode_utf16().take(31).enumerate() {
+        lf.lfFaceName[i] = c;
+    }
+    lf.lfCharSet = DEFAULT_CHARSET;
+    let mut yes = false;
+    unsafe {
+        let dc = GetDC(null_mut());
+        EnumFontFamiliesExW(dc, &lf, Some(found), &mut yes as *mut bool as LPARAM, 0);
+        ReleaseDC(null_mut(), dc);
+    }
+    yes
+}
+
 const FMT: u32 = DT_SINGLELINE | DT_NOPREFIX | DT_RTLREADING | DT_VCENTER | DT_END_ELLIPSIS;
 
 /// Write a line in a box (logical pixels), right-aligned unless `align` says otherwise
 #[allow(clippy::too_many_arguments)]
-fn text(dc: HDC, k: &dyn Fn(i32) -> i32, f: HFONT, s: &str, r: (i32, i32, i32, i32), rgb: u32, align: u32) {
+fn text(dc: HDC, k: &dyn Fn(i32) -> i32, f: HFONT, s: &str, r: R, rgb: u32, align: u32) {
     let t: Vec<u16> = s.encode_utf16().collect();
     let mut rc = RECT { left: k(r.0), top: k(r.1), right: k(r.2), bottom: k(r.3) };
     unsafe {
@@ -661,6 +794,17 @@ fn text(dc: HDC, k: &dyn Fn(i32) -> i32, f: HFONT, s: &str, r: (i32, i32, i32, i
         SetTextColor(dc, cref(rgb));
         DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, FMT | align);
     }
+}
+
+/// How wide a line is in that font, in logical pixels
+fn width(dc: HDC, f: HFONT, s: &str, dpi: u32) -> i32 {
+    let t: Vec<u16> = s.encode_utf16().collect();
+    let mut sz = SIZE { cx: 0, cy: 0 };
+    unsafe {
+        SelectObject(dc, f as HGDIOBJ);
+        GetTextExtentPoint32W(dc, t.as_ptr(), t.len() as i32, &mut sz);
+    }
+    sz.cx * 96 / dpi as i32
 }
 
 fn hm(t: i64) -> String {
@@ -708,9 +852,18 @@ fn draw(st: &St, dc: HDC, mut px: Px) {
     let c = pal(st.dark);
     let dpi = st.dpi as i32;
     let k = move |v: i32| v * dpi / 96;
-    let kf = |v: f32| v * dpi as f32 / 96.0;
+    let kf = |v: i32| v as f32 * dpi as f32 / 96.0;
+    let f = Fonts::new(st.dpi);
+    let line = 1.max(k(1));
     // the shapes first, into the pixels
     px.rect(0, 0, px.w, px.h, c.bg);
+    px.rect(0, 0, px.w, k(head_h(st)), c.foot);
+    px.rect(0, k(head_h(st)), px.w, k(head_h(st)) + line, c.sep);
+    if !st.fold {
+        px.rect(0, k(month_y(st)), px.w, k(month_y(st)) + line, c.sep);
+    }
+    px.rect(0, k(foot_y(st)), px.w, px.h, c.foot);
+    px.rect(0, k(foot_y(st)), px.w, k(foot_y(st)) + line, c.sep);
     if !st.rounded {
         let (w_, h_) = (px.w, px.h);
         px.rect(0, 0, w_, 1, c.border);
@@ -718,138 +871,198 @@ fn draw(st: &St, dc: HDC, mut px: Px) {
         px.rect(0, 0, 1, h_, c.border);
         px.rect(w_ - 1, 0, w_, h_, c.border);
     }
-    px.round(kf(M as f32), kf(M as f32), kf((W - M) as f32), kf((M + CARD_H) as f32), kf(8.0), c.fill, None);
-    if st.hover == Hit::Today && st.sel != st.today {
-        px.round(kf(M as f32), kf(M as f32), kf((W - M) as f32), kf((M + CARD_H) as f32), kf(8.0), 0xffffff, Some(kf(1.0)));
+    let shape = |px: &mut Px, r: R, rad: i32, rgb: u32, ring: Option<i32>| px.round(kf(r.0), kf(r.1), kf(r.2), kf(r.3), kf(rad), rgb, ring.map(kf));
+    // a button of the head: a small square button as Windows 11 draws one
+    let button = |px: &mut Px, r: R, hov: bool| {
+        shape(px, r, 4, if hov { c.hover } else { c.bg }, None);
+        shape(px, r, 4, c.border, Some(1));
+    };
+    button(&mut px, fold_btn(), st.hover == Hit::Fold);
+    if st.sel != st.today {
+        button(&mut px, today_btn(), st.hover == Hit::Today);
     }
-    let hov = |px: &mut Px, r: (i32, i32, i32, i32), rad: f32| px.round(kf(r.0 as f32), kf(r.1 as f32), kf(r.2 as f32), kf(r.3 as f32), kf(rad), c.hover, None);
-    match st.hover {
-        Hit::Prev => hov(&mut px, prev_rect(), 6.0),
-        Hit::Next => hov(&mut px, next_rect(), 6.0),
-        Hit::Full => hov(&mut px, full_btn(st), 6.0),
-        _ => {}
+    // the chip of the chosen day's festivals and notes
+    let chip_txt = st.day.items.join(" · ");
+    let chip = (!chip_txt.is_empty()).then(|| {
+        let wmax = W - 2 * P - 2 * BTN - 8;
+        let wd = (width(dc, f.cap_b, &chip_txt, st.dpi) + 22).min(wmax);
+        (W - P - wd, HEAD_LINES + 4, W - P, HEAD_LINES + 4 + CHIP_H)
+    });
+    if let Some(r) = chip {
+        shape(&mut px, r, CHIP_H / 2, c.soft, None);
     }
-    if st.hover == Hit::Today {
-        hov(&mut px, today_btn(st), 6.0);
+    // the next time of today: a wash and a bar at its start
+    let now = chrono::Utc::now().timestamp_millis();
+    let next = (st.sel == st.today || st.sel == st.civil).then(|| st.day.times.iter().position(|t| t.t >= now)).flatten();
+    let row_y = |i: i32| times_y(st) + T_TOP + T_HEAD + i * ROW;
+    if let Some(i) = next {
+        let y = row_y(i as i32);
+        shape(&mut px, (P - 6, y + 1, W - P + 6, y + ROW - 1), 4, c.soft, None);
+        shape(&mut px, (W - P + 1, y + 8, W - P + 4, y + ROW - 8), 2, c.fill, None);
     }
-    for (i, cell) in st.month.cells.iter().enumerate() {
-        let r = cell_rect(i);
-        let (x0, y0, x1, y1) = (kf(r.0 as f32 + 3.0), kf(r.1 as f32 + 2.0), kf(r.2 as f32 - 3.0), kf(r.3 as f32 - 2.0));
-        if cell.rd == st.today {
-            px.round(x0, y0, x1, y1, kf(8.0), c.fill, None);
-        } else if st.hover == Hit::Day(cell.rd) {
-            px.round(x0, y0, x1, y1, kf(8.0), c.hover, None);
+    // the month
+    if !st.fold {
+        for (h, r) in [(Hit::Prev, prev_rect(st)), (Hit::Next, next_rect(st))] {
+            if st.hover == h {
+                shape(&mut px, r, 4, c.hover, None);
+            }
         }
-        if cell.rd == st.sel && cell.rd != st.today {
-            px.round(x0, y0, x1, y1, kf(8.0), c.brand, Some(kf(1.5)));
-        }
-        if cell.mark {
-            let dot = if cell.rd == st.today { 0xffffff } else { c.gold };
-            let (dx, dy) = (kf((r.0 + CW / 2) as f32), kf((r.1 + 34) as f32));
-            px.round(dx - kf(2.0), dy - kf(2.0), dx + kf(2.0), dy + kf(2.0), kf(2.0), dot, None);
+        for (i, cell) in st.month.cells.iter().enumerate() {
+            let r = cell_rect(st, i);
+            let (cx, cy) = (r.0 + CW / 2, r.1 + CH / 2);
+            let o = (cx - 19, cy - 19, cx + 19, cy + 19);
+            if cell.rd == st.today {
+                shape(&mut px, o, 19, c.fill, None);
+            } else if st.hover == Hit::Day(cell.rd) {
+                shape(&mut px, o, 19, c.hover, None);
+            }
+            if cell.rd == st.sel && cell.rd != st.today {
+                px.round(kf(o.0), kf(o.1), kf(o.2), kf(o.3), kf(19), c.brand, Some(kf(3) / 2.0));
+            }
+            if cell.mark {
+                let dot = if cell.rd == st.today {
+                    0xffffff
+                } else if cell.inside {
+                    c.gold
+                } else {
+                    c.faint
+                };
+                let dy = if st.mode == Mode::Hebrew { cy + 12 } else { cy + 15 };
+                shape(&mut px, (cx - 2, dy - 2, cx + 2, dy + 2), 2, dot, None);
+            }
         }
     }
-    let line_x = M + W_DET + GAP / 2;
-    px.rect(k(line_x), k(Y_NAV + 4), k(line_x) + 1.max(k(1)), k(body_bottom(st)), c.sep);
-    px.rect(k(M), k(sep_y(st)), k(W - M), k(sep_y(st)) + 1.max(k(1)), c.sep);
+    // the foot: the choice of the calendar, and the two buttons
+    shape(&mut px, modes_box(st), 6, c.sep, None);
+    for (m, r) in mode_rects(st) {
+        if m == st.mode {
+            shape(&mut px, r, 4, c.bg, None);
+            shape(&mut px, r, 4, c.border, Some(1));
+        }
+    }
+    for (h, r) in [(Hit::Settings, settings_btn(st)), (Hit::Full, full_btn(st))] {
+        if st.hover == h {
+            shape(&mut px, r, 4, c.sep, None);
+        }
+    }
 
     // the letters, by Windows, over them
-    let f = Fonts::new(st.dpi);
     unsafe {
         SetBkMode(dc, TRANSPARENT as i32);
     }
     let k: &dyn Fn(i32) -> i32 = &k;
     let (r, l, mid) = (DT_RIGHT, DT_LEFT, DT_CENTER);
 
-    // today's card
-    let today = flyout::day(st.today, &st.cfg);
-    let card = (M + 16, M + 8, W - M - 16, M + CARD_H - 8);
-    text(dc, k, f.big, &today.full, (card.0 + 200, card.1, card.2, card.1 + 28), 0xffffff, r);
-    let mut sub = today.greg.clone();
-    if st.today != st.civil {
-        sub.push_str(" · אחרי השקיעה");
-    }
-    text(dc, k, f.norm, &sub, (card.0 + 200, card.1 + 28, card.2, card.3), 0xdfeef3, r);
-    let what = today.items.first().cloned();
-    let (l1, l2) = match (what, today.parasha.clone()) {
-        (Some(h), p) => (Some(h), p),
-        (None, p) => (p, None),
-    };
-    if let Some(t) = l1 {
-        text(dc, k, f.bold, &t, (card.0, card.1, card.0 + 190, card.1 + 28), 0xffffff, l);
-    }
-    if let Some(t) = l2 {
-        text(dc, k, f.norm, &t, (card.0, card.1 + 28, card.0 + 190, card.3), 0xdfeef3, l);
-    }
-
-    // the month's head: the arrows (right = the month before, as the grid runs right to left) and its names
-    let pr = prev_rect();
-    let nr = next_rect();
-    text(dc, k, f.icons, "\u{E76C}", pr, c.text, mid);
-    text(dc, k, f.icons, "\u{E76B}", nr, c.text, mid);
-    text(dc, k, f.title, &st.month.title, (nr.2, Y_NAV + 2, pr.0, Y_NAV + 24), c.text, mid);
-    text(dc, k, f.small, &st.month.greg, (nr.2, Y_NAV + 23, pr.0, Y_NAV + 40), c.faint, mid);
-    for (i, d) in ["א", "ב", "ג", "ד", "ה", "ו", "ש"].iter().enumerate() {
-        let x = W - M - (i as i32 + 1) * CW;
-        text(dc, k, f.small, d, (x, Y_WD, x + CW, Y_WD + 20), if i == 6 { c.brand } else { c.faint }, mid);
-    }
-    for (i, cell) in st.month.cells.iter().enumerate() {
-        let rc = cell_rect(i);
-        let is_today = cell.rd == st.today;
-        let holy = cell.shabbat || cell.yt;
-        let col = if is_today {
-            0xffffff
-        } else if !cell.inside {
-            c.faint
-        } else if holy {
-            c.brand
-        } else {
-            c.text
-        };
-        let fnt = if holy || is_today { f.day_b } else { f.day };
-        text(dc, k, fnt, &cell.hd, (rc.0, rc.1 + 3, rc.2, rc.1 + 22), col, mid);
-        let gcol = if is_today { 0xdfeef3 } else { c.faint };
-        text(dc, k, f.tiny, &cell.gd.to_string(), (rc.0, rc.1 + 20, rc.2, rc.1 + 31), gcol, mid);
-    }
-
-    // the chosen day
-    let (x0, x1) = (M, M + W_DET);
-    let mut y = Y_NAV;
-    let d = &st.day;
-    text(dc, k, f.title, &d.full, (x0, y, x1, y + L_FULL), c.text, r);
-    y += L_FULL;
-    let mut sub = d.greg.clone();
-    if let Some(p) = &d.parasha {
+    // the head: the chosen day, and under it its civil date, the portion, and "after sunset" for today
+    let x_end = P + 2 * BTN + 8;
+    text(dc, k, f.head, &st.day.full, (x_end, 12, W - P, 34), c.text, r);
+    let mut sub = st.day.greg.clone();
+    if let Some(p) = &st.day.parasha {
         sub.push_str(" · ");
         sub.push_str(p);
     }
-    text(dc, k, f.small, &sub, (x0, y, x1, y + L_SUB), c.faint, r);
-    y += L_SUB + 8;
-    for it in &d.items {
-        text(dc, k, f.norm, it, (x0, y, x1, y + L_ITEM), c.brand, r);
-        y += L_ITEM;
+    if st.sel == st.today && st.today != st.civil {
+        sub.push_str(" · אחרי השקיעה");
     }
-    if !d.items.is_empty() {
-        y += 10;
+    text(dc, k, f.cap, &sub, (x_end, 34, W - P, 52), c.faint, r);
+    if let Some(ch) = chip {
+        text(dc, k, f.cap_b, &chip_txt, (ch.0 + 11, ch.1, ch.2 - 11, ch.3), c.brand, r);
     }
-    match &st.cfg.place {
-        Some(_) => {
-            let head = if st.cfg.place_name.is_empty() { "זמני היום".to_string() } else { format!("זמני היום – {}", st.cfg.place_name) };
-            text(dc, k, f.small, &head, (x0, y, x1, y + L_SUB), c.faint, r);
-            y += L_SUB;
-            for t in &d.times {
-                let (fnt, col) = if t.hi { (f.bold, c.brand) } else { (f.norm, c.text) };
-                text(dc, k, fnt, &t.name, (x0 + 52, y, x1, y + L_TIME), col, r);
-                text(dc, k, fnt, &hm(t.t), (x0, y, x0 + 50, y + L_TIME), col, l);
-                y += L_TIME;
-            }
-        }
-        None => text(dc, k, f.small, "לזמני היום יש לבחור מקום בהגדרות לוח השנה", (x0, y, x1, y + L_SUB), c.faint, r),
+    // folding: the month is there (the arrow up folds it) or folded (the arrow down shows it)
+    text(dc, k, f.icons, if st.fold { "\u{E70D}" } else { "\u{E70E}" }, fold_btn(), c.text, mid);
+    if st.sel != st.today {
+        text(dc, k, f.icons, "\u{E8D1}", today_btn(), c.text, mid);
     }
 
-    // the buttons
-    text(dc, k, f.norm, "היום", today_btn(st), c.text, mid);
-    text(dc, k, f.bold, "לוח השנה המלא", full_btn(st), c.brand, mid);
+    // the times
+    let ty = times_y(st) + T_TOP;
+    match &st.cfg.place {
+        Some(_) => {
+            let head = if st.cfg.place_name.is_empty() { "זמני היום".to_string() } else { format!("זמני היום · {}", st.cfg.place_name) };
+            text(dc, k, f.cap, &head, (P, ty, W - P, ty + T_HEAD - 4), c.faint, r);
+            for (i, t) in st.day.times.iter().enumerate() {
+                let y = row_y(i as i32);
+                let is_next = next == Some(i);
+                let (nf, nc, tc) = if is_next {
+                    (f.strong, c.brand, c.brand)
+                } else if t.hi {
+                    (f.body, c.brand, c.brand)
+                } else {
+                    (f.body, c.text, c.faint)
+                };
+                text(dc, k, nf, &t.name, (P + 56, y, W - P - 8, y + ROW), nc, r);
+                text(dc, k, f.body, &hm(t.t), (P, y, P + 54, y + ROW), tc, l);
+            }
+        }
+        None => {
+            text(dc, k, f.cap, "זמני היום", (P, ty, W - P, ty + T_HEAD - 4), c.faint, r);
+            let y = row_y(0);
+            text(dc, k, f.body, "יש לבחור מקום בהגדרות לוח השנה", (P, y, W - P, y + ROW), c.faint, r);
+        }
+    }
+
+    // the month
+    if !st.fold {
+        let my = month_y(st) + M_TOP;
+        let (pr, nr) = (prev_rect(st), next_rect(st));
+        text(dc, k, f.icons, "\u{E70E}", pr, c.text, mid);
+        text(dc, k, f.icons, "\u{E70D}", nr, c.text, mid);
+        text(dc, k, f.strong, &st.month.title, (pr.2 + 8, my, W - P, my + 24), c.text, r);
+        // the months of the other calendar, unless the Hebrew one is shown alone
+        if st.mode != Mode::Hebrew {
+            text(dc, k, f.cap, &st.month.greg, (pr.2 + 8, my + 22, W - P, my + 40), c.faint, r);
+        }
+        let wy = my + M_HEAD;
+        for (i, d) in ["א", "ב", "ג", "ד", "ה", "ו", "ש"].iter().enumerate() {
+            let x = W - P - (i as i32 + 1) * CW;
+            text(dc, k, f.cap_b, d, (x, wy, x + CW, wy + WD_H), if i == 6 { c.brand } else { c.text }, mid);
+        }
+        for (i, cell) in st.month.cells.iter().enumerate() {
+            let rc = cell_rect(st, i);
+            let cy = rc.1 + CH / 2;
+            let is_today = cell.rd == st.today;
+            let holy = cell.shabbat || cell.yt;
+            let col = if is_today {
+                0xffffff
+            } else if !cell.inside {
+                c.faint
+            } else if holy {
+                c.brand
+            } else {
+                c.text
+            };
+            let fnt = if holy || is_today { f.day_b } else { f.day };
+            let gd = cell.gd.to_string();
+            let (main, under) = match st.mode {
+                Mode::Both => (cell.hd.as_str(), Some(gd.as_str())),
+                Mode::Hebrew => (cell.hd.as_str(), None),
+                Mode::Civil => (gd.as_str(), Some(cell.hd.as_str())),
+            };
+            match under {
+                Some(u) => {
+                    text(dc, k, fnt, main, (rc.0, cy - 16, rc.2, cy + 3), col, mid);
+                    let ucol = if is_today { 0xdcebf0 } else { c.faint };
+                    text(dc, k, f.tiny, u, (rc.0, cy + 2, rc.2, cy + 14), ucol, mid);
+                }
+                None => text(dc, k, fnt, main, (rc.0, cy - 11, rc.2, cy + 9), col, mid),
+            }
+        }
+    }
+
+    // the foot
+    for (m, rr) in mode_rects(st) {
+        let name = MODES.iter().find(|x| x.0 == m).map(|x| x.2).unwrap_or("");
+        let (fnt, col) = if m == st.mode {
+            (f.cap_b, c.text)
+        } else if st.hover == Hit::Mode(m) {
+            (f.cap, c.text)
+        } else {
+            (f.cap, c.faint)
+        };
+        text(dc, k, fnt, name, rr, col, mid);
+    }
+    text(dc, k, f.icons, "\u{E713}", settings_btn(st), c.text, mid);
+    text(dc, k, f.icons, "\u{E787}", full_btn(st), c.text, mid);
     f.free();
 }
 

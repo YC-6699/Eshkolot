@@ -50,27 +50,27 @@ pub struct Cell {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Month {
-    /// from Nisan = 1
+    /// a civil month (the calendar shown by the civil months), else a Hebrew one
+    pub civil: bool,
+    /// the year and the month: Hebrew from Nisan = 1, or civil from January = 1
     pub y: i64,
     pub m: i64,
-    /// "טבת תשפ״ז"
+    /// "טבת תשפ״ז" / "דצמבר 2026"
     pub title: String,
-    /// the civil months it falls in: "דצמבר 2026 – ינואר 2027"
+    /// the months of the other calendar it falls in: "דצמבר 2026 – ינואר 2027" / "כסלו – טבת תשפ״ז"
     pub greg: String,
     /// six whole weeks, Sunday first
     pub cells: Vec<Cell>,
 }
 
-/// The Hebrew month y/m as six whole weeks
-pub fn month(y: i64, m: i64, cfg: &Cfg) -> Month {
+/// Six whole weeks from the Sunday on or before `start`, the days start..start+len inside
+fn weeks(start: i64, len: i64, cfg: &Cfg) -> Vec<Cell> {
     let o = cfg.opts();
     let mut yc = holidays::YearCache::default();
-    let start = fixed_from_hebrew(y, m, 1);
-    let len = month_len(y, m);
     let first = on_or_before(0, start);
     // always six weeks, so the small window keeps its height from month to month
     let last = first + 41;
-    let cells = (first..=last)
+    (first..=last)
         .map(|rd| {
             let (_, _, d) = hebrew_from_fixed(rd);
             let (_, _, gd) = greg_from_fixed(rd);
@@ -79,7 +79,14 @@ pub fn month(y: i64, m: i64, cfg: &Cfg) -> Month {
             let mark = !yt && items.iter().any(|(_, k)| matches!(*k, "chol" | "fast" | "rc" | "minor"));
             Cell { rd, hd: day_label(d), gd, inside: (start..start + len).contains(&rd), shabbat: dow(rd) == 6, yt, mark }
         })
-        .collect();
+        .collect()
+}
+
+/// The Hebrew month y/m as six whole weeks
+pub fn month(y: i64, m: i64, cfg: &Cfg) -> Month {
+    let start = fixed_from_hebrew(y, m, 1);
+    let len = month_len(y, m);
+    let cells = weeks(start, len, cfg);
     let (gy1, gm1, _) = greg_from_fixed(start);
     let (gy2, gm2, _) = greg_from_fixed(start + len - 1);
     let gname = |y: i64, m: i64| format!("{} {}", GREG_MONTHS[(m - 1) as usize], y);
@@ -90,7 +97,44 @@ pub fn month(y: i64, m: i64, cfg: &Cfg) -> Month {
     } else {
         format!("{} – {}", gname(gy1, gm1), gname(gy2, gm2))
     };
-    Month { y, m, title: format!("{} {}", month_name(y, m), year_label(y, false)), greg, cells }
+    Month { civil: false, y, m, title: format!("{} {}", month_name(y, m), year_label(y, false)), greg, cells }
+}
+
+/// The civil month y/m (January = 1) as six whole weeks
+pub fn month_civil(y: i64, m: i64, cfg: &Cfg) -> Month {
+    let start = fixed_from_greg(y, m, 1);
+    let next = if m == 12 { fixed_from_greg(y + 1, 1, 1) } else { fixed_from_greg(y, m + 1, 1) };
+    let cells = weeks(start, next - start, cfg);
+    let (hy1, hm1, _) = hebrew_from_fixed(start);
+    let (hy2, hm2, _) = hebrew_from_fixed(next - 1);
+    let heb = if hy1 == hy2 {
+        format!("{} – {} {}", month_name(hy1, hm1), month_name(hy2, hm2), year_label(hy2, false))
+    } else {
+        format!("{} {} – {} {}", month_name(hy1, hm1), year_label(hy1, false), month_name(hy2, hm2), year_label(hy2, false))
+    };
+    Month { civil: true, y, m, title: format!("{} {}", GREG_MONTHS[(m - 1) as usize], y), greg: heb, cells }
+}
+
+/// The month of the day rd, Hebrew or civil
+pub fn month_of(rd: i64, civil: bool, cfg: &Cfg) -> Month {
+    if civil {
+        let (y, m, _) = greg_from_fixed(rd);
+        month_civil(y, m, cfg)
+    } else {
+        let (y, m, _) = hebrew_from_fixed(rd);
+        month(y, m, cfg)
+    }
+}
+
+/// The month before (-1) or after (+1) the month shown, of the same calendar
+pub fn step_month(mo: &Month, by: i64, cfg: &Cfg) -> Month {
+    if mo.civil {
+        let n = mo.y * 12 + (mo.m - 1) + by.signum();
+        month_civil(n.div_euclid(12), n.rem_euclid(12) + 1, cfg)
+    } else {
+        let (y, m) = step(mo.y, mo.m, by);
+        month(y, m, cfg)
+    }
 }
 
 /// The month before (-1) or after (+1) y/m
@@ -203,6 +247,17 @@ mod tests {
         assert_eq!(month(5786, 12, &cfg).title, "אדר תשפ״ו");
         assert_eq!(month(5787, 12, &cfg).title, "אדר א׳ תשפ״ז");
         assert_eq!(step(5784, 12, 1), (5784, 13));
+        // a civil month: December 2026 is Kislev – Tevet 5787, and the step over the year's end
+        let dec = month_civil(2026, 12, &cfg);
+        assert_eq!((dec.title.as_str(), dec.greg.as_str()), ("דצמבר 2026", "כסלו – טבת תשפ״ז"));
+        assert_eq!(dec.cells.len(), 42);
+        assert_eq!(dec.cells.iter().filter(|c| c.inside).count(), 31);
+        assert_eq!(dec.cells.iter().find(|c| c.inside).unwrap().gd, 1);
+        let jan = step_month(&dec, 1, &cfg);
+        assert_eq!((jan.civil, jan.y, jan.m), (true, 2027, 1));
+        assert_eq!(step_month(&jan, -1, &cfg).title, "דצמבר 2026");
+        assert_eq!(month_civil(2026, 9, &cfg).greg, "אלול תשפ״ו – תשרי תשפ״ז");
+        assert_eq!(month_of(fixed_from_greg(2026, 12, 24), false, &cfg).title, "טבת תשפ״ז");
     }
 
     #[test]

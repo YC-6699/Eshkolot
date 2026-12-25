@@ -244,14 +244,16 @@ pub(crate) fn helper_running(data: &Path) -> bool {
 #[derive(Default)]
 pub struct OpenCal(pub AtomicBool);
 
-/// `--calendar-day=YYYY-MM-DD`: the day the small calendar asked for ("לוח השנה המלא"), opened in the calendar tool
+/// `--calendar-day=YYYY-MM-DD`: the day the small calendar asked for ("לוח השנה המלא"), opened in the calendar tool;
+/// `--calendar-day=settings`: its gear, the calendar's settings
 pub const ARG_CAL_DAY: &str = "--calendar-day=";
+const CAL_SETTINGS: &str = "settings";
 static CAL_DAY: Mutex<Option<String>> = Mutex::new(None);
 
 /// The day of the arguments, kept for the window (only a date of that very form)
 pub fn note_day(argv: &[String]) -> Option<String> {
     let d = argv.iter().find_map(|a| a.strip_prefix(ARG_CAL_DAY))?;
-    let ok = d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+    let ok = d == CAL_SETTINGS || d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
     if !ok {
         return None;
     }
@@ -322,7 +324,7 @@ pub fn second_start(app: &AppHandle, argv: &[String]) {
         let _ = w.show();
         let _ = w.set_focus();
         if argv.iter().any(|a| a == ARG_CAL) {
-            // the day is checked to be YYYY-MM-DD (note_day), so it goes into the script as it is
+            // the day is checked to be YYYY-MM-DD or "settings" (note_day), so it goes into the script as it is
             let _ = match note_day(argv) {
                 Some(d) => {
                     let _ = CAL_DAY.lock().map(|mut g| g.take());
@@ -488,7 +490,8 @@ fn flyout(app: &AppHandle) {
     use chrono::Datelike;
     let n = chrono::Local::now().date_naive();
     let civil = hcal::fixed_from_greg(n.year() as i64, n.month() as i64, n.day() as i64);
-    crate::cal_flyout::toggle(crate::cal_flyout::Open { cfg: cfg.flyout(), today, civil });
+    let keep = dir(&app.state::<Helper>().data).join("flyout.json");
+    crate::cal_flyout::toggle(crate::cal_flyout::Open { cfg: cfg.flyout(), today, civil, keep });
 }
 
 /// tray.json again, if it changed since it was last read
@@ -529,9 +532,15 @@ pub fn helper_main() {
                     crate::taskbar_text::Act::Hide => hide_by_user(&a),
                 });
                 // "לוח השנה המלא" of the small calendar: the program, at that day
-                crate::cal_flyout::on_full(|rd| {
-                    let (y, m, d) = hcal::greg_from_fixed(rd);
-                    let day = format!("{ARG_CAL_DAY}{y:04}-{m:02}-{d:02}");
+                crate::cal_flyout::on_ask(|a| {
+                    let day = match a {
+                        crate::cal_flyout::Ask::Full(rd) => {
+                            let (y, m, d) = hcal::greg_from_fixed(rd);
+                            format!("{ARG_CAL_DAY}{y:04}-{m:02}-{d:02}")
+                        }
+                        // its gear: the calendar's settings in the program
+                        crate::cal_flyout::Ask::Settings => format!("{ARG_CAL_DAY}{CAL_SETTINGS}"),
+                    };
                     spawn_self_with(&[ARG_CAL, &day]);
                 });
             }

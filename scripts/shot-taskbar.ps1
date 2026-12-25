@@ -120,6 +120,19 @@ function Flyout($name) {
   Write-Host "  $name.png"
   return $true
 }
+# a click in the small calendar at a place of it, in its own pixels from its left edge, and from its top (y > 0) or bottom (y < 0)
+function FlyClick($x, $y) {
+  $f = [W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value)
+  if ($f -eq [IntPtr]::Zero) { return }
+  $r = New-Object W+RECT
+  [W]::GetWindowRect($f, [ref]$r) | Out-Null
+  $py = $(if ($y -ge 0) { $r.Top + $y } else { $r.Bottom + $y })
+  [W]::SetCursorPos($r.Left + $x, $py) | Out-Null
+  [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 700
+  [W]::SetCursorPos(5, 5) | Out-Null
+  Start-Sleep -Milliseconds 300
+}
 function Key($vk) { [W]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [W]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 600 }
 foreach ($light in 0, 1) {
   Theme $light
@@ -159,6 +172,14 @@ foreach ($light in 0, 1) {
   [W]::SetCursorPos(5, 5) | Out-Null
   Key 0x22; Key 0x25; Key 0x25
   Flyout "flyout-$tag-next" | Out-Null
+  # the foot's choice (civil, Hebrew alone, then back to both) and the fold, by their places in the window (cal_flyout.rs)
+  if ($light -eq 0) {
+    FlyClick 152 -26; Flyout "flyout-$tag-civil" | Out-Null
+    FlyClick 206 -26; Flyout "flyout-$tag-hebrew" | Out-Null
+    FlyClick 278 -26
+    FlyClick 28 28; Flyout "flyout-$tag-fold" | Out-Null
+    FlyClick 28 28
+  }
   Key 0x1B
   Start-Sleep 1
   if ([W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value) -ne [IntPtr]::Zero) { $bad += "Esc did not close the small calendar ($tag)" }
