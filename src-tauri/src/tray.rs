@@ -3,7 +3,8 @@
 // small helper of its own — no window, no web view, no engine — that starts with Windows and keeps the picture of the
 // day (okcore::hcal::icon: the day of the month), with the full date, the day's festival and the portion as its tip,
 // and/or two lines of text beside the clock (taskbar_text.rs, Windows' own drawing; the setting `style`); a click opens
-// the calendar in the program (`--calendar`, passed to a running copy by the single-instance plugin).
+// the small calendar above the taskbar (cal_flyout.rs), whose "לוח השנה המלא" and the menu open the calendar in the
+// program (`--calendar`, passed to a running copy by the single-instance plugin).
 //
 // The program and the helper share only files in `<data>/calendar`:
 //   tray.json – the setting, written by the program (`cal_tray`, sent by the window's calTraySync): {on, israel,
@@ -42,6 +43,16 @@ pub struct Cfg {
     pub style: String,
     /// where the text stands: "clock" (beside the notification area), "left" or "right" (that side of the taskbar)
     pub pos: String,
+    /// what the small calendar that comes up from the date shows (cal_flyout.rs), as the calendar tool's settings say:
+    /// the minhag (Ashkenaz), the place's name, the times chosen, the times of the end of Shabbat, the candles' minutes
+    pub ashkenaz: bool,
+    pub place_name: String,
+    pub zm: Vec<String>,
+    pub shab_end: Vec<String>,
+    pub candles: i64,
+    /// the user's own days (S.calEvents), marked in it, and the calendar it shows: "both", "hebrew" or "civil"
+    pub events: Vec<Value>,
+    pub fly: String,
 }
 
 impl Cfg {
@@ -64,7 +75,19 @@ impl Cfg {
                 Some(s @ ("left" | "right")) => s.to_string(),
                 _ => "clock".to_string(),
             },
+            ashkenaz: v.get("minhag").and_then(|x| x.as_str()) == Some("ash"),
+            place_name: v.get("place_name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            zm: texts(v.get("zm")).unwrap_or_else(|| hcal::flyout::Cfg::default().zm),
+            shab_end: texts(v.get("shab_end")).unwrap_or_else(|| hcal::flyout::Cfg::default().shab_end),
+            candles: v.get("candles").and_then(|x| x.as_i64()).filter(|m| (0..=90).contains(m)).unwrap_or(18),
+            events: v.get("events").and_then(|x| x.as_array()).cloned().unwrap_or_default(),
+            fly: hcal::flyview::Show::of(v.get("fly").and_then(|x| x.as_str()).unwrap_or("")).name().to_string(),
         }
+    }
+    /// The small calendar's settings
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn flyout(&self) -> hcal::flyout::Cfg {
+        hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), zm: self.zm.clone(), shab_end: self.shab_end.clone(), candles: self.candles, events: self.events.clone() }
     }
     #[cfg_attr(not(windows), allow(dead_code))]
     fn icon(&self) -> bool {
@@ -79,8 +102,14 @@ impl Cfg {
             Some((a, b, c)) => (Some(a), Some(b), Some(c)),
             None => (None, None, None),
         };
-        json!({ "on": self.on, "israel": self.israel, "sunset": self.sunset, "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos })
+        json!({ "on": self.on, "israel": self.israel, "sunset": self.sunset, "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos,
+            "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.zm, "shab_end": self.shab_end, "candles": self.candles, "events": self.events, "fly": self.fly })
     }
+}
+
+/// A list of texts, or nothing when it is not one
+fn texts(v: Option<&Value>) -> Option<Vec<String>> {
+    v.and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
 }
 
 fn dir(data: &Path) -> PathBuf {
@@ -160,9 +189,12 @@ fn picture(rd: i64) -> Option<tauri::image::Image<'static>> {
 
 /// The program's own file, started apart (the helper, or the program to open the calendar)
 pub(crate) fn spawn_self(arg: &str) -> bool {
+    spawn_self_with(&[arg])
+}
+pub(crate) fn spawn_self_with(args: &[&str]) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let mut c = std::process::Command::new(exe);
-    c.arg(arg).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    c.args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -217,18 +249,38 @@ pub(crate) fn helper_running(data: &Path) -> bool {
 #[derive(Default)]
 pub struct OpenCal(pub AtomicBool);
 
+/// `--calendar-day=YYYY-MM-DD`: the day the small calendar asked for ("לוח השנה המלא"), opened in the calendar tool;
+/// `--calendar-day=settings`: its gear, the calendar's settings
+pub const ARG_CAL_DAY: &str = "--calendar-day=";
+const CAL_SETTINGS: &str = "settings";
+static CAL_DAY: Mutex<Option<String>> = Mutex::new(None);
+
+/// The day of the arguments, kept for the window (only a date of that very form)
+pub fn note_day(argv: &[String]) -> Option<String> {
+    let d = argv.iter().find_map(|a| a.strip_prefix(ARG_CAL_DAY))?;
+    let ok = d == CAL_SETTINGS || d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+    if !ok {
+        return None;
+    }
+    if let Ok(mut g) = CAL_DAY.lock() {
+        *g = Some(d.to_string());
+    }
+    Some(d.to_string())
+}
+
 /// The window's setting changed, or the page started: {on, israel, sunset, lat?, lon?, elev?}
 /// → {off: the user hid the date from the helper's menu (the window turns its setting off), open: open the calendar}
 #[tauri::command]
 pub fn cal_tray(app: AppHandle, args: Value) -> Value {
     let open = app.try_state::<OpenCal>().map(|o| o.0.swap(false, Ordering::SeqCst)).unwrap_or(false);
-    let Ok(data) = app.path().app_data_dir() else { return json!({ "open": open }) };
+    let day = if open { CAL_DAY.lock().ok().and_then(|mut g| g.take()) } else { None };
+    let Ok(data) = app.path().app_data_dir() else { return json!({ "open": open, "day": day }) };
     let old = read_json(&data);
     if old.get("off_by_user").and_then(|v| v.as_bool()) == Some(true) {
         // the helper's menu hid it: that wins over the window's older setting
         write_json(&data, &Cfg { on: false, ..Cfg::from_json(&args) }.to_json());
         autorun_now(&data);
-        return json!({ "off": true, "open": open });
+        return json!({ "off": true, "open": open, "day": day });
     }
     let cfg = Cfg::from_json(&args);
     if old.is_null() || Cfg::from_json(&old) != cfg {
@@ -238,7 +290,7 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
     if cfg.on && !helper_running(&data) {
         spawn_self(ARG_TRAY);
     }
-    json!({ "open": open })
+    json!({ "open": open, "day": day })
 }
 
 /// Another start of the program (a click on the date, or the user opened it again): the running copy comes forward
@@ -250,6 +302,7 @@ pub fn second_start(app: &AppHandle, argv: &[String]) {
     // the program runs with no window (it was started to answer an AI program's tools): now it gets one
     if app.get_webview_window("main").is_none() {
         if argv.iter().any(|a| a == ARG_CAL) {
+            note_day(argv);
             if let Some(o) = app.try_state::<OpenCal>() {
                 o.0.store(true, std::sync::atomic::Ordering::SeqCst);
             }
@@ -276,7 +329,14 @@ pub fn second_start(app: &AppHandle, argv: &[String]) {
         let _ = w.show();
         let _ = w.set_focus();
         if argv.iter().any(|a| a == ARG_CAL) {
-            let _ = w.eval("window.calOpen && window.calOpen()");
+            // the day is checked to be YYYY-MM-DD or "settings" (note_day), so it goes into the script as it is
+            let _ = match note_day(argv) {
+                Some(d) => {
+                    let _ = CAL_DAY.lock().map(|mut g| g.take());
+                    w.eval(format!("window.calOpen && window.calOpen('{d}')"))
+                }
+                None => w.eval("window.calOpen && window.calOpen()"),
+            };
         }
         if argv.iter().any(|a| a == crate::work_tray::ARG_WORK) {
             let _ = w.eval("window.workFromTray && window.workFromTray()");
@@ -407,14 +467,35 @@ fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
             "cal-hide" => hide_by_user(app),
             _ => {}
         })
-        .on_tray_icon_event(|_tray, ev| {
+        .on_tray_icon_event(|tray, ev| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
-                spawn_self(ARG_CAL);
+                // the small calendar comes up from the date (cal_flyout.rs); elsewhere the program opens
+                #[cfg(windows)]
+                {
+                    let a = tray.app_handle().clone();
+                    let _ = tray.app_handle().run_on_main_thread(move || flyout(&a));
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = tray;
+                    spawn_self(ARG_CAL);
+                }
             }
         })
         .build(app);
     #[cfg(windows)]
     promote_icon();
+}
+
+/// The small calendar, opened (or closed) from the date's icon or text; on the helper's main thread
+#[cfg(windows)]
+fn flyout(app: &AppHandle) {
+    let cfg = reload(&app.state::<Helper>());
+    let (today, _) = self::today(&cfg);
+    use chrono::Datelike;
+    let n = chrono::Local::now().date_naive();
+    let civil = hcal::fixed_from_greg(n.year() as i64, n.month() as i64, n.day() as i64);
+    crate::cal_flyout::toggle(crate::cal_flyout::Open { cfg: cfg.flyout(), show: hcal::flyview::Show::of(&cfg.fly), today, civil });
 }
 
 /// tray.json again, if it changed since it was last read
@@ -449,11 +530,22 @@ pub fn helper_main() {
             {
                 // the text's clicks come on the main thread (its window's messages)
                 let a = handle.clone();
+                let b = handle.clone();
                 crate::taskbar_text::on_act(move |act| match act {
-                    crate::taskbar_text::Act::Open => {
-                        spawn_self(ARG_CAL);
-                    }
+                    crate::taskbar_text::Act::Open => flyout(&b),
                     crate::taskbar_text::Act::Hide => hide_by_user(&a),
+                });
+                // "לוח השנה המלא" of the small calendar: the program, at that day
+                crate::cal_flyout::on_ask(|a| {
+                    let day = match a {
+                        crate::cal_flyout::Ask::Full(rd) => {
+                            let (y, m, d) = hcal::greg_from_fixed(rd);
+                            format!("{ARG_CAL_DAY}{y:04}-{m:02}-{d:02}")
+                        }
+                        // its gear: the calendar's settings in the program
+                        crate::cal_flyout::Ask::Settings => format!("{ARG_CAL_DAY}{CAL_SETTINGS}"),
+                    };
+                    spawn_self_with(&[ARG_CAL, &day]);
                 });
             }
             // one thread, asleep almost always: it wakes when the day turns, and every 20 s to see whether the setting

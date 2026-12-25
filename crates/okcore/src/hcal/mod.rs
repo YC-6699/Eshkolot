@@ -10,9 +10,12 @@
 //! - `zmanim.rs`    – the times of the day by the opinions, for a place
 //! - `icon.rs`      – the picture of today's date for the taskbar
 
+pub mod flyout;
+pub mod flyview;
 pub mod holidays;
 pub mod icon;
 pub mod learn;
+pub mod paint;
 pub mod parasha;
 mod partable;
 pub mod zmanim;

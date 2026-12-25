@@ -6,7 +6,7 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, shabEnd, learn, tray, trayStyle, trayPos, traySunset}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, shabEnd, learn, tray, trayStyle, trayPos, traySunset, flyCal}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
    on and told the place by calTraySync(); ON by default, as an icon (the owner's choice, Dec 16 2026). The date's own
    menu (a right click) hides it, and then the setting is off (false) until the user turns it on again.
@@ -70,7 +70,10 @@ async function calDays(from, n){
 // (a function of the page is window.calOpen too: the taskbar date opens the calendar through it)
 // `toggle`: the tools menu's row closes it when it is shown; the taskbar date and a date to jump to never do
 function calOpen(date, toggle){
-  if (date) CAL.sel = date;
+  // the gear of the small calendar that comes up from the taskbar's date: the calendar's settings
+  if (date === 'settings') { openSettings(['tools', 'tool-cal']); return; }
+  // a day asked for: its month is shown (calShow reads it again)
+  if (date) { CAL.sel = date; CAL.hy = 0; }
   if (toolSheetOn('cal') && !toggle) { if (date) calJump(date); return; }
   toolSheetOpen('cal', host => { calShow(host); });
 }
@@ -399,10 +402,10 @@ async function calEventEdit(ev, iso){
     const out = { id: ev.id, kind: val('evK') || 'other', name, note: $('#evT', w).value.trim() || undefined, cal: c === 'g' ? 'g' : 'h', y, m, d };
     if (c === 'once') out.once = true;
     const list = calEvents().filter(e => e.id !== ev.id); list.push(out); S.calEvents = list; save();
-    calDlgClose(); calDraw();
+    calDlgClose(); calDraw(); calTraySync();
   };
   const del = $('#evDel', w);
-  if (del) del.onclick = async () => { if (!(await okConfirm(`למחוק את "${ev.name}"?`, { danger: true, ok: 'מחיקה' }))) return; S.calEvents = calEvents().filter(e => e.id !== ev.id); save(); calDlgClose(); calDraw(); };
+  if (del) del.onclick = async () => { if (!(await okConfirm(`למחוק את "${ev.name}"?`, { danger: true, ok: 'מחיקה' }))) return; S.calEvents = calEvents().filter(e => e.id !== ev.id); save(); calDlgClose(); calDraw(); calTraySync(); };
 }
 async function calMineList(){
   const list = calEvents().slice().sort((a, b) => (a.cal === b.cal ? 0 : a.cal === 'g' ? 1 : -1) || a.m - b.m || a.d - b.d);
@@ -431,12 +434,16 @@ function calTraySync(){
   const c = calSet(), p = calPlace();
   const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
-    style: c.trayStyle || 'icon', pos: calTrayPosSent() } }).then(r => {
+    style: c.trayStyle || 'icon', pos: calTrayPosSent(),
+    // the small calendar that comes up from the date shows what the calendar's own settings say
+    minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', zm: calZm(), shab_end: calShabEnd(), candles: +(c.candles || (p && p.candles) || 18),
+    fly: c.flyCal || 'both', events: calEvents() } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray !== false) { c.tray = false; save(); }
     // the program was opened by a click on the date: the calendar, once the library is up
-    if (r.open) { let n = 0; const go = () => { if (LIB.ready || n++ > 60) calOpen(); else setTimeout(go, 300); }; go(); }
+    // (at the day chosen in the small calendar that comes up from the date, when it asked for one)
+    if (r.open) { const day = r.day || undefined; let n = 0; const go = () => { if (LIB.ready || n++ > 60) calOpen(day); else setTimeout(go, 300); }; go(); }
   }).catch(() => {});
 }
 
@@ -486,12 +493,13 @@ function calSettings(){
         html: () => meta ? checks(meta.learn, calLearn(), 'learn') : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'learn', CAL_LEARN_DEF) },
     ] },
     { name: 'שורת המשימות', rows: [
-      cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); לחיצה פותחת את לוח השנה', { get: () => calSet().tray !== false, after: () => { calAfter(); setRedraw(); } }),
+      cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); לחיצה פותחת לוח קטן', { get: () => calSet().tray !== false, after: () => { calAfter(); setRedraw(); } }),
       ...(calSet().tray !== false ? [
         cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון. טקסט: שתי שורות ליד השעון, עם החג או הפרשה.', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
         ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
           cv('seg', 'trayPos', 'צד הטקסט', 'בצד של השעון הטקסט עומד לידו, ובצד השני בפינת המסך. רק במקום פנוי: אם אין מקום בצד שנבחר הוא עובר לצד השני', { opts: [['left', 'שמאל'], ['right', 'ימין']], get: () => calTrayPos() }),
         ] : []),
+        cv('seg', 'flyCal', 'הלוח הקטן', 'הלוח שנפתח בלחיצה על התאריך: חודשים עבריים עם התאריך הלועזי, עבריים בלבד, או חודשים לועזיים', { opts: [['both', 'עברי ולועזי'], ['hebrew', 'עברי'], ['civil', 'לועזי']], get: () => calSet().flyCal || 'both' }),
       ] : []),
       cv('toggle', 'traySunset', 'התאריך מתחלף בשקיעה', 'לפי המקום שנבחר למעלה (בלי מקום התאריך מתחלף בחצות)', { get: () => !!calSet().traySunset }),
     ] },

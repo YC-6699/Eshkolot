@@ -12,6 +12,9 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, UIntPtr w, string l, uint f, uint t, out UIntPtr r);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 }
 '@
@@ -100,6 +103,83 @@ foreach ($f in @(@('text', 'right'), @('both', 'right'), @('text', 'left'))) {
   Start-Sleep $(if ($f[0] -eq 'text') { 5 } else { 12 })
   if ($p.HasExited) { $bad += "the helper closed by itself ($($f -join ' '), buttons at the start, exit $($p.ExitCode))" }
   Shot ("start-{0}-{1}" -f $f[0], $f[1])
+}
+# the small calendar that comes up from the date (cal_flyout.rs): the text clicked, the window photographed; then
+# the next month (PageDown) and a day chosen in it (the arrow keys)
+function Flyout($name) {
+  $f = [W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value)
+  if ($f -eq [IntPtr]::Zero) { return $false }
+  $r = New-Object W+RECT
+  [W]::GetWindowRect($f, [ref]$r) | Out-Null
+  $m = 24
+  $bmp = New-Object System.Drawing.Bitmap ($r.Right - $r.Left + 2 * $m), ($r.Bottom - $r.Top + 2 * $m)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($r.Left - $m, $r.Top - $m, 0, 0, $bmp.Size)
+  $bmp.Save((Join-Path $out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  Write-Host "  $name.png"
+  return $true
+}
+# a click in the small calendar at a place of it, in its own pixels from its left edge, and from its top (y > 0) or bottom (y < 0)
+function FlyClick($x, $y) {
+  $f = [W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value)
+  if ($f -eq [IntPtr]::Zero) { return }
+  $r = New-Object W+RECT
+  [W]::GetWindowRect($f, [ref]$r) | Out-Null
+  $py = $(if ($y -ge 0) { $r.Top + $y } else { $r.Bottom + $y })
+  [W]::SetCursorPos($r.Left + $x, $py) | Out-Null
+  [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 700
+  [W]::SetCursorPos(5, 5) | Out-Null
+  Start-Sleep -Milliseconds 300
+}
+function Key($vk) { [W]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [W]::keybd_event($vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 600 }
+foreach ($light in 0, 1) {
+  Theme $light
+  Start-Sleep 3
+  Stop-Helper
+  $c = $base.Clone(); $c.style = 'text'; $c.pos = 'right'; $c.place_name = -join [char[]](0x05D9, 0x05E8, 0x05D5, 0x05E9, 0x05DC, 0x05D9, 0x05DD); $c.candles = 40
+  $c.zm = @('alot72', 'misheyakir115', 'netz', 'shma_mga', 'shma_gra', 'tfila_gra', 'chatzot', 'mincha_g', 'plag', 'shkia', 'tzeit85', 'rt72')
+  [IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+  $err = Join-Path $out 'helper-err.txt'
+  $p = Start-Process $exe -ArgumentList '--tray' -PassThru -RedirectStandardError $err
+  $tag = $(if ($light) { 'light' } else { 'dark' })
+  $t = [IntPtr]::Zero
+  for ($i = 0; $i -lt 20 -and $t -eq [IntPtr]::Zero; $i++) { Start-Sleep 1; $t = [W]::FindWindow('EshkolotHebrewDateText', [NullString]::Value) }
+  if ($t -eq [IntPtr]::Zero) {
+    $why = $(if ($p.HasExited) { "the helper closed, exit $($p.ExitCode)" } else { 'the helper runs' })
+    $bad += "no text to click ($tag): $why"
+    if (Test-Path $err) { Get-Content $err | Select-Object -First 30 | ForEach-Object { Write-Host "  helper: $_" } }
+    Write-Host ("  tray.json: " + (Get-Content (Join-Path $dir 'tray.json') -Raw))
+    continue
+  }
+  $r = New-Object W+RECT
+  [W]::GetWindowRect($t, [ref]$r) | Out-Null
+  [W]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2)) | Out-Null
+  [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep 2
+  if (-not (Flyout "flyout-$tag")) {
+    $bad += "the small calendar did not open ($tag)"
+    # the whole screen, to see what the click did
+    Add-Type -AssemblyName System.Windows.Forms
+    $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+    [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+    $bmp.Save((Join-Path $out "noflyout-$tag.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+    continue
+  }
+  # the cursor away from the window, so no day is under it
+  [W]::SetCursorPos(5, 5) | Out-Null
+  Key 0x22; Key 0x25; Key 0x25
+  Flyout "flyout-$tag-next" | Out-Null
+  # the line of the next time (all the times), and the month's name (the year), by their places in the window (flyview.rs)
+  FlyClick 172 124; Flyout "flyout-$tag-times" | Out-Null
+  FlyClick 172 124
+  FlyClick 280 176; Flyout "flyout-$tag-year" | Out-Null
+  FlyClick 280 176
+  Key 0x1B
+  Start-Sleep 1
+  if ([W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value) -ne [IntPtr]::Zero) { $bad += "Esc did not close the small calendar ($tag)" }
 }
 Set-ItemProperty $adv2 -Name TaskbarAl -Value 1 -Type DWord
 Stop-Helper

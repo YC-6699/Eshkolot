@@ -114,6 +114,8 @@ declare namespace Reader {
     trayStyle?: 'icon' | 'text' | 'both';
     trayPos?: 'left' | 'right';
     traySunset?: boolean;
+    /** the calendar shown in the small calendar that comes up from the taskbar's date (not set = both) */
+    flyCal?: 'both' | 'hebrew' | 'civil';
   }
   /** How the PDF viewer shows the pages (`S.pdfv`, `pdfOpt`, 36-pdf-viewer.js). */
   interface PdfView {
