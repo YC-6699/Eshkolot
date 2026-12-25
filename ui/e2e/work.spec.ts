@@ -176,7 +176,8 @@ test('the jobs tree, a goal with its bar, the chart, and the settings', async ({
   await page.locator('.okdlg-in').fill('3');
   await page.locator('.okdlg-ok').click();
   await expect(page.locator('#wkStartB')).toBeVisible();
-  await expect(page.locator('.wkrec .wkrout').first()).toHaveText('3 עמודים');
+  // by its output, not by its place: before six in the morning the seeded record of today is the later one
+  await expect(page.locator('.wkrec .wkrout', { hasText: /^3 עמודים$/ })).toHaveCount(1);
 
   await open(page, 'goals');
   await page.locator('#wgH').fill('4');
@@ -247,7 +248,7 @@ test('kinds of work: made in the jobs page, chosen beside the clock, with a pay 
   await page.locator('#wkStopB').click();
   await page.locator('.okdlg-ok').click();
   await expect(page.locator('#wkStartB')).toBeVisible();
-  await expect(page.locator('.wkrec .wkrn small').first()).toContainText('עריכה');
+  await expect(page.locator('.wkrec .wkrn small', { hasText: 'עריכה' })).toHaveCount(1);
   // the journal is filtered by kind, and the analysis sums the kinds apart
   await open(page, 'log');
   await page.locator('#wkFKind').selectOption({ label: 'עריכה' });

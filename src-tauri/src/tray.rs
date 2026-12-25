@@ -62,6 +62,8 @@ pub struct Cfg {
     /// the user's own days (S.calEvents), marked in it, and the calendar it shows: "both", "hebrew" or "civil"
     pub events: Vec<Value>,
     pub fly: String,
+    /// the reminders before times of the day (alert_win.rs); they come also while the date itself is hidden
+    pub alerts: Vec<hcal::alerts::Alert>,
 }
 
 impl Cfg {
@@ -100,7 +102,12 @@ impl Cfg {
             want: want(v),
             events: v.get("events").and_then(|x| x.as_array()).cloned().unwrap_or_default(),
             fly: hcal::flyview::Show::of(v.get("fly").and_then(|x| x.as_str()).unwrap_or("")).name().to_string(),
+            alerts: hcal::alerts::read(v.get("alerts")),
         }
+    }
+    /// The helper has something to do for the calendar
+    fn live(&self) -> bool {
+        self.on || !self.alerts.is_empty()
     }
     /// The small calendar's settings
     fn flyout(&self) -> hcal::flyout::Cfg {
@@ -135,7 +142,7 @@ impl Cfg {
         };
         json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "ink": self.ink, "hide": self.hide, "walled": self.walled,
             "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.want.zm, "shab_end": self.want.shab_end, "candles": self.want.candles,
-            "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly })
+            "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly, "alerts": hcal::alerts::write(&self.alerts) })
     }
 }
 
@@ -237,7 +244,7 @@ fn autorun(on: bool) {
 
 /// The helper starts with Windows while the date or the work clock's icon (work_tray.rs) is on
 pub(crate) fn autorun_now(data: &Path) {
-    autorun(Cfg::from_json(&read_json(data)).on || crate::work_tray::on(data));
+    autorun(Cfg::from_json(&read_json(data)).live() || crate::work_tray::on(data));
 }
 
 fn open_lock(data: &Path) -> std::io::Result<std::fs::File> {
@@ -313,7 +320,7 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
         write_json(&data, &cfg.to_json());
     }
     autorun_now(&data);
-    if cfg.on && !helper_running(&data) {
+    if cfg.live() && !helper_running(&data) {
         spawn_self(ARG_TRAY);
     }
     // the helper does not run, or was closed by force: Windows' clock comes back from here
@@ -414,8 +421,8 @@ fn hide_by_user(app: &AppHandle) {
     autorun_now(&h.data);
     #[cfg(windows)]
     crate::win_clock::apply(false);
-    if crate::work_tray::on(&h.data) {
-        // the helper stays for the work clock's icon; the date goes now
+    if crate::work_tray::on(&h.data) || Cfg::from_json(&v).live() {
+        // the helper stays for the work clock's icon or the reminders; the date goes now
         hide_date(app);
     } else {
         app.exit(0);
@@ -547,6 +554,60 @@ fn reload(h: &Helper) -> Cfg {
     g.0.clone()
 }
 
+/// The reminders the user asked to be told again, each with its moment
+static AGAIN: Mutex<Vec<(i64, Vec<hcal::alerts::Note>)>> = Mutex::new(Vec::new());
+
+/// The reminders before times of the day, looked at in the helper's loop
+#[derive(Default)]
+struct Reminders {
+    /// the settings and the civil day the next one was found for, and that one
+    of: Option<(Cfg, i64)>,
+    next: Vec<hcal::alerts::Note>,
+    /// everything up to this moment was told
+    from: i64,
+}
+
+impl Reminders {
+    /// Tell what is due now; → the ms until the next one
+    fn tick(&mut self, cfg: &Cfg, tell: impl Fn(Vec<hcal::alerts::Note>)) -> u64 {
+        let now = chrono::Local::now().timestamp_millis();
+        let civil = civil_today();
+        let fly = cfg.flyout();
+        let find = |from: i64| hcal::alerts::next(&cfg.alerts, &fly, civil, from);
+        if self.of.as_ref().is_none_or(|(c, d)| c != cfg || *d != civil) {
+            // the first look, or other settings: from now on; a new day: from where it stood
+            if self.of.as_ref().is_none_or(|(c, _)| c.alerts != cfg.alerts || c.place != cfg.place || c.want != cfg.want) {
+                self.from = now;
+            }
+            self.next = find(self.from);
+            self.of = Some((cfg.clone(), civil));
+        }
+        while let Some(ring) = self.next.first().map(|n| n.ring).filter(|r| *r <= now) {
+            self.from = ring;
+            let next = find(ring);
+            let due: Vec<_> = std::mem::replace(&mut self.next, next).into_iter().filter(|n| hcal::alerts::worth(n, now)).collect();
+            if !due.is_empty() && !hcal::alerts::silent(&fly, now) {
+                tell(due);
+            }
+        }
+        // those asked for again: never on Shabbat, and not once their time is over
+        let again = AGAIN.lock().map(|mut g| {
+            let (due, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut *g).into_iter().partition(|(at, _)| *at <= now);
+            *g = wait;
+            (due, g.iter().map(|(at, _)| *at).min())
+        });
+        let (due, wait) = again.unwrap_or_default();
+        for (_, notes) in due {
+            let notes: Vec<_> = notes.into_iter().filter(|n| hcal::alerts::worth(n, now)).collect();
+            if !notes.is_empty() && !cfg.alerts.is_empty() && !hcal::alerts::silent(&fly, now) {
+                tell(notes);
+            }
+        }
+        let next = self.next.first().map(|n| n.ring).into_iter().chain(wait).min();
+        next.map_or(u64::MAX, |t| (t - now).max(1) as u64 + 5)
+    }
+}
+
 /// The helper's whole life: `<program> --tray`
 pub fn helper_main() {
     let app = tauri::Builder::default()
@@ -560,7 +621,7 @@ pub fn helper_main() {
             let _ = std::fs::write(dir(&data).join("tray.pid"), std::process::id().to_string());
             let work = crate::work_tray::on(&data);
             let h = Helper { data, _lock: lock, cfg: Mutex::new((Cfg::default(), None)) };
-            if !reload(&h).on && !work {
+            if !reload(&h).live() && !work {
                 std::process::exit(0);
             }
             app.manage(h);
@@ -573,6 +634,11 @@ pub fn helper_main() {
                 crate::taskbar_text::on_act(move |act| match act {
                     crate::taskbar_text::Act::Open => flyout(&b),
                     crate::taskbar_text::Act::Hide => hide_by_user(&a),
+                });
+                crate::alert_win::on_again(|notes, at| {
+                    if let Ok(mut g) = AGAIN.lock() {
+                        g.push((at, notes));
+                    }
                 });
                 // "לוח השנה המלא" of the small calendar: the program, at that day
                 crate::cal_flyout::on_ask(|a| {
@@ -591,6 +657,7 @@ pub fn helper_main() {
             // changed; while the work clock's icon is on (work_tray.rs) it looks at that clock every two seconds
             std::thread::spawn(move || {
                 let mut shown: Option<(i64, Cfg)> = None;
+                let mut reminders = Reminders::default();
                 #[cfg(windows)]
                 let mut minute = String::new();
                 loop {
@@ -601,7 +668,7 @@ pub fn helper_main() {
                     if !cfg.instead() {
                         crate::win_clock::apply(false);
                     }
-                    if !cfg.on && !work {
+                    if !cfg.live() && !work {
                         handle.exit(0);
                         return;
                     }
@@ -647,6 +714,13 @@ pub fn helper_main() {
                         let a = handle.clone();
                         let _ = handle.run_on_main_thread(move || hide_date(&a));
                     }
+                    let left = reminders.tick(&cfg, |notes| {
+                        #[cfg(windows)]
+                        let _ = handle.run_on_main_thread(move || crate::alert_win::show(notes));
+                        #[cfg(not(windows))]
+                        drop(notes);
+                    });
+                    ms = ms.min(left);
                     if work {
                         ms = ms.min(crate::work_tray::TICK.as_millis() as u64);
                     }

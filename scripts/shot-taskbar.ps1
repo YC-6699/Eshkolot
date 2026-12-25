@@ -126,8 +126,8 @@ if ((& $clk) -eq 0) { $bad += "Windows' own clock did not come back" }
 Shot 'clock-back'
 # the small calendar that comes up from the date (cal_flyout.rs): the text clicked, the window photographed; then
 # the next month (PageDown) and a day chosen in it (the arrow keys)
-function Flyout($name) {
-  $f = [W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value)
+function Flyout($name, $class = 'EshkolotHebrewCalendarFlyout') {
+  $f = [W]::FindWindow($class, [NullString]::Value)
   if ($f -eq [IntPtr]::Zero) { return $false }
   $r = New-Object W+RECT
   [W]::GetWindowRect($f, [ref]$r) | Out-Null
@@ -200,6 +200,21 @@ foreach ($light in 0, 1) {
   Key 0x1B
   Start-Sleep 1
   if ([W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value) -ne [IntPtr]::Zero) { $bad += "Esc did not close the small calendar ($tag)" }
+}
+# a reminder's card (alert_win.rs): a place whose midday is in about an hour, and a reminder at every minute before it,
+# so one comes within a minute; nothing rings on Shabbat, so there is nothing to photograph then
+if ((Get-Date).DayOfWeek -ne 'Saturday') {
+  Stop-Helper
+  $c = $base.Clone(); $c.style = 'text'; $c.pos = 'right'
+  $c.lat = 10; $c.elev = 0
+  $c.lon = [Math]::Max(-179, [Math]::Min(179, (12 - ([DateTime]::UtcNow.TimeOfDay.TotalHours + 1)) * 15))
+  $c.alerts = @(25..95 | ForEach-Object { @{ id = 'chatzot'; before = $_; sound = $true } })
+  [IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress -Depth 5), (New-Object Text.UTF8Encoding $false))
+  Start-Process $exe -ArgumentList '--tray' | Out-Null
+  $a = [IntPtr]::Zero
+  for ($i = 0; $i -lt 100 -and $a -eq [IntPtr]::Zero; $i++) { Start-Sleep 1; $a = [W]::FindWindow('EshkolotHebrewCalendarAlert', [NullString]::Value) }
+  Start-Sleep 1
+  if (-not (Flyout 'alert' 'EshkolotHebrewCalendarAlert')) { $bad += 'no reminder came' }
 }
 Set-ItemProperty $adv2 -Name TaskbarAl -Value 1 -Type DWord
 Stop-Helper

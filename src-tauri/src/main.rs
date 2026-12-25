@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tauri::Manager;
 
 #[cfg(windows)]
+mod alert_win;
 mod cal_flyout;
 mod print;
 #[cfg(windows)]
