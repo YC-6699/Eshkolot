@@ -35,6 +35,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+mod print;
+pub(crate) use print::{pdf_print, pdf_print_state, pdf_print_stop};
+
 type Doc = *mut c_void;
 type Page = *mut c_void;
 type TextPage = *mut c_void;
@@ -923,6 +926,7 @@ impl Worker {
             "pdf_outline" => self.outline().map(Out::Json),
             "pdf_meta" => self.meta().map(Out::Json),
             "pdf_extract" => self.extract(a).map(Out::Bytes),
+            "pdf_print" => self.print(a).map(Out::Json),
             // the tests: the pages this thread keeps open now, newest first, each [number, its pictures' bytes]
             #[cfg(test)]
             "pdf_kept" => Ok(Out::Json(json!(self.docs.front().map(|d| d.pages.iter().map(|p| [p.0 as u64, p.3]).collect::<Vec<_>>())))),
@@ -1475,6 +1479,52 @@ mod tests {
         }
         eprintln!("skipped: PDFium is not here ({}); run node scripts/get-pdfium.mjs", a["why"]);
         false
+    }
+
+    /// Windows' own "printer" that writes a PDF file is on the machines the program is built on: the sheets that
+    /// reach it are read back: their number and their direction.
+    #[cfg(windows)]
+    #[test]
+    fn a_document_is_printed_straight_onto_the_printer() {
+        let dir = tempfile::tempdir().unwrap();
+        if !ready(dir.path()) {
+            return;
+        }
+        let p = dir.path().join("a.pdf");
+        std::fs::write(&p, test_pdf(&["Alpha", "Bravo", "Charlie", "Delta"], false)).unwrap();
+        let out = dir.path().join("printed.pdf");
+        let printer = "Microsoft Print to PDF";
+        // page 1 alone, page 2 (turned: a wide page) alone, pages 3 and 4 side by side
+        let job = json!({ "path": p.to_str().unwrap(), "printer": printer, "sheets": [[1], [2], [3, 4]], "copies": 1, "color": true, "name": "a test", "out": out.to_str().unwrap() });
+        if let Err(e) = print::send(dir.path(), job, 3) {
+            let e = format!("{e:#}");
+            // (no such printer on this machine: nothing to check here)
+            if e.contains("המדפסת אינה זמינה") && std::env::var_os("OK_PDFIUM_REQUIRED").is_none() {
+                eprintln!("skipped: {printer} is not on this machine");
+                return;
+            }
+            panic!("{e}");
+        }
+        let st = crate::contract::run(pdf_print_state, dir.path(), &json!({})).unwrap();
+        assert_eq!((st["on"].as_bool(), st["done"].as_u64(), st["total"].as_u64()), (Some(false), Some(3), Some(3)));
+        // the spooler writes the file a moment after the job is handed over
+        let mut info = Value::Null;
+        for _ in 0..100 {
+            std::thread::sleep(Duration::from_millis(200));
+            if std::fs::metadata(&out).map(|m| m.len() > 500).unwrap_or(false) {
+                if let Ok(i) = call(dir.path(), "pdf_open", &json!({ "path": out.to_str().unwrap() })) {
+                    if i["pages"] == 3 {
+                        info = i;
+                        break;
+                    }
+                }
+            }
+        }
+        assert_eq!(info["pages"], 3, "the printed file");
+        let sz = |k: usize| (info["sizes"][k * 2].as_f64().unwrap(), info["sizes"][k * 2 + 1].as_f64().unwrap());
+        assert!(sz(0).0 < sz(0).1, "an upright sheet for an upright page: {:?}", sz(0));
+        assert!(sz(1).0 > sz(1).1, "a sheet on its side for a wide page: {:?}", sz(1));
+        assert!(sz(2).0 > sz(2).1, "a sheet on its side for two pages: {:?}", sz(2));
     }
 
     #[test]
