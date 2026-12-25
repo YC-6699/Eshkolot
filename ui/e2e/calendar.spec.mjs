@@ -48,6 +48,12 @@ test('the calendar slides down from כלים, no tab: a Hebrew month, festivals,
   await page.evaluate(() => { S.cal.shabEnd = ['tzeit645', 'rt90']; calAfter(); });
   await expect(page.locator('#calSide .cdz.hi')).toHaveText([/6\.45°/, /רבנו תם \(90 דקות\)/]);
   await page.evaluate(() => { delete S.cal.shabEnd; calAfter(); });
+  // the times as a printed calendar has them: its own end of Shabbat, and without one the user does not want
+  await page.evaluate(() => { S.cal.luach = 'itim'; S.cal.luachOff = ['plag']; calAfter(); });
+  await expect(page.locator('#calSide .cdz.hi')).toHaveText([/^צאת השבת/]);
+  await expect(page.locator('#calSide .cdz', { hasText: 'רבנו תם' })).toHaveCount(1);
+  await expect(page.locator('#calSide .cdz', { hasText: 'פלג המנחה' })).toHaveCount(0);
+  await page.evaluate(() => { S.cal.luach = ''; calAfter(); });
   // the diaspora keeps a second festival day
   await page.evaluate(() => { S.cal.israel = false; calAfter(); });
   await expect(page.locator('.calday[data-d="2026-09-27"]')).toContainText('סוכות (יום ב׳)');

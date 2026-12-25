@@ -876,7 +876,11 @@ declare namespace Engine {
    * the user's own days, as the settings keep them
    */
   events?: Array<Untyped> | null, };
-  type HcalZmanimArgs = { date?: string | null, lat?: number | null, lon?: number | null, elev?: number | null, };
+  type HcalZmanimArgs = { date?: string | null, lat?: number | null, lon?: number | null, elev?: number | null,
+  /**
+   * the place's name (its own customs), and what the user wants shown (the calendar's settings)
+   */
+  name?: string | null, israel?: boolean | null, luach?: string | null, luach_off?: Array<string> | null, zm?: Array<string> | null, shab_end?: Array<string> | null, candles?: number, round?: boolean | null, };
   type Highlight = { words: Array<string>, wild: Array<string>, raw: Array<string>, };
   type HistoryAddArgs = { q: string,
   /**

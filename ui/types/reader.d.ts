@@ -103,6 +103,12 @@ declare namespace Reader {
     view?: string;
     place?: any;
     candles?: number;
+    /** the times of the day as a printed calendar has them ('itim' = עתים לבינה, 'ohc' = אור החיים); '' = the opinions of zm */
+    luach?: '' | 'itim' | 'ohc';
+    /** the times of that calendar the user does not want shown */
+    luachOff?: string[];
+    /** the minutes rounded to the strict side (off only when false) */
+    round?: boolean;
     /** the times of the day that are shown */
     zm?: string[];
     /** the times shown for the end of Shabbat */

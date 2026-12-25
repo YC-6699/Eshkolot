@@ -15,6 +15,7 @@ pub mod flyview;
 pub mod holidays;
 pub mod icon;
 pub mod learn;
+pub mod luach;
 pub mod paint;
 pub mod parasha;
 mod partable;
