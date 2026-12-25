@@ -11,6 +11,12 @@ public static class W {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  public static string Class(IntPtr h) { var s = new System.Text.StringBuilder(200); GetClassName(h, s, 200); return s.ToString(); }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, UIntPtr w, string l, uint f, uint t, out UIntPtr r);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
@@ -173,12 +179,26 @@ foreach ($light in 0, 1) {
     Write-Host ("  tray.json: " + (Get-Content (Join-Path $dir 'tray.json') -Raw))
     continue
   }
+  # the window is made before its text is drawn and placed (a dot at the corner of the screen until then)
   $r = New-Object W+RECT
+  for ($i = 0; $i -lt 40; $i++) {
+    [W]::GetWindowRect($t, [ref]$r) | Out-Null
+    if ([W]::IsWindowVisible($t) -and ($r.Right - $r.Left) -gt 20) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  Start-Sleep 1
   [W]::GetWindowRect($t, [ref]$r) | Out-Null
-  [W]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2)) | Out-Null
+  $at = New-Object W+POINT
+  $at.X = [int](($r.Left + $r.Right) / 2); $at.Y = [int](($r.Top + $r.Bottom) / 2)
+  [W]::SetCursorPos($at.X, $at.Y) | Out-Null
+  $under = [W]::Class([W]::WindowFromPoint($at))
   [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 300
+  $soon = [W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value) -ne [IntPtr]::Zero
   Start-Sleep 2
   if (-not (Flyout "flyout-$tag")) {
+    Write-Host "  the text at $($r.Left),$($r.Top)-$($r.Right),$($r.Bottom); under the click: $under; open right after it: $soon; in front now: $([W]::Class([W]::GetForegroundWindow())); the helper closed: $($p.HasExited)"
+    if (Test-Path $err) { Get-Content $err | Select-Object -First 30 | ForEach-Object { Write-Host "  helper: $_" } }
     $bad += "the small calendar did not open ($tag)"
     # the whole screen, to see what the click did
     Add-Type -AssemblyName System.Windows.Forms
