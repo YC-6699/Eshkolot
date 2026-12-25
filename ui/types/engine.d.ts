@@ -1443,6 +1443,45 @@ declare namespace Engine {
    */
   x?: number | null, y?: number | null, cw?: number | null, ch?: number | null, };
   type PdfPageOf = { path: string, page: number, };
+  type PdfPrintArgs = { path: string,
+  /**
+   * The printer's name, as `print_printers` lists it.
+   */
+  printer: string,
+  /**
+   * The sheets in their order, each the pages on it (from 1) as they stand from left to right: one, or two side by side.
+   */
+  sheets: Array<Array<number>>, copies?: number,
+  /**
+   * "one" | "long" | "short"; without it, as the printer is set.
+   */
+  duplex?: string,
+  /**
+   * false = black and white; without it, as the printer is set.
+   */
+  color?: boolean,
+  /**
+   * The paper, `[width mm, height mm]`, one of the printer's own; without it, the printer's usual paper.
+   */
+  paper?: Array<number>,
+  /**
+   * Quarter turns of the document, as it is shown (0–3).
+   */
+  rot?: number,
+  /**
+   * The job's name in the printer's queue.
+   */
+  name?: string, };
+  type PdfPrintState = {
+  /**
+   * A job runs now.
+   */
+  on: boolean,
+  /**
+   * The sheets already drawn, of `total`.
+   */
+  done: number, total: number, };
+  type PdfPrinted = { sheets: number, };
   type Progress = { running: boolean, phase: string, total: number, done: number, current: string, errors: number, indexed_files: number, last_finished: number | null, };
   type QkFindArgs = {
   /**
@@ -2601,6 +2640,9 @@ declare namespace Engine {
     pdf_meta: { args: OfPath; answer: Untyped };
     pdf_open: { args: OfPath; answer: Untyped };
     pdf_outline: { args: OfPath; answer: Untyped };
+    pdf_print: { args: PdfPrintArgs; answer: PdfPrinted };
+    pdf_print_state: { args: Nothing; answer: PdfPrintState };
+    pdf_print_stop: { args: Nothing; answer: null };
     qk_find: { args: QkFindArgs; answer: QkFound };
     qk_index: { args: QkIndexArgs; answer: number };
     read_text_file: { args: OfPath; answer: SettingsText };

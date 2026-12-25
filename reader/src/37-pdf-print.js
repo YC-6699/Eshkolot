@@ -154,7 +154,7 @@ function pdfPrint(){
         <div class="pprow ppnat" id="ppPaperRow" hidden><span>נייר</span><select id="prPaper"></select></div>
         <div class="pprow"><span>עמודים בכל דף</span><select id="prPer"><option value="1">עמוד אחד</option><option value="2">שני עמודים זה ליד זה</option></select></div>
         <div class="pprow"><span>אילו מהם</span><select id="prParity"><option value="all">כולם</option><option value="odd">האי־זוגיים בלבד</option><option value="even">הזוגיים בלבד</option></select></div>
-        <div class="pprow"><span>איכות</span><select id="prQ"><option value="200">רגילה</option><option value="300">גבוהה (איטית יותר)</option></select></div>
+        <div class="pprow"><span>איכות</span><select id="prQ"><option value="d" hidden>חדה, ישר למדפסת (מומלץ)</option><option value="200">כתמונה, רגילה</option><option value="300">כתמונה, גבוהה (איטית יותר)</option></select></div>
       </div></details>
       <div class="ppfoot"><small id="prNote"></small><span class="grow"></span><button class="bt" id="prStop" hidden>עצירה</button><button class="bt pbtn pri" id="prGo">הדפסה</button></div>
       <div id="prProg" hidden><div class="pdfprbar"><i></i></div><small></small></div>
@@ -163,9 +163,15 @@ function pdfPrint(){
   </div>`);
   const q = s => $(s, body);
   q('#prDuplex').value = o.duplex; q('#prColor').value = o.color ? '1' : '0'; q('#prPer').value = String(o.per); q('#prParity').value = o.parity; q('#prQ').value = String(o.q);
-  if (o.per !== 1 || o.parity !== 'all' || +o.q !== PDF_PRINT_DPI) q('#prMore').open = true;
+  // straight onto the printer (the engine draws on the printer itself: `pdf_print`) where it can be done, unless
+  // the user chose the pictures; the pictures' sharpness chosen last stays for the day it is needed
+  const direct = () => q('#prQ').value === 'd';
+  const dpiNow = () => direct() ? +o.q || PDF_PRINT_DPI : +q('#prQ').value;
+  if (o.per !== 1 || o.parity !== 'all' || (o.how === 'pic' && +o.q !== PDF_PRINT_DPI)) q('#prMore').open = true;
+  let canDirect = false;
   const keep = () => {
-    S.pdfPrint = Object.assign({}, S.pdfPrint || {}, { printer: q('#prPrinter').value || (S.pdfPrint || {}).printer, duplex: q('#prDuplex').value, color: q('#prColor').value === '1', per: +q('#prPer').value, parity: q('#prParity').value, q: +q('#prQ').value, paper: o.paper });
+    S.pdfPrint = Object.assign({}, S.pdfPrint || {}, { printer: q('#prPrinter').value || (S.pdfPrint || {}).printer, duplex: q('#prDuplex').value, color: q('#prColor').value === '1', per: +q('#prPer').value, parity: q('#prParity').value, q: dpiNow(), how: canDirect ? (direct() ? 'direct' : 'pic') : o.how, paper: o.paper });
+    if (!direct()) o.q = dpiNow();
     save();
   };
   // which pages, as a list, and as sheets
@@ -209,7 +215,8 @@ function pdfPrint(){
   };
   // the first pages are drawn at print sharpness while the window is open, so printing starts at once
   const prep = async () => {
-    const tok = ++prepTok, c = chosen(), dpi = +q('#prQ').value;
+    if (direct()) return;
+    const tok = ++prepTok, c = chosen(), dpi = dpiNow();
     for (const n of c.list.slice(0, 6)) { if (tok !== prepTok || printing || !body.isConnected) return; try { await ppFull(n, dpi); } catch(e) { return; } }
   };
   let tm = 0;
@@ -240,18 +247,51 @@ function pdfPrint(){
     const want = (S.pdfPrint || {}).printer;
     q('#prPrinter').value = P.printers.includes(want) ? want : (P.default && P.printers.includes(P.default) ? P.default : P.printers[0]);
     q('#prPrinter').onchange = () => { keep(); fillCaps(); };
+    if (PDFV.nat) { canDirect = true; q('#prQ option[value="d"]').hidden = false; if (o.how !== 'pic') q('#prQ').value = 'd'; }
     fillCaps();
   });
-  let stop = false;
-  q('#prStop').onclick = () => { stop = true; };
+  let stop = false, sending = false;
+  q('#prStop').onclick = () => { stop = true; if (sending) DESK.call('pdf_print_stop', {}).catch(() => {}); };
+  const rest = () => { printing = false; q('#prGo').disabled = false; q('#prStop').hidden = true; q('#prProg').hidden = true; };
+  /** the sheets drawn by the engine on the printer itself → true: sent; false: stopped; a failure throws */
+  const sendDirect = async (c, bar, note) => {
+    const rtl = pdfOpt().rtl, pp = paper(), T = c.sheets.length;
+    /** @type {Engine.PdfPrintArgs} */
+    const a = { path: PDFV.nat.path, printer: q('#prPrinter').value, sheets: c.sheets.map(s => c.per === 2 && rtl ? s.slice().reverse() : s.slice()), copies: Math.max(1, +q('#prCopies').value || 1), rot: PDFV.rot / 90, name: LIB.files[ST.bookId] ? LIB.files[ST.bookId].title : '' };
+    if (!q('#ppDupRow').hidden) a.duplex = q('#prDuplex').value;
+    if (!q('#ppColRow').hidden) a.color = q('#prColor').value === '1';
+    if (pp) a.paper = pp;
+    note.textContent = 'שולח למדפסת…'; bar.style.width = '0%';
+    sending = true;
+    const tm = setInterval(async () => {
+      try { const st = await DESK.call('pdf_print_state', {}); if (sending && st.on && st.total) { bar.style.width = Math.round(st.done / st.total * 100) + '%'; note.textContent = `שולח למדפסת: דף ${Math.min(st.done + 1, st.total)} מתוך ${T}`; } } catch(e) {}
+    }, 400);
+    try { await DESK.call('pdf_print', a); return true; }
+    catch(e) { if (stop) return false; throw e; }
+    finally { sending = false; clearInterval(tm); }
+  };
   q('#prGo').onclick = async () => {
     const c = chosen(); if (c.bad || !c.list.length) return;
     keep();
-    const tok = PDFV.token, dpi = +q('#prQ').value, T = c.list.length;
+    const tok = PDFV.token, dpi = dpiNow(), T = c.list.length;
     printing = true; stop = false;
     q('#prGo').disabled = true; q('#prStop').hidden = false; q('#prProg').hidden = false;
     const bar = $('.pdfprbar i', body), note = $('#prProg small', body);
     pdfPrintGone();
+    if (direct() && canDirect && PDFV.nat && q('#prPrinter').value) {
+      try {
+        const sent = await sendDirect(c, bar, note);
+        if (!sent) { rest(); toast('ההדפסה נעצרה'); return; }
+        PDFV.lastPrint = { from: c.list[0], to: c.list[c.list.length - 1], pages: c.list.length, sheets: c.sheets.length, direct: true };
+        printing = false; closePanel(); toast(`נשלח להדפסה: ${q('#prPrinter').value}`);
+        return;
+      } catch(e) {
+        // what the engine could not put on the printer (nothing of it was printed) goes out as pictures, as before
+        console.warn('pdf print, direct', e);
+        if (stop || tok !== PDFV.token || !body.isConnected) { rest(); return; }
+        bar.style.width = '0%';
+      }
+    }
     const got = new Map(); let done = 0;
     try {
       // the next pages are drawn while the last are still being packed (off the window's thread); at most three wait,

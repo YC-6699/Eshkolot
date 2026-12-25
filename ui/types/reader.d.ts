@@ -135,7 +135,10 @@ declare namespace Reader {
     color?: boolean;
     per?: number;
     parity?: string;
+    /** the pictures' sharpness, dpi (200 | 300), when the pages are printed as pictures */
     q?: number;
+    /** 'direct' (also when not set) = the engine draws on the printer itself; 'pic' = the user chose pictures */
+    how?: string;
     /** a printer's name → the paper chosen for it */
     paper?: Record<string, string>;
   }
