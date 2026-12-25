@@ -460,6 +460,25 @@ test(mode + ': ' + 'find in the document: the engine finds the pages, Enter goes
   await expect.poll(() => cur(page)).toBe(p1 % 6 + 1);
   await page.locator('#pFind').press('Shift+Enter');
   await expect.poll(() => cur(page)).toBe(p1);
+  // "מילה שלמה": a part of a word finds it, until only whole words are asked for
+  await page.locator('#pFind').fill('Delt');
+  await page.locator('#pFind').press('Enter');
+  await expect(page.locator('#pFindN')).toHaveText('1 / 1 עמוד');
+  await page.locator('#pFindWh').click();
+  await expect(page.locator('#pFindN')).toHaveText('לא נמצא');
+  await page.locator('#pFind').fill('Delta');
+  await page.locator('#pFind').press('Enter');
+  await expect(page.locator('#pFindN')).toHaveText('1 / 1 עמוד');
+  await page.locator('#pFindWh').click();
+  await expect(page.locator('#pFindWh')).toHaveAttribute('aria-pressed', 'false');
+  // the box is its tab's own: another tab has none, and it comes back with its tab, its words in it
+  await page.evaluate(() => openInNewTab({}));
+  await expect(page.locator('#pFindBox')).toHaveCount(0);
+  await expect(page.locator('#fbBar')).toHaveCount(0);
+  await page.locator('#tabs .tab[data-t="0"]').click();
+  await expect(page.locator('#pFindBox')).toBeVisible();
+  await expect(page.locator('#pFind')).toHaveValue('Delta');
+  await expect(page.locator('#pFindN')).toHaveText('1 עמוד');
   await page.locator('#pFind').fill('Zulu');
   await page.locator('#pFind').press('Enter');
   await expect(page.locator('#pFindN')).toHaveText('לא נמצא');

@@ -34,6 +34,8 @@ declare namespace Reader {
     sid?: string;
     /** the words of the search result it shows, marked again when the tab is shown again (86-tab-place.js) */
     hl?: View['hl'];
+    /** Ctrl+F is open in this tab, with these words: each tab has its own (94-find-bar.ts; never kept between runs) */
+    find?: { q: string; scope?: string };
   }
   /** A work desk: its own tabs and open folders (55-desks.js). */
   interface Desk {
@@ -505,6 +507,8 @@ declare namespace Reader {
     srchWhere?: string;
     /** the words are searched while they are typed (default on; off = only with Enter or the button) */
     srchLive?: boolean;
+    /** Ctrl+F (the find bar and the PDF's find box) finds only a whole word, not a part of another one (default off) */
+    findWhole?: boolean;
     /** the search can be sent to another program of this computer (the Responsa Project, Otzar HaChochma); false = not offered (97-ext-search.ts) */
     extSearch?: boolean;
     /** how many results of each book are shown before "עוד" (default 3; 0 = all, up to 50) */

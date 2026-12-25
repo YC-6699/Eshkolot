@@ -29,7 +29,7 @@ function syncTab(){
   S.tabs = S.tabs && S.tabs.length ? S.tabs : [{ params: {} }];
   if (S.tabIdx == null || S.tabIdx >= S.tabs.length) S.tabIdx = 0;
   const p = parseHash();
-  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string }, pin?: boolean, color?: string, pz?: string | number, split?: Reader.Tab, hl?: Reader.View['hl'] }} */
+  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string }, pin?: boolean, color?: string, pz?: string | number, split?: Reader.Tab, hl?: Reader.View['hl'], find?: Reader.Tab['find'] }} */
   const t = S.tabs[S.tabIdx] = { params: p, title: tabTitle(p) };
   if (ST.hl && ST.hl.path === p.p) t.hl = ST.hl;   // the words of a search result shown, marked again when the tab is shown again (86-tab-place.js)
   if (S.tabIdx === i) {
@@ -37,6 +37,7 @@ function syncTab(){
     if (old && old.pin) t.pin = true; if (old && old.color) t.color = old.color;   // its pin and colour (59-tabs-more.ts)
     if (old && old.pz) t.pz = old.pz;   // its own size of a PDF's pages (36-pdf-viewer.js)
     if (old && old.split) t.split = old.split;   // and the place beside it (57-split-view.ts)
+    if (old && old.find) t.find = old.find; fbTabMoved(old, t);   // and its own Ctrl+F (94-find-bar.ts)
     const prev = old && old.params;
     if (prev && tabPlaceKey(prev) !== tabPlaceKey(p)) { t.back.push(prev); if (t.back.length > TABH.max) t.back.splice(0, t.back.length - TABH.max); t.fwd.length = 0; }
   }

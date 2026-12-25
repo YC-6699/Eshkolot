@@ -3,7 +3,8 @@
    screen. Every place found on the page is marked, the current one more strongly. In a book the search goes on past
    the chapter shown (the engine's `text_grep` over this book gives the lines, and the arrows open the chapter of the
    next one); where the book has chapters a choice keeps it to this chapter. A button takes the words to the search in
-   the books (the side panel). A PDF has its own find box (`36-pdf-viewer.js`), which says at once when the book is a
+   the books (the side panel). The button "מילה שלמה" (`S.findWhole`, kept) finds the word only as it was written, not
+   inside another word; the PDF's find box has the same button. A PDF has its own find box (`36-pdf-viewer.js`), which says at once when the book is a
    scan with no text. Its keys are actions of `KEYS` (80-shortcuts.js): find, the next (F3) and the previous. */
 type FbParsed = { E: { raw: number }[]; units: { start: number; end: number }[] };
 const FIND = {
@@ -19,7 +20,24 @@ const FIND = {
   dir: 0,
   gen: 0,
   timer: 0,
+  /** the tab whose bar is open now */
+  owner: null as Reader.Tab | null,
 };
+/* Each tab has its own Ctrl+F (the owner's rule, Dec 25 2026): whether it is open, its words and where its arrows
+   go are the tab's (`Tab.find`), so one book is searched for one thing and another for another. Going to another
+   tab takes the bar away, or brings that tab's own; coming back brings this one's. Not kept between runs. */
+for (const t of S.tabs || []) if (t) delete t.find;
+function fbTabNow(): Reader.Tab | null { return (S.tabs || [])[S.tabIdx || 0] || null; }
+/** the tab shown notes its find: open with these words, or closed */
+function fbKeep(open: boolean, q: string): void {
+  const t = fbTabNow(); if (!t) return;
+  if (open) t.find = { q, scope: FIND.scope }; else delete t.find;
+  if (fbBar()) FIND.owner = t; else if (!open) FIND.owner = null;
+}
+/** the words Ctrl+F has in the tab shown, when it is open there (the PDF's find box asks) */
+function fbTabFind(): string | null { const t = fbTabNow(); return t && t.find ? t.find.q : null; }
+/** a tab's object is made anew when its place changes (`syncTab`): the bar stays that tab's */
+function fbTabMoved(old: Reader.Tab | undefined, t: Reader.Tab): void { if (old && FIND.owner === old) FIND.owner = t; fbTabShown(); }
 function fbBar(): HTMLElement | null { return $('#fbBar'); }
 /** the book shown in the tab, when it is shown as text */
 function fbBook(): Reader.Book | null {
@@ -39,7 +57,7 @@ function fbRoot(): HTMLElement | null {
 function fbHasUnits(): boolean { const b = fbParsed(); return !!b && b.units.length > 1; }
 
 /** Ctrl+F: the bar, with the words of the selection, or of the search that opened this book */
-function findOpen(text?: string): void {
+function findOpen(text?: string, again?: boolean): void {
   if (ST.mode === 'pdf' && pdfFindFocus()) return;
   let bar = fbBar();
   if (!bar) {
@@ -50,6 +68,7 @@ function findOpen(text?: string): void {
     <span class="fbn" id="fbN"></span>
     <button class="fbb fbup" id="fbUp" title="הקודם (Shift+Enter)" aria-label="הקודם">${ICON('chev')}</button>
     <button class="fbb" id="fbDn" title="הבא (Enter)" aria-label="הבא">${ICON('chev')}</button>
+    <button id="fbWh" class="fbsc fbwh" aria-pressed="${fbWhole()}" title="רק המילה כפי שנכתבה, ולא כחלק ממילה אחרת (ארץ בלי והארץ)">מילה שלמה</button>
     ${fbHasUnits() ? `<button id="fbSc" class="fbsc" title="לחיצה מחליפה: בכל הספר / בפרק הזה">${fbScName()}</button>` : ''}
     <button class="fbb" id="fbAll" title="חיפוש המילים בכל הספרים (בחלונית החיפוש)" aria-label="חיפוש בכל הספרים">${ICON('library')}</button>
     <button class="fbb" id="fbX" title="סגירה (Esc)" aria-label="סגירה">${ICON('close')}</button>`;
@@ -57,7 +76,7 @@ function findOpen(text?: string): void {
   const inp = need($<HTMLInputElement>('#fbQ', bar), '#fbQ');
   const sel = (window.getSelection() || '').toString().trim();
   const f = fbBook();
-  const want = text || (sel && sel.length < 80 && !/\n/.test(sel) ? sel : '') || FIND.q || (f && ST.hl && ST.hl.path === f.path ? ST.hl.text : '');
+  const want = again ? text || '' : text || (sel && sel.length < 80 && !/\n/.test(sel) ? sel : '') || FIND.q || (f && ST.hl && ST.hl.path === f.path ? ST.hl.text : '');
   inp.value = want;
   inp.addEventListener('input', () => { clearTimeout(FIND.timer); FIND.timer = window.setTimeout(() => fbRun(0), 160); });
   inp.addEventListener('keydown', e => {
@@ -68,16 +87,22 @@ function findOpen(text?: string): void {
   need($<HTMLButtonElement>('#fbDn', bar), '#fbDn').onclick = () => fbStep(1);
   need($<HTMLButtonElement>('#fbX', bar), '#fbX').onclick = () => findClose();
   need($<HTMLButtonElement>('#fbAll', bar), '#fbAll').onclick = () => fbToSearch();
+  const wh = need($<HTMLButtonElement>('#fbWh', bar), '#fbWh');
+  wh.onclick = () => { S.findWhole = !fbWhole(); save(); wh.setAttribute('aria-pressed', String(fbWhole())); FIND.hitsOf = ''; fbRun(0); inp.focus({ preventScroll: true }); };
   const sc = $<HTMLButtonElement>('#fbSc', bar);
-  if (sc) sc.onclick = () => { FIND.scope = FIND.scope === 'unit' ? 'book' : 'unit'; sc.textContent = fbScName(); fbCount(); inp.focus({ preventScroll: true }); };
-  inp.focus(); inp.select();
+  if (sc) sc.onclick = () => { FIND.scope = FIND.scope === 'unit' ? 'book' : 'unit'; sc.textContent = fbScName(); fbKeep(true, FIND.q); fbCount(); inp.focus({ preventScroll: true }); };
+  fbKeep(true, want);
+  if (!again) { inp.focus(); inp.select(); }
   if (want) fbRun(0); else fbCount();
 }
 /** the name of where the arrows go: the whole book, or only this chapter (one button that turns over) */
+/** only the word as it was written, never a part of another word (the bar's button; kept, and the PDF's find box follows it) */
+function fbWhole(): boolean { return S.findWhole === true; }
 function fbScName(): string { return FIND.scope === 'unit' ? 'בפרק הזה' : 'בכל הספר'; }
 function findClose(): void {
   fbClear(); FIND.q = ''; FIND.hits = []; FIND.hitsOf = '';
   const bar = fbBar(); if (bar) bar.remove();
+  fbKeep(false, '');
 }
 /** the bar stands at the top of the page, in its middle (over the gap between the text and the texts beside it,
     never over a title or a commentary's own buttons at the sides) */
@@ -93,9 +118,9 @@ window.addEventListener('resize', () => fbPlace());
 function fbRun(dir: number): void {
   fbClear();
   const inp = $<HTMLInputElement>('#fbQ'); if (!inp) return;
-  const q = inp.value.trim(); FIND.q = q;
+  const q = inp.value.trim(); FIND.q = q; fbKeep(true, q);
   if (!q) { fbCount(); return; }
-  const re = makeSearchRe(q, { ignoreMarks: true });
+  const re = makeSearchRe(q, { ignoreMarks: true, whole: fbWhole() });
   if (!re) { fbSay('ביטוי לא תקין'); return; }
   const root = fbRoot(); if (root) FIND.marks = fbMark(root, re);
   FIND.cur = FIND.marks.length ? fbFirst(dir) : -1;
@@ -173,7 +198,7 @@ async function fbBookHits(f: Reader.Book, q: string): Promise<void> {
   const src = bookSrc(f); if (!src) return;
   const gen = ++FIND.gen;
   try {
-    const r = await DESK.call('text_grep', { books: [src], q, ignoreMarks: true, max: 20000, ms: 3000 });
+    const r = await DESK.call('text_grep', { books: [src], q, ignoreMarks: true, whole: fbWhole(), max: 20000, ms: 3000 });
     if (gen !== FIND.gen) return;
     const hits: unknown[] = Array.isArray(r && r.hits) ? r.hits : [];
     FIND.hits = hits.map(h => Array.isArray(h) ? Number(h[1]) : NaN).filter(n => Number.isFinite(n)).sort((a, b) => a - b);
@@ -200,8 +225,35 @@ function fbStep(d: number): void {
 }
 /** another chapter, book or page came: its places are marked as soon as it is drawn */
 function fbAgain(): void {
+  if (fbTabShown()) return;
   const bar = fbBar(); if (!bar) return;
   fbPlace();
+  fbRemark();
+}
+/** another tab is shown (asked by `syncTab` too: a tab at the very place of the one left changes no address): this bar
+    goes with its tab, and that tab's own comes, when it has one. True when that was so. */
+function fbTabShown(): boolean {
+  const bar = fbBar(), cur = fbTabNow();
+  if (!(bar ? FIND.owner !== cur : !!(cur && cur.find))) return false;
+  if (bar) { fbClear(); bar.remove(); }
+  FIND.q = ''; FIND.hits = []; FIND.hitsOf = ''; FIND.owner = null; FIND.dir = 0;
+  if (!(cur && cur.find)) return true;
+  const gen1 = ++FIND.gen; let n = 0;
+  const wait = () => {
+    const now = fbTabNow(), f = now && now.find;
+    if (gen1 !== FIND.gen || !f || fbBar()) return;
+    const root = fbRoot();
+    if (!(root && !$('.loading', root)) && ++n < 40) { window.setTimeout(wait, 100); return; }
+    if (ST.mode === 'pdf' && $('#pdfv')) return;   // a PDF's own find box brings its words back (36-pdf-viewer.js)
+    FIND.scope = f.scope === 'unit' ? 'unit' : 'book';
+    findOpen(f.q, true);
+    // the tab's page may be drawn only now: its places are marked on what is shown in the end
+    window.setTimeout(() => { const m = FIND.marks[0]; if (gen1 === FIND.gen && fbBar() && FIND.q && (!m || !m.isConnected)) { FIND.marks = []; fbRun(0); } }, 400);
+  };
+  window.setTimeout(wait, 60);
+  return true;
+}
+function fbRemark(): void {
   const old = FIND.marks[0] || null; const dir = FIND.dir; FIND.dir = 0;
   const gen = ++FIND.gen; let tries = 0;
   const tick = () => {

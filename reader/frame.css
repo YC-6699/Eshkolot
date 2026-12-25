@@ -1146,13 +1146,14 @@ body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .fbbar input{width:190px;border:1px solid var(--line);border-radius:7px;padding:5px 8px;font:14px var(--ui);background:var(--bg);color:var(--ink);outline:none}
 .fbbar input:focus{border-color:var(--brand)}
 .fbbar.none input{border-color:#c0504d;background:color-mix(in srgb,#c0504d 8%,var(--bg))}
-.fbn{min-width:70px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 4px}
+.fbn{min-width:150px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 4px}
 .fbn small{font-size:11.5px}
 .fbb{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:7px;background:transparent;color:var(--ink);cursor:pointer}
 .fbb:hover{background:var(--sel)}
 .fbb svg{width:16px;height:16px}
 .fbup svg{transform:rotate(180deg)}
 .fbbar .fbsc{border:1px solid var(--line);border-radius:7px;padding:4px 9px;font:12.5px var(--ui);background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}.fbbar .fbsc:hover{border-color:var(--brand);color:var(--brand)}
+.fbbar .fbwh[aria-pressed="true"]{background:var(--brandSoft);border-color:var(--brand);color:var(--brand)}
 
 /* the advanced search window (95-search-adv.ts) */
 .advwin{width:min(980px,94vw);max-height:90vh}
