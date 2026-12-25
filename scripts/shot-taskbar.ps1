@@ -104,6 +104,26 @@ foreach ($f in @(@('text', 'right'), @('both', 'right'), @('text', 'left'))) {
   if ($p.HasExited) { $bad += "the helper closed by itself ($($f -join ' '), buttons at the start, exit $($p.ExitCode))" }
   Shot ("start-{0}-{1}" -f $f[0], $f[1])
 }
+# the hour and the civil date beside the Hebrew date, the sizes and the colours; and in place of Windows' own clock
+# (win_clock.rs), which has to come back when the date is turned off
+$clk = { (Get-ItemProperty $adv2 -ErrorAction SilentlyContinue).ShowSystrayDateTimeValueName }
+foreach ($f in @(@('hour', 'normal', 'auto', $false), @('gold', 'small', 'gold', $false), @('clock', 'normal', 'auto', $true), @('clock-large', 'large', 'teal', $true))) {
+  foreach ($light in 0, 1) {
+    Theme $light
+    Stop-Helper
+    $c = $base.Clone(); $c.style = 'text'; $c.pos = 'right'; $c.parts = @('weekday', 'event', 'hour', 'civil'); $c.size = $f[1]; $c.ink = $f[2]; $c.clock = $f[3]
+    [IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+    Start-Process $exe -ArgumentList '--tray' | Out-Null
+    Start-Sleep 7
+    Shot ("parts-{0}-{1}" -f $f[0], $(if ($light) { 'light' } else { 'dark' }))
+    if ($f[3]) { Write-Host "  Windows' clock switch: $(& $clk)" }
+  }
+}
+$c.on = $false
+[IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+Start-Sleep 23
+if ((& $clk) -eq 0) { $bad += "Windows' own clock did not come back" }
+Shot 'clock-back'
 # the small calendar that comes up from the date (cal_flyout.rs): the text clicked, the window photographed; then
 # the next month (PageDown) and a day chosen in it (the arrow keys)
 function Flyout($name) {

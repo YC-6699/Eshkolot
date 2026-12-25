@@ -9,7 +9,7 @@ fn n(v: &Value) -> i64 {
     v.as_i64().unwrap()
 }
 fn opts(israel: bool) -> Opts {
-    Opts { israel, ashkenaz: true, learn: vec![], events: vec![] }
+    Opts { israel, ashkenaz: true, learn: vec![], events: vec![], hide: vec![], walled: false }
 }
 
 #[test]
@@ -129,6 +129,28 @@ fn tal_umatar_in_the_diaspora() {
     // ברכת החמה: 8 April 2009, 8 April 2037
     let y = hebrew_from_fixed(fixed_from_greg(2037, 4, 8)).0;
     assert!(holidays::year(y, &opts(true)).iter().any(|(d, t, _)| *d == fixed_from_greg(2037, 4, 8) && t == "ברכת החמה"));
+}
+
+#[test]
+fn what_the_user_left_out_and_purim_in_a_walled_city() {
+    let day = |y: i64, d: i64, o: &Opts| -> Vec<String> {
+        let rd = fixed_from_hebrew(y, if is_leap(y) { ADAR2 } else { ADAR }, d);
+        holidays::YearCache::default().items(rd, o).into_iter().map(|x| x.0).collect()
+    };
+    let walled = Opts { walled: true, ..opts(true) };
+    assert_eq!(day(5787, 15, &walled), ["פורים (בערים המוקפות חומה)"]);
+    assert!(day(5787, 14, &opts(true)).iter().any(|t| t == "פורים"));
+    // 5785: the 15th of Adar on Shabbat
+    assert!(day(5785, 14, &walled)[0].ends_with("יום א׳") && day(5785, 15, &walled).iter().any(|t| t.ends_with("יום ב׳")) && day(5785, 16, &walled)[0].ends_with("יום ג׳"));
+    // every group left out: only the festivals, chol hamoed, Chanuka and Purim are told
+    let bare = Opts { hide: holidays::GROUPS.iter().map(|g| g.0.to_string()).collect(), ..opts(true) };
+    for (_, t, k) in holidays::year(5787, &bare) {
+        assert!(matches!(k, "yt" | "chol") || t.starts_with("חנוכה") || t.contains("פורים"), "{t}");
+    }
+    // one group alone
+    let no_mev = Opts { hide: vec!["mev".into()], ..opts(true) };
+    let all = holidays::year(5787, &no_mev);
+    assert!(!all.iter().any(|x| x.1.contains("מולד")) && all.iter().any(|x| x.1 == "שבת שקלים") && all.iter().any(|x| x.2 == "fast"));
 }
 
 #[test]

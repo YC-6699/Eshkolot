@@ -468,7 +468,7 @@ impl View {
         g.text(Face::Serif, 24.0, &self.day.date, (end, 12.0, W - P, 44.0), 0xffffff, Align::Right);
         let mut two = format!("{} · {}", self.day.weekday, self.day.greg);
         if self.sel == self.today && self.today != self.civil {
-            two.push_str(" · אחרי השקיעה");
+            two.push_str(" · החל מהערב");
         }
         g.text(Face::Text, 14.0, &two, (P, 44.0, W - P, 65.0), c.head2, Align::Right);
         g.text(Face::Strong, 14.0, &self.third(), (P, 65.0, W - P, 87.0), c.head3, Align::Right);

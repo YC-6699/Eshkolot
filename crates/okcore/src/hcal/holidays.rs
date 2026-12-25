@@ -9,12 +9,12 @@ pub type Item = (String, &'static str);
 
 #[derive(Default)]
 pub struct YearCache {
-    years: HashMap<(i64, bool, bool), HashMap<i64, Vec<Item>>>,
+    years: HashMap<(i64, bool, bool, bool, Vec<String>), HashMap<i64, Vec<Item>>>,
 }
 impl YearCache {
     pub fn items(&mut self, rd: i64, o: &Opts) -> Vec<Item> {
         let (y, _, _) = hebrew_from_fixed(rd);
-        let map = self.years.entry((y, o.israel, o.ashkenaz)).or_insert_with(|| {
+        let map = self.years.entry((y, o.israel, o.ashkenaz, o.walled, o.hide.clone())).or_insert_with(|| {
             let mut m: HashMap<i64, Vec<Item>> = HashMap::new();
             for (d, t, k) in year(y, o) {
                 m.entry(d).or_default().push((t, k));
@@ -25,7 +25,37 @@ impl YearCache {
     }
 }
 
-/// Every special day of the Hebrew year y (Tishrei to Elul), in order.
+/// The groups of days a user may leave out (`S.cal.hide`): (id, name). The festivals themselves, chol hamoed, Chanuka
+/// and Purim are always told.
+pub const GROUPS: [(&str, &str); 8] = [
+    ("rc", "ראשי חודשים"),
+    ("fast", "תעניות"),
+    ("erev", "ערבי חג"),
+    ("small", "ימים קטנים (אסרו חג, ט״ו בשבט, פסח שני, ל״ג בעומר, ט״ו באב ודומיהם)"),
+    ("shabbat", "שבתות מיוחדות (שובה, שקלים, זכור, חזון ודומיהן)"),
+    ("mev", "שבת מברכים והמולד"),
+    ("tekufa", "תקופות"),
+    ("notes", "הערות (תחילת הסליחות, ותן טל ומטר)"),
+];
+
+/// The group a day belongs to; none = always told
+fn group(t: &str, k: &str) -> Option<&'static str> {
+    Some(match k {
+        "rc" => "rc",
+        "fast" => "fast",
+        "erev" => "erev",
+        "shabbat" if t.starts_with("שבת מברכים") => "mev",
+        "shabbat" => "shabbat",
+        "info" if t.starts_with("מולד") => "mev",
+        "info" if t.starts_with("תקופת") => "tekufa",
+        "info" => "notes",
+        "minor" if t.starts_with("חנוכה") || (t.contains("פורים") && !t.contains("קטן")) || t == "ברכת החמה" => return None,
+        "minor" => "small",
+        _ => return None,
+    })
+}
+
+/// Every special day of the Hebrew year y (Tishrei to Elul), in order, without the groups the user left out.
 pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
     let il = o.israel;
     let mut v: Vec<(i64, String, &'static str)> = Vec::new();
@@ -83,8 +113,18 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
     let te = h(adar, 13);
     add(if dow(te) == 6 { te - 2 } else { te }, if dow(te) == 6 { "תענית אסתר (מוקדם)" } else { "תענית אסתר" }, "fast");
     add(on_or_before(6, h(adar, 13)), "שבת זכור", "shabbat");
-    add(h(adar, 14), "פורים", "minor");
-    add(h(adar, 15), if dow(h(adar, 15)) == 6 { "שושן פורים (בירושלים: פורים המשולש)" } else { "שושן פורים" }, "minor");
+    if !o.walled {
+        add(h(adar, 14), "פורים", "minor");
+        add(h(adar, 15), if dow(h(adar, 15)) == 6 { "שושן פורים (בירושלים: פורים המשולש)" } else { "שושן פורים" }, "minor");
+    } else if dow(h(adar, 15)) == 6 {
+        // the 15th on Shabbat: the days of Purim are three
+        for (i, n) in ["א׳", "ב׳", "ג׳"].iter().enumerate() {
+            add(h(adar, 14 + i as i64), &format!("פורים המשולש – יום {n}"), "minor");
+        }
+    } else {
+        add(h(adar, 14), "פורים בערים הפרוזות", "minor");
+        add(h(adar, 15), "פורים (בערים המוקפות חומה)", "minor");
+    }
     let hachodesh = on_or_before(6, h(1, 1));
     add(hachodesh - 7, "שבת פרה", "shabbat");
     add(hachodesh, "שבת החודש", "shabbat");
@@ -178,6 +218,9 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
         if t.name == "ניסן" && t.hour == 18 && t.rd_birkat {
             v.push((t.rd + 1, "ברכת החמה".into(), "minor"));
         }
+    }
+    if !o.hide.is_empty() {
+        v.retain(|(_, t, k)| !group(t, k).is_some_and(|g| o.hide.iter().any(|x| x == g)));
     }
     v.sort_by_key(|x| x.0);
     v

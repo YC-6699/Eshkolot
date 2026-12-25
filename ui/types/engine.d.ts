@@ -847,7 +847,15 @@ declare namespace Engine {
   /**
    * the user's own days, as the settings keep them
    */
-  events?: Array<Untyped> | null, };
+  events?: Array<Untyped> | null,
+  /**
+   * the groups of days not told, by their ids (`hcal_places`' `kinds`)
+   */
+  hide?: Array<string> | null,
+  /**
+   * Purim on the 15th of Adar, as in the walled cities
+   */
+  walled?: boolean | null, };
   type HcalDiff = { days: number, };
   type HcalDiffArgs = {
   /**
@@ -875,7 +883,15 @@ declare namespace Engine {
   /**
    * the user's own days, as the settings keep them
    */
-  events?: Array<Untyped> | null, };
+  events?: Array<Untyped> | null,
+  /**
+   * the groups of days not told, by their ids (`hcal_places`' `kinds`)
+   */
+  hide?: Array<string> | null,
+  /**
+   * Purim on the 15th of Adar, as in the walled cities
+   */
+  walled?: boolean | null, };
   type HcalZmanimArgs = { date?: string | null, lat?: number | null, lon?: number | null, elev?: number | null,
   /**
    * the place's name (its own customs), and what the user wants shown (the calendar's settings)
