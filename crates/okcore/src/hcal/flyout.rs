@@ -19,17 +19,28 @@ pub struct Cfg {
     pub shab_end: Vec<String>,
     /// minutes before sunset for the candles
     pub candles: i64,
+    /// the user's own days (yahrzeits, birthdays …), as the calendar tool keeps them
+    pub events: Vec<Value>,
 }
 
 impl Default for Cfg {
     fn default() -> Cfg {
-        Cfg { israel: true, ashkenaz: false, place: None, place_name: String::new(), zm: ["netz", "shma_gra", "shkia", "tzeit85"].map(String::from).to_vec(), shab_end: ["tzeit85", "rt72"].map(String::from).to_vec(), candles: 30 }
+        Cfg {
+            israel: true,
+            ashkenaz: false,
+            place: None,
+            place_name: String::new(),
+            zm: ["netz", "shma_gra", "shkia", "tzeit85"].map(String::from).to_vec(),
+            shab_end: ["tzeit85", "rt72"].map(String::from).to_vec(),
+            candles: 30,
+            events: vec![],
+        }
     }
 }
 
 impl Cfg {
     fn opts(&self) -> Opts {
-        Opts { israel: self.israel, ashkenaz: self.ashkenaz, learn: vec![], events: vec![] }
+        Opts { israel: self.israel, ashkenaz: self.ashkenaz, learn: vec![], events: self.events.clone() }
     }
 }
 
@@ -44,7 +55,7 @@ pub struct Cell {
     pub shabbat: bool,
     /// a festival (yom tov), the shown as the Shabbat is
     pub yt: bool,
-    /// chol hamoed, a fast, Rosh Chodesh, Chanuka, Purim …: a small mark
+    /// chol hamoed, a fast, Rosh Chodesh, Chanuka, Purim, a day of the user's own …: a small mark
     pub mark: bool,
 }
 
@@ -76,7 +87,7 @@ fn weeks(start: i64, len: i64, cfg: &Cfg) -> Vec<Cell> {
             let (_, _, gd) = greg_from_fixed(rd);
             let items = yc.items(rd, &o);
             let yt = items.iter().any(|(_, k)| *k == "yt");
-            let mark = !yt && items.iter().any(|(_, k)| matches!(*k, "chol" | "fast" | "rc" | "minor"));
+            let mark = !yt && (items.iter().any(|(_, k)| matches!(*k, "chol" | "fast" | "rc" | "minor")) || !holidays::personal(rd, &o.events).is_empty());
             Cell { rd, hd: day_label(d), gd, inside: (start..start + len).contains(&rd), shabbat: dow(rd) == 6, yt, mark }
         })
         .collect()
@@ -157,13 +168,21 @@ pub struct Time {
 pub struct Day {
     /// "יום חמישי, ד׳ טבת ה׳תשפ״ז"
     pub full: String,
+    /// the same in its parts: "יום חמישי", "ד׳ בטבת תשפ״ז"
+    pub weekday: String,
+    pub date: String,
     /// "24 בדצמבר 2026"
     pub greg: String,
-    /// the festivals, fasts and notes of the day
+    /// the festivals and fasts of the day, and the user's own days
     pub items: Vec<String>,
+    /// what else is known of it (the molad, the tekufa, ותן טל ומטר …)
+    pub notes: Vec<String>,
     /// "פרשת ויחי" (the Shabbat's own, or the week's)
     pub parasha: Option<String>,
+    /// the times chosen, with the candles and the end of Shabbat, in the order of the day
     pub times: Vec<Time>,
+    /// sunrise and sunset, whatever times were chosen
+    pub sun: Option<(i64, i64)>,
 }
 
 const RD_1970: i64 = 719163;
@@ -177,11 +196,15 @@ pub fn day(rd: i64, cfg: &Cfg) -> Day {
     let items: Vec<(String, &str)> = yc.items(rd, &o);
     let parasha = if dow(rd) == 6 { parasha::of(rd, cfg.israel) } else { parasha::of_week(rd, cfg.israel) }.map(|p| format!("פרשת {p}"));
     let mut times = vec![];
+    let mut sun = None;
     if let Some((lat, lon, elev)) = cfg.place {
         let list = zmanim::times(rd, &zmanim::Place { lat, lon, elev });
         let base = (rd - RD_1970) as f64 * 86400000.0;
         let at = |m: f64| (base + m * 60000.0).round() as i64;
         let get = |id: &str| list.iter().find(|x| x.0 == id);
+        if let (Some((_, _, _, Some(a))), Some((_, _, _, Some(b)))) = (get("netz"), get("shkia")) {
+            sun = Some((at(*a), at(*b)));
+        }
         for id in &cfg.zm {
             if let Some((_, _, name, Some(t))) = get(id) {
                 times.push(Time { name: short_name(name), t: at(*t), hi: false });
@@ -191,7 +214,7 @@ pub fn day(rd: i64, cfg: &Cfg) -> Day {
         let mut holy = |rd: i64| dow(rd) == 6 || yc.items(rd, &o).iter().any(|(_, k)| *k == "yt");
         if holy(rd + 1) && !holy(rd) {
             if let Some((_, _, _, Some(s))) = get("shkia") {
-                times.insert(0, Time { name: format!("הדלקת נרות ({} ד׳ לפני השקיעה)", cfg.candles), t: at(*s - cfg.candles as f64), hi: true });
+                times.push(Time { name: "הדלקת נרות".into(), t: at(*s - cfg.candles as f64), hi: true });
             }
         }
         if holy(rd) && !holy(rd + 1) {
@@ -203,14 +226,50 @@ pub fn day(rd: i64, cfg: &Cfg) -> Day {
                 }
             }
         }
+        times.sort_by_key(|x| x.t);
     }
+    let (notes, items): (Vec<_>, Vec<_>) = items.into_iter().partition(|(_, k)| *k == "info");
+    let mine = holidays::personal(rd, &o.events).into_iter().filter_map(|e| e.get("t").and_then(|t| t.as_str()).map(String::from));
     Day {
+        weekday: format!("יום {}", DAY_NAMES[dow(rd) as usize]),
+        date: format!("{} ב{} {}", day_label(d), month_name(y, m), year_label(y, false)),
         full: format!("יום {}, {} {} {}", DAY_NAMES[dow(rd) as usize], day_label(d), month_name(y, m), year_label(y, true)),
         greg: format!("{} ב{} {}", gd, GREG_MONTHS[(gm - 1) as usize], gy),
-        items: items.into_iter().map(|(t, _)| t).collect(),
+        items: items.into_iter().map(|(t, _)| t).chain(mine).collect(),
+        notes: notes.into_iter().map(|(t, _)| t).collect(),
         parasha,
         times,
+        sun,
     }
+}
+
+/// The next of the chosen times after the moment `now` (ms since 1970), on the civil day `civil` or the one after it
+pub fn next_time(civil: i64, now: i64, cfg: &Cfg) -> Option<Time> {
+    [civil, civil + 1].iter().find_map(|rd| day(*rd, cfg).times.into_iter().find(|t| t.t >= now))
+}
+
+/// A year's months, in the order of the year: the month's number, its name, and the other calendar's months in it
+pub fn year_months(y: i64, civil: bool) -> Vec<(i64, String, String)> {
+    if civil {
+        return (1..=12)
+            .map(|m| {
+                let (hy1, a, _) = hebrew_from_fixed(fixed_from_greg(y, m, 1));
+                let (hy2, b, _) = hebrew_from_fixed(fixed_from_greg(y, m, greg_month_len(y, m)));
+                (m, GREG_MONTHS[(m - 1) as usize].to_string(), if (hy1, a) == (hy2, b) { month_name(hy1, a).to_string() } else { format!("{} – {}", month_name(hy1, a), month_name(hy2, b)) })
+            })
+            .collect();
+    }
+    let last = if is_leap(y) { 13 } else { 12 };
+    (TISHREI..=last)
+        .chain(1..=ELUL)
+        .map(|m| {
+            let start = fixed_from_hebrew(y, m, 1);
+            let (_, a, _) = greg_from_fixed(start);
+            let (_, b, _) = greg_from_fixed(start + month_len(y, m) - 1);
+            let g = |m: i64| GREG_MONTHS[(m - 1) as usize];
+            (m, month_name(y, m).to_string(), if a == b { g(a).to_string() } else { format!("{} – {}", g(a), g(b)) })
+        })
+        .collect()
 }
 
 /// The name of a time, without the long reasons in brackets that the settings' list needs ("הנץ החמה (מישורי)" →
@@ -269,19 +328,32 @@ mod tests {
         assert_eq!(d.full, "יום שישי, ט״ו טבת ה׳תשפ״ז");
         assert_eq!(d.greg, "25 בדצמבר 2026");
         assert_eq!(d.parasha.as_deref(), Some("פרשת ויחי"));
-        assert!(d.times[0].hi && d.times[0].name.starts_with("הדלקת נרות"));
-        let names: Vec<&str> = d.times[1..].iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["הנץ החמה", "סוף זמן קריאת שמע – גר״א", "שקיעה", "צאת הכוכבים"]);
-        assert!(d.times.windows(2).skip(1).all(|w| w[0].t < w[1].t));
+        assert_eq!((d.weekday.as_str(), d.date.as_str()), ("יום שישי", "ט״ו בטבת תשפ״ז"));
+        // the times in the order of the day, the candles among them
+        let names: Vec<&str> = d.times.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["הנץ החמה", "סוף זמן קריאת שמע – גר״א", "הדלקת נרות", "שקיעה", "צאת הכוכבים"]);
+        assert!(d.times.windows(2).all(|w| w[0].t < w[1].t) && d.times[2].hi);
+        assert_eq!(d.sun, Some((d.times[0].t, d.times[3].t)));
         // the candles 30 minutes before sunset, in Jerusalem a little after 16:00 Israel time
         let shkia = d.times[3].t;
-        assert_eq!(shkia - d.times[0].t, 30 * 60000);
-        let local_min = ((d.times[0].t / 60000) + 120).rem_euclid(1440);
+        assert_eq!(shkia - d.times[2].t, 30 * 60000);
+        let local_min = ((d.times[2].t / 60000) + 120).rem_euclid(1440);
         assert!((960..990).contains(&local_min), "{local_min}");
         // Shabbat: the end of Shabbat by both opinions
         let sat = day(fri + 1, &cfg);
         assert_eq!(sat.times.iter().filter(|t| t.hi).count(), 2);
         assert!(sat.times.iter().any(|t| t.name.starts_with("צאת השבת")));
+        // the next time: on Friday's morning the end of Shema, after the last one the next day's first
+        assert_eq!(next_time(fri, d.times[0].t + 1, &cfg).unwrap().name, "סוף זמן קריאת שמע – גר״א");
+        assert_eq!(next_time(fri, d.times[4].t + 1, &cfg).unwrap(), sat.times[0]);
+        // the user's own day is told and marked
+        let mine = Cfg { events: vec![json!({ "id": "a", "kind": "birthday", "name": "פלוני", "cal": "h", "y": 0, "m": 10, "d": 15 })], ..Cfg::default() };
+        assert!(day(fri, &mine).items.iter().any(|t| t.contains("פלוני")));
+        assert!(month_of(fri, false, &mine).cells.iter().any(|c| c.rd == fri && c.mark));
+        // the months of a year: thirteen in a leap year, Tishrei first
+        let y = year_months(5787, false);
+        assert_eq!((y.len(), y[0].1.as_str(), y[0].2.as_str(), y[12].1.as_str()), (13, "תשרי", "ספטמבר – אוקטובר", "אלול"));
+        assert_eq!(year_months(2026, true)[11].2, "כסלו – טבת");
         // a festival's name; no place, no times
         let chanuka = day(fixed_from_hebrew(5787, 9, 25), &Cfg::default());
         assert!(chanuka.items.iter().any(|t| t.contains("חנוכה")));

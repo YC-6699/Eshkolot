@@ -172,14 +172,11 @@ foreach ($light in 0, 1) {
   [W]::SetCursorPos(5, 5) | Out-Null
   Key 0x22; Key 0x25; Key 0x25
   Flyout "flyout-$tag-next" | Out-Null
-  # the foot's choice (civil, Hebrew alone, then back to both) and the fold, by their places in the window (cal_flyout.rs)
-  if ($light -eq 0) {
-    FlyClick 152 -26; Flyout "flyout-$tag-civil" | Out-Null
-    FlyClick 206 -26; Flyout "flyout-$tag-hebrew" | Out-Null
-    FlyClick 278 -26
-    FlyClick 28 28; Flyout "flyout-$tag-fold" | Out-Null
-    FlyClick 28 28
-  }
+  # the line of the next time (all the times), and the month's name (the year), by their places in the window (flyview.rs)
+  FlyClick 172 124; Flyout "flyout-$tag-times" | Out-Null
+  FlyClick 172 124
+  FlyClick 280 176; Flyout "flyout-$tag-year" | Out-Null
+  FlyClick 280 176
   Key 0x1B
   Start-Sleep 1
   if ([W]::FindWindow('EshkolotHebrewCalendarFlyout', [NullString]::Value) -ne [IntPtr]::Zero) { $bad += "Esc did not close the small calendar ($tag)" }

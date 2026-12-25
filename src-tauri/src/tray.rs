@@ -50,6 +50,9 @@ pub struct Cfg {
     pub zm: Vec<String>,
     pub shab_end: Vec<String>,
     pub candles: i64,
+    /// the user's own days (S.calEvents), marked in it, and the calendar it shows: "both", "hebrew" or "civil"
+    pub events: Vec<Value>,
+    pub fly: String,
 }
 
 impl Cfg {
@@ -77,12 +80,14 @@ impl Cfg {
             zm: texts(v.get("zm")).unwrap_or_else(|| hcal::flyout::Cfg::default().zm),
             shab_end: texts(v.get("shab_end")).unwrap_or_else(|| hcal::flyout::Cfg::default().shab_end),
             candles: v.get("candles").and_then(|x| x.as_i64()).filter(|m| (0..=90).contains(m)).unwrap_or(18),
+            events: v.get("events").and_then(|x| x.as_array()).cloned().unwrap_or_default(),
+            fly: hcal::flyview::Show::of(v.get("fly").and_then(|x| x.as_str()).unwrap_or("")).name().to_string(),
         }
     }
     /// The small calendar's settings
     #[cfg_attr(not(windows), allow(dead_code))]
     fn flyout(&self) -> hcal::flyout::Cfg {
-        hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), zm: self.zm.clone(), shab_end: self.shab_end.clone(), candles: self.candles }
+        hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), zm: self.zm.clone(), shab_end: self.shab_end.clone(), candles: self.candles, events: self.events.clone() }
     }
     #[cfg_attr(not(windows), allow(dead_code))]
     fn icon(&self) -> bool {
@@ -98,7 +103,7 @@ impl Cfg {
             None => (None, None, None),
         };
         json!({ "on": self.on, "israel": self.israel, "sunset": self.sunset, "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos,
-            "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.zm, "shab_end": self.shab_end, "candles": self.candles })
+            "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.zm, "shab_end": self.shab_end, "candles": self.candles, "events": self.events, "fly": self.fly })
     }
 }
 
@@ -490,8 +495,7 @@ fn flyout(app: &AppHandle) {
     use chrono::Datelike;
     let n = chrono::Local::now().date_naive();
     let civil = hcal::fixed_from_greg(n.year() as i64, n.month() as i64, n.day() as i64);
-    let keep = dir(&app.state::<Helper>().data).join("flyout.json");
-    crate::cal_flyout::toggle(crate::cal_flyout::Open { cfg: cfg.flyout(), today, civil, keep });
+    crate::cal_flyout::toggle(crate::cal_flyout::Open { cfg: cfg.flyout(), show: hcal::flyview::Show::of(&cfg.fly), today, civil });
 }
 
 /// tray.json again, if it changed since it was last read
