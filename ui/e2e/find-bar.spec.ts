@@ -78,6 +78,35 @@ test('"מילה שלמה": a word inside another word is not found, the choice i
   expect(await page.evaluate(() => S.findWhole)).toBe(true);
 });
 
+test('each tab has its own Ctrl+F: open or closed, its words, and it comes back with its tab', async ({ page }) => {
+  await openBook(page);
+  await page.evaluate(() => findOpen('תפוזית'));
+  await expect(marks(page)).toHaveCount(3);
+  // a new tab of the same book: no bar there, and Ctrl+F opens an empty one
+  await page.evaluate(() => { const f = LIB.files[0]; if (f) openInNewTab({ p: f.path }); });
+  await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(2);
+  await expect(page.locator('#fbBar')).toHaveCount(0);
+  await page.waitForFunction(() => !!document.querySelector('#content [data-i]'));
+  await expect(marks(page)).toHaveCount(0);
+  await page.keyboard.press('Control+f');
+  await expect(page.locator('#fbQ')).toHaveValue('');
+  await page.keyboard.type('ראשון');
+  await expect(marks(page)).toHaveCount(1);
+  // back in the first tab: its own words, marked again
+  await page.locator('#tabs .tab[data-t="0"]').click();
+  await expect(page.locator('#fbQ')).toHaveValue('תפוזית');
+  await expect(marks(page)).toHaveCount(3);
+  // closed there, it stays open in the other tab with that tab's words
+  await page.locator('#fbX').click();
+  await expect(page.locator('#fbBar')).toHaveCount(0);
+  await page.locator('#tabs .tab[data-t="1"]').click();
+  await expect(page.locator('#fbQ')).toHaveValue('ראשון');
+  await expect(marks(page)).toHaveCount(1);
+  await page.locator('#tabs .tab[data-t="0"]').click();
+  await expect(page.locator('#fbBar')).toHaveCount(0);
+  await expect(marks(page)).toHaveCount(0);
+});
+
 test('in the whole book the arrows go on to the next chapter that has the words; in this chapter they go round', async ({ page }) => {
   await openBook(page);
   await page.evaluate(() => findOpen('תפוזית'));

@@ -640,8 +640,8 @@ function pdfBarFit(){
   bar.classList.remove(...all);
   for (const c of all) { if (bar.scrollWidth <= bar.clientWidth + 1) break; bar.classList.add(c); }
 }
-function pdfFindOpen(){ const box = $('#pFindBox'); if (!box) return; box.hidden = false; const i = $('#pFind'); i.focus(); i.select(); pdfNoTextNote(); }
-function pdfFindClose(){ const box = $('#pFindBox'), i = $('#pFind'); if (i) { i.value = ''; pdfFindRun(''); } if (box) box.hidden = true; }
+function pdfFindOpen(){ const box = $('#pFindBox'); if (!box) return; box.hidden = false; const i = $('#pFind'); i.focus(); i.select(); if (fbTabFind() == null) fbKeep(true, i.value.trim()); pdfNoTextNote(); }
+function pdfFindClose(){ const box = $('#pFindBox'), i = $('#pFind'); if (i) { i.value = ''; pdfFindRun(''); } if (box) box.hidden = true; fbKeep(false, ''); }
 function pdfTop(el){ const main = $('#main'); return el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop; }
 /** a page's size at 100% of pdf.js (1 pt = 1 px), turned as the user turned the document */
 function pdfSz(k){ const s = PDFV.sizes[k] || PDFV.sizes[0] || { w: 600, h: 800 }; return PDFV.rot % 180 ? { w: s.h, h: s.w } : s; }
@@ -834,10 +834,11 @@ function pdfRemark(){
 }
 /** the search in this document: the engine searches the document's text (one heading "עמוד …" a page) and
     answers in which pages the words are; the viewer goes from page to page and marks them */
-async function pdfFindRun(q){
+async function pdfFindRun(q, stay){
   const f = LIB.files[ST.bookId]; const out = $('#pFindN');
   q = String(q || '').trim();
   if (!q) { PDFV.find = null; PDFV.hlRe = null; pdfRemark(); if (out) out.textContent = ''; return; }
+  fbKeep(true, q);   // the tab's own find (94-find-bar.ts)
   const whole = fbWhole();
   if (PDFV.find && PDFV.find.q === q && PDFV.find.whole === whole) return;
   const tok = PDFV.token; if (out) out.textContent = '…';
@@ -854,6 +855,8 @@ async function pdfFindRun(q){
   pdfRemark();
   if (!pages.length) { if (out) out.textContent = 'לא נמצא'; return; }
   const i = pages.findIndex(p => p >= PDFV.cur);
+  // a tab shown again keeps its page: the words are marked, and Enter goes on from here
+  if (stay) { PDFV.find.i = (i < 0 ? 0 : i) - 1; if (out) out.textContent = `${pages.length} ${pages.length === 1 ? 'עמוד' : 'עמודים'}`; return; }
   pdfFindGo(i < 0 ? 0 : i);
 }
 /** a scan without a text layer cannot be searched: the find box says so, instead of finding nothing */
@@ -1336,6 +1339,8 @@ async function renderPdfView(f, token){
   $('#pFindWh').onclick = e => { S.findWhole = !fbWhole(); save(); e.currentTarget.setAttribute('aria-pressed', String(fbWhole())); const i = $('#pFind'); if (i.value.trim()) pdfFindRun(i.value); i.focus(); };
   $('#pFind').oninput = e => { if (!e.target.value) pdfFindRun(''); };
   $('#pFindUp').onclick = () => pdfFindStep(-1); $('#pFindDn').onclick = () => pdfFindStep(1);
+  // this tab's own find comes back with it (94-find-bar.ts): the box open, its words in it
+  const fq = fbTabFind(); if (fq != null) { $('#pFindBox').hidden = false; $('#pFind').value = fq; if (fq) pdfFindRun(fq, true); }
   $('#pZo').onclick = () => pdfZoomStep(-1); $('#pZi').onclick = () => pdfZoomStep(1);
   // the size box: typed in, like the page box (a click takes the whole number); Enter applies, Esc goes back
   const zin = $('#pZoom');

@@ -34,6 +34,8 @@ declare namespace Reader {
     sid?: string;
     /** the words of the search result it shows, marked again when the tab is shown again (86-tab-place.js) */
     hl?: View['hl'];
+    /** Ctrl+F is open in this tab, with these words: each tab has its own (94-find-bar.ts; never kept between runs) */
+    find?: { q: string; scope?: string };
   }
   /** A work desk: its own tabs and open folders (55-desks.js). */
   interface Desk {
