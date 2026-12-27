@@ -509,6 +509,8 @@ declare namespace Reader {
     srchLive?: boolean;
     /** Ctrl+F (the find bar and the PDF's find box) finds only a whole word, not a part of another one (default off) */
     findWhole?: boolean;
+    /** connecting Claude's desktop program was offered once (or answered in the settings), and is not offered again (97-ai-connect.ts) */
+    aiOffered?: boolean;
     /** the search can be sent to another program of this computer (the Responsa Project, Otzar HaChochma); false = not offered (97-ext-search.ts) */
     extSearch?: boolean;
     /** how many results of each book are shown before "עוד" (default 3; 0 = all, up to 50) */

@@ -50,7 +50,7 @@ pub fn tools() -> Value {
                 "mode": { "type": "string", "enum": ["smart", "words", "exact", "phrase", "syntax"], "description": "smart (default): every word also in its inflections and root, sure abbreviations opened, and after the full lines also lines lacking one word. words: all the words, with prefixes, endings and full/defective spelling. exact: all the words exactly as written, anywhere in the line. phrase: the words side by side, exactly (for finding the source of a quotation). syntax: the full search syntax." },
                 "in": { "type": "array", "items": { "type": "string" }, "description": "Limit the search: folders of the library (\"מקרא\", \"תלמוד בבלי\", \"הלכה/שולחן ערוך\"; see eshkolot_library) and/or books (a `book` value or a name). Omit to search the whole library." },
                 "limit": { "type": "integer", "description": "How many results to return (default 15, at most 60)." },
-                "offset": { "type": "integer", "description": "Skip this many results (for the next page)." },
+                "offset": { "type": "integer", "description": "Skip this many results (for the next page; at most 500: to reach other results narrow the search instead)." },
                 "per_book": { "type": "integer", "description": "At most this many results from one book (default 2, at most 30). Raise it when searching inside one book." },
                 "sort": { "type": "string", "enum": ["relevance", "library"], "description": "relevance (default): the best lines first. library: in the library's own order, which inside a section is the order of the generations." },
                 "notes": { "type": "boolean", "description": "Search also inside the books' footnotes." },

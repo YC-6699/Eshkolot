@@ -18,6 +18,9 @@ function aicRefresh(): void {
 async function aicDo(what: 'ai_set' | 'ai_claude', on: boolean, done: string): Promise<void> {
   if (AIC.busy) return;
   AIC.busy = true;
+  // the user decided about it himself: it is not offered any more
+  if (!S.aiOffered) { S.aiOffered = true; save(); }
+  document.getElementById('aiOffer')?.remove();
   try { AIC.st = await DESK.call(what, { on }); if (done) toast(done, 6000); }
   catch(e) { toast(String(e instanceof Error ? e.message : e), 8000); }
   AIC.busy = false;
@@ -34,9 +37,32 @@ function aicClaudeHtml(): string {
 function aicClaudeWire(box: HTMLElement): void {
   box.querySelectorAll<HTMLElement>('[data-aic]').forEach(b => b.onclick = () => {
     const on = b.dataset.aic === 'on';
-    void aicDo('ai_claude', on, on ? 'חובר. יש לסגור את Claude לגמרי ולפתוח אותו מחדש.' : 'נותק. השינוי ייכנס לתוקף כש־Claude ייפתח מחדש.');
+    void aicDo('ai_claude', on, on ? AIC_DONE : 'נותק. השינוי ייכנס לתוקף כש־Claude ייפתח מחדש.');
   });
 }
+
+/** Offered ONCE (the owner's decision, Dec 27 2026: never connected without being asked): the library is open and
+    Claude's desktop program is on this computer, not connected yet — a small card at the bottom corner, as the
+    notice of a new version. Whatever is answered, or nothing, it does not come back; the settings always have it. */
+async function aicOffer(): Promise<void> {
+  if (S.aiOffered || !isMainWin() || !LIB.files.length) return;
+  let st: Engine.Commands['ai_status']['answer'];
+  try { st = await DESK.call('ai_status', {}); } catch { return; }
+  AIC.st = st;
+  // no Claude here, or connected already; another card is on the screen: the next start asks again
+  if (S.aiOffered || !st.claude || st.connected || document.querySelector('.updcard')) return;
+  S.aiOffered = true; save();
+  const d = document.createElement('div');
+  d.id = 'aiOffer'; d.className = 'updcard'; d.setAttribute('role', 'status');
+  d.innerHTML = `<div class="updcard-ic">${ICON('search')}</div>
+    <div class="updcard-t"><b>לחבר את Claude לספרייה?</b><small>כשתשאלו אותו, הוא יוכל לחפש ולקרוא בספרים שכאן. קריאה בלבד.</small></div>
+    <button class="updcard-go" data-aio="yes">חיבור</button>
+    <button class="updcard-what" data-aio="no">לא תודה</button>`;
+  document.body.appendChild(d);
+  need(d.querySelector<HTMLElement>('[data-aio="yes"]'), 'the offer').onclick = () => { void aicDo('ai_claude', true, AIC_DONE); };
+  need(d.querySelector<HTMLElement>('[data-aio="no"]'), 'the offer').onclick = () => { d.remove(); toast('אפשר לחבר בכל עת: הגדרות ← חיפוש ← חיבור ל־AI', 6000); };
+}
+const AIC_DONE = 'חובר. יש לסגור את Claude לגמרי ולפתוח אותו מחדש.';
 
 SET_MORE.push(secs => {
   aicRefresh();
@@ -48,7 +74,7 @@ SET_MORE.push(secs => {
     set: (v: boolean) => { void aicDo('ai_set', !!v, ''); },
     subOn: () => !!AIC.st?.on,
     sub: () => [
-      { kind: 'html', t: 'Claude למחשב', d: 'מוסיף את @@APP_NAME@@ לרשימת המקורות של Claude. שאר ההגדרות שלו לא משתנות, ועותק שלהן נשמר לידן.', html: aicClaudeHtml, wire: aicClaudeWire },
+      { kind: 'html', t: 'Claude למחשב', d: 'מוסיף את @@APP_NAME@@ לרשימת המקורות של Claude. שאר ההגדרות שלו לא משתנות, ונשמר עותק. אחרי עדכון של @@APP_NAME@@ פותחים את Claude מחדש.', html: aicClaudeHtml, wire: aicClaudeWire },
       act('תוכנת AI אחרת', 'לתוכנה אחרת שתומכת ב־MCP: מדביקים את השורות האלה ברשימת השרתים המקומיים שלה.', 'העתקת השורות', () => {
         const text = AIC.st?.snippet || '';
         if (text) void navigator.clipboard.writeText(text).then(() => toast('השורות הועתקו'), () => toast('ההעתקה לא הצליחה'));
