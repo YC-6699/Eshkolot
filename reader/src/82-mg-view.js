@@ -30,7 +30,7 @@ Object.assign(ICONS, {
 });
 if (S.mgSplit == null) S.mgSplit = 44;
 
-const MG = { f: null, b: null, u: null, kids: [], maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
+const MG = { f: null, b: null, u: null, kids: [], inline: false, maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
 const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'מחברי זמננו'];
 function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
 
@@ -152,7 +152,8 @@ async function mgKid(id, b, u){
     });
     try { await c.wait; } finally { c.wait = null; }
   }
-  return { c, m };
+  // (its lines as they are now: another chapter read meanwhile may let this one's lines go, and they are still to be drawn)
+  return { c: c.light ? Object.assign({}, c) : c, m };
 }
 async function mgLoadKid(k, b, u){
   const r = await mgKid(k.id, b, u); const c = r.c;
@@ -162,6 +163,13 @@ async function mgLoadKid(k, b, u){
     if (p && p !== k && isTransName(p) && !isTransName(k)) { try { const t = await mgKid(p.id, b, u); r.tc = t.c; r.tm = t.m; } catch(e) {} }
   }
   return r;
+}
+
+/** what the texts chosen say on one unit: read whole, then drawn */
+async function mgMapsOf(b, u){
+  const maps = new Map();
+  await pool(MG.kids, 6, async k => { try { maps.set(k.id, await mgLoadKid(k, b, u)); } catch(e) { maps.set(k.id, { c: null, m: [] }); } });
+  return maps;
 }
 
 /* ---------- drawing ---------- */
@@ -294,7 +302,8 @@ async function mgRender(f, b, token){
     mgSelect(+v.dataset.i, { user: true, pg: eshPgAt(ev.target) });
   }, true);
   base.addEventListener('scroll', mgOnScroll, { passive: true });
-  base.addEventListener('scroll', () => { if (eshFlowScroll(MG.b)) MG.lock = performance.now(); }, { passive: true });
+  // (a unit put in before the first leaves the text where it was on the screen, so the path goes on following: no lock)
+  base.addEventListener('scroll', () => { eshFlowScroll(MG.b); }, { passive: true });
   mgGutter($('#mg2gut'), false); mgGutter($('#mg2vgut'), true);
   // where to start: the place asked for, a search hit, or the top of the chapter
   let start = -1;
@@ -320,7 +329,7 @@ async function mgRender(f, b, token){
     if (inline || (mgTrSide() && mgIsTr(k))) mgTextSoon(); else mgCommsSoon();
     setProg(5 + 95 * (++done) / kids.length);
   });
-  if (token === ST.loadingToken) { MG.loading = false; if (!inline) { clearTimeout(MG.soonT); MG.soonT = 0; mgComms(); } if (eshFlowRepin()) MG.lock = performance.now(); setTimeout(() => token === ST.loadingToken && mgAhead(b, u), 400); }
+  if (token === ST.loadingToken) { MG.loading = false; if (!inline) { clearTimeout(MG.soonT); MG.soonT = 0; mgComms(); } if (eshFlowRepin()) MG.lock = performance.now(); if (!inline) setTimeout(() => token === ST.loadingToken && mgAhead(b, u), 400); }
   setProg(0);
 }
 // the next chapter is made ready while the user reads this one: the lines of every commentary on it, asked in ONE
@@ -362,8 +371,7 @@ function mgDrawText(){
   if (t.firstChild) { const r = t.getBoundingClientRect(); for (const v of $$('.v', t)) { const c = v.getBoundingClientRect(); if (c.bottom > r.top + 4) { anchor = v.dataset.i; off = c.top - r.top; break; } } }
   const cols = mgTrCols();
   const head = `<div class="unit-h">${esc(f.title)} ${esc(u.title || '')}</div>`;
-  if (MG.inline) { t.classList.remove('grid'); t.innerHTML = head + mgInline(); mgLazy(); $$('[data-open]', t).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, b)); $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); }); }
-  else if (!cols.length && eshFlowDraw(t, f, b, b.units.indexOf(u))) { /* one run, unit after unit (85-eshkolot-flow.ts) */ }
+  if (!cols.length && eshFlowDraw(t, f, b, b.units.indexOf(u))) { /* one run, unit after unit (85-eshkolot-flow.ts) */ }
   else if (!cols.length) { t.classList.remove('grid'); t.innerHTML = head + renderBaseUnit(b, u); }
   else {
     // each block of a translation in the row of its verse (a whole chapter's block: the first row)
@@ -401,8 +409,8 @@ function mgDrawText(){
 }
 
 // one commentary under every verse: its words on the verse right under it, in the same window as everywhere
-function mgInline(){
-  const { b, u } = MG; const k = MG.kids[0]; const r = k ? MG.maps.get(k.id) : null;
+function mgInline(u, maps){
+  const { b } = MG; const k = MG.kids[0]; const r = k ? maps.get(k.id) : null;
   const rows = []; const used = new Set();
   if (k && !r) rows.push(`<div class="mg2more loading">טוען את ${esc(mgLab(k))}…</div>`);
   else if (!k && !MG.notes) rows.push(`<div class="mg2more">אין מפרשים לספר זה</div>`);
@@ -418,6 +426,23 @@ function mgInline(){
     if (fn.length) rows.push(`<article class="mgc tile mgin mgnotes" data-i="${i}"><div class="mgtb"><div class="mgcb">${mgNotesHtml(fn)}</div></div></article>`);
   }
   return rows.join('');
+}
+// the source of a translation shown or hidden: the unit at hand is drawn anew, and the run goes on from it
+async function mgInlineSrc(id){
+  const { b, u, token } = MG; mgSrcToggle(LIB.files[id]);
+  const maps = await mgMapsOf(b, u);
+  if (token !== MG.token || MG.u !== u || !MG.inline) return;
+  MG.maps = maps; mgDrawText();
+}
+// Between the passages: the passage whose commentary is still at the top of the screen is the one being read, though
+// its own words have gone up and the next passage is the first one seen.
+function mgInlineAt(v, top){
+  let p = v.previousElementSibling;
+  while (p && p.classList.contains('unit-h')) p = p.previousElementSibling;
+  if (!p) { const box = v.closest('.mgu'); const w = box && box.previousElementSibling; p = w && w.lastElementChild; }
+  if (!p || !p.classList.contains('mgin') || p.getBoundingClientRect().bottom < top + 40) return v;
+  while (p && !p.classList.contains('v')) p = p.previousElementSibling;
+  return p || v;
 }
 const mgNotesHtml = ns => ns.map(n => `<div class="mgn" data-mk="${esc(n.mk)}"><b>${esc(fnMk(n.mk))}</b> ${render(n.html)}</div>`).join('');
 // a window's button that opens it to all its words, with no scrolling inside it, and back
@@ -512,11 +537,10 @@ async function mgUnitSoft(n){
   const { f, b } = MG; const u = b.units[n]; const tok = MG.softTok = (MG.softTok || 0) + 1;
   MG.cnt = null;
   navUnitSoft(f, b);
-  const maps = new Map();
-  await pool(MG.kids, 6, async k => { try { maps.set(k.id, await mgLoadKid(k, b, u)); } catch(e) { maps.set(k.id, { c: null, m: [] }); } });
+  const maps = await mgMapsOf(b, u);
   if (tok !== MG.softTok || MG.b !== b || MG.u !== u || !$('#mg2')) return;
   MG.maps = maps; mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
-  mgAhead(b, u);
+  if (!MG.inline) mgAhead(b, u);   // (between the passages the units ahead are read by the run itself, 85-eshkolot-flow.ts)
 }
 // the book was scrolled and the commentaries do not follow (S.sync off): the path does
 function mgPathOnly(i){
@@ -538,11 +562,14 @@ function mgOnScroll(){
     const row = eshPgOn() || t.classList.contains('flow') ? (parseFloat(getComputedStyle(t).lineHeight) || 30) : 0;
     if (cur && MG.held && S.sync !== false && Math.abs(t.scrollTop - MG.heldTop) < r.height * 0.4) { const c = (cur.closest('.mgx0') || cur).getBoundingClientRect(); if (c.bottom > top + 8 + row && c.top < r.bottom - 30) return; }
     // the first passage whose bottom is below the top: the passages are in order, so halving finds it (a long chapter has thousands)
-    const vs = $$('#baseText .v');
+    // (between the passages, first the unit at the top: units off the screen are not laid out, and need not be for this)
+    const box = MG.inline ? $$('#baseText > .mgu').find(x => x.getBoundingClientRect().bottom > top + 12) : null;
+    const vs = $$('.v', box || t);
     const below = v => (v.closest('.mgx0') || v).getBoundingClientRect().bottom > top + 12 + row;
     let lo = 0, hi = vs.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (below(vs[m])) hi = m; else lo = m + 1; }
-    const v = vs[lo]; if (!v) return;
+    // (past the last passage: its commentary is what is read)
+    const v = MG.inline ? (vs[lo] ? mgInlineAt(vs[lo], top) : vs[vs.length - 1]) : vs[lo]; if (!v) return;
     if (S.sync === false) { if (+v.dataset.i !== NAV.at) mgPathOnly(+v.dataset.i); }
     else if (+v.dataset.i !== MG.cur) mgSelect(+v.dataset.i, { follow: true, top: true });
     else MG.held = false;

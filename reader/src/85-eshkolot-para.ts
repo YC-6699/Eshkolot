@@ -21,23 +21,10 @@ function eshPgOn(): boolean {
   return !!t && t.classList.contains('haspg');
 }
 
-/** Puts every piece of a paragraph in its `span.vp`; from `mgDrawText`, after the text is in the page. */
-function eshPgWrap(): void {
-  const t = document.getElementById('baseText');
-  if (!t) return;
-  const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
-  const on = eshShasBook(f) && !t.classList.contains('grid') && !document.querySelector('#mg2.inline');
-  t.classList.toggle('haspg', on);
-  if (!on) { ESH_PG.cur = -1; return; }
-  // a paragraph's number is its place: the line it begins in and the piece of that line, so it stays the same when
-  // more of the text is put in before it (85-eshkolot-flow.ts); a first piece whose paragraph began before the text
-  // drawn takes its own line's
-  const was = t.querySelector('.vp.cur');
-  let pg = -1;
-  let broke = false;   // the line before ended with a break
-  for (const v of Array.from(t.querySelectorAll('.v[data-i]'))) {
-    const i = Number(v.getAttribute('data-i'));
-    const cont = !!v.firstElementChild && v.firstElementChild === v.firstChild && v.firstElementChild.classList.contains('es-kj');
+/** Puts the pieces of the paragraphs of every line in their `span.vp`. An amud that joins the run is cut before it is
+    put into the page (85-eshkolot-flow.ts), so the words of a text already shown are not moved about. */
+function eshPgCut(root: Element): void {
+  for (const v of Array.from(root.querySelectorAll('.v[data-i]'))) {
     if (!v.querySelector(':scope > .vp')) {
       let piece: HTMLElement | null = null;
       for (const c of Array.from(v.childNodes)) {
@@ -48,10 +35,31 @@ function eshPgWrap(): void {
         piece.appendChild(c);
       }
     }
+  }
+}
+
+/** Numbers the paragraphs, their pieces cut; from `mgDrawText`, after the text is in the page. */
+function eshPgWrap(): void {
+  const t = document.getElementById('baseText');
+  if (!t) return;
+  const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
+  const on = eshShasBook(f) && !t.classList.contains('grid') && !document.querySelector('#mg2.inline');
+  t.classList.toggle('haspg', on);
+  if (!on) { ESH_PG.cur = -1; return; }
+  eshPgCut(t);
+  // a paragraph's number is its place: the line it begins in and the piece of that line, so it stays the same when
+  // more of the text is put in before it (85-eshkolot-flow.ts); a first piece whose paragraph began before the text
+  // drawn takes its own line's
+  const was = t.querySelector('.vp.cur');
+  let pg = -1;
+  let broke = false;   // the line before ended with a break
+  for (const v of Array.from(t.querySelectorAll('.v[data-i]'))) {
+    const i = Number(v.getAttribute('data-i'));
+    const cont = !!v.firstElementChild && v.firstElementChild === v.firstChild && v.firstElementChild.classList.contains('es-kj');
     let k = 0;
     for (const piece of Array.from(v.querySelectorAll(':scope > .vp'))) {
       if (!(k === 0 && cont && pg >= 0 && !broke)) pg = i * 64 + Math.min(k, 63);
-      piece.setAttribute('data-pg', String(pg));
+      if (piece.getAttribute('data-pg') !== String(pg)) piece.setAttribute('data-pg', String(pg));
       k++;
     }
     const last = v.lastElementChild;
