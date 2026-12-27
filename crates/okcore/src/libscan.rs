@@ -45,7 +45,11 @@ impl Packed {
         Packed(small)
     }
     pub fn get(&self) -> Value {
-        zstd::decode_all(&self.0[..]).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+        self.read().unwrap_or(Value::Null)
+    }
+    /// Read straight into a type that keeps only what it needs, with no tree of values on the way.
+    pub fn read<T: serde::de::DeserializeOwned>(&self) -> Option<T> {
+        zstd::decode_all(&self.0[..]).ok().and_then(|b| serde_json::from_slice(&b).ok())
     }
 }
 
@@ -359,6 +363,30 @@ pub(crate) struct PackOrder {
     pub books: HashMap<String, i64>,
     pub names: HashMap<String, String>,
 }
+/// Of a pack book's row only its path (element 0) and its place among its siblings (element 8).
+struct RowPlace(String, i64);
+impl<'de> serde::Deserialize<'de> for RowPlace {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<RowPlace, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = RowPlace;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a book's row")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut s: A) -> std::result::Result<RowPlace, A::Error> {
+                use serde::de::IgnoredAny;
+                let path = s.next_element::<String>()?.unwrap_or_default();
+                for _ in 1..8 {
+                    s.next_element::<IgnoredAny>()?;
+                }
+                let ord = s.next_element::<Option<i64>>()?.flatten().unwrap_or(i64::MAX);
+                while s.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(RowPlace(path, ord))
+            }
+        }
+        d.deserialize_seq(V)
+    }
+}
 pub(crate) fn pack_order() -> Option<PackOrder> {
     let kept = pack_kept().lock().as_ref().map(|(_, v)| v.clone())?;
     let mut folders = HashMap::new();
@@ -366,8 +394,8 @@ pub(crate) fn pack_order() -> Option<PackOrder> {
         let path: Vec<String> = c["path"].as_array().into_iter().flatten().map(|s| safe_seg(s.as_str().unwrap_or(""))).collect();
         folders.insert(path.join("/"), c["ord"].as_i64().unwrap_or(i64::MAX));
     }
-    let rows = kept.rows.get();
-    let books = rows.as_array().into_iter().flatten().filter_map(|r| Some((r[0].as_str()?.to_string(), r[8].as_i64().unwrap_or(i64::MAX)))).collect();
+    // (a library's rows as a tree of values are ~55 MB, and this runs at every sync of the search's books)
+    let books = kept.rows.read::<Vec<RowPlace>>()?.into_iter().map(|r| (r.0, r.1)).collect();
     let names = kept.packs.as_array().into_iter().flatten().filter_map(|p| Some((p["meta"]["id"].as_str()?.to_string(), p["meta"]["name"].as_str().unwrap_or("").to_string()))).collect();
     Some(PackOrder { folders, books, names })
 }
@@ -773,5 +801,17 @@ mod tests {
         assert_eq!(lib[5], json!(gs[at("c/tos")]), "{lib}");
         assert_eq!(lib[6], "comm");
         assert_eq!(lib[7], "מסורת התוספתא");
+    }
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+
+    #[test]
+    fn a_rows_place_is_read_without_the_row() {
+        let p = Packed::of(&serde_json::json!([["a/b", 1, null, [1, { "x": 2 }], 4, 5, 6, 7, 12, "more", {}], ["c", 1, 2, 3, 4, 5, 6, 7, null], ["d"]]));
+        let got: Vec<(String, i64)> = p.read::<Vec<RowPlace>>().unwrap().into_iter().map(|r| (r.0, r.1)).collect();
+        assert_eq!(got, [("a/b".to_string(), 12), ("c".to_string(), i64::MAX), ("d".to_string(), i64::MAX)]);
     }
 }

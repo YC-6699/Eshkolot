@@ -1,7 +1,11 @@
 // הספרייה כמקור ל־AI (the engine's ai/, reader/src/97-ai-connect.ts): the settings' part חיפוש ← חיבור ל־AI.
 // The switch turns the feature on and off in the engine, and with it on the rows of the connection are shown.
 // Nothing here connects a real program: the test never asks `ai_claude`, which writes another program's settings.
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const lib: { base: string } = JSON.parse(process.env.OK_E2E ?? '');
 
 const READER = '/index.html?desk=1';
 
@@ -36,4 +40,57 @@ test('the switch of the settings turns the library into a source for an AI progr
 
   await request.post('/api/ai_set', { data: { on: false } });
   expect((await status(request)).on).toBe(false);
+});
+
+/** Claude's program as the page is told of it: found on the computer, and connected or not; what the page asks of
+ *  its connection is counted and never reaches the engine. */
+async function pretendClaude(page: Page, connected: boolean): Promise<{ asked: boolean[] }> {
+  const seen: { asked: boolean[] } = { asked: [] };
+  const st = { on: connected, claude: true, connected, moved: false, files: ['x'], snippet: '{}', books: 1 };
+  await page.route('**/api/ai_status', r => r.fulfill({ json: st }));
+  await page.route('**/api/ai_claude', r => {
+    seen.asked.push(!!(r.request().postDataJSON() as { on?: boolean }).on);
+    Object.assign(st, { on: true, connected: true });
+    return r.fulfill({ json: st });
+  });
+  return seen;
+}
+async function openLibrary(page: Page): Promise<void> {
+  const dir = join(lib.base, 'חיבור לבינה');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'ספר.txt'), '<h1>ספר</h1>\n<h2>פרק א</h2>\nמצות נר חנוכה.\n');
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(dir) : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction('LIB.ready && LIB.files.length >= 1');
+}
+
+test('Claude on the computer and not connected: offered once, and connected only by the click', async ({ page }) => {
+  const seen = await pretendClaude(page, false);
+  await openLibrary(page);
+  const card = page.locator('#aiOffer');
+  await expect(card).toContainText('לחבר את Claude', { timeout: 20_000 });
+  expect(seen.asked).toEqual([]);
+  await card.getByText('לא תודה').click();
+  await expect(card).toHaveCount(0);
+  // answered: not offered again, also when the program opens anew
+  await page.reload();
+  await page.waitForFunction('LIB.ready && LIB.files.length >= 1');
+  await page.evaluate('aicOffer()');
+  await expect(card).toHaveCount(0);
+  // (as if it was never offered) the click connects
+  await page.evaluate('S.aiOffered = false; aicOffer()');
+  await card.getByText('חיבור', { exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => seen.asked).toEqual([true]);
+});
+
+test('nothing is offered when Claude is connected already', async ({ page }) => {
+  await pretendClaude(page, true);
+  await openLibrary(page);
+  await page.evaluate('aicOffer()');
+  await expect(page.locator('#aiOffer')).toHaveCount(0);
 });

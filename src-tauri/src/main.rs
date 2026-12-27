@@ -341,6 +341,8 @@ pub(crate) fn main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 /* ---------------- the library as a source for the user's AI program (okcore's ai/mod.rs) ---------------- */
 
 const ARG_MCP: &str = "--mcp";
+/// The uninstaller's (apply-name.mjs): the program leaves the AI program's list before its file is removed.
+const ARG_AI_REMOVE: &str = "--ai-remove";
 pub(crate) const ARG_AI_HOST: &str = "--ai-host";
 
 /// The program's name and its links' scheme, for the texts the AI reads.
@@ -385,6 +387,12 @@ fn main() {
     // protocol on the standard streams; each tool is asked of the running program
     if argv.iter().any(|a| a == ARG_MCP) {
         ai_bridge();
+        return;
+    }
+    if argv.iter().any(|a| a == ARG_AI_REMOVE) {
+        if let (Some(dir), Ok(exe)) = (okcore::ai::data_dir_of(env!("OK_APP_ID")), std::env::current_exe()) {
+            okcore::ai::install::removed(&dir, &exe);
+        }
         return;
     }
     // `--ai-host`: started by the bridge to answer the tools, with no window until the user opens the program
@@ -435,6 +443,7 @@ fn main() {
             app.manage(OpenFile(std::sync::Mutex::new(open_file.clone())));
             app.manage(OpenLink(std::sync::Mutex::new(open_link.clone())));
             register_links();
+            okcore::ai::install::back(&dir);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -461,6 +470,9 @@ fn main() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(s) = app.try_state::<AppState>() {
                     s.0.shutdown();
+                }
+                if let Ok(dir) = app.path().app_data_dir() {
+                    okcore::ai::host_end(&dir);
                 }
                 // a new version that was downloaded while the program ran: installed now, quietly,
                 // without opening the program again (the user closed it)

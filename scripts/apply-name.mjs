@@ -174,6 +174,10 @@ function installerHooks(a, ident) {
 
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro OK_CLOSE_DATE
+  ; the program leaves the list of the AI program it was connected to (okcore's ai/install.rs), while its file is here
+  ${D}{If} ${D}UpdateMode <> 1
+    nsExec::Exec '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe" --ai-remove'
+  ${D}{EndIf}
 !macroend
 
 ; the uninstaller removes the Start menu entry made above (not on an update)

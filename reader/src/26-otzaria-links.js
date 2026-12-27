@@ -57,6 +57,7 @@ function afterScan(){
   otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(); }); startWatch(); if (location.hash.length > 1) route(); else startPlace();
   setTimeout(corpBooksPrep, 2500); // the lists of the "choose a text" window (34-clean-look.js)
   setTimeout(fastSync, 4000);      // the engine's index keeps in step with the library (40-fast-search.js)
+  setTimeout(aicOffer, 8000);      // Claude on this computer, not connected: offered once (97-ai-connect.ts)
 }
 // where the program opens (the owner's report, Dec 2026: a home tab reopened as the last book read): the open tab's own place,
 // or with S.startAt === 'home' one home tab, the other tabs closed — only at the start of the main window (a desk window keeps its tabs)
