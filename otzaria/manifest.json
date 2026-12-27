@@ -3,31 +3,31 @@
   "id": "otzaria",
   "name": "אוצריא",
   "kind": "open",
-  "version": "2026.12.27.0735",
-  "books_hash": "60bef9790e114183",
+  "version": "2026.12.27.1414",
+  "books_hash": "e452ea1713375e31",
   "file": {
     "name": "otzaria.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.27.0735/otzaria.okpack",
-    "size": 1962467328,
-    "sha256": "17161ba65359638e86d714a8c8a22880e1965e706f921c0b64bb6c06319304c7"
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.27.1414/otzaria.okpack",
+    "size": 1962442752,
+    "sha256": "a79dabac41258bc1a3f6283793b25b96d75c93a3e304414f344b8e5869548dc8"
   },
   "deltas": [
     {
-      "name": "otzaria-from-889824caa9ac.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.27.0735/otzaria-from-889824caa9ac.okdelta",
+      "name": "otzaria-from-60bef9790e11.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.27.1414/otzaria-from-60bef9790e11.okdelta",
       "size": 37961728,
-      "sha256": "2143700595a7f242c302e8ce39ad00f0e2bfc3697e435f50d94da88a1f1a752d",
-      "from": "2026.12.26.0737",
-      "from_hash": "889824caa9aca1b6"
+      "sha256": "f6652923418b3d8b15a97e87285d07f50aead207c9246a079373d9f2a1fdf10f",
+      "from": "2026.12.27.0735",
+      "from_hash": "60bef9790e114183"
     }
   ],
   "index": {
     "name": "otzaria.okindex",
-    "size": 1568433540,
-    "sha256": "9000f5202cd03f70173f4b42654165a4ae2ad466759e739daf600bb6fb0eb35d",
+    "size": 1567999205,
+    "sha256": "652c8922dc9c918a1dbf7a3f5cb3d62c8ac248bd590284a76efe9a9a97a0c214",
     "corpus_version": 5,
-    "books_hash": "60bef9790e114183",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.27.0735/otzaria.okindex"
+    "books_hash": "e452ea1713375e31",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.27.1414/otzaria.okindex"
   },
   "source_version": "v44-20261218123905+mam-5de4dadf+order-6a0e0c5c+fixes-136e711c+about-10f204a8+esh-66a002f8+ix5"
 }
