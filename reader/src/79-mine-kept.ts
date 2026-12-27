@@ -64,6 +64,7 @@ function keptDraw(body: HTMLElement): void {
     const r = all[Number(row.dataset['i'])];
     if (!r) return;
     const open = (ev?: MouseEvent): void => {
+      mineLeave();
       if (r.kind === 'fav') openBook({ p: r.f.path }, ev);
       else if (r.kind === 'bm') openBook(r.x.params, ev);
       else openSettings(['lib', 'cats']);
@@ -98,7 +99,7 @@ ESHKOL.add({
     const fits = (s: string): boolean => { const hay = norm(s); return words.every(w => hay.includes(w)); };
     const out: MineHit[] = [];
     const { favs, bms } = keptRows();
-    for (const r of favs) if (r.kind === 'fav' && fits(r.f.title || r.f.name)) out.push({ title: r.f.title || r.f.name, text: 'ספר מועדף', open: () => { go({ p: r.f.path }); } });
+    for (const r of favs) if (r.kind === 'fav' && fits(r.f.title || r.f.name)) out.push({ title: r.f.title || r.f.name, text: 'ספר מועדף', open: () => { mineLeave(); go({ p: r.f.path }); } });
     for (const r of bms) if (r.kind === 'bm' && fits(`${r.x.title} ${r.x.label} ${r.x.quote || ''}`)) out.push({ title: r.x.title, text: 'סימניה: ' + r.x.label, open: () => { go(r.x.params); } });
     return out.slice(0, 30);
   },

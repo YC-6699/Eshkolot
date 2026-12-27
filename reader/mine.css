@@ -1,7 +1,5 @@
 /* האשכול שלי (reader/src/73-mine.ts, 74-mine-books.ts … …): the page of the user's own things. The themes' variables only. */
 #view:has(> .mn){height:100%;box-sizing:border-box;max-width:none;padding:0}
-#main:has(> #view > .mn){overflow:hidden}
-#content:has(> #view > .mn){padding:0;height:100%;box-sizing:border-box}
 .mn{display:flex;height:100%;font-family:var(--ui);color:var(--ink);background:var(--bg)}
 .mn svg.ic{width:17px;height:17px;flex:none}
 .mngrow{flex:1}
@@ -163,7 +161,7 @@ mark.um.umh{background:color-mix(in srgb,var(--c,#fde047) 62%,transparent);color
 .unwtopic{padding:0 7px;border-radius:999px;background:var(--brandSoft);color:var(--brand)}
 .unwtopic[hidden]{display:none}
 .unwrs{flex:none;width:14px;height:14px;cursor:nesw-resize;background:linear-gradient(45deg,transparent 0 45%,var(--muted) 45% 55%,transparent 55% 70%,var(--muted) 70% 80%,transparent 80%);opacity:.6;transform:scaleX(-1)}
-#umUndo,#umAttach{position:fixed;z-index:70;bottom:26px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:9px 16px;border-radius:11px;background:var(--ink);color:var(--paper);font:13.5px var(--ui);box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#umUndo,#umAttach{position:fixed;z-index:880;bottom:26px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:9px 16px;border-radius:11px;background:var(--ink);color:var(--paper);font:13.5px var(--ui);box-shadow:0 6px 20px rgba(0,0,0,.25)}
 #umUndo button,#umAttach button{border:0;background:transparent;color:color-mix(in srgb,var(--brand2) 60%,var(--paper));font:600 13.5px var(--ui);cursor:pointer;padding:2px 4px}
 @media print{.unw,#umUndo,#umAttach{display:none!important}.um.umn{text-decoration:none}}
 

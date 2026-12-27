@@ -56,7 +56,7 @@ async function docDelete(d: MineDocInfo): Promise<void> {
   };
 }
 function docsRedraw(): void {
-  const [id, arg] = mineParts(parseHash()['mine']);
+  const id = MINEAT.sec, arg = MINEAT.arg;
   const body = $('#mnBody');
   if (body && (id === 'notebooks' || id === 'write') && !ESHKOL.q) void docsDraw(body, id === 'notebooks' ? 'notebook' : 'book', arg);
 }

@@ -1,9 +1,9 @@
 /* =====================================================================
    האשכול שלי – the one place of everything the user adds and writes himself (the owner's design, Dec 2026):
    the books he added, his notes and highlights, his notebooks, the books he writes, and his bookmarks.
-   A button of the top row (beside שולחנות עבודה) opens it in ONE tab of the program (#mine=<section>).
+   A button of the top row (beside שולחנות עבודה) brings it down over the page, as the settings come (72-tool-sheet.ts).
 
-   This file is the frame only: the button, the tab, the list of sections at its side and the box that searches
+   This file is the frame only: the button, the sheet, the list of sections at its side and the box that searches
    all of them. A section is a part of its own that adds itself here (ESHKOL.add), from its own file:
      74-mine-books.ts   ספרים שהוספתי   (a copy in the program, or a file mirrored where it lies)
      75-mine-marks.ts   ההערות שלי      (notes and highlights on the books)
@@ -22,7 +22,7 @@ interface MineSection {
   icon: string;
   /** the line under the page's name */
   about: string;
-  /** draws the section into the page's body; `arg` is what came after the section's name in the place (`#mine=marks:…`) */
+  /** draws the section into the page's body; `arg` is what the section itself reads (`mineOpen('marks', …)`) */
   draw: (body: HTMLElement, arg: string) => unknown;
   /** what the search of the whole Eshkol finds in this section */
   find?: (q: string) => Promise<MineHit[]>;
@@ -43,33 +43,25 @@ ICONS['mine'] = '<circle cx="9" cy="10.5" r="2.3"/><circle cx="15" cy="10.5" r="
 ICONS['mirror'] = '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>';
 ICONS['copyin'] = '<path d="M12 4v10"/><path d="m8 10 4 4 4-4"/><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>';
 
-/* ---------- the tab ---------- */
-/** the place's `mine` parameter is `<section>` or `<section>:<what the section itself reads>` */
-function mineParts(v: unknown): [string, string] {
-  const s = typeof v === 'string' ? v : '';
-  const i = s.indexOf(':');
-  return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)];
-}
-const mineTabIdx = () => (S.tabs || []).findIndex(t => t && t.params && t.params['mine']);
-/** Opens the Eshkol at a section (the one shown last, when none is named): in its own tab when it has one. */
+/* ---------- the sheet ---------- */
+/** what the Eshkol shows: a section, and what the section itself reads (a filter, a place in it) */
+const MINEAT: { sec: string; arg: string } = { sec: '', arg: '' };
+/** Opens the Eshkol at a section (the one shown last, when none is named). It is no tab (the owner's decision, Dec 27 2026):
+    it comes down over the page as the settings do (72-tool-sheet.ts). With no section named — the top row's button — an
+    open Eshkol goes back up. */
 function mineOpen(sec?: string, arg = ''): void {
-  const id = sec && ESHKOL.secs.some(s => s.id === sec) ? sec : (S.mineSec && ESHKOL.secs.some(s => s.id === S.mineSec) ? S.mineSec : 'books');
-  const want = { mine: arg ? id + ':' + arg : id };
-  const i = mineTabIdx();
-  if (i >= 0 && S.tabs) {
-    S.tabIdx = i;
-    const t = S.tabs[i]; if (t) t.params = want;
-    save(); ST.hl = null; go(want); return;
+  if (toolSheetOn('mine')) {
+    if (sec == null) { toolSheetClose(); return; }
+    mineGo(sec, arg); return;
   }
-  if (Object.keys(parseHash()).length) openInNewTab(want); else go(want);
+  MINEAT.sec = sec && ESHKOL.secs.some(s => s.id === sec) ? sec : (S.mineSec && ESHKOL.secs.some(s => s.id === S.mineSec) ? S.mineSec : 'books');
+  MINEAT.arg = arg;
+  toolSheetOpen('mine', host => mineShow(host));
 }
-function mineShow(): void {
-  ST.bookId = null; markTree();
-  document.body.classList.remove('fpv');
-  const [id, arg] = mineParts(parseHash()['mine']);
-  const sec = ESHKOL.secs.find(s => s.id === id) ?? need(ESHKOL.secs[0], 'a section of the Eshkol');
+function mineShow(view: HTMLElement): void {
+  const arg = MINEAT.arg;
+  const sec = ESHKOL.secs.find(s => s.id === MINEAT.sec) ?? need(ESHKOL.secs[0], 'a section of the Eshkol');
   if (S.mineSec !== sec.id) { S.mineSec = sec.id; save(); }
-  const view = need($('#view'), '#view');
   view.innerHTML = `<div class="mn">
       <nav class="mnnav" aria-label="${MINE_NAME}">
         <div class="mnlogo"><button id="mnFold">${ICON('mine', 'own')}${ICON('sidebar', 'fold')}</button><b>${MINE_NAME}</b></div>
@@ -92,24 +84,27 @@ function mineShow(): void {
   let timer = 0;
   q.oninput = () => { clearTimeout(timer); timer = window.setTimeout(() => { ESHKOL.q = q.value.trim(); mineDrawBody(sec, arg); }, 250); };
   q.onkeydown = e => { if (e.key === 'Escape' && q.value) { e.stopPropagation(); q.value = ''; ESHKOL.q = ''; mineDrawBody(sec, arg); } };
-  setTimeout(syncTab, 0);
   mineDrawBody(sec, arg);
 }
 /** the bar of sections whole, or folded to its icons (the owner's wish: the logo itself is the button — under the mouse it shows
     the bar's icon). Folded, a section's name is its tip; nothing of the page is drawn again. */
 function mineFoldApply(): void {
-  const box = $('#view > .mn'); if (!box) return;
+  const box = $('#toolSheet .mn'); if (!box) return;
   const fold = !!S.mineFold;
   box.classList.toggle('fold', fold);
   const b = $('#mnFold', box); if (b) { b.title = fold ? 'הרחבת סרגל הצד' : 'כיווץ סרגל הצד'; b.setAttribute('aria-expanded', String(!fold)); }
   $$('.mnsec', box).forEach(s => { if (fold) s.title = s.dataset['name'] ?? ''; else s.removeAttribute('title'); });
 }
-/** another section in the same tab */
+/** A place of the program is opened from the Eshkol: it goes up (also when the place is the one already behind it,
+    and so nothing would tell the sheet). */
+function mineLeave(): void { if (toolSheetOn('mine')) toolSheetClose(); }
+/** another section of the open Eshkol */
 function mineGo(sec: string, arg = ''): void {
-  const want = { mine: arg ? sec + ':' + arg : sec };
-  const i = mineTabIdx();
-  if (i >= 0 && S.tabs) { const t = S.tabs[i]; if (t) t.params = want; }
-  go(want, false);
+  const host = toolSheetHost('mine');
+  if (!host) { mineOpen(sec, arg); return; }
+  MINEAT.sec = ESHKOL.secs.some(s => s.id === sec) ? sec : MINEAT.sec;
+  MINEAT.arg = arg;
+  mineShow(host);
 }
 let mineFindN = 0;
 /** the section itself, or — while the search box holds words — what they find in every section */
@@ -133,12 +128,19 @@ function mineDrawBody(sec: MineSection, arg: string): void {
     $$('[data-hit]', body).forEach(b => b.onclick = () => need(hits[+need(b.dataset['hit'], 'hit')], 'a hit').open());
   });
 }
-TABVIEWS.push({ key: 'mine', show: mineShow, title: () => MINE_NAME, crumb: () => { const s = ESHKOL.secs.find(x => x.id === mineParts(parseHash()['mine'])[0]); return s ? MINE_NAME + ' · ' + s.name : MINE_NAME; } });
+// a tab of an older version that showed the Eshkol is dropped: the Eshkol is no longer a place of a tab
+if (Array.isArray(S.tabs) && S.tabs.some(t => t && t.params && t.params['mine'])) {
+  const keep = S.tabs.filter(t => !(t && t.params && t.params['mine']));
+  S.tabs = keep.length ? keep : [{ params: {} }];
+  S.tabIdx = Math.min(S.tabIdx || 0, S.tabs.length - 1);
+  save();
+}
+if (parseHash()['mine']) history.replaceState(null, '', location.pathname + location.search);
 
 /* ---------- the button of the top row, beside שולחנות עבודה ---------- */
 (function () {
   const desk = $('#tbDesk'); if (!desk || $('#tbMine')) return;
-  desk.insertAdjacentHTML('afterend', `<button class="tb2" id="tbMine" title="${MINE_NAME}: הספרים שהוספתם, ההערות, המחברות והספרים שאתם כותבים">${ICON('mine')}<span>${MINE_NAME}</span></button>`);
+  desk.insertAdjacentHTML('afterend', `<button class="tb2" id="tbMine" data-tool="mine" title="${MINE_NAME}: הספרים שהוספתם, ההערות, המחברות והספרים שאתם כותבים">${ICON('mine')}<span>${MINE_NAME}</span></button>`);
   need($('#tbMine'), '#tbMine').onclick = () => mineOpen();
 })();
 /* the library's list no longer adds books (the owner's decision): under it one button leads to the books the user added */
@@ -147,9 +149,9 @@ TABVIEWS.push({ key: 'mine', show: mineShow, title: () => MINE_NAME, crumb: () =
   tree.insertAdjacentHTML('afterend', `<button id="libMine" title="ספרים, קבצים ותיקיות משלכם: מוסיפים ומנהלים ב${MINE_NAME}">${ICON('plus')}<span>לספרים שהוספתי</span>${ICON('next', 'arr')}</button>`);
   need($('#libMine'), '#libMine').onclick = () => mineOpen('books');
 })();
-/** the button shows that the tab on the screen is the Eshkol's */
+/** the button shows that the tab on the screen is a document of the Eshkol's */
 function mineBtnState(): void {
-  const b = $('#tbMine'); const h = parseHash(); if (b) b.classList.toggle('on', !!h['mine'] || !!h['write']);
+  const b = $('#tbMine'); const h = parseHash(); if (b) b.classList.toggle('on', !!h['write']);
 }
 window.addEventListener('hashchange', mineBtnState);
 
