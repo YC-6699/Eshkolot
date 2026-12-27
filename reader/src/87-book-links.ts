@@ -103,7 +103,8 @@ function linkParse(url: string): LinkTo | null {
   if (!w) return null;
   const to: LinkTo = { pk, w, t: u.get('t') || w.split('/').pop() || w };
   const l = Number(u.get('l')); if (u.get('l') != null && Number.isInteger(l) && l >= 0) to.l = l;
-  const q = (u.get('q') || '').trim(); if (q) to.q = q;
+  // (a link comes from anywhere: its words are held to what a link we make has)
+  const q = linkWords(u.get('q') || '').slice(0, 300); if (q) to.q = q;
   const pg = Number(u.get('pg')); if (Number.isInteger(pg) && pg > 0) to.pg = pg;
   return to;
 }

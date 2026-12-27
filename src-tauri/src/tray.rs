@@ -333,6 +333,9 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
 
 /// Another start of the program (a click on the date, or the user opened it again): the running copy comes forward
 pub fn second_start(app: &AppHandle, argv: &[String]) {
+    // a start by a link carries the link alone (`only_link`)
+    let argv = crate::only_link(argv.to_vec());
+    let argv = &argv[..];
     // the bridge of an AI program asked for a host while the program runs: it is the host, and nothing comes forward
     if argv.iter().any(|a| a == crate::ARG_AI_HOST) {
         return;
