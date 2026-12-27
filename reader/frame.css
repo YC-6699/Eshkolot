@@ -14,6 +14,11 @@
 #top .tb2 .ic{width:18px;height:18px}
 #top .tb2 .chv{width:14px;height:14px;opacity:.6;margin-inline-start:-3px}
 #top .tb2 *{pointer-events:none}
+/* a narrow window: the names go one by one, the icons stay (88-top-fit.ts); the window's own buttons always whole */
+#top .tb2,#winctl,#logo{flex-shrink:0}
+#top .tb2.mini>span{display:none}
+#top.tight .tb2{padding:0 6px}
+#top.tight .tb2 .chv{display:none}
 #topgrow{flex:1;align-self:stretch;min-width:24px}
 #logo{margin-inline-end:6px!important}
 
