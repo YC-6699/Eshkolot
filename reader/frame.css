@@ -880,7 +880,8 @@ body.theme-clear ::selection,body.theme-slate ::selection{background:rgba(0,88,1
    the side panel's edge; when the opening screen goes away (65-splash.ts → body.lines-in) they are drawn once, like the
    lines over the pictures on the site, and then simply stay */
 #top::after{content:'';position:absolute;inset-inline:0;bottom:0;height:1px;background:var(--brand2);opacity:.75;transform-origin:right center;pointer-events:none}
-#side::after{content:'';position:absolute;top:0;bottom:0;left:-1px;width:1px;background:var(--brand2);opacity:.75;transform-origin:center top;pointer-events:none}
+/* z-index: the tabs' row and the row under it come after the panel, and covered the line wherever its edge fell between two pixels */
+#side::after{content:'';position:absolute;top:0;bottom:0;left:-1px;width:1px;z-index:9;background:var(--brand2);opacity:.75;transform-origin:center top;pointer-events:none}
 body.lines-in #top::after{animation:okLineX 1.1s cubic-bezier(.6,0,.2,1) both}
 body.lines-in #side::after{animation:okLineY 1s .55s cubic-bezier(.6,0,.2,1) both}
 @keyframes okLineX{from{transform:scaleX(0)}}
