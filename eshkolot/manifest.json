@@ -3,31 +3,31 @@
   "id": "eshkolot",
   "name": "אשכולות",
   "kind": "open",
-  "version": "2026.12.27.0735",
-  "books_hash": "804ccf78f358eb12",
+  "version": "2026.12.27.1414",
+  "books_hash": "69dca3aa121a82f4",
   "file": {
     "name": "eshkolot.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.27.0735/eshkolot.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.27.1414/eshkolot.okpack",
     "size": 19161088,
-    "sha256": "bf3f0d113fccb8e9b2523921c6d160e360f163314a2297f9b6130a1d46728d39"
+    "sha256": "21ae7423783049342a9e818287afbc0f80ece8bf2ec39212b1ffd5ea3bd09655"
   },
   "deltas": [
     {
-      "name": "eshkolot-from-7c8311e5ec7f.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.27.0735/eshkolot-from-7c8311e5ec7f.okdelta",
-      "size": 1654784,
-      "sha256": "3687b6222c8cb7d4f886682b72a6c9a9b0a00bb507f5bd3b0e8f6814c3863605",
-      "from": "2026.12.26.0737",
-      "from_hash": "7c8311e5ec7f1971"
+      "name": "eshkolot-from-804ccf78f358.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.27.1414/eshkolot-from-804ccf78f358.okdelta",
+      "size": 622592,
+      "sha256": "c64110b8be38298498e877d36e1eb9bf63c37842ed050613ca8dc6de4246f2e3",
+      "from": "2026.12.27.0735",
+      "from_hash": "804ccf78f358eb12"
     }
   ],
   "index": {
     "name": "eshkolot.okindex",
-    "size": 7592132,
-    "sha256": "465122ad27edebadac7daa63b1113805114d6da7370acf72a212c2d92f2735c2",
+    "size": 7592935,
+    "sha256": "b49180c1914c575925df473b2fdb9fe9ffe6411d0a1826580262a7e273ce6903",
     "corpus_version": 5,
-    "books_hash": "804ccf78f358eb12",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.27.0735/eshkolot.okindex"
+    "books_hash": "69dca3aa121a82f4",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.27.1414/eshkolot.okindex"
   },
   "source_version": "v44-20261218123905+mam-5de4dadf+order-6a0e0c5c+fixes-136e711c+about-10f204a8+esh-66a002f8+ix5"
 }
