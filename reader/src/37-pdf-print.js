@@ -11,7 +11,7 @@
    sends them to the printer. Without the program (the test server, or a
    WebView2 too old) the browser's print dialog prints the same box.
    ===================================================================== */
-const PDF_PRINT_DPI = 200; // "רגילה"; "גבוהה" = 300
+const PDF_PRINT_DPI = 200; // the pictures' way
 { const st = document.createElement('style'); st.textContent = `
 #pdfPrintBox{display:none}
 @page pp{margin:0}
@@ -136,7 +136,7 @@ function ppThumb(n){
 function pdfPrint(){
   const f = LIB.files[ST.bookId]; if (!f || !$('#pdfv')) return;
   const N = PDFV.pages.length, cur = PDFV.cur, vis = pdfPagesOnScreen();
-  const o = Object.assign({ duplex: 'one', color: true, per: 1, parity: 'all', q: PDF_PRINT_DPI, paper: {} }, S.pdfPrint || {});
+  const o = Object.assign({ duplex: 'one', color: true, per: 1, parity: 'all', paper: {} }, S.pdfPrint || {});
   const visTxt = pdfRangeText(vis);
   const body = openPanel('הדפסה', `<div class="pp">
     <div class="ppopt">
@@ -154,7 +154,6 @@ function pdfPrint(){
         <div class="pprow ppnat" id="ppPaperRow" hidden><span>נייר</span><select id="prPaper"></select></div>
         <div class="pprow"><span>עמודים בכל דף</span><select id="prPer"><option value="1">עמוד אחד</option><option value="2">שני עמודים זה ליד זה</option></select></div>
         <div class="pprow"><span>אילו מהם</span><select id="prParity"><option value="all">כולם</option><option value="odd">האי־זוגיים בלבד</option><option value="even">הזוגיים בלבד</option></select></div>
-        <div class="pprow"><span>איכות</span><select id="prQ"><option value="d" hidden>חדה, ישר למדפסת (מומלץ)</option><option value="200">כתמונה, רגילה</option><option value="300">כתמונה, גבוהה (איטית יותר)</option></select></div>
       </div></details>
       <div class="ppfoot"><small id="prNote"></small><span class="grow"></span><button class="bt" id="prStop" hidden>עצירה</button><button class="bt pbtn pri" id="prGo">הדפסה</button></div>
       <div id="prProg" hidden><div class="pdfprbar"><i></i></div><small></small></div>
@@ -162,16 +161,16 @@ function pdfPrint(){
     <div class="ppside"><div class="ppsheet" id="prSheet"></div><div class="ppnav"><button id="prPrevS" title="הדף הקודם">›</button><span id="prSheetN"></span><button id="prNextS" title="הדף הבא">‹</button></div><div class="ppsum" id="prSum"></div></div>
   </div>`);
   const q = s => $(s, body);
-  q('#prDuplex').value = o.duplex; q('#prColor').value = o.color ? '1' : '0'; q('#prPer').value = String(o.per); q('#prParity').value = o.parity; q('#prQ').value = String(o.q);
-  // straight onto the printer (the engine draws on the printer itself: `pdf_print`) where it can be done, unless
-  // the user chose the pictures; the pictures' sharpness chosen last stays for the day it is needed
-  const direct = () => q('#prQ').value === 'd';
-  const dpiNow = () => direct() ? +o.q || PDF_PRINT_DPI : +q('#prQ').value;
-  if (o.per !== 1 || o.parity !== 'all' || (o.how === 'pic' && +o.q !== PDF_PRINT_DPI)) q('#prMore').open = true;
+  q('#prDuplex').value = o.duplex; q('#prColor').value = o.color ? '1' : '0'; q('#prPer').value = String(o.per); q('#prParity').value = o.parity;
+  // straight onto the printer (the engine draws on the printer itself: `pdf_print`) wherever it can be done; the
+  // pictures' way has no choice of its own any more (the owner's decision, Dec 27 2026): it only steps in by itself
+  const direct = () => canDirect;
+  const dpiNow = () => PDF_PRINT_DPI;
+  if (o.per !== 1 || o.parity !== 'all') q('#prMore').open = true;
   let canDirect = false;
   const keep = () => {
-    S.pdfPrint = Object.assign({}, S.pdfPrint || {}, { printer: q('#prPrinter').value || (S.pdfPrint || {}).printer, duplex: q('#prDuplex').value, color: q('#prColor').value === '1', per: +q('#prPer').value, parity: q('#prParity').value, q: dpiNow(), how: canDirect ? (direct() ? 'direct' : 'pic') : o.how, paper: o.paper });
-    if (!direct()) o.q = dpiNow();
+    S.pdfPrint = Object.assign({}, S.pdfPrint || {}, { printer: q('#prPrinter').value || (S.pdfPrint || {}).printer, duplex: q('#prDuplex').value, color: q('#prColor').value === '1', per: +q('#prPer').value, parity: q('#prParity').value, paper: o.paper });
+    delete S.pdfPrint.q; delete S.pdfPrint.how;   // (an older version's choice of the pictures' sharpness)
     save();
   };
   // which pages, as a list, and as sheets
@@ -225,7 +224,7 @@ function pdfPrint(){
   q('#prPages').onfocus = () => { q('input[value="rng"]').checked = true; q('#prPages').select(); };
   q('#prPages').oninput = () => { q('input[value="rng"]').checked = true; sh = 0; changed(); };
   q('#prPages').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); q('#prGo').click(); } };
-  for (const id of ['#prCopies', '#prDuplex', '#prColor', '#prPer', '#prParity', '#prQ', '#prPaper']) { const x = q(id); x.onchange = x.oninput = () => { if (id === '#prPaper') { o.paper[q('#prPrinter').value] = x.value; } if (id === '#prPer' || id === '#prParity') sh = 0; changed(); }; }
+  for (const id of ['#prCopies', '#prDuplex', '#prColor', '#prPer', '#prParity', '#prPaper']) { const x = q(id); x.onchange = x.oninput = () => { if (id === '#prPaper') { o.paper[q('#prPrinter').value] = x.value; } if (id === '#prPer' || id === '#prParity') sh = 0; changed(); }; }
   q('#prPrevS').onclick = () => { sh--; drawPreview(); };
   q('#prNextS').onclick = () => { sh++; drawPreview(); };
   // the printers: the program only (on the test server the browser's dialog prints)
@@ -247,7 +246,7 @@ function pdfPrint(){
     const want = (S.pdfPrint || {}).printer;
     q('#prPrinter').value = P.printers.includes(want) ? want : (P.default && P.printers.includes(P.default) ? P.default : P.printers[0]);
     q('#prPrinter').onchange = () => { keep(); fillCaps(); };
-    if (PDFV.nat) { canDirect = true; q('#prQ option[value="d"]').hidden = false; if (o.how !== 'pic') q('#prQ').value = 'd'; }
+    if (PDFV.nat) canDirect = true;
     fillCaps();
   });
   let stop = false, sending = false;

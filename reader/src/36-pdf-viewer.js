@@ -927,8 +927,26 @@ function pdfGoPage(n){
    the size chosen last, which a tab takes the first time it shows a document (`pdfZKeep`) and then keeps. */
 const pdfZTab = () => S.tabs && S.tabs[S.tabIdx];
 function pdfZ(){ const t = pdfZTab(); return (t && t.pz) || S.pdfZoom || 'fit'; }
-function pdfZPut(z){ const t = pdfZTab(); if (t) t.pz = z; S.pdfZoom = z; }
-function pdfZKeep(){ const t = pdfZTab(); if (t && !t.pz) t.pz = S.pdfZoom || 'fit'; }
+const PDF_BOOKZ_KEEP = 500;
+/** the document shown: the key its own size is kept under */
+function pdfZBook(){ const f = LIB.files[ST.bookId]; return f ? f.path : ''; }
+function pdfZPut(z){
+  const t = pdfZTab(), b = pdfZBook(); if (t) { t.pz = z; if (b) t.pzb = b; } S.pdfZoom = z;
+  // and the book keeps it, for the day it is opened again (the owner's wish, Dec 27 2026); the oldest give way
+  if (b) { const m = S.pdfBookZ = S.pdfBookZ || {}; delete m[b]; m[b] = z; const ks = Object.keys(m); if (ks.length > PDF_BOOKZ_KEEP) delete m[ks[0]]; }
+}
+/** The size a tab shows a document at: its own while it stays in that document; a document new to the tab at the
+    size that document had last, else the tab's, else the size chosen last. */
+function pdfZKeep(){
+  const t = pdfZTab(), b = pdfZBook(); if (!t) return;
+  if (t.pz && (!b || t.pzb === b)) return;
+  const kept = b && S.pdfBookZ ? S.pdfBookZ[b] : null;
+  const ok = kept === 'fit' || kept === 'page' || kept === 'actual' || (typeof kept === 'number' && kept > 0);
+  t.pz = ok ? kept : t.pz || S.pdfZoom || 'fit'; if (b) t.pzb = b;
+}
+/** a tab's size goes with it to the tab made of it (a copy, the split view's side)
+ * @param {Reader.Tab} from @param {Reader.Tab} to */
+function pdfZCarry(from, to){ if (from.pz) { to.pz = from.pz; if (from.pzb) to.pzb = from.pzb; else delete to.pzb; } else { delete to.pz; delete to.pzb; } }
 function pdfSetZoom(z, at){
   const main = $('#main'); const keep = PDFV.cur; const el = PDFV.pages[keep - 1];
   // the point that stays in place: the mouse (zoom with the wheel), or the top of the current page
