@@ -33,6 +33,7 @@ function syncTab(){
   const t = S.tabs[S.tabIdx] = { params: p, title: tabTitle(p) };
   if (ST.hl && ST.hl.path === p.p) t.hl = ST.hl;   // the words of a search result shown, marked again when the tab is shown again (86-tab-place.js)
   if (S.tabIdx === i) {
+    tabAnimMoved(old, t);   // (59-tabs-anim.ts)
     t.back = old && Array.isArray(old.back) ? old.back : []; t.fwd = old && Array.isArray(old.fwd) ? old.fwd : [];
     if (old && old.pin) t.pin = true; if (old && old.color) t.color = old.color;   // its pin and colour (59-tabs-more.ts)
     if (old && old.pz) { t.pz = old.pz; if (old.pzb) t.pzb = old.pzb; }   // its own size of a PDF's pages (36-pdf-viewer.js)
@@ -66,6 +67,7 @@ function drawTabs(){
   }
   tabsPinFirst();   // the pinned tabs stand first (59-tabs-more.ts)
   const el = $('#tabs');
+  tabsAnimBefore(el);   // a tab that opens or closes moves softly (59-tabs-anim.ts)
   el.innerHTML = (S.tabs || []).map((t, i) => tabHtml(t, i)).join('')   // (59-tabs-more.ts)
     + `<span class="tab add" id="tabAdd" title="לשונית חדשה">${ICON('plus')}</span>`;
   $$('.tab[data-t]', el).forEach(t => t.onclick = ev => { if (ev.target.dataset.close || tabDragged()) return; S.tabIdx = +t.dataset.t; save(); const pr = S.tabs[S.tabIdx].params || {}; ST.hl = null; go(pr); });
@@ -74,6 +76,7 @@ function drawTabs(){
   // closing keeps the widths while the mouse is on the tabs row (59-tabs.js)
   if (TABH.w) $$('.tab[data-t]', el).forEach(tb => { tb.style.flex = `0 0 ${TABH.w}px`; });
   el.style.paddingInlineStart = TABH.pad ? (12 + TABH.pad) + 'px' : '';
+  tabsAnimAfter(el);
   navArrows();
   for (const v of TABVIEWS) if (v.tabsDrawn) v.tabsDrawn();
 }
