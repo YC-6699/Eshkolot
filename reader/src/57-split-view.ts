@@ -155,7 +155,7 @@ function splitJoin(i: number): void {
   if (t.title) pane.title = t.title;
   if (t.back) pane.back = t.back;
   if (t.fwd) pane.fwd = t.fwd;
-  if (t.pz) pane.pz = t.pz;
+  if (t.pz) pdfZCarry(t, pane);
   cur.split = pane;
   tabs.splice(i, 1);
   splitShowTab(tabs.indexOf(cur));
@@ -183,9 +183,9 @@ function splitSwap(): void {
   if (t.title) main.title = t.title;
   if (t.back) main.back = t.back;
   if (t.fwd) main.fwd = t.fwd;
-  if (t.pz) main.pz = t.pz;
+  if (t.pz) pdfZCarry(t, main);
   t.params = o.params || {}; t.back = o.back || []; t.fwd = o.fwd || [];
-  if (o.pz) t.pz = o.pz; else delete t.pz;
+  pdfZCarry(o, t);
   if (o.title) t.title = o.title;
   t.split = main;
   save(); ST.hl = null; go(t.params);
