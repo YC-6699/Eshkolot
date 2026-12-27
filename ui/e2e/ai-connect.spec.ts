@@ -88,6 +88,20 @@ test('Claude on the computer and not connected: offered once, and connected only
   await expect.poll(() => seen.asked).toEqual([true]);
 });
 
+test('a card of a new version that comes while the offer is shown stands above it', async ({ page }) => {
+  await pretendClaude(page, false);
+  await openLibrary(page);
+  const offer = page.locator('#aiOffer');
+  await expect(offer).toBeVisible({ timeout: 20_000 });
+  await page.evaluate("updReadyCard('9.9.9')");
+  const ready = page.locator('#updReady');
+  await expect(ready).toBeVisible();
+  await expect.poll(async () => {
+    const a = await ready.boundingBox(), b = await offer.boundingBox();
+    return !!a && !!b && a.y + a.height <= b.y;
+  }).toBe(true);
+});
+
 test('nothing is offered when Claude is connected already', async ({ page }) => {
   await pretendClaude(page, true);
   await openLibrary(page);

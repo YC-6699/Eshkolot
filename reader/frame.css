@@ -730,6 +730,8 @@ body #panel #panelbody{padding:8px 22px 22px;line-height:1.55}
 .upd-ok .updacts,.upd-err .updacts{justify-content:center}
 /* the notice: a small card at the bottom corner */
 .updcard{position:fixed;bottom:18px;left:18px;z-index:99980;display:flex;align-items:center;gap:12px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:12px 12px 12px 14px;box-shadow:0 18px 48px rgba(0,0,0,.18);font-family:var(--ui);animation:updCardIn .28s cubic-bezier(.2,.8,.2,1)}
+/* the offer of the AI connector already stands in the corner: the card of a new version comes above it */
+body:has(#aiOffer) :is(#updBar,#updReady){bottom:94px}
 .updcard.out{opacity:0;transform:translateY(10px);transition:opacity .18s,transform .18s}
 @keyframes updCardIn{from{opacity:0;transform:translateY(16px)}}
 .updcard-ic{width:38px;height:38px;flex:none;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
