@@ -1264,6 +1264,58 @@ declare namespace Engine {
    * the colours in use, and the subjects with how many marks each has
    */
   colors: Array<string>, topics: [string, number][], };
+  type MineNb = { info: MineDocInfo, items: Array<MineNbItem>,
+  /**
+   * the documents the items of kind `doc` name (an item whose document is not here: it was deleted)
+   */
+  docs: Array<MineDocInfo>,
+  /**
+   * the marks the items of kind `mark` name
+   */
+  marks: Array<MineMark>, };
+  type MineNbItem = { id: number,
+  /**
+   * note | link | doc | mark | search | task | image | file | url | div
+   */
+  kind: string,
+  /**
+   * the words: a note's, a task's, a picture's caption, the name given to a link, a file, an address or a search,
+   * a divider's name
+   */
+  text: string,
+  /**
+   * a book's path in the library (note, link), a file's path on the computer (file), the address (url), the
+   * picture's name among the notebook's files (image)
+   */
+  path: string,
+  /**
+   * the place in a book as it is written: "בראשית א, ג"
+   */
+  label: string,
+  /**
+   * the passage's number in the book (−1 = the book itself) and its key when it has one
+   */
+  i: number, k: string,
+  /**
+   * a document or a mark, named by the moment it was made (its number is another on another computer)
+   */
+  of: number,
+  /**
+   * a saved search: the search itself, the window's JSON text
+   */
+  q: string,
+  /**
+   * a task that was done
+   */
+  done: boolean,
+  /**
+   * made, and last changed (ms)
+   */
+  t: number, mt: number,
+  /**
+   * deleted then (it stays thirty days: the undo)
+   */
+  gone?: number, };
   type MinePublished = {
   /**
    * the main book's place among the added books (`folder/name.txt`)
@@ -1292,6 +1344,29 @@ declare namespace Engine {
    * its title now
    */
   title?: string | null, };
+  type NbDelArgs = { nb: number, id: number,
+  /**
+   * the deletion is undone
+   */
+  back?: boolean | null, };
+  type NbOrderArgs = { nb: number,
+  /**
+   * the items in their new order (one not named keeps its place after them)
+   */
+  ids: Array<number>, };
+  type NbPutArgs = {
+  /**
+   * the notebook
+   */
+  nb: number,
+  /**
+   * the item to change; none = a new one, of `kind`
+   */
+  id?: number | null, kind?: string | null, text?: string | null, path?: string | null, label?: string | null, i?: number | null, k?: string | null, of?: number | null, q?: string | null, done?: boolean | null,
+  /**
+   * a new item's place: right after this item (0 = first); not sent = last
+   */
+  after?: number | null, };
   type NetJsonArgs = { url: string,
   /**
    * the key of a private library
@@ -1324,6 +1399,7 @@ declare namespace Engine {
   back?: boolean | null, };
   type OfJob = { job: number, };
   type OfName = { name: string, };
+  type OfNb = { id: number, };
   type OfPacks = { packs: Array<string>, };
   type OfPath = { path: string, };
   type OfPaths = { paths: Array<string>, };
@@ -2624,6 +2700,10 @@ declare namespace Engine {
     mine_marks_import: { args: ImportArgs; answer: number };
     mine_marks_move: { args: MoveArgs; answer: number };
     mine_marks_placed: { args: MarkPlaces; answer: number };
+    mine_nb: { args: OfNb; answer: MineNb };
+    mine_nb_del: { args: NbDelArgs; answer: boolean };
+    mine_nb_order: { args: NbOrderArgs; answer: boolean };
+    mine_nb_put: { args: NbPutArgs; answer: MineNbItem };
     net_json: { args: NetJsonArgs; answer: Untyped };
     ocr_available: { args: Nothing; answer: OcrAvailable };
     ocr_image: { args: OcrImageArgs; answer: string };

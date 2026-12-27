@@ -1,10 +1,12 @@
 /* =====================================================================
-   האשכול שלי – מחברות, כתיבת ספר: the lists of what the user writes in the program. A notebook gathers words
-   of the books with their sources and what the user writes between them; a book is written from its start, or
-   on a book of the library. Both are documents the engine keeps (crates/okcore/src/mine/docs.rs, `mine_doc_*`)
-   and both are written in the same editor, a tab of its own (78-mine-write.ts, ui/src/write).
+   האשכול שלי – מחברות, כתיבת ספר: the lists of the notebooks and of what the user writes in the program. A book
+   is written from its start, or on a book of the library, in the editor, a tab of its own (78-mine-write.ts,
+   ui/src/write). A notebook is NOT written: it is a collection of things gathered for a subject, shown as cards
+   inside the Eshkol (76-mine-nb.ts). The engine keeps both as rows of one list (crates/okcore/src/mine/docs.rs,
+   `mine_doc_*`; a notebook's items: nb.rs).
    Here: the two sections of the Eshkol, and "הוספה למחברת" of the menu of chosen words (56-context.js):
-   one click puts the words into the notebook used last, the row under it chooses another.
+   one click puts the words into the notebook used last as a new note with the way back to their place, the row
+   under it chooses another notebook, or a book that is being written (there they go in as a quote).
    ===================================================================== */
 type MineDocInfo = Engine.MineDocInfo;
 const DOCS: { q: Record<string, string>; n: number } = { q: {}, n: 0 };
@@ -19,7 +21,7 @@ async function docNew(kind: 'notebook' | 'book'): Promise<void> {
   if (title == null) return;
   try {
     const r = await DESK.call('mine_doc_put', { kind, title: title.trim() || (kind === 'notebook' ? 'מחברת' : 'חיבור חדש') });
-    if (kind === 'notebook') { S.mineNb = r.id; save(); }
+    if (kind === 'notebook') { WR.titles.set(r.id, title.trim() || 'מחברת'); nbOpen(r.id); return; }
     writeOpen(r.id, title.trim());
   } catch (e) { toast(mineErr(e), 5000); }
 }
@@ -31,12 +33,16 @@ async function docRename(d: MineDocInfo): Promise<void> {
   writeRenamed(d.id, t.trim());
   docsRedraw();
 }
-async function docCopy(d: MineDocInfo, kind?: 'book'): Promise<void> {
+async function docCopy(d: MineDocInfo): Promise<void> {
   await writeFlush(d.id);
   try {
-    const id = await DESK.call('mine_doc_copy', kind ? { id: d.id, kind, title: d.title } : { id: d.id, title: d.title + ' (עותק)' });
-    if (kind) { toast('המחברת נשארת כפי שהיא, והעותק שלה נפתח כחיבור', 4500); writeOpen(id, d.title); } else docsRedraw();
+    await DESK.call('mine_doc_copy', { id: d.id, title: d.title + ' (עותק)' });
+    docsRedraw();
   } catch (e) { toast(mineErr(e), 5000); }
+}
+/** a notebook opens inside the Eshkol, a book that is written in its tab */
+function docOpen(d: { id: number; kind: string; title: string }, q = ''): void {
+  if (d.kind === 'notebook') nbOpen(d.id, q); else writeOpen(d.id, d.title, q);
 }
 async function docDelete(d: MineDocInfo): Promise<void> {
   if (!(await okConfirm(`למחוק את ${docNoun(d.kind)} "${d.title}"?\nאפשר לבטל את המחיקה מיד אחריה.`, { ok: 'מחיקה', danger: true }))) return;
@@ -62,12 +68,12 @@ function docsRedraw(): void {
 }
 function docMenu(d: MineDocInfo): CtxRow[] {
   const rows: CtxRow[] = [
-    { t: 'פתיחה', ic: 'pen', run: () => writeOpen(d.id, d.title) },
+    { t: 'פתיחה', ic: d.kind === 'notebook' ? 'notebook' : 'pen', run: () => docOpen(d) },
     { t: 'שינוי שם', ic: 'note', run: () => docRename(d) },
     { t: 'שכפול', ic: 'copyin', run: () => docCopy(d) },
   ];
-  if (d.kind === 'notebook') rows.push({ t: 'המשך כחיבור (ספר)', ic: 'book', run: () => docCopy(d, 'book') });
-  rows.push(...writeDocRows(d), '-', { t: 'מחיקה', ic: 'close', run: () => docDelete(d) });
+  if (d.kind === 'book') rows.push(...writeDocRows(d));
+  rows.push('-', { t: 'מחיקה', ic: 'close', run: () => docDelete(d) });
   return rows;
 }
 function docRowHtml(d: MineDocInfo): string {
@@ -79,7 +85,9 @@ function docRowHtml(d: MineDocInfo): string {
     <button class="mbmore" title="עוד" aria-label="עוד">${ICON('more')}</button></div>`;
 }
 /** A section's page: its buttons, a box that searches inside its documents, and the list (the one changed last first). */
-async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', _arg: string): Promise<void> {
+async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', arg: string): Promise<void> {
+  // one notebook: its own page, the cards
+  if (kind === 'notebook' && +arg > 0) { await nbDraw(body, +arg); return; }
   const n = ++DOCS.n;
   let list: MineDocInfo[];
   try { list = await docsOf(kind); if (kind === 'book') await writePubLoad(); } catch (e) { body.innerHTML = mineEmpty('note', 'הרשימה לא נקראה', mineErr(e)); return; }
@@ -94,22 +102,22 @@ async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', _arg: stri
     </div>
     <div id="dcList"></div>
     <div class="mbfoot">${ICON('help')}<span>${nb
-      ? 'מוסיפים למחברת מתוך כל ספר: מסמנים מילים, לוחצים לחיצה ימנית ובוחרים "הוספה למחברת". המילים נכנסות עם המקור שלהן, ולחיצה על המקור פותחת את הספר במקומו. בין המקורות כותבים בחופשיות.'
+      ? 'מחברת היא אוסף לנושא אחד: פתקים, קישורים לספרים, מסמכים, הערות, חיפושים, משימות, תמונות וקבצים. מתוך כל ספר: מסמנים מילים, לחיצה ימנית, "הוספה למחברת", והמילים נכנסות כפתק חדש עם קישור למקומן. בין המקורות כותבים בחופשיות.'
       : 'חיבור נשמר מעצמו בזמן הכתיבה, וגרסאות קודמות שלו נשמרות. אפשר להוסיף לו טקסטים מקושרים: הערות, פירוש על דיבור המתחיל וטקסט מקביל.'}</span></div>`;
   need($('#dcNew', body), '#dcNew').onclick = () => docNew(kind);
   if (!nb) writeNewWire(body);
   const box = need($('#dcList', body), '#dcList');
   const drawList = (): void => {
-    if (!list.length) { box.innerHTML = nb ? mineEmpty('notebook', 'עוד אין מחברות', 'מחברת היא מקום אחד לנושא: מקורות שאספתם מהספרים, ומה שכתבתם ביניהם.') : mineEmpty('pen', 'עוד לא התחלתם חיבור', 'כאן כותבים ספר: טקסט ראשי, ואיתו הערות, פירוש וטקסט מקביל, כולם מקושרים זה לזה.'); return; }
+    if (!list.length) { box.innerHTML = nb ? mineEmpty('notebook', 'עוד אין מחברות', 'מחברת היא מקום אחד לנושא: כל מה שאספתם בשבילו, פתקים, קישורים, מסמכים ועוד.') : mineEmpty('pen', 'עוד לא התחלתם חיבור', 'כאן כותבים ספר: טקסט ראשי, ואיתו הערות, פירוש וטקסט מקביל, כולם מקושרים זה לזה.'); return; }
     box.innerHTML = `<div class="mblist mdlist">${list.map(docRowHtml).join('')}</div>`;
     $$('.mdrow', box).forEach(row => {
       const d = need(list.find(x => x.id === +need(row.dataset['id'], 'id')), 'the document');
       row.onclick = ev => {
         const more = ev.target instanceof Element ? ev.target.closest('.mbmore') : null;
         if (more) { const r = more.getBoundingClientRect(); cpShow(r.left, r.bottom + 2, docMenu(d)); return; }
-        writeOpen(d.id, d.title);
+        docOpen(d);
       };
-      row.onkeydown = ev => { if (ev.key === 'Enter') writeOpen(d.id, d.title); };
+      row.onkeydown = ev => { if (ev.key === 'Enter') docOpen(d); };
       row.oncontextmenu = ev => { ev.preventDefault(); ev.stopPropagation(); cpShow(ev.clientX, ev.clientY, docMenu(d)); };
     });
   };
@@ -120,7 +128,7 @@ async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', _arg: stri
     if ((DOCS.q[kind] || '') !== want || !box.isConnected) return;
     if (!hits.length) { box.innerHTML = `<div class="mnempty">לא נמצא "${esc(want)}"</div>`; return; }
     box.innerHTML = hits.map((h, i) => `<button class="mnhit" data-h="${i}"><b>${esc(h.title || 'ללא שם')}</b><span>${esc(h.text || 'בשם')}</span></button>`).join('');
-    $$('[data-h]', box).forEach(b => b.onclick = () => { const h = need(hits[+need(b.dataset['h'], 'hit')], 'a hit'); writeOpen(h.doc, h.title, h.text ? want : ''); });
+    $$('[data-h]', box).forEach(b => b.onclick = () => { const h = need(hits[+need(b.dataset['h'], 'hit')], 'a hit'); docOpen({ id: h.doc, kind, title: h.title }, h.text ? want : ''); });
   };
   const inp = need($<HTMLInputElement>('#dcQ', body), '#dcQ');
   let timer = 0;
@@ -129,9 +137,9 @@ async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', _arg: stri
   if (q) void drawFound(); else drawList();
 }
 async function docsFind(q: string, kind: string): Promise<MineHit[]> {
-  return (await DESK.call('mine_docs_find', { q, kind })).slice(0, 30).map(h => ({ title: h.title || 'ללא שם', text: h.text || 'בשם', open: () => writeOpen(h.doc, h.title, h.text ? q : '') }));
+  return (await DESK.call('mine_docs_find', { q, kind })).slice(0, 30).map(h => ({ title: h.title || 'ללא שם', text: h.text || 'בשם', open: () => docOpen({ id: h.doc, kind, title: h.title }, h.text ? q : '') }));
 }
-ESHKOL.add({ id: 'notebooks', ord: 3, name: 'מחברות', icon: 'notebook', about: 'מחברת לכל נושא: מקורות מהספרים, ומה שכתבתם ביניהם.', draw: (body, arg) => docsDraw(body, 'notebook', arg), find: q => docsFind(q, 'notebook') });
+ESHKOL.add({ id: 'notebooks', ord: 3, name: 'מחברות', icon: 'notebook', about: 'מחברת לכל נושא: אוסף של פתקים, קישורים לספרים, מסמכים, משימות ועוד.', draw: (body, arg) => docsDraw(body, 'notebook', arg), find: q => docsFind(q, 'notebook') });
 ESHKOL.add({ id: 'write', ord: 4, name: 'כתיבת ספר', icon: 'pen', about: 'החיבורים שאתם כותבים בתוכנה: טקסט ראשי וטקסטים מקושרים אליו.', draw: (body, arg) => docsDraw(body, 'book', arg), find: q => docsFind(q, 'book') });
 
 /* ---------- "הוספה למחברת": words of a book go into a document, with their source ---------- */
@@ -178,8 +186,9 @@ async function mineClip(si: ClipSel, into?: MineDocInfo | 'new' | 'ask'): Promis
     }
     S.mineNb = to.id; save();
     if (writeTitleOf(to.id) !== to.title) writeRenamed(to.id, to.title);   // one made in another window: the row names it from now
-    if (!writeQuote(to.id, quote, to.kind === 'notebook')) await DESK.call('mine_doc_append', { id: to.id, lines: quote.lines, path: quote.path, i: quote.i, k: quote.k, label: quote.label });
-    toast(`נוסף ל${to.kind === 'notebook' ? 'מחברת' : 'חיבור'} "${to.title || 'ללא שם'}"`, 3000);
+    // into a notebook: a new note of it, kept by the engine; into a book that is written: a quote, at the cursor when it is open
+    if (to.kind === 'notebook' || !writeQuote(to.id, quote, false)) await DESK.call('mine_doc_append', { id: to.id, lines: quote.lines, path: quote.path, i: quote.i, k: quote.k, label: quote.label });
+    toast(to.kind === 'notebook' ? `נוסף כפתק למחברת "${to.title || 'ללא שם'}"` : `נוסף לחיבור "${to.title || 'ללא שם'}"`, 3000);
     docsRedraw();
   } catch (err) { toast(mineErr(err), 5000); }
 }
@@ -229,7 +238,7 @@ void nbMoveOld();
 
 SET_MORE.push(secs => {
   setAt(secs, 'mine/docs').push(
-    act('המחברות', 'מחברת לכל נושא, עם המקורות שאספתם.', 'פתיחה', () => { setClose(); mineOpen('notebooks'); }),
+    act('המחברות', 'מחברת לכל נושא: אוסף של פתקים, קישורים, מסמכים ועוד.', 'פתיחה', () => { setClose(); mineOpen('notebooks'); }),
     act('כתיבת ספר', 'החיבורים שאתם כותבים בתוכנה.', 'פתיחה', () => { setClose(); mineOpen('write'); }),
   );
 });

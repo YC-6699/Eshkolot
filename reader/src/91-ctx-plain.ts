@@ -267,4 +267,5 @@ document.addEventListener('load', ev => {
   try { if (f.contentDocument && f.contentWindow && f.contentWindow.location.origin === location.origin) cpFrame(f.contentDocument); }
   catch(e) { /* another origin: its own business */ }
 }, true);
-document.addEventListener('keydown', e => { const m = $('#ctx'); if (e.key === 'Escape' && m && m.style.display !== 'none') { m.style.display = 'none'; } }, true);
+// Esc closes the menu, and only it: what it was opened over (a tool's sheet, the settings) stays
+document.addEventListener('keydown', e => { const m = $('#ctx'); if (e.key === 'Escape' && m && getComputedStyle(m).display !== 'none') { m.style.display = 'none'; e.stopPropagation(); } }, true);
