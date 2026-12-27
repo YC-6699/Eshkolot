@@ -275,7 +275,10 @@ pub(crate) fn mine_nb(data: &Path, a: OfNb) -> Result<Nb> {
             _ => {}
         }
     }
-    let before = db.query_row("SELECT id FROM doc_ver WHERE doc = ?1 AND label = ?2 ORDER BY t LIMIT 1", params![a.id, BEFORE], |r| r.get(0)).optional()?;
+    // not for a notebook that held what a note cannot: that one is already kept whole as a book, pictures and all
+    let before = db.query_row("SELECT id, body FROM doc_ver WHERE doc = ?1 AND label = ?2 ORDER BY t LIMIT 1", params![a.id, BEFORE], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?))).optional()?;
+    let plain = |z: &[u8]| zstd::decode_all(z).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|v| !convert(&v, 0).1);
+    let before = before.filter(|(_, z)| plain(z)).map(|(id, _)| id);
     Ok(Nb { info, items, docs, marks, before })
 }
 
@@ -512,6 +515,8 @@ mod tests {
         let nb = mine_nb(d, args(json!({"id": id}))).unwrap();
         assert_eq!(nb.items[0].kind, "doc");
         assert_eq!(nb.docs.len(), 1);
+        // the book it became is the text as it was written: no second way to it
+        assert!(nb.before.is_none() && mine_nb(d, args(json!({"id": id}))).unwrap().before.is_none());
         assert_eq!((nb.docs[0].kind.as_str(), nb.docs[0].title.as_str()), ("book", "עם טבלה"));
         assert!(nb.items.iter().any(|i| i.text.contains("לפני הטבלה")));
         assert_eq!(mine_docs(d, args(json!({"kind": "book"}))).unwrap().len(), 1);
