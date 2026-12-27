@@ -31,6 +31,8 @@ pub fn call(data_dir: &Path, tool: &str, a: &Value) -> Result<String> {
 
 // ---------------------------------------------------------------- the arguments
 
+/// The furthest page a search gives.
+const MAX_OFFSET: usize = 500;
 fn text_of(a: &Value, k: &str) -> String {
     match &a[k] {
         Value::String(s) => s.trim().to_string(),
@@ -430,7 +432,12 @@ fn search(data_dir: &Path, a: &Value) -> Result<String> {
         other => bail!("mode לא מוכר: {other}. האפשרויות: smart, words, exact, phrase, syntax"),
     };
     let limit = num_of(a, "limit").unwrap_or(15).clamp(1, 60) as usize;
+    // each page reads the books of the pages before it again (they are ranked together), so there is an end to it:
+    // an offset of 100,000 read every book found, a minute's work
     let offset = num_of(a, "offset").unwrap_or(0) as usize;
+    if offset > MAX_OFFSET {
+        bail!("אפשר לדפדף עד offset={MAX_OFFSET}. כדי להגיע לתוצאות אחרות יש לצמצם את החיפוש: מילים נוספות, או הגבלה למדור או לספר (in).");
+    }
     let per_book = num_of(a, "per_book").unwrap_or(2).clamp(1, 30) as u32;
     let by_library = text_of(a, "sort") == "library";
     let only = scope(&lib, &list_of(a, "in"))?;
@@ -570,7 +577,12 @@ fn search(data_dir: &Path, a: &Value) -> Result<String> {
     let more = list.len() > offset + shown.len() || books.len() > take;
     let _ = writeln!(out);
     if more {
-        let _ = writeln!(out, "יש תוצאות נוספות: offset={}.", offset + shown.len());
+        let next = offset + shown.len();
+        if next <= MAX_OFFSET {
+            let _ = writeln!(out, "יש תוצאות נוספות: offset={next}.");
+        } else {
+            let _ = writeln!(out, "יש תוצאות נוספות, אבל הדפדוף מסתיים כאן. כדי להגיע אליהן יש לצמצם את החיפוש: מילים נוספות, או הגבלה למדור או לספר (in).");
+        }
     }
     let _ = writeln!(out, "הקטע המוצג הוא רק סביבת המילים. לפני ציטוט או מסקנה יש לקרוא את המקום ב־eshkolot_read (book, line).");
     Ok(out)
@@ -1134,6 +1146,11 @@ mod tests {
         assert!(ask("eshkolot_reference", json!({ "ref": "ההלכות סימן א" })).is_err());
         let none = ask("eshkolot_search", json!({ "query": "אבגדהוז", "mode": "exact" })).unwrap();
         assert!(none.contains("לא נמצאו תוצאות"), "{none}");
+        // paging has an end, said to the AI: a far page would read every book found
+        assert!(ask("eshkolot_search", json!({ "query": "אור", "offset": MAX_OFFSET })).is_ok());
+        let e = ask("eshkolot_search", json!({ "query": "אור", "offset": MAX_OFFSET + 1 })).unwrap_err().to_string();
+        assert!(e.contains("offset=500") && e.contains("לצמצם"), "{e}");
+        assert_eq!(crate::ai::books_count(&data), 2);
         // reading: the line with its number, no niqqud unless asked, a footnote in its place, where to go on
         let r = ask("eshkolot_read", json!({ "book": "ספר ההלכות", "line": 2, "before": 0, "after": 1 })).unwrap();
         assert!(r.contains("מקום: סימן א") && r.contains("[2] (א) מצות נר חנוכה") && r.contains("[הערה 1: הערה על המהדרין]") && r.contains("[3] (ב) מי שאין לו לולב"), "{r}");
@@ -1158,6 +1175,7 @@ mod tests {
         assert!(ask("eshkolot_delete", json!({})).is_err());
         // the list is kept for a program started with no window: read back from the disk
         crate::ai::forget(&data);
+        assert_eq!(crate::ai::books_count(&data), 2);
         assert!(ask("eshkolot_find_book", json!({ "name": "בראשית" })).unwrap().contains("book: ספרים/מקרא/תורה/בראשית.txt"));
     }
 

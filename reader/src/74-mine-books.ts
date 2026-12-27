@@ -324,7 +324,7 @@ async function mineBooksDraw(body: HTMLElement, arg = ''): Promise<void> {
       if (act && act.dataset['act'] === 'locate') { void mineLocate(r); return; }
       if (r.missing) return;
       if (r.kind === 'dir' && r.lib) { if (MB.open.has(r.lib)) MB.open.delete(r.lib); else MB.open.add(r.lib); mineBooksRedraw(); }
-      else if (r.lib) openBook({ p: r.lib }, ev);
+      else if (r.lib) { mineLeave(); openBook({ p: r.lib }, ev); }
     };
     el.onkeydown = ev => { if (ev.key === 'Enter' && ev.target === el) el.click(); };
     el.oncontextmenu = ev => { ev.preventDefault(); ev.stopPropagation(); menu(ev.clientX, ev.clientY); };
@@ -342,7 +342,7 @@ function mineRowMenu(r: MbRow): CtxRow[] {
   }
   if (r.kind === 'book' && r.f) {
     const f = r.f;
-    rows.push({ t: 'פתיחה', ic: 'book', run: () => { go({ p: f.path }); } });
+    rows.push({ t: 'פתיחה', ic: 'book', run: () => { mineLeave(); go({ p: f.path }); } });
     rows.push({ t: 'פתיחה בלשונית חדשה', ic: 'plus', run: () => openInNewTab({ p: f.path }) });
     rows.push('-');
     rows.push({ t: 'פרטי הספר…', ic: 'pen', run: () => mineDetails(f) });
@@ -566,7 +566,7 @@ ESHKOL.add({
     for (const f of LIB.files) {
       if (!f.supported || !mineBook(f)) continue;
       const hay = norm((f.title || f.name) + ' ' + ((S.mineMeta && S.mineMeta[f.path]?.author) || ''));
-      if (words.every(w => hay.includes(w))) out.push({ title: f.title || f.name, text: f.dirs.slice(1).join(' › ') || MINE_CAT, open: () => { go({ p: f.path }); } });
+      if (words.every(w => hay.includes(w))) out.push({ title: f.title || f.name, text: f.dirs.slice(1).join(' › ') || MINE_CAT, open: () => { mineLeave(); go({ p: f.path }); } });
       if (out.length >= 30) break;
     }
     return out;

@@ -528,12 +528,15 @@ async function umGo(m: UMark, open = true): Promise<void> {
   const f = LIB.byPath.get(m.book);
   if (!f || f.id == null) { toast('הספר אינו בספרייה עכשיו'); return; }
   // its words are in the page shown: only brought into view
-  const here = parseHash()['mine'] ? null : $(`#content .um[data-mid="${m.id}"]`);
+  // from the Eshkol: it goes up, and the book behind it stays in its tab unless it is the mark's own
+  const fromMine = toolSheetOn('mine');
+  if (fromMine) toolSheetClose();
+  const here = $(`#content .um[data-mid="${m.id}"]`);
   if (here) { here.scrollIntoView({ block: 'center' }); here.classList.add('flash'); setTimeout(() => here.classList.remove('flash'), 1600); if (open && m.note != null) umWinOpen(m); return; }
   let b; try { b = await loadBook(f.id); } catch (e) { toast('הספר לא נפתח: ' + mineErr(e)); return; }
   const e = b.E[Math.max(0, Math.min(m.i, b.E.length - 1))];
   const want = { p: f.path, l: e ? e.raw : 0 };
-  if (parseHash()['mine']) openInNewTab(want); else go(want);
+  if (fromMine && Object.keys(parseHash()).length) openInNewTab(want); else go(want);
   for (let n = 0; n < 40; n++) {
     await sleep(100);
     const el = $(`#content .um[data-mid="${m.id}"]`);

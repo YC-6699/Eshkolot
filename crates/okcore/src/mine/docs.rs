@@ -79,6 +79,11 @@ fn info(r: &Row) -> rusqlite::Result<Info> {
     Ok(Info { id: r.get(0)?, kind: r.get(1)?, title: r.get(2)?, author: r.get(3)?, base: r.get(4)?, t: r.get(5)?, mt: r.get(6)?, words, head, rev: r.get(9)? })
 }
 
+/// The document made at this moment (a notebook's item names a document so: its number is another on another computer).
+pub(crate) fn by_moment(db: &Connection, t: i64) -> Result<Option<Info>> {
+    Ok(db.query_row(&format!("SELECT {COLS} FROM doc WHERE t = ?1 AND kind = 'book' AND gone IS NULL ORDER BY id LIMIT 1"), [t], info).optional()?)
+}
+
 fn sweep(db: &Connection) -> Result<()> {
     let old = now() - KEEP_GONE_MS;
     db.execute("DELETE FROM doc_ver WHERE doc IN (SELECT id FROM doc WHERE gone IS NOT NULL AND gone < ?1)", [old])?;
@@ -181,7 +186,7 @@ pub struct Put {
 /// the name of the version kept when a window saves over a text another window wrote
 const OTHER_WINDOW: &str = "לפני שמירה מחלון אחר";
 
-fn keep_version(db: &Connection, doc: i64, t: i64, label: &str, body: &str) -> Result<()> {
+pub(crate) fn keep_version(db: &Connection, doc: i64, t: i64, label: &str, body: &str) -> Result<()> {
     let z = zstd::encode_all(body.as_bytes(), 6)?;
     db.execute("INSERT INTO doc_ver(doc, t, label, size, body) VALUES(?1, ?2, ?3, ?4, ?5)", params![doc, t, label, body.len() as i64, z])?;
     Ok(())
@@ -215,7 +220,7 @@ fn thin_of(db: &Connection, doc: i64, label: &str) -> Result<()> {
 }
 
 /// A document's text becomes another: the text as it was is kept as a version, when none was kept for a while.
-fn set_body(db: &Connection, id: i64, old: &str, body: &str, plain: &str, t: i64) -> Result<()> {
+pub(crate) fn set_body(db: &Connection, id: i64, old: &str, body: &str, plain: &str, t: i64) -> Result<()> {
     if body == old {
         return Ok(());
     }
@@ -262,11 +267,15 @@ pub(crate) struct DocAppendArgs {
 }
 
 /// Words of a book of the library are put at the end of a document that is not open now (the open one takes them
-/// itself, at the cursor): "הוסף למחברת" → the time of this save.
+/// itself, at the cursor), or into a notebook as a new note: "הוספה למחברת" → the time of this save.
 pub(crate) fn mine_doc_append(data: &Path, a: DocAppendArgs) -> Result<i64> {
     let _g = writing();
     let db = open(data)?;
-    let (_, old) = body_of(&db, a.id)?;
+    let (info, old) = body_of(&db, a.id)?;
+    // a notebook is a collection: the words become a new note of it, with their place
+    if info.kind == "notebook" {
+        return super::nb::clip(&db, a.id, &a.lines, &a.path, a.i.unwrap_or(-1), a.k.as_deref().unwrap_or(""), &a.label);
+    }
     let mut v: Value = serde_json::from_str(&old).unwrap_or(Value::Null);
     if v.pointer("/doc/content/0/content").and_then(|c| c.as_array()).is_none() {
         v = empty_body();
@@ -875,6 +884,9 @@ fn plain_of(body: &Value) -> String {
         for k in kids(n) {
             walk(k, out);
         }
+    }
+    if super::nb::is_items(body) {
+        return super::nb::plain_body(body);
     }
     let mut out = String::new();
     walk(pm_doc(body), &mut out);

@@ -56,6 +56,7 @@ pub fn set_on(data_dir: &Path, on: bool) -> Result<()> {
     } else {
         let _ = std::fs::remove_file(d.join("on"));
         let _ = std::fs::remove_file(d.join("library.zst"));
+        let _ = std::fs::remove_file(d.join("library.count"));
         KEPT.get_or_init(Default::default).lock().remove(data_dir);
     }
     Ok(())
@@ -197,6 +198,7 @@ pub(crate) fn note(data_dir: &Path, a: &SyncArgs, force: bool) {
             let part = d.join("library.zst.part");
             if std::fs::write(&part, small).is_ok() {
                 let _ = std::fs::rename(&part, d.join("library.zst"));
+                let _ = std::fs::write(d.join("library.count"), books.len().to_string());
             }
         }
     }
@@ -208,6 +210,14 @@ pub(crate) fn note(data_dir: &Path, a: &SyncArgs, force: bool) {
 #[cfg(test)]
 pub(crate) fn forget(data_dir: &Path) {
     KEPT.get_or_init(Default::default).lock().remove(data_dir);
+}
+
+/// How many books the tools know, for the settings: never reads the list itself, which is a whole library's.
+pub fn books_count(data_dir: &Path) -> usize {
+    if let Some(l) = KEPT.get_or_init(Default::default).lock().get(data_dir) {
+        return l.books.len();
+    }
+    std::fs::read_to_string(dir(data_dir).join("library.count")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
 }
 
 /// The library's list: the one the window gave in this run, else the one kept on the disk.
@@ -305,6 +315,20 @@ fn host_begin(data_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The program closes: the note of where it listened goes with it, unless another program wrote its own since.
+pub fn host_end(data_dir: &Path) {
+    let file = dir(data_dir).join("host.json");
+    let ours = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<HostAt>(&b).ok()).is_some_and(|h| h.pid == std::process::id());
+    if ours {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// What is answered while the user has the connection turned off.
+fn off_text() -> String {
+    format!("החיבור של {0} לתוכנות AI כבוי. מפעילים אותו בהגדרות של {0}.", app_name())
+}
+
 #[derive(Deserialize)]
 struct Ask {
     token: String,
@@ -321,6 +345,8 @@ fn serve(data_dir: &Path, token: &str, conn: std::net::TcpStream) -> Result<()> 
             continue;
         }
         let answer = match serde_json::from_str::<Ask>(&line) {
+            // turned off while the program runs: from that moment nothing of the library is answered
+            Ok(a) if a.token == token && !is_on(data_dir) => serde_json::json!({ "ok": false, "text": off_text() }),
             Ok(a) if a.token == token => {
                 asked();
                 // a tool that fails, or panics, answers so: the socket's thread goes on
@@ -387,7 +413,7 @@ pub fn bridge(data_dir: &Path, input: impl BufRead, mut output: impl Write, star
     let call = |tool: &str, args: &serde_json::Value| {
         // turned off in the program's settings: said at once, and no program is started
         if !is_on(data_dir) {
-            return Ok(format!("{FAILED}החיבור של {0} לתוכנות AI כבוי. מפעילים אותו בהגדרות של {0}.", app_name()));
+            return Ok(format!("{FAILED}{}", off_text()));
         }
         ask_host(data_dir, tool, args, start)
     };
@@ -414,5 +440,31 @@ pub fn data_dir_of(identifier: &str) -> Option<PathBuf> {
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support").join(identifier))
     } else {
         std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))).map(|d| d.join(identifier))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_host_turned_off_answers_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path();
+        std::fs::create_dir_all(dir(data)).unwrap();
+        std::fs::write(dir(data).join("on"), "1").unwrap();
+        host_begin(data).unwrap();
+        let ask = || ask_host(data, "eshkolot_guide", &serde_json::json!({}), &|| panic!("the host is there")).unwrap();
+        assert!(!ask().starts_with(FAILED));
+        set_on(data, false).unwrap();
+        let t = ask();
+        assert!(t.starts_with(FAILED) && t.contains("כבוי"), "{t}");
+        // the note of where it listens goes when the program closes, and only its own
+        let file = dir(data).join("host.json");
+        host_end(data);
+        assert!(!file.exists());
+        std::fs::write(&file, r#"{"port":1,"token":"x","pid":0}"#).unwrap();
+        host_end(data);
+        assert!(file.exists());
     }
 }

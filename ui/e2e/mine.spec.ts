@@ -113,8 +113,11 @@ test('imported and mirrored books: listed in the Eshkol, each said to be a copy 
   if (!(await page.locator('#tree').isVisible())) await page.locator('#tbLib').click();
   await expect(page.locator('#tree > .tn.dir.cat').last()).toContainText('ספרים שהוספתי');
   await expect(page.locator('#tree > .tn.dir.cat').last()).toBeVisible();
-  // the library's button leads to the Eshkol's books
+  // the library's button leads to the Eshkol's books (the Eshkol, a sheet over the page, goes up first)
+  await page.evaluate(() => toolSheetClose());
+  await expect(page.locator('body')).not.toHaveClass(/tool-open/);
   await page.locator('#libMine').click();
+  await expect(page.locator('body')).toHaveClass(/tool-open/);
   await expect(page.locator('#mbList')).toBeVisible();
   // the book's details: a name and an author of the user's own
   await page.locator('#mbList .mbrow.book', { hasText: 'חידושים שלי' }).locator('[data-act=more]').click();

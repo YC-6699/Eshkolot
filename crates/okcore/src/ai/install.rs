@@ -121,7 +121,7 @@ pub fn status(data_dir: &Path, exe: &Path) -> Status {
         moved: states.iter().any(|s| s.0 && !s.1),
         files: files.iter().map(|f| f.to_string_lossy().into_owned()).collect(),
         snippet,
-        books: super::library(data_dir).map(|l| l.books.len() as u32).unwrap_or(0),
+        books: super::books_count(data_dir) as u32,
     }
 }
 
@@ -163,6 +163,28 @@ pub fn claude(exe: &Path, on: bool) -> Result<()> {
     match first {
         Some(e) if done == 0 || !on => Err(e),
         _ => Ok(()),
+    }
+}
+
+/// The program is being removed (`--ai-remove`, run by the uninstaller): its server leaves Claude's list, which
+/// would name a file that is no longer there. Noted, as an installation over an older one may remove it first:
+/// the program installed next connects again by itself ([`back`]).
+pub fn removed(data_dir: &Path, exe: &Path) {
+    if claude_dirs().iter().any(|d| listed(&d.join(FILE), exe).0) && claude(exe, false).is_ok() {
+        let _ = std::fs::write(super::dir(data_dir).join(BACK), "1");
+    }
+}
+const BACK: &str = "claude-back";
+/// At the program's start: Claude's connection that only the uninstaller took out is put back.
+pub fn back(data_dir: &Path) {
+    let note = super::dir(data_dir).join(BACK);
+    if note.exists() {
+        let _ = std::fs::remove_file(note);
+        if super::is_on(data_dir) {
+            if let Ok(exe) = exe() {
+                let _ = claude(&exe, true);
+            }
+        }
     }
 }
 
@@ -233,5 +255,28 @@ mod tests {
         std::fs::write(&file, "{ broken").unwrap();
         assert!(read(&file).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ broken");
+    }
+
+    /// The only test that lets the commands' own folder be found: no other one in this program reads it.
+    #[test]
+    fn the_uninstaller_takes_the_server_out_and_a_new_copy_puts_it_back() {
+        let (claude_dir, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::env::set_var("OK_AI_CLAUDE_DIR", claude_dir.path());
+        let (file, me) = (claude_dir.path().join(FILE), exe().unwrap());
+        std::fs::create_dir_all(super::super::dir(data.path())).unwrap();
+        // never connected: nothing is written, and nothing comes back
+        removed(data.path(), &me);
+        back(data.path());
+        assert!(!file.exists());
+        std::fs::write(super::super::dir(data.path()).join("on"), "1").unwrap();
+        claude(&me, true).unwrap();
+        removed(data.path(), &me);
+        assert_eq!(listed(&file, &me), (false, false));
+        back(data.path());
+        assert_eq!(listed(&file, &me), (true, true));
+        // once only: what the user takes out himself stays out
+        claude(&me, false).unwrap();
+        back(data.path());
+        assert_eq!(listed(&file, &me), (false, false));
     }
 }

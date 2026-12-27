@@ -177,7 +177,7 @@ test('the numbers of the notes and the opening words of a commentary follow ever
 });
 
 test('typing that never rests is still saved, and a save over a text another window wrote keeps that text', async ({ page, request }) => {
-  const { id } = await api(request, 'mine_doc_put', { kind: 'notebook', title: 'מחברת נשמרת', body: JSON.stringify(longBook()) });
+  const { id } = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור נשמר', body: JSON.stringify(longBook()) });
   await start(page);
   // saved a second after the last change, so the longest wait is four seconds
   await page.evaluate(() => { S.wrSave = 1; save(); });
@@ -203,7 +203,7 @@ test('typing that never rests is still saved, and a save over a text another win
 });
 
 test('a backup the program keeps lists the documents by keys, and their text comes back from it', async ({ page, request }) => {
-  const { id } = await api(request, 'mine_doc_put', { kind: 'notebook', title: 'מחברת לגיבוי', body: JSON.stringify(longBook()) });
+  const { id } = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור לגיבוי', body: JSON.stringify(longBook()) });
   await start(page);
   const made = await page.evaluate(() => bkKeep('בדיקת גיבוי', false));
   try {
