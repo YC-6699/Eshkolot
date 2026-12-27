@@ -80,6 +80,10 @@ const CTX_ITEMS = {
   gloss: { t: 'הוספה למילון האישי', ic: 'plus', run: si => addGloss(si.text.trim().split(/\s+/)[0]) },
   cited: { t: 'מצוטט ב… / מי מביא', ic: 'quote', when: si => { const p = selPlace(si); const e = p && p.b.E[p.i1]; return !!(e && e.addr && e.addr.length); },
     run: si => { const p = selPlace(si); if (p) openSources(p.f, p.b, p.b.E[p.i1]); } },
+  // from a commentary to the words it is on (a click on its paragraph once did it, unasked)
+  base: { t: () => { const f = LIB.files[ST.bookId]; return 'פתיחת המקום ב' + (f && f.target != null ? LIB.files[f.target].title : ''); }, ic: 'book', home: 'more',
+    when: si => { const f = LIB.files[ST.bookId]; return ST.mode === 'plain' && !!f && f.target != null && !!CACHE.get(f.id); },
+    run: si => { const f = LIB.files[ST.bookId], b = CACHE.get(f.id), p = selPlace(si); openParentAtEntry(f, b, p ? p.i1 : NAV.at); } },
   // the Talmud's own references of the passage (88-mesoret.ts): never written in the text (the owner's rule), only here
   mesorat: { t: 'מסורת התלמוד', ic: 'link', when: si => mesoretCtxHas(si, 'mesorat'), run: si => mesoretCtxOpen(si, 'mesorat') },
   einm: { t: 'עין משפט', ic: 'list', when: si => mesoretCtxHas(si, 'ein_mishpat'), run: si => mesoretCtxOpen(si, 'ein_mishpat') },
@@ -87,7 +91,7 @@ const CTX_ITEMS = {
 const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', 'link', '-', 'bm', 'note', 'clip', '-',
   { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc', 'extresp', 'extotzar'] },
   { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
-  { g: 'more', t: 'מראי מקום', ic: 'quote', items: ['cited', 'mesorat', 'einm'] },
+  { g: 'more', t: 'מראי מקום', ic: 'quote', items: ['base', 'cited', 'mesorat', 'einm'] },
   '-', 'hl'];
 // the layout in force: the saved one, cleaned, and every item it does not name (and that is not hidden) in 'more'
 function ctxLayout(){

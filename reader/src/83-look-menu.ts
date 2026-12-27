@@ -7,7 +7,7 @@
 const REFMARK_RE = /\s?[(\[{](?:[א-ט]|[י-צ][א-ט]?|ט[וז]|[ק-ת][י-צ]?[א-ט]?)[)\]}]/g;
 const REFMARK_TPL = document.createElement('template');
 
-/** the text as it is shown, without the commentaries' marks (never out of links, headings or notes) */
+/** the text as it is shown, without the commentaries' marks (never out of links, headings or notes, and never a verse's own number) */
 function refMarksStrip(h: string): string {
   if (!/[(\[{]/.test(h)) return h;
   const T = REFMARK_TPL; T.innerHTML = h;
@@ -16,7 +16,7 @@ function refMarksStrip(h: string): string {
   while (tw.nextNode()) { const n = tw.currentNode; if (n instanceof Text) nodes.push(n); }
   for (const n of nodes) {
     const p = n.parentElement;
-    if (p && p.closest('a,h1,h2,h3,h4,h5,h6,sup,.vn,.mnote,.footnote')) continue;
+    if (p && p.closest('a,h1,h2,h3,h4,h5,h6,sup,.vn,.vnt,.mnote,.footnote')) continue;
     const v = n.data.replace(REFMARK_RE, '');
     if (v !== n.data) n.data = v;
   }
@@ -33,7 +33,7 @@ function lookRows(have: LookHave): [string, string, boolean][] {
   if (have.tea) rows.push(['teamim', 'טעמי המקרא', !!S.teamim]);
   rows.push(['punct', 'סימני פיסוק', S.punct !== false]);
   rows.push(['refMarks', 'ציוני המפרשים', S.refMarks !== false]);
-  if (have.fn) rows.push(['fn', 'הערות', !S.fnHide]);
+  if (have.fn) rows.push(['fn', 'הפניות להערות', !S.fnHide]);
   // one block of text with no paragraphs: the Bavli of אשכולות by its own paragraphs, every other book by its lines
   rows.push(['run', 'טקסט רציף', have.shas ? S.shasKt === false : !!S.flow]);
   return rows;
@@ -41,7 +41,7 @@ function lookRows(have: LookHave): [string, string, boolean][] {
 
 function lookSet(k: string, on: boolean, have: LookHave): void {
   if (k === 'run') { if (have.shas) S.shasKt = !on; else S.flow = on; save(); applySettings(); rerender(); return; }
-  if (k === 'fn') { S.fnHide = !on; save(); applySettings(); return; }
+  if (k === 'fn') { S.fnHide = !on; save(); applySettings(); if (document.getElementById('mg2')) rerender(); return; }
   if (k === 'nikud') S.nikud = on;
   else if (k === 'teamim') S.teamim = on;
   else if (k === 'punct') S.punct = on;

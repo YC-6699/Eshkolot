@@ -140,14 +140,13 @@ function setSections(){
           rng('lh', 'מרווח שורות', '', 1.2, 2.6, 0.05),
           Object.assign(sw('justify', 'יישור לשני הצדדים', ''), { on: () => S.justify !== false }),
           // 52-frame-settings.js: the width of the book
-          Object.assign(sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ.'), { at: 'last' }),
         ]),
       ]),
       P('marks', 'ניקוד ופיסוק', [
         G('', [setPrevRow()]),
         G('', [
           sw('nikud', 'ניקוד', ''),
-          Object.assign(sw('teamim', 'טעמי המקרא', ''), { sub: () => [
+          Object.assign(sw('teamim', 'טעמי המקרא', 'כשהם מוסתרים, גם המקף שבין המילים מוסתר, ובמקומו רווח.'), { sub: () => [
             { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן נפרד לטקסט עם טעמים', d: 'כשכבוי, גם טקסט עם טעמים מוצג בגופן הספרים.', on: () => S.tfontOn !== false, kw: 'גופן טעמים כתר Keter' },
           ] }),
           eshSdsRow(),   // one switch, and the Bible of אשכולות in its font (85-eshkolot-tanakh.ts)
@@ -159,13 +158,13 @@ function setSections(){
       P('signs', 'סימונים', [
         G('במקרא', [
           sw('vn', 'מספרי פסוקים', ''),
-          sw('flow', 'פסוקים ברצף', 'הפסוקים זה אחר זה, ולא כל פסוק בשורה משלו.'),
+          Object.assign(sw('flow', 'טקסט רציף', 'השורות או הפסוקים זה אחר זה, ולא כל אחד בשורה משלו.'), { kw: 'פסוקים ברצף' }),
           sw('aliyah', 'פרשות ועליות', ''),
           sw('par', 'פרשיות פתוחות וסתומות', 'הסימנים {פ} ו־{ס}.'),
           eshPoetryRow(),
         ]),
         G('הערות וציונים', [
-          Object.assign(sw('fn', 'הערות שוליים', 'מספר קטן בטקסט. לחיצה עליו מציגה את ההערה.'), { on: fnOn, set: v => { S.fn = v; S.fnHide = !v; }, redraw: true, sub: () => [
+          Object.assign(sw('fn', 'הפניות להערות', 'מספר קטן בטקסט. לחיצה עליו מציגה את ההערה.'), { on: fnOn, set: v => { S.fn = v; S.fnHide = !v; }, redraw: true, sub: () => [
             Object.assign(sel('fnMode', 'מקום ההערות', '', [['popup', 'בחלון קופץ'], ['pane', 'בתחתית הפסקה'], ['bottom', 'בסוף הפרק'], ['inline', 'בתוך הטקסט']]), {
               get: () => S.fninline ? 'inline' : (S.fnMode || 'popup'),
               set: v => { if (v === 'inline') { S.fninline = true; S.fnMode = 'popup'; } else { S.fninline = false; S.fnMode = v; } }, redraw: true }),
@@ -191,7 +190,7 @@ function setSections(){
           Object.assign(seg('mgSideAt', 'החלוניות שבצד', 'המפרשים והתרגומים שלצד הטקסט.', [['left', 'משמאל'], ['right', 'מימין']]), { get: () => S.mgSideAt || 'left', redraw: true, kw: 'צד ימין שמאל חלונית' }),
           Object.assign(seg('mgLowAt', 'החלוניות שמתחת', 'המפרשים שמתחת לטקסט, או מעליו.', [['below', 'מתחת לטקסט'], ['above', 'מעל הטקסט']]), { get: () => S.mgLowAt || 'below', redraw: true, kw: 'מעל מתחת חלונית' }),
           rng('mgcols', 'טורים לכל היותר', 'בחלון צר מוצגים פחות.', 1, 4),
-          Object.assign(rng('mgMinLines', 'שורות לכל הפחות בחלונית מפרש', 'כשהמפרשים רבים, כל חלונית שומרת על הגובה הזה והחלון נגלל. הטקסט נשאר במקומו.', 2, 15), { get: () => S.mgMinLines || 5, redraw: true, kw: 'גובה חלונית מפרש שורות מינימום' }),
+          Object.assign(rng('mgMinLines', 'לפחות כמה שורות בכל מפרש', 'זה הגובה הקטן ביותר, לא גובה קבוע: כשיש מקום פנוי, החלוניות גדלות וממלאות אותו.', 2, 15), { get: () => S.mgMinLines || 5, redraw: true, kw: 'גובה חלונית מפרש שורות מינימום' }),
         ]),
         G('המפרשים', [
           Object.assign(sw('sync', 'מעקב אחרי הקריאה', 'בגלילה מוצגים המפרשים של מה שבראש המסך.'), { on: () => S.sync !== false }),
@@ -202,7 +201,7 @@ function setSections(){
           Object.assign(sw('parAlign', 'מקור ותרגום: פסקה מול פסקה', 'בתצוגה המקבילה של מקור ותרגום.'), { on: () => S.parAlign !== false, get: () => S.parAlign !== false }),
           sw('jaArabic', 'ערבית־יהודית באותיות ערביות', ''),
         ]),
-      ], { kw: 'מקראות גדולות טקסטים מרובים', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgMinLines: 5, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgSrc: {}, mgSideAt: 'left', mgLowAt: 'below' }); } }),
+      ], { kw: 'מקראות גדולות טקסטים מרובים', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgMinLines: 5, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgSrc: {}, mgNoNotes: {}, mgNoteH: 38, mgSideAt: 'left', mgLowAt: 'below' }); } }),
       P('pdf', 'PDF', [G('', [])]),                               // 52-frame-settings.js
     ] },
     { id: 'lib', name: 'ספרייה', icon: 'library', subs: [

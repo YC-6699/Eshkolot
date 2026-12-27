@@ -1291,6 +1291,31 @@ mark.fbm.cur{background:var(--brand2);color:#fff;box-shadow:0 0 0 2px color-mix(
 .mg2.onT>.mg2t{top:auto;bottom:0}
 .mg2.below.onT>#mg2gut,.mg2.around.onT>#mg2gut{top:auto;bottom:calc(var(--mgh) * var(--split,44) / 100)}
 .mg2 .mg2empty,.mg2 .mg2more{padding:10px 12px}
+/* the lines that move the parts stay in reach while the main window is scrolled: the one between the text and the
+   windows beside it is as high as what is seen, and so its handle is always in the middle of the screen */
+.mg2>#mg2vgut,.mg2.side>#mg2gut{position:sticky;top:0;height:var(--mgh);align-self:start;z-index:3;background:none}
+/* a text of a line or two: no room is spent on margins */
+.mg2.tiny .mg2tb{padding-block:4px}
+/* a window's title: its name, and its buttons together at the other end */
+.mgc.tile>h4>.mgcn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mgc.tile>h4>.mgct{margin-inline-start:auto;gap:3px;flex:none}
+/* a window opened to all its words: as high as they are, its title in view while they pass */
+.mg2 .mgc.tile.wide{overflow:visible;flex:0 0 auto}
+.mg2 .mgc.tile.wide>.mgtb{overflow:visible}
+.mg2 .mgc.tile.wide .mgck{content-visibility:visible}
+.mg2 .mgc.tile.wide>h4{position:sticky;top:0;z-index:1;border-radius:7px 7px 0 0;--h:color-mix(in srgb,var(--brandSoft) 55%,var(--paper));background:linear-gradient(var(--h),var(--h)),var(--paper)}
+.mg2.around:not(.onT) .mg2low .mgc.tile.wide>h4,.mg2.below:not(.onT) .mgc.tile.wide>h4{top:calc(var(--mgh) * var(--split,44) / 100 + 12px)}
+/* a commentary with notes of its own: its words above, a clear line, and its notes below, each scrolled by itself.
+   (--noteh: the notes' part, percent; --wn: what the title and a short commentary's words take, the rest is the notes') */
+.mgnl{flex:none;height:9px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;cursor:row-resize;touch-action:none;background:linear-gradient(var(--brandSoft),var(--brandSoft)),var(--paper);border-block:1px solid var(--line);border-top-color:var(--brand2)}
+.mgnl i{width:30px;height:3px;border-radius:3px;background:var(--brand2);opacity:.75}
+.mgcnotes.mgnb{flex:0 0 auto;min-height:0;box-sizing:border-box;margin:0;border:0;padding:5px 10px 8px;overflow:auto;background:var(--paper);max-height:max(calc(var(--noteh,38) * 1%),calc(100% - var(--wn,9999px)))}
+.mg2 .mgc.tile.wide>.mgnl{position:sticky;bottom:var(--nh,0px)}
+.mg2 .mgc.tile.wide>.mgnb{position:sticky;bottom:0;max-height:calc(var(--mgh) * .35)}
+/* a click on a note goes back to its mark (83-note-back.ts) */
+.mgn,.fnlist>div{cursor:pointer}
+sup.footnote-marker.flash{animation:mkFlash 2.2s ease-out}
+@keyframes mkFlash{0%,55%{background:var(--brand);color:var(--priInk,#fff);border-radius:4px;box-shadow:0 0 0 4px var(--brand)}100%{background:transparent;box-shadow:0 0 0 4px transparent}}
 /* the commentaries' button and the three ways of one commentary, in the row under the tabs */
 #nvTools .mg2pick{height:30px}
 .mgpr .solo{margin-inline-start:6px;border:0;background:none;color:var(--muted);font:12px var(--ui);cursor:pointer;border-radius:5px;padding:1px 6px;opacity:0}
@@ -1370,3 +1395,8 @@ body.set-open #top #tbLib.on .ic,body.set-open #top #tbSearch.on .ic,body.tool-o
 body.set-open #top #tbLib.on::before,body.set-open #top #tbSearch.on::before,body.tool-open #top #tbLib.on::before,body.tool-open #top #tbSearch.on::before{display:none}
 body.tool-open #top .tb2.sheet,body.tool-open:not(:has(#top .tb2.sheet)) #top #tbTools{position:relative;border-radius:7px 7px 0 0;background:var(--brandSoft)}
 body.tool-open #top .tb2.sheet::before,body.tool-open:not(:has(#top .tb2.sheet)) #top #tbTools::before{content:'';position:absolute;inset-inline:0;top:100%;height:5px;background:linear-gradient(var(--brandSoft),var(--brandSoft)),var(--top);z-index:1;pointer-events:none}
+/* the arrow that chooses the commentaries: a button of its own beside "מפרשים", in the text's view too */
+#nvTools .modes5.lab button.mgpk{padding-inline:6px;gap:4px;min-width:34px;justify-content:center}
+#nvTools .modes5.lab button.mgpk.on{border-inline-start-color:rgba(255,255,255,.35)}
+#crVs{min-width:62px}
+.mg2 .mg2tb>.mgu:not(:first-child)>.unit-h{margin-top:.9em}

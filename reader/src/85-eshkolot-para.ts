@@ -136,14 +136,14 @@ function eshPgScroll(): boolean {
   const p = eshPgPieces(ESH_PG.cur)[0];
   const t = document.getElementById('baseText');
   if (!p || !t) return false;
-  t.scrollTop += p.getBoundingClientRect().top - t.getBoundingClientRect().top - t.clientHeight * 0.25;
+  t.scrollTop += p.getBoundingClientRect().top - t.getBoundingClientRect().top - mgLead(t);
   return true;
 }
 
 /** After the commentaries' windows are drawn (`mgComms`): of Rashi and Tosafot on a line this paragraph shares with
     another, the passages whose words are all in the other paragraph are left out. A passage with no anchor stays. */
-function eshPgTrim(): void {
-  if (!eshPgOn() || ESH_PG.cur < 0) return;
+function eshPgTrim(): boolean {
+  if (!eshPgOn() || ESH_PG.cur < 0) return false;
   const keep = new Set<Element>();
   const drop = new Set<Element>();
   for (const i of eshPgLines()) {
@@ -166,4 +166,5 @@ function eshPgTrim(): void {
     const ls = Array.from(art.querySelectorAll('.mgl[data-ci]'));
     art.classList.toggle('es-pgnone', ls.length > 0 && ls.every(x => x.classList.contains('es-pgx')) && !art.querySelector('.mgz'));
   }
+  return drop.size > 0;
 }
