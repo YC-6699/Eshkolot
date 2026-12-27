@@ -1272,7 +1272,11 @@ declare namespace Engine {
   /**
    * the marks the items of kind `mark` name
    */
-  marks: Array<MineMark>, };
+  marks: Array<MineMark>,
+  /**
+   * the version that keeps the text of a notebook an older version wrote in the editor (`mine_doc_ver` reads it)
+   */
+  before: number | null, };
   type MineNbItem = { id: number,
   /**
    * note | link | doc | mark | search | task | image | file | url | div

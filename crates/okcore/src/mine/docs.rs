@@ -342,6 +342,12 @@ pub(crate) fn mine_doc_put(data: &Path, a: DocPutArgs) -> Result<Put> {
     let (was, old) = body_of(&db, id)?;
     let mut over = false;
     if let Some(body) = a.body {
+        // a notebook of items is changed by its own commands only: an editor left open on it by an older version (a
+        // tab of another desk, a step back) would write its empty text over every item
+        let items = |b: &str| serde_json::from_str::<Value>(b).is_ok_and(|v| super::nb::is_items(&v));
+        if items(&old) && !items(body) {
+            bail!("זו מחברת של כרטיסים, והיא נפתחת מתוך \"מחברות\" ולא בעורך. דבר לא נשמר מעליה.");
+        }
         if a.rev.is_some_and(|r| r != was.rev) && body != old && old.len() > 2 {
             keep_version(&db, id, t - 1, OTHER_WINDOW, &old)?;
             thin(&db, id)?;

@@ -47,7 +47,9 @@ Object.assign(ICONS, {
   wpack: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
 });
 
-const WR: { frames: Map<number, HTMLIFrameElement>; titles: Map<number, string>; fonts: string[] | null } = { frames: new Map(), titles: new Map(), fonts: null };
+/* `nbs` = the notebooks: a notebook is no document of the editor, and a place of an older version that names one
+   (a tab of another desk, a step back) opens its page of cards; `asked` = documents whose kind was asked for once */
+const WR: { frames: Map<number, HTMLIFrameElement>; titles: Map<number, string>; nbs: Set<number>; asked: Set<number>; fonts: string[] | null } = { frames: new Map(), titles: new Map(), nbs: new Set(), asked: new Set(), fonts: null };
 const WR_FONT = 'Frank Ruehl CLM';
 Object.assign(SET_FONT_DEF, { wrFont: WR_FONT, wrNFont: WR_FONT });
 
@@ -124,8 +126,8 @@ window.WRITEHOST = {
 async function writeTitles(): Promise<void> {
   try {
     const list = await DESK.call('mine_docs', {});
-    WR.titles.clear();
-    for (const d of list) WR.titles.set(d.id, d.title);
+    WR.titles.clear(); WR.nbs.clear();
+    for (const d of list) { WR.titles.set(d.id, d.title); if (d.kind === 'notebook') WR.nbs.add(d.id); }
   } catch (e) { console.warn('docs', e); }
 }
 const writeTitleOf = (id: number): string => WR.titles.get(id) ?? '';
@@ -191,12 +193,26 @@ function writeSync(): void {
     } else if (left) page?.flush().catch(() => {});
   }
 }
+/** The place names a notebook: the tab shows the home page, and the notebook opens where it lives, in the Eshkol. */
+function writeIsNotebook(id: number): void {
+  if (wrIdOf(parseHash()) !== id) return;
+  go({}, false);
+  nbOpen(id);
+}
 function writeShow(): void {
   ST.bookId = null; markTree();
   document.body.classList.remove('fpv');
   need($('#view'), '#view').innerHTML = '';
   const p = parseHash(), id = wrIdOf(p);
   if (id && !WR.frames.has(id)) {
+    if (WR.nbs.has(id)) { setTimeout(() => writeIsNotebook(id), 0); return; }
+    if (!WR.titles.has(id) && !WR.asked.has(id)) {
+      // not known yet (the program has just started): its kind first, so no editor ever opens on a notebook
+      WR.asked.add(id);
+      void writeTitles().then(() => { if (wrIdOf(parseHash()) === id) writeShow(); });
+      writeSync(); setTimeout(syncTab, 0);
+      return;
+    }
     const f = document.createElement('iframe');
     f.className = 'wrFrame'; f.title = 'כתיבה';
     f.src = 'write.html?id=' + id + (typeof p['q'] === 'string' && p['q'] ? '&q=' + encodeURIComponent(p['q']) : '');

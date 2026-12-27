@@ -17,7 +17,7 @@ use super::marks::Mark;
 use super::{now, open, writing};
 use crate::contract::lenient;
 use anyhow::{bail, Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -201,6 +201,8 @@ fn load(db: &Connection, id: i64) -> Result<(Info, String, Book)> {
         return Ok((info, old, Book { seq, items }));
     }
     let (mut items, rich) = convert(&v, info.t);
+    // all of it or nothing: a program closed in the middle must not leave the copy made and the notebook as it was
+    let tx = db.unchecked_transaction()?;
     if rich {
         // what a note cannot hold is not lost: the text as it was goes on as a book that is being written, with its
         // pictures, and the notebook holds it
@@ -217,6 +219,7 @@ fn load(db: &Connection, id: i64) -> Result<(Info, String, Book)> {
     let body = body_text(&book);
     // the time it was changed last stays: becoming items is no change of the user's
     db.execute("UPDATE doc SET body = ?2, plain = ?3, words = -1, rev = rev + 1 WHERE id = ?1", params![id, body, plain_body(&json!({"items": book.items}))])?;
+    tx.commit()?;
     Ok((info, body, book))
 }
 
@@ -245,6 +248,9 @@ pub struct Nb {
     pub docs: Vec<Info>,
     /// the marks the items of kind `mark` name
     pub marks: Vec<Mark>,
+    /// the version that keeps the text of a notebook an older version wrote in the editor (`mine_doc_ver` reads it)
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub before: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -269,7 +275,8 @@ pub(crate) fn mine_nb(data: &Path, a: OfNb) -> Result<Nb> {
             _ => {}
         }
     }
-    Ok(Nb { info, items, docs, marks })
+    let before = db.query_row("SELECT id FROM doc_ver WHERE doc = ?1 AND label = ?2 ORDER BY t LIMIT 1", params![a.id, BEFORE], |r| r.get(0)).optional()?;
+    Ok(Nb { info, items, docs, marks, before })
 }
 
 #[derive(Deserialize)]
@@ -470,6 +477,26 @@ mod tests {
         // the search in the notebooks still finds its words, and the list shows its first ones
         assert_eq!(mine_docs_find(d, args(json!({"q": "מילים מן", "kind": "notebook"}))).unwrap().len(), 1);
         assert!(mine_docs(d, args(json!({"kind": "notebook"}))).unwrap()[0].head.starts_with("שורה ראשונה"));
+    }
+
+    #[test]
+    fn an_editor_left_open_on_a_notebook_never_writes_over_its_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let id = run(mine_doc_put, d, &json!({"kind": "notebook", "title": "נושא", "body": old_body()})).unwrap()["id"].as_i64().unwrap();
+        let nb = mine_nb(d, args(json!({"id": id}))).unwrap();
+        assert!(nb.before.is_some());
+        run(mine_nb_put, d, &json!({"nb": id, "kind": "note", "text": "פתק שנוסף"})).unwrap();
+        let n = mine_nb(d, args(json!({"id": id}))).unwrap().items.len();
+        // the editor of an older tab: its text, with the newest rev
+        let rev = mine_nb(d, args(json!({"id": id}))).unwrap().info.rev;
+        let editor = json!({"v": 1, "doc": {"type": "doc", "content": [{"type": "stream", "attrs": {"id": "main", "kind": "main"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "א"}]}]}]}}).to_string();
+        let no = run(mine_doc_put, d, &json!({"id": id, "rev": rev, "body": editor}));
+        assert!(no.is_err_and(|e| e.to_string().contains("מחברת של כרטיסים")));
+        assert_eq!(mine_nb(d, args(json!({"id": id}))).unwrap().items.len(), n);
+        // its name is still changed so
+        run(mine_doc_put, d, &json!({"id": id, "title": "שם אחר"})).unwrap();
+        assert_eq!(mine_nb(d, args(json!({"id": id}))).unwrap().info.title, "שם אחר");
     }
 
     #[test]
