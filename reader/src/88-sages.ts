@@ -16,7 +16,7 @@ interface SgNameRow { s: number; e: number; n: string }
 interface SagesData { books: Record<string, string>; names: Record<string, [string, number, string][]> }
 
 /** The marks drawn now, the word clicked (found before the text can move under the mouse), the table once read. */
-const ESH_NM: { ranges: Range[]; els: Element[]; at: { ev: MouseEvent | null; line: Element | null; k: number }; raf: number; data: SagesData | null; loading: Promise<SagesData | null> | null } = {
+const ESH_NM: { ranges: StaticRange[]; els: Element[]; at: { ev: MouseEvent | null; line: Element | null; k: number }; raf: number; data: SagesData | null; loading: Promise<SagesData | null> | null } = {
   ranges: [], els: [], at: { ev: null, line: null, k: -1 }, raf: 0, data: null, loading: null,
 };
 
@@ -57,10 +57,7 @@ function eshNmDraw(): void {
         let eo = u.eo;
         const from = u.en === u.sn ? u.so + 1 : 1;
         while (eo > from && !/[\u05D0-\u05EA\u0591-\u05C7]/.test(u.en.data.charAt(eo - 1))) eo--;
-        const g = document.createRange();
-        g.setStart(u.sn, u.so);
-        g.setEnd(u.en, eo);
-        ESH_NM.ranges.push(g);
+        ESH_NM.ranges.push(new StaticRange({ startContainer: u.sn, startOffset: u.so, endContainer: u.en, endOffset: eo }));   // (static: 85-eshkolot-gars.ts)
       }
     }
   }

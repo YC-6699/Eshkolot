@@ -1065,6 +1065,8 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 .mg2.inline>:not(.mg2t){display:none}
 .mg2.inline .mg2tb .mgin+.v{margin-top:6px}
 .mg2.inline .mg2tb .v{display:block}
+.mg2.inline #baseText>.mgu{display:flow-root}
+.mg2.inline #baseText>.mgu.cv{content-visibility:auto}
 .mgc.tile.mgin{min-height:0;margin:4px 0 14px;font-size:var(--cfs)}
 .mgc.tile.mgin .mgtb{overflow:visible;padding:8px 14px 10px}
 .mgc.mgin .mgint{display:flex;justify-content:flex-end;padding:2px 6px 0}

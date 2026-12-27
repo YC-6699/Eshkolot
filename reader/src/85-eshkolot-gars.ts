@@ -21,8 +21,9 @@ interface EshGrRow {
   k: number;
 }
 
-/** The marks drawn now, and the place clicked (found before the text can move under the mouse). */
-const ESH_GR: { ranges: Range[]; els: Element[]; at: { ev: MouseEvent | null; line: Element | null; k: number }; units: Map<string, unknown>; raf: number } = {
+/** The marks drawn now, and the place clicked (found before the text can move under the mouse). The marks are static
+    ranges: the browser goes over every live one at each change of the page, and a tractate being scrolled has thousands. */
+const ESH_GR: { ranges: StaticRange[]; els: Element[]; at: { ev: MouseEvent | null; line: Element | null; k: number }; units: Map<string, unknown>; raf: number } = {
   ranges: [], els: [], at: { ev: null, line: null, k: -1 }, units: new Map(), raf: 0,
 };
 
@@ -69,10 +70,7 @@ function eshGrDraw(): void {
         if (!u || done.has(k)) continue;
         done.add(k);
         if ('el' in u) { u.el.classList.add('es-grw'); ESH_GR.els.push(u.el); continue; }
-        const g = document.createRange();
-        g.setStart(u.sn, u.so);
-        g.setEnd(u.en, u.eo);
-        ESH_GR.ranges.push(g);
+        ESH_GR.ranges.push(new StaticRange({ startContainer: u.sn, startOffset: u.so, endContainer: u.en, endOffset: u.eo }));
       }
     }
   }
