@@ -74,7 +74,7 @@ body.modal-open #okBackdrop{display:block}
 #content>.base#baseText+.fnpane{max-height:14vh}
 /* footnotes pane */
 .fnpane{border-top:1px dashed var(--line);max-height:26vh;overflow:auto;padding:4px 12px 6px;font-size:.8em;line-height:1.55;color:var(--ink);background:var(--paper);font-family:var(--cfont);flex:none}
-.fnpane .fni{padding:2px 4px;border-radius:4px}
+.fnpane .fni{padding:2px 4px;border-radius:4px;cursor:pointer}
 .fnpane .fni b{color:var(--accent2);margin-inline-end:4px}
 .fnpane .fni.flash{background:rgba(255,213,79,.45)}
 #content>.fnpane.sticky{position:sticky;bottom:0;box-shadow:0 -4px 10px rgba(0,0,0,.06);z-index:2}

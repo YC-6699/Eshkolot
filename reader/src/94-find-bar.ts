@@ -90,7 +90,7 @@ function findOpen(text?: string, again?: boolean): void {
   const wh = need($<HTMLButtonElement>('#fbWh', bar), '#fbWh');
   wh.onclick = () => { S.findWhole = !fbWhole(); save(); wh.setAttribute('aria-pressed', String(fbWhole())); FIND.hitsOf = ''; fbRun(0); inp.focus({ preventScroll: true }); };
   const sc = $<HTMLButtonElement>('#fbSc', bar);
-  if (sc) sc.onclick = () => { FIND.scope = FIND.scope === 'unit' ? 'book' : 'unit'; sc.textContent = fbScName(); fbKeep(true, FIND.q); fbCount(); inp.focus({ preventScroll: true }); };
+  if (sc) sc.onclick = () => { FIND.scope = FIND.scope === 'unit' ? 'book' : 'unit'; sc.textContent = fbScName(); fbRun(0); inp.focus({ preventScroll: true }); };
   fbKeep(true, want);
   if (!again) { inp.focus(); inp.select(); }
   if (want) fbRun(0); else fbCount();
@@ -141,12 +141,33 @@ function fbFirst(dir: number): number {
   const i = FIND.marks.findIndex(m => m.getBoundingClientRect().bottom > top + 4);
   return i >= 0 ? i : 0;
 }
+/** more of the book was put into the page (a book is one run): its places are marked too, the current one stays */
+function fbAdded(els: Element[], before: boolean): void {
+  if (!fbBar() || !FIND.q || !FIND.marks.length && !FIND.hits.length) return;
+  const re = makeSearchRe(FIND.q, { ignoreMarks: true, whole: fbWhole() }); if (!re) return;
+  const add = els.flatMap(x => x instanceof HTMLElement ? fbMark(x, re) : []); if (!add.length) return;
+  if (before) { FIND.marks = add.concat(FIND.marks); if (FIND.cur >= 0) FIND.cur += add.length; }
+  else FIND.marks = FIND.marks.concat(add);
+  fbCount();
+}
+/** the lines of the book that are on the page: the unit read, and in a run the units drawn around it */
+function fbSpan(b: FbParsed): [number, number] | null {
+  const ls = $$('#baseText .v[data-i], #content > .plain > p[data-i]');
+  const a = ls[0], z = ls[ls.length - 1], u = b.units[ST.unit];
+  const i = a ? Number(a.dataset.i) : u ? u.start : -1, j = z ? Number(z.dataset.i) : u ? u.end - 1 : -1;
+  const x = b.E[i], y = b.E[j];
+  return x && y ? [x.raw, y.raw] : null;
+}
 function fbMark(root: HTMLElement, re: RegExp): HTMLElement[] {
+  // "in this chapter": the chapters the run has drawn around it are left out
+  const b = FIND.scope === 'unit' ? fbParsed() : null, u = b ? b.units[ST.unit] : null;
   const nodes: Text[] = [];
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: n => {
       const p = n.parentElement;
       if (!p || p.closest('script, style, textarea, input, #fbBar, .fbm')) return NodeFilter.FILTER_REJECT;
+      const l = u ? p.closest('#baseText .v[data-i], .plain > p[data-i]') : null;
+      if (u && l instanceof HTMLElement && !(Number(l.dataset.i) >= u.start && Number(l.dataset.i) < u.end)) return NodeFilter.FILTER_REJECT;
       return (n.nodeValue || '').trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
     },
   });
@@ -178,7 +199,8 @@ function fbClear(): void {
 function fbShow(): void {
   FIND.marks.forEach((m, i) => m.classList.toggle('cur', i === FIND.cur));
   const m = FIND.marks[FIND.cur];
-  if (m) m.scrollIntoView({ block: 'center' });
+  // the user moved to it: the path follows it, as it follows the scroll (86-plain-run.ts)
+  if (m) { PLAIN.moved = true; m.scrollIntoView({ block: 'center' }); }
   fbCount();
 }
 function fbSay(t: string): void { const n = $('#fbN'); if (n) n.textContent = t; }
@@ -212,10 +234,9 @@ function fbStep(d: number): void {
   const n = FIND.marks.length;
   const next = FIND.cur + d;
   if (n && next >= 0 && next < n) { FIND.cur = next; fbShow(); return; }
-  const f = fbBook(), b = fbParsed(), u = b ? b.units[ST.unit] : null;
-  if (f && b && u && FIND.scope === 'book' && FIND.hitsOf === f.path + '\n' + FIND.q && FIND.hits.length) {
-    const first = b.E[u.start], last = b.E[u.end - 1];
-    const from = first ? first.raw : 0, to = last ? last.raw : Infinity;
+  const f = fbBook(), b = fbParsed(), span = b ? fbSpan(b) : null;
+  if (f && b && span && FIND.scope === 'book' && FIND.hitsOf === f.path + '\n' + FIND.q && FIND.hits.length) {
+    const [from, to] = span;
     let l = d > 0 ? FIND.hits.find(x => x > to) : [...FIND.hits].reverse().find(x => x < from);
     // past the end of the book: round to its beginning (or end), as long as that is another chapter
     if (l == null) { const w = d > 0 ? FIND.hits[0] : FIND.hits[FIND.hits.length - 1]; if (w != null && (w < from || w > to)) l = w; }

@@ -30,7 +30,7 @@ Object.assign(ICONS, {
 });
 if (S.mgSplit == null) S.mgSplit = 44;
 
-const MG = { f: null, b: null, u: null, kids: [], maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null };
+const MG = { f: null, b: null, u: null, kids: [], maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
 const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'מחברי זמננו'];
 function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
 
@@ -40,6 +40,22 @@ function bookHasNotes(b){
   if (b.hasFn == null) { b.hasFn = false; for (const e of b.E) if (!e.h && e.html && e.html.includes('class="footnote"')) { b.hasFn = true; break; } }
   return b.hasFn;
 }
+// Are the book's own notes shown in this view: not when notes are off altogether, nor when their window was closed for
+// the books of this kind (S.mgNoNotes: its close button, "רק זה" of the list; the list brings it back). A book that has
+// nothing but its notes beside it always shows them here.
+/** @param {Reader.Book} f */
+function mgNotesOn(f, b){
+  if (!bookHasNotes(b)) return false;
+  if (!mgAll(f, b).length) return true;
+  return S.fn !== false && !S.fnHide && !(S.mgNoNotes || {})[corpusOf(f)];
+}
+function mgNotesSet(f, on){
+  const no = S.mgNoNotes = S.mgNoNotes || {};
+  if (on) { delete no[corpusOf(f)]; S.fnHide = false; S.fn = true; applySettings(); } else no[corpusOf(f)] = 'closed';
+  save(); rerender();
+}
+/** @param {Reader.Book} f */
+const mgNotesName = f => eshBook(f) ? 'הערות הנוסח (אשכולות)' : 'הערות';
 function notesOf(html){
   const out = []; const re = /<sup class="footnote-marker">([\s\S]*?)<\/sup>\s*<i class="footnote">([\s\S]*?)<\/i>/g; let m;
   while ((m = re.exec(html || ''))) out.push({ mk: stripTags(m[1]).trim(), html: m[2] });
@@ -100,9 +116,10 @@ function mgSrcToggle(k){ S.mgSrc = S.mgSrc || {}; const n = norm(mgLab(k)); if (
 // a passage's lines: [source html, translation html] (a book of both, or a book and its translation apart)
 function mgTwo(r, bls, tbls){
   const take = (c, list) => list.map(bl => bl.idx.filter(i => !c.E[i].h).map(i => c.E[i].html)).flat();
-  if (r.tc) return [take(r.c, bls).map(h => render(h)).join('<br>'), take(r.tc, tbls || []).map(h => render(h)).join('<br>')];
+  const line = h => verseNo(render(h));
+  if (r.tc) return [take(r.c, bls).map(line).join('<br>'), take(r.tc, tbls || []).map(line).join('<br>')];
   const s = [], t = [];
-  for (const h of take(r.c, bls)) (MG_TR_RE.test(h) ? t : s).push(render(h.replace(MG_TR_RE, '')));
+  for (const h of take(r.c, bls)) (MG_TR_RE.test(h) ? t : s).push(line(h.replace(MG_TR_RE, '')));
   return [s.join('<br>'), t.join('<br>')];
 }
 const mgIsTwo = r => !!r && !!r.c && (!!r.tc || mgBiling(r.c));
@@ -110,11 +127,17 @@ const mgIsTwo = r => !!r && !!r.c && (!!r.tc || mgBiling(r.c));
 // shown (book_lines), never the whole book with its citations and links — a chapter of the Torah may have 80 of them.
 // A book already opened whole is used as it is; MGL keeps the lines already received.
 const MGL = new Map();
-async function mgKid(id, b, u){
-  if (CACHE.has(id) || !BOOKENG.src(LIB.files[id])) { const c = await loadBook(id, { quiet: true }); return { c, m: (await mapOntoReady(c, b)).get(u.val) || [] }; }
+/** a commentary known by its place on the text and the lines received, never opened whole (one already open is itself) */
+function mgLight(id){
+  if (CACHE.has(id)) return CACHE.get(id);
   let c = MGL.get(id);
   // after a new scan of the library its books are other objects: asked again
   if (!c || c.meta !== LIB.files[id]) { c = { id, meta: LIB.files[id], E: [], light: true, biling: null }; MGL.set(id, c); if (MGL.size > 400) MGL.delete(MGL.keys().next().value); }
+  return c;
+}
+async function mgKid(id, b, u){
+  if (CACHE.has(id) || !BOOKENG.src(LIB.files[id])) { const c = await loadBook(id, { quiet: true }); return { c, m: (await mapOntoReady(c, b)).get(u.val) || [] }; }
+  const c = mgLight(id);
   const m = (await mapOntoReady(c, b)).get(u.val) || [];
   // one request at a time for a book: the view drawn again meanwhile waits for it, then asks only what is still missing
   while (c.wait) await c.wait.catch(() => {});
@@ -158,6 +181,19 @@ function mgFit(){
   const h = Math.max(340, $('#main').clientHeight - top - 10);
   el.style.height = h + 'px'; el.style.setProperty('--mgh', h + 'px');
   el.style.setProperty('--minl', String(mgMinLines()));
+  mgSplitPut(el);
+}
+// The text's part of the view, percent (S.mgSplit): with the windows below it (or above) the text may be made as
+// small as ONE line (the owner's wish, Dec 27 2026), and a text of a few lines gives up its margins (`tiny`).
+const mgLineH = () => { const t = $('#baseText'); return (t && parseFloat(getComputedStyle(t).lineHeight)) || (+S.fs || 22) * 1.75; };
+function mgSplitMin(el){
+  if (el.classList.contains('side')) return 15;
+  return Math.min(80, 100 * (mgLineH() + 12) / (parseFloat(el.style.height) || el.clientHeight || 600));
+}
+function mgSplitPut(el){
+  const v = Math.min(80, Math.max(mgSplitMin(el), +S.mgSplit || 44));
+  el.style.setProperty('--split', String(v));
+  el.classList.toggle('tiny', !el.classList.contains('side') && (parseFloat(el.style.height) || 0) * v / 100 < mgLineH() * 3 + 32);
 }
 // the least lines of a commentary's window (the setting): with many commentaries each keeps that, and the main
 // window is scrolled — the text stays in its place
@@ -172,34 +208,53 @@ function mgRoom(box){
 }
 function mgColH(){
   const mg = $('#mg2'); if (!mg || MG.inline) return;
-  const lh = parseFloat(getComputedStyle(mg).getPropertyValue('--cfs')) * 1.62 || 26; const least = mgMinLines() * lh + 46;
+  const cfs = getComputedStyle(mg).getPropertyValue('--cfs').trim();
+  const lh = parseFloat(cfs) * 1.62 || 26; const least = mgMinLines() * lh + 46;
   const jobs = [];
   // a short text may need less than the least lines: it is measured laid out (a piece off the screen has only a
   // guessed height), once for a width — only the short ones, so a chapter's long commentaries are not laid out for it
-  const short = $$('#mg2 .mgc.tile').filter(x => (+x.dataset.sz || 9999) < 300 + mgMinLines() * 130 && x.dataset.natw !== String(x.clientWidth));
+  // (and a window opened to all its words, however long)
+  const at = x => x.clientWidth + '/' + cfs;
+  const short = $$('#mg2 .mgc.tile').filter(x => (x.classList.contains('wide') || (+x.dataset.sz || 9999) < 300 + mgMinLines() * 130) && x.dataset.natw !== at(x));
   for (const x of short) x.classList.add('meas');
   for (const box of [$('#mg2cb'), $('#mg2cb2')]) {
     const wrap = box && $(':scope > .mgcols', box); if (!wrap) continue;
-    let need = 0; const mins = [];
+    let need = 0; const mins = [], cols = [];
     for (const col of $$(':scope > .mgcol', wrap)) {
-      let sum = 0; const ts = $$(':scope > .mgc.tile', col);
+      let sum = 0, more = 0, full = 0, open = false; const ts = $$(':scope > .mgc.tile', col);
       for (const x of ts) {
         // a window's least height is its least lines, or all it has when that is less
         const h4 = $(':scope > h4', x), tb = $('.mgtb', x);
         // (what it has: to the end of its last piece — a box's own scrollHeight is never less than the box)
         const last = tb && tb.lastElementChild;
-        if (x.classList.contains('meas')) { x.dataset.nat = String(last ? last.getBoundingClientRect().bottom - tb.getBoundingClientRect().top + tb.scrollTop + 12 : 0); x.dataset.natw = String(x.clientWidth); }
-        const all = x.dataset.nat != null ? +x.dataset.nat : 1e6;
-        const m = Math.max(40, Math.min(least, (h4 ? h4.offsetHeight : 0) + all + 2));
-        mins.push([x, m]); sum += m;
+        if (x.classList.contains('meas')) { x.dataset.nat = String(last ? last.getBoundingClientRect().bottom - tb.getBoundingClientRect().top + tb.scrollTop + 12 : 0); x.dataset.natw = at(x); }
+        const wide = x.classList.contains('wide'), nb = $(':scope > .mgnb', x);
+        // (its own notes, in the lower part: a window opened to all its words keeps them in reach, no higher than this)
+        const notes = nb ? Math.min(nb.scrollHeight, wide ? mg.clientHeight * 0.35 : 1e6) + 9 : 0;
+        if (nb && wide) x.style.setProperty('--nh', Math.round(notes - 9) + 'px');
+        const words = x.dataset.nat != null ? +x.dataset.nat : 1e6; const all = words + notes;
+        // a short commentary leaves the rest of its window to its notes
+        if (nb) x.style.setProperty('--wn', Math.round((h4 ? h4.offsetHeight : 0) + words + 11) + 'px');
+        const m = Math.max(40, Math.min(least + Math.min(notes, lh * 4 + 9), (h4 ? h4.offsetHeight : 0) + all + 2));
+        const whole = (h4 ? h4.offsetHeight : 0) + all + 2;
+        mins.push([x, wide ? whole : m]); sum += m; full += whole;
+        if (wide) { open = true; more += whole - m; }
       }
-      need = Math.max(need, sum + 8 * Math.max(0, ts.length - 1));
+      const gaps = 8 * Math.max(0, ts.length - 1);
+      cols.push({ col, open, more, full: full + gaps });
+      need = Math.max(need, sum + gaps);
     }
     // (what else the part holds — the line that names the commentaries silent here — has its own height)
-    jobs.push([wrap, Math.max(mgRoom(box) - (box.offsetHeight - wrap.offsetHeight) - 2, need), mins]);
+    jobs.push([wrap, Math.max(mgRoom(box) - (box.offsetHeight - wrap.offsetHeight) - 2, need), mins, cols]);
   }
   for (const x of short) x.classList.remove('meas');
-  for (const [wrap, h, mins] of jobs) { wrap.style.height = h + 'px'; for (const [x, m] of mins) x.style.minHeight = m + 'px'; }
+  for (const [wrap, h, mins, cols] of jobs) {
+    // a window opened to all its words makes only its own column longer; the windows of the other columns stay as they are
+    const own = c => c.open ? Math.max(h, Math.min(h + c.more, c.full)) : h; const open = cols.some(c => c.open);
+    wrap.style.height = Math.max(h, ...cols.map(own)) + 'px';
+    for (const c of cols) c.col.style.height = open ? own(c) + 'px' : '';
+    for (const [x, m] of mins) x.style.minHeight = m + 'px';
+  }
 }
 window.addEventListener('resize', () => {
   const el = $('#mg2'); if (!el) return; mgFit();
@@ -215,12 +270,13 @@ async function mgRender(f, b, token){
   const single = MG.single = ST.mode === 'one' || ST.mode === 'dbl';
   const one = single ? mgOne(f, b) : null;
   const kids = single ? (one ? [one] : []) : mgSelKids(f, b);
-  const notes = bookHasNotes(b);
+  const notes = mgNotesOn(f, b);
   const L = mgLayout(); const inline = L === 'inline';
+  if (MG.wideOf !== corpusOf(f)) { MG.wideOf = corpusOf(f); MG.wide = new Set(); }
   Object.assign(MG, { f, b, u, kids, maps: new Map(), cur: -1, token, notes, cnt: null, inline, loading: false, drawn: false });
   const total = mgAll(f, b).length;
   mgPickDraw(f, b);   // the button that chooses the commentaries is in the row under the tabs
-  content.innerHTML = `<div class="mg2 ${L}${mgSideCls()}${single ? ' single' : ''}" id="mg2" style="--split:${mgClamp(S.mgSplit, 44)};--sidew:${mgClamp(S.mgSideW, 58)}">
+  content.innerHTML = `<div class="mg2 ${L}${mgSideCls()}${single ? ' single' : ''}" id="mg2" style="--noteh:${mgNoteH()};--sidew:${mgClamp(S.mgSideW, 58)}">
     <section class="mg2t"><div class="mg2tb base ${S.flow && !inline ? 'flow' : ''}" id="baseText"></div></section>
     <div class="mg2gut" id="mg2gut" title="גרירה משנה את הגודל"><i></i></div>
     <section class="mg2c"><div class="mg2cb" id="mg2cb"></div></section>
@@ -245,7 +301,7 @@ async function mgRender(f, b, token){
   if (ST.sel) { const v = $(`#baseText .v[data-k="${CSS.escape(ST.sel)}"]`); if (v) start = +v.dataset.i; }
   if (start < 0 && ST.line != null) { const v = $('#baseText .v.hit'); if (v) start = +v.dataset.i; }
   if (start < 0) { const v = $(`#baseText .mgu[data-u="${ST.unit}"] .v`) || $('#baseText .v'); if (v) start = +v.dataset.i; }
-  mgSelect(start, { scroll: start >= 0 && (ST.sel || ST.line != null) });
+  mgSelect(start, { scroll: start >= 0 && (ST.sel || ST.line != null), top: !(ST.sel || ST.line != null) });
   // a run of amudim: the amud opened begins at the top, the one before it is above
   if (!(ST.sel || ST.line != null) && eshFlowOpen(ST.unit)) MG.lock = performance.now();
   if (ST.hl) scrollToHit();
@@ -307,7 +363,7 @@ function mgDrawText(){
   const cols = mgTrCols();
   const head = `<div class="unit-h">${esc(f.title)} ${esc(u.title || '')}</div>`;
   if (MG.inline) { t.classList.remove('grid'); t.innerHTML = head + mgInline(); mgLazy(); $$('[data-open]', t).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, b)); $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); }); }
-  else if (!cols.length && eshFlowDraw(t, f, b, b.units.indexOf(u))) { /* the Bavli of אשכולות: one run, amud after amud (85-eshkolot-flow.ts) */ }
+  else if (!cols.length && eshFlowDraw(t, f, b, b.units.indexOf(u))) { /* one run, unit after unit (85-eshkolot-flow.ts) */ }
   else if (!cols.length) { t.classList.remove('grid'); t.innerHTML = head + renderBaseUnit(b, u); }
   else {
     // each block of a translation in the row of its verse (a whole chapter's block: the first row)
@@ -364,32 +420,63 @@ function mgInline(){
   return rows.join('');
 }
 const mgNotesHtml = ns => ns.map(n => `<div class="mgn" data-mk="${esc(n.mk)}"><b>${esc(fnMk(n.mk))}</b> ${render(n.html)}</div>`).join('');
-// a commentary's window: its name (opens the book there) and its few tools, its words on the place, its own notes under them
+// a window's button that opens it to all its words, with no scrolling inside it, and back
+if (!ICONS.unfold) Object.assign(ICONS, { unfold: '<path d="M12 9V2.5"/><path d="m8.5 6 3.5-3.5L15.5 6"/><path d="M12 15v6.5"/><path d="m8.5 18 3.5 3.5 3.5-3.5"/><path d="M4 12h16"/>', fold: '<path d="M12 2.5V9"/><path d="M8.5 5.5 12 9l3.5-3.5"/><path d="M12 21.5V15"/><path d="M8.5 18.5 12 15l3.5 3.5"/><path d="M4 12h16"/>' });
+const MG_WIDE_T = on => on ? 'חזרה לגודל הרגיל' : 'פתיחת כל הדברים, בלי גלילה בתוך החלונית';
+const mgWideBtn = on => `<button data-wide class="${on ? 'on' : ''}" title="${MG_WIDE_T(on)}">${ICON(on ? 'fold' : 'unfold')}</button>`;
+// The window is opened or closed in its place: the words that were at its top stay where they were on the screen,
+// and nothing is drawn anew. Its title stays in view while its words pass (frame.css), so it can always be closed.
+function mgWideToggle(t){
+  const mg = $('#mg2'), tb = $('.mgtb', t), h4 = $(':scope > h4', t); if (!mg || !tb || !h4) return;
+  const on = !t.classList.contains('wide'); const top = () => tb.getBoundingClientRect().top, y0 = h4.getBoundingClientRect().bottom;
+  const y = on ? tb.scrollTop : Math.max(0, y0 - top());   // how much of its words is above what is seen
+  if (on) MG.wide.add(t.dataset.key); else MG.wide.delete(t.dataset.key);
+  if (on) $$('.mgz', t).forEach(mgFill);
+  t.classList.toggle('wide', on);
+  const bt = $('[data-wide]', t); if (bt) { bt.classList.toggle('on', on); bt.title = MG_WIDE_T(on); bt.innerHTML = ICON(on ? 'fold' : 'unfold'); }
+  mgColH();
+  if (!on) tb.scrollTop = y;
+  mg.scrollTop += on ? top() + y - y0 : h4.getBoundingClientRect().bottom - y0;
+}
+// A commentary with notes of its own: its window is in two parts, its words and under a clear line its notes, each
+// scrolled by itself (the owner's design, Dec 27 2026), so a mark shows its note and the words stay where they were.
+// The line is dragged: the notes' part of the window, percent (S.mgNoteH), one for all the windows.
+const mgNoteH = () => Math.min(75, Math.max(15, +S.mgNoteH || 38));
+window.addEventListener('pointerdown', e => {
+  const g = e.target.closest && e.target.closest('#mg2 .mgnl'); if (!g || e.button) return;
+  const t = g.closest('.mgc'), mg = $('#mg2'); e.preventDefault(); g.setPointerCapture(e.pointerId);
+  g.onpointermove = ev => { const r = t.getBoundingClientRect(); S.mgNoteH = Math.min(75, Math.max(15, Math.round((r.bottom - ev.clientY) / r.height * 100))); mg.style.setProperty('--noteh', String(S.mgNoteH)); };
+  g.onpointerup = g.onpointercancel = () => { g.onpointermove = g.onpointerup = g.onpointercancel = null; save(); };
+});
+// a commentary's window: its name (opens the book there) and, at the other end of the title, its few tools, its words on the place, its own notes under them
 function mgCard(k, r, mine, o = {}){
   const two = mgIsTwo(r), src = two && mgSrcOn(k);
+  const key = norm(mgLab(k)), wide = !o.inline && MG.wide.has(key);
   let body;
   if (two) { const tm = r.tc ? (r.tm || []).filter(bl => mine.some(x => x.key === bl.key)) : null; const [s, t] = mgTwo(r, mine, tm); body = src ? `<div class="mgbi"><div class="src">${s}</div><div>${t}</div></div>` : t; }
-  else { const multi = mine.length > 1 && !o.inline; const room = { left: 3000 }; body = mine.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${multi && bl.label ? `<span class="mgbl">${esc(bl.label)}</span>` : ''}${mgChunks(r.c, bl, room)}</div>`).join(''); }
+  else { const multi = mine.length > 1 && !o.inline; const room = wide ? null : { left: 3000 }; body = mine.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${multi && bl.label ? `<span class="mgbl">${esc(bl.label)}</span>` : ''}${mgChunks(r.c, bl, room)}</div>`).join(''); }
   const ns = mine.flatMap(bl => bl.idx.flatMap(i => notesOf(r.c.E[i].html)));
   const w = o.around ? mgWhere(k) : '';
   const glob = two ? `<button data-src="${k.id}" class="${src ? 'on' : ''}" title="${src ? 'הסתרת המקור' : 'הצגת המקור לצד התרגום'}">${ICON('globe')}</button>` : '';
-  const tools = o.inline ? glob : `${glob}${o.around ? `<button data-where="${k.id}" class="${w ? 'on' : ''}" title="מקום הפירוש: ${w === 'side' ? 'לצד הטקסט' : w === 'below' ? 'מתחת לטקסט' : 'אוטומטי'}" data-popkeep>${ICON('move')}</button>` : ''}${MG.single ? '' : `<button data-rm="${k.id}" title="הסרת ${esc(mgLab(k))} מהמפרשים המוצגים">${ICON('close')}</button>`}`;
+  const tools = o.inline ? glob : `${glob}<button data-tab="${k.id}" title="פתיחת ${esc(k.title || mgLab(k))} בלשונית חדשה">${ICON('openext')}</button>${mgWideBtn(wide)}${o.around ? `<button data-where="${k.id}" class="${w ? 'on' : ''}" title="מקום הפירוש: ${w === 'side' ? 'לצד הטקסט' : w === 'below' ? 'מתחת לטקסט' : 'אוטומטי'}" data-popkeep>${ICON('move')}</button>` : ''}${MG.single ? '' : `<button data-rm="${k.id}" title="הסרת ${esc(mgLab(k))} מהמפרשים המוצגים">${ICON('close')}</button>`}`;
   const h4 = o.inline ? (two ? `<div class="mgint"><span class="mgct">${tools}</span></div>` : '')
     : `<h4 title="גרירה מזיזה את החלונית"><button class="mgcn" data-open="${k.id}" data-k="${esc(mine[0].key)}" title="פתיחת ${esc(k.title || mgLab(k))} במקום הזה">${esc(mgLab(k))}</button><span class="mgct">${tools}</span></h4>`;
-  return `<article class="mgc tile${o.inline ? ' mgin' : ''}${src ? ' two' : ''}" data-cid="${k.id}" data-key="${esc(norm(mgLab(k)))}">${h4}<div class="mgtb"><div class="mgcb">${body}</div>${ns.length ? `<div class="mgcnotes">${mgNotesHtml(ns)}</div>` : ''}</div></article>`;
+  return `<article class="mgc tile${o.inline ? ' mgin' : ''}${src ? ' two' : ''}${wide ? ' wide' : ''}" data-cid="${k.id}" data-key="${esc(key)}">${h4}<div class="mgtb"><div class="mgcb">${body}</div>${ns.length && o.inline ? `<div class="mgcnotes">${mgNotesHtml(ns)}</div>` : ''}</div>${ns.length && !o.inline ? `<div class="mgnl" title="גרירה משנה את גובה ההערות"><i></i></div><div class="mgcnotes mgnb">${mgNotesHtml(ns)}</div>` : ''}</article>`;
 }
 
 // a note's mark shows the note: the book's beside it, a commentary's under the commentary (before the page's own small window of the note)
 window.addEventListener('click', ev => {
   const fm = ev.target.closest && ev.target.closest('#mg2 sup.footnote-marker'); if (!fm) return;
   const art = fm.closest('.mgc');
-  if (art) { const n = $(`.mgn[data-mk="${CSS.escape(fm.textContent.trim())}"]`, art); if (!n) return; ev.stopPropagation(); ev.preventDefault(); mgFlash(n); return; }
+  if (art) { const n = noteOfMark(fm, art); if (!n) return; ev.stopPropagation(); ev.preventDefault(); mgFlash(n); return; }
   const v = fm.closest('.mg2t .v'); if (!v || !MG.notes) return;
   ev.stopPropagation(); ev.preventDefault();
   mgSelect(+v.dataset.i, { user: true }); mgFlashNote(fm.textContent.trim());
 }, true);
 
 /* the place the reader is at */
+// how far under the top of the text the place gone to stands: a quarter of what is seen, and in a text of a line or two at the very top
+const mgLead = t => t.clientHeight < mgLineH() * 3 ? 4 : t.clientHeight * 0.25;
 function mgSelect(i, o = {}){
   const b = MG.b; if (!b || !$('#mg2')) return;
   MG.cur = i;
@@ -399,15 +486,23 @@ function mgSelect(i, o = {}){
   eshPgSelect(i, o.pg);   // in the Bavli of אשכולות the passage is our paragraph, not the line (85-eshkolot-para.ts)
   const e = b.E[i]; const key = e ? lineKey(b, e) : null;
   // a text drawn as a run: the place went into another amud, and the view is of that amud from now on
-  const nu = i >= 0 ? eshFlowUnitOf(b, i, ST.unit) : -1;
-  if (nu >= 0) { MG.u = b.units[nu]; ST.unit = nu; }
+  const nu = i >= 0 ? eshFlowUnitOf(b, i, b.units.indexOf(MG.u)) : -1;
+  if (nu >= 0) MG.u = b.units[nu];
+  // (with "מעקב אחרי הקריאה" off the path may have gone on without the commentaries, mgPathOnly)
+  const pathOff = nu < 0 && b.units[ST.unit] !== MG.u;
+  if (nu >= 0 || pathOff) ST.unit = b.units.indexOf(MG.u);
   if (o.user || o.follow || nu >= 0) {
     ST.sel = key;
     if (key) history.replaceState(null, '', '#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
   }
   if (o.user) MG.follow = false, setTimeout(() => MG.follow = true, 500);
   if (v && o.scroll && eshPgScroll()) MG.lock = performance.now();
-  else if (v && o.scroll) { const t = $('#baseText'); MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - t.clientHeight * 0.25; }
+  else if (v && o.scroll) { const t = $('#baseText'); MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - mgLead(t); }
+  // a passage chosen by the user stays the one at hand while the text is moved a little; the one the scroll brought
+  // is always the one at the top (mgOnScroll)
+  MG.held = !o.top; MG.heldTop = $('#baseText').scrollTop;
+  if (pathOff) navUnitSoft(MG.f, b);
+  if (nu < 0) navPlaceAt(i); else NAV.at = i;
   if (nu >= 0) { mgUnitSoft(nu); return; }
   mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
 }
@@ -416,34 +511,41 @@ function mgSelect(i, o = {}){
 async function mgUnitSoft(n){
   const { f, b } = MG; const u = b.units[n]; const tok = MG.softTok = (MG.softTok || 0) + 1;
   MG.cnt = null;
-  const t = S.tabs && S.tabs[S.tabIdx];
-  if (t) { t.params = parseHash(); t.title = tabTitle(t.params); save(); drawTabs(); }
-  navCrumbs(f, b);
+  navUnitSoft(f, b);
   const maps = new Map();
   await pool(MG.kids, 6, async k => { try { maps.set(k.id, await mgLoadKid(k, b, u)); } catch(e) { maps.set(k.id, { c: null, m: [] }); } });
   if (tok !== MG.softTok || MG.b !== b || MG.u !== u || !$('#mg2')) return;
   MG.maps = maps; mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
   mgAhead(b, u);
 }
-// when the book is scrolled, the other texts follow the passage at the top
+// the book was scrolled and the commentaries do not follow (S.sync off): the path does
+function mgPathOnly(i){
+  const { f, b } = MG; const n = unitIndexOfEntry(b, i);
+  NAV.at = i;
+  if (n !== ST.unit) { ST.unit = n; navHashAt(lineKey(b, b.E[i])); navUnitSoft(f, b); } else navPlaceAt(i);
+}
+// when the book is scrolled, the other texts and the path follow the passage at the top
 function mgOnScroll(){
-  if (S.sync === false || MG.ticking) return;
+  if (MG.ticking) return;
   MG.ticking = true;
   requestAnimationFrame(() => {
     MG.ticking = false;
-    if (!MG.follow || (MG.lock && performance.now() - MG.lock < 300)) return;
+    if (!MG.follow || ESH_FLOW.pin >= 0 || (MG.lock && performance.now() - MG.lock < 300)) return;
     const t = $('#baseText'); if (!t) return;
     const r = t.getBoundingClientRect(); const top = r.top + ($('.mgth', t) ? $('.mgth .mgh', t).offsetHeight : 0);
     const cur = $(`#baseText .v[data-i="${MG.cur}"]`);
-    const row0 = eshFlowOn() ? (parseFloat(getComputedStyle(t).lineHeight) || 30) : 0;
-    if (cur) { const c = (cur.closest('.mgx0') || cur).getBoundingClientRect(); if (c.bottom > top + 8 + row0 && c.top < r.bottom - 30) return; }
+    // (where the passages run on in one block, a passage's last words share their row with the next one's first: a row more)
+    const row = eshPgOn() || t.classList.contains('flow') ? (parseFloat(getComputedStyle(t).lineHeight) || 30) : 0;
+    if (cur && MG.held && S.sync !== false && Math.abs(t.scrollTop - MG.heldTop) < r.height * 0.4) { const c = (cur.closest('.mgx0') || cur).getBoundingClientRect(); if (c.bottom > top + 8 + row && c.top < r.bottom - 30) return; }
     // the first passage whose bottom is below the top: the passages are in order, so halving finds it (a long chapter has thousands)
-    const vs = $$('#baseText .v'); // (in a run of amudim a passage's last words share their row with the next one's first: a row more)
-    const row = eshFlowOn() ? (parseFloat(getComputedStyle(t).lineHeight) || 30) : 0;
+    const vs = $$('#baseText .v');
     const below = v => (v.closest('.mgx0') || v).getBoundingClientRect().bottom > top + 12 + row;
     let lo = 0, hi = vs.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (below(vs[m])) hi = m; else lo = m + 1; }
-    const v = vs[lo]; if (v && +v.dataset.i !== MG.cur) mgSelect(+v.dataset.i, { follow: true });
+    const v = vs[lo]; if (!v) return;
+    if (S.sync === false) { if (+v.dataset.i !== NAV.at) mgPathOnly(+v.dataset.i); }
+    else if (+v.dataset.i !== MG.cur) mgSelect(+v.dataset.i, { follow: true, top: true });
+    else MG.held = false;
   });
 }
 // the lines between the parts: the text's height (S.mgSplit), and beside the text the width (S.mgSideW, around the text).
@@ -460,23 +562,27 @@ function mgGutter(g, vert){
   const box = $('#mg2'); if (!g) return;
   g.onpointerdown = e => {
     e.preventDefault(); g.setPointerCapture(e.pointerId); box.classList.add('drag');
-    const r = box.getBoundingClientRect(); const side = vert || box.classList.contains('side'); const key = vert ? 'mgSideW' : 'mgSplit'; const prop = vert ? '--sidew' : '--split';
+    const r = box.getBoundingClientRect(); const side = vert || box.classList.contains('side'); const key = vert ? 'mgSideW' : 'mgSplit'; const prop = '--sidew';
     const onR = box.classList.contains('onR'), onT = box.classList.contains('onT');
+    const put = () => vert ? box.style.setProperty(prop, S[key]) : mgSplitPut(box); const least = vert ? 15 : mgSplitMin(box);
     let raf = 0, rest = 0, frozen = false;
-    const apply = () => { raf = 0; if (!frozen) { mgFreeze(true); frozen = true; } box.style.setProperty(prop, S[key]); clearTimeout(rest); rest = setTimeout(() => { if (frozen) { mgFreeze(false); frozen = false; } }, 180); };
+    const apply = () => { raf = 0; if (!frozen) { mgFreeze(true); frozen = true; } put(); clearTimeout(rest); rest = setTimeout(() => { if (frozen) { mgFreeze(false); frozen = false; } }, 180); };
     g.onpointermove = ev => {
       const p = side ? (onR ? ev.clientX - r.left : r.right - ev.clientX) / r.width : (onT ? r.bottom - ev.clientY : ev.clientY - r.top) / r.height;
-      const v = Math.round(Math.min(80, Math.max(15, p * 100))); if (v === S[key]) return;
+      const v = Math.round(Math.min(80, Math.max(least, p * 100)) * 10) / 10; if (v === S[key]) return;
       S[key] = v; if (!raf) raf = requestAnimationFrame(apply);
     };
     g.onpointerup = g.onpointercancel = () => {
       g.onpointermove = g.onpointerup = g.onpointercancel = null; cancelAnimationFrame(raf); clearTimeout(rest);
-      box.style.setProperty(prop, S[key]); if (frozen) mgFreeze(false);
+      put(); if (frozen) mgFreeze(false);
       box.classList.remove('drag'); save(); mgRetile();
     };
   };
-  g.ondblclick = () => { const key = vert ? 'mgSideW' : 'mgSplit', d = vert ? 58 : 44; S[key] = d; box.style.setProperty(vert ? '--sidew' : '--split', d); save(); mgRetile(); };
+  g.ondblclick = () => { const key = vert ? 'mgSideW' : 'mgSplit', d = vert ? 58 : 44; S[key] = d; if (vert) box.style.setProperty('--sidew', d); else mgSplitPut(box); save(); mgRetile(); };
 }
+
+// the letters changed their size: the text's least height, and the windows' heights by their lines
+function mgSizeSoon(){ if (!$('#mg2')) return; clearTimeout(MG.sizeT); MG.sizeT = setTimeout(() => { mgFit(); mgRetile(); }, 120); }
 
 /* what is written on the current place */
 function mgCommsSoon(){
@@ -497,7 +603,7 @@ function mgComms(){
   let around = $('#mg2').classList.contains('around');
   const parts = [], none = [], wait = [];
   const fn = MG.notes && e ? notesOf(e.html) : [];
-  if (fn.length) parts.push({ key: '@notes', where: around ? (S.mgWhere || {})['@notes'] || '' : '', html: `<article class="mgc tile mgnotes" data-key="@notes"><h4 title="גרירה מזיזה את החלונית"><span class="mgcn">${eshBook(f) ? 'הערות הנוסח (אשכולות)' : 'הערות'}</span></h4><div class="mgtb"><div class="mgcb">${mgNotesHtml(fn)}</div></div></article>` });
+  if (fn.length) parts.push({ key: '@notes', where: around ? (S.mgWhere || {})['@notes'] || '' : '', html: `<article class="mgc tile mgnotes${MG.wide.has('@notes') ? ' wide' : ''}" data-key="@notes"><h4 title="גרירה מזיזה את החלונית"><span class="mgcn">${mgNotesName(f)}</span><span class="mgct">${mgWideBtn(MG.wide.has('@notes'))}${mgAll(f, b).length ? `<button data-nonotes title="הסתרת ההערות. הן חוזרות מרשימת המפרשים">${ICON('close')}</button>` : ''}</span></h4><div class="mgtb"><div class="mgcb">${mgNotesHtml(fn)}</div></div></article>` });
   const kids = MG.kids.filter(k => !(mgTrSide() && mgIsTr(k)));
   if (key) {
     // what is written on the passage: on the line, or on every line our paragraph has a piece of
@@ -534,13 +640,17 @@ function mgComms(){
   mgColH();
   mgLazy();
   for (const el of low ? [box, low] : [box]) {
-    $$('[data-open]', el).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, b));
+    $$('[data-open]', el).forEach(x => x.onclick = ev => openChildAt(+x.dataset.open, b, ev.ctrlKey || ev.metaKey));
+    $$('[data-tab]', el).forEach(x => x.onclick = () => openChildAt(+x.dataset.tab, b, true));
+    $$('[data-nonotes]', el).forEach(x => x.onclick = () => mgNotesSet(f, false));
+    $$('[data-wide]', el).forEach(x => x.onclick = () => mgWideToggle(x.closest('.mgc')));
     $$('[data-rm]', el).forEach(x => x.onclick = () => mgToggle(LIB.files[+x.dataset.rm], false));
     $$('[data-src]', el).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgComms(); });
     $$('[data-where]', el).forEach(x => x.onclick = ev => { ev.stopPropagation(); mgWherePick(x, LIB.files[+x.dataset.where]); });
   }
   mgDnD();
-  eshPgTrim();
+  // (what the paragraph leaves out of a window opened to all its words is no part of its height)
+  if (eshPgTrim()) { $$('#mg2 .mgc.wide').forEach(x => delete x.dataset.natw); mgColH(); }
   eshAnAfter();
   if ($('#mg2pick2')) $('#mg2pick2').onclick = ev => { ev.stopPropagation(); mgPicker($('#mg2pick') || ev.currentTarget); };
 }
@@ -562,14 +672,15 @@ function mgChunks(c, bl, room){
   // each line is wrapped with its number in the book (span.mgl[data-ci]): the words of the text it speaks of, 85-eshkolot-anchors.ts
   for (const i of idx.length ? idx : bl.idx) { const h = c.E[i].html; cur.push([i, h]); n += h.length; if (n >= 4000) { out.push([cur, n]); cur = []; n = 0; } }
   if (cur.length) out.push([cur, n]);
+  if (c.meta && mgIsTr(c.meta)) for (const [x] of out) x.vs = true;
   return out.map(([x, len]) => {
     if (!room || room.left > 0) { if (room) room.left -= len; return `<div class="mgck">${mgLines(x)}</div>`; }
     const id = ++MGZ.n; MGZ.lines.set(id, x);
     return `<div class="mgck mgz" data-z="${id}" style="height:${Math.max(1, Math.round(len / 50))}lh"></div>`;
   }).join('');
 }
-/** a piece of a commentary's lines, [number in the book, its html] each */
-function mgLines(x){ return x.map(([i, h]) => `<span class="mgl" data-ci="${i}">${render(h)}</span>`).join('<br>'); }
+/** a piece of a commentary's lines, [number in the book, its html] each (`vs`: a translation, whose lines are verses) */
+function mgLines(x){ return x.map(([i, h]) => `<span class="mgl" data-ci="${i}">${x.vs ? verseNo(render(h)) : render(h)}</span>`).join('<br>'); }
 /** the waiting pieces of the windows just drawn are watched; a piece seen is put in, and the one after it too */
 function mgLazy(){
   if (MGZ.io) MGZ.io.disconnect();
@@ -689,16 +800,21 @@ function mgFlash(n){
 }
 
 /* ---------- choosing the commentaries ---------- */
-function mgToggle(k, on){
-  const f = MG.f || LIB.files[ST.bookId]; const corp = corpusOf(f); const nl = norm(mgLab(k));
-  const cur = S.sel[corp] || mgSelKids(f, MG.b).map(x => norm(mgLab(x)));
+function mgToggle(k, on, f = MG.f, b = MG.b){
+  const corp = corpusOf(f); const nl = norm(mgLab(k));
+  const cur = S.sel[corp] || mgSelKids(f, b).map(x => norm(mgLab(x)));
   S.sel[corp] = on ? (cur.includes(nl) ? cur : cur.concat([nl])) : cur.filter(x => x !== nl);
   save(); mgAfterPick();
 }
 function mgAfterPick(){
   clearTimeout(MG.pickT);
   // one commentary chosen is shown in its own ways (between the passages, beside, below): the view is drawn anew
-  MG.pickT = setTimeout(() => { const f = MG.f || LIB.files[ST.bookId]; if ($('#mg2') && ST.mode === 'mg' && f && mgSelKids(f, MG.b).length !== 1) mgRefreshKids(); else rerender(); }, 200);
+  MG.pickT = setTimeout(() => {
+    const f = LIB.files[ST.bookId]; if (!f) return;
+    // chosen from the text alone: the view goes to the commentaries chosen (none left: it stays)
+    if (!['mg', 'one', 'dbl'].includes(ST.mode)) { if (mgSelKids(f, CACHE.get(f.id)).length) { S.mode[corpusOf(f)] = 'mg'; save(); go(place({ m: 'mg' })); } return; }
+    if ($('#mg2') && ST.mode === 'mg' && f && mgSelKids(f, MG.b).length !== 1) mgRefreshKids(); else rerender();
+  }, 200);
 }
 // a new choice: only the commentaries added are read, the rest stay as they are
 async function mgRefreshKids(){
@@ -720,34 +836,59 @@ function mgCounts(f, b, u){
   if (MG.cnt && MG.cnt.u === u) return MG.cnt.n;
   const n = new Map();
   for (let i = u.start; i < u.end; i++) { const e = b.E[i]; if (e.h) continue; const seen = new Set(); for (const x of otzLinksFor(f, b, e)) if (!seen.has(x.id)) { seen.add(x.id); n.set(x.id, (n.get(x.id) || 0) + 1); } }
-  for (const [id, r] of MG.maps) if (!n.has(id) && r.m.length) n.set(id, r.m.length);
-  MG.cnt = { u, n: n.size ? n : null };
+  if (MG.b === b && MG.u === u) for (const [id, r] of MG.maps) if (!n.has(id) && r.c) n.set(id, mgKeys(r.m));
+  MG.cnt = { u, n };
   return MG.cnt.n;
 }
+// how many passages the blocks of a commentary are on
+const mgKeys = m => new Set(m.map(bl => bl.key)).size;
+// The commentaries that no line link ties to this book are placed by their own headings (book_map), and are counted by
+// them: the engine is asked for each, a few at a time, once for a book. One that has links anywhere in the book is
+// counted by its links alone — a line it is linked to counts once, however many of its words are —, so it is never
+// counted twice. `got(id, count)` as each answer comes; true when all came.
+/** @param {Reader.Book} f */
+async function mgCountsMore(f, b, u, list, got){
+  const n = mgCounts(f, b, u); const mine = MG.cnt;
+  const key = b.otzLines && b.otzLines.key;
+  if (!b.mgTied || b.mgTied.key !== key) { const ids = new Set(); for (const e of b.E) if (!e.h) for (const x of otzLinksFor(f, b, e)) ids.add(x.id); b.mgTied = { key, ids }; }
+  await pool(list.filter(k => !n.has(k.id)), 3, async k => {
+    if (MG.cnt !== mine) return;
+    let c = 0;
+    if (!b.mgTied.ids.has(k.id)) { try { const x = mgLight(k.id); c = mgKeys((await mapOntoReady(x, b)).get(u.val) || []); } catch(e) { console.warn('count', e); } }
+    n.set(k.id, c); got(k.id, c);
+  });
+  return MG.cnt === mine;
+}
 function mgPicker(anchor){
-  const f = MG.f || LIB.files[ST.bookId]; const b = MG.b || CACHE.get(ST.bookId); if (!f || !b) return;
+  // (the list opens from the text alone too: the book is the one shown, not the last one seen with its commentaries)
+  const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); if (!f || !b) return;
   const u = b.units[ST.unit]; const corp = corpusOf(f);
   const list = mgAll(f, b);
   const sel = () => new Set(mgSelKids(f, b).map(k => k.id));
   const cnt = mgCounts(f, b, u);
   const groups = MG_ERAS.concat(['עוד']).map(g => /** @type {[string, Reader.Book[]]} */ ([g, list.filter(k => mgEra(k) === g)])).filter(([g, l]) => l.length);
   const back = (S.mgBack || {})[corp];
-  const row = k => { const c = cnt ? (cnt.get(k.id) || 0) : null; return `<label class="mgpr ${c === 0 ? 'zero' : ''}" data-n="${esc(norm(mgLab(k) + ' ' + (k.title || '')))}"><input type="checkbox" name="mgpk" value="${k.id}"><span class="n">${esc(mgLab(k))}</span>${c != null ? `<span class="c" title="${c ? 'מפרש ' + c + ' פסוקים או קטעים בפרק הזה' : 'אין לו פירוש על הפרק הזה'}">${c || ''}</span>` : ''}<button type="button" class="solo" data-solo="${k.id}" title="רק ${esc(mgLab(k))}: שאר המפרשים יוסתרו, ואפשר לחזור אליהם בלחיצה">רק זה</button></label>`; };
+  const cntT = c => c ? 'מפרש ' + c + ' פסוקים או קטעים בפרק הזה' : 'אין לו פירוש על הפרק הזה';
+  const row = k => { const c = cnt.has(k.id) ? cnt.get(k.id) : null; return `<label class="mgpr ${c === 0 ? 'zero' : ''}" data-n="${esc(norm(mgLab(k) + ' ' + (k.title || '')))}"><input type="checkbox" name="mgpk" value="${k.id}"><span class="n">${esc(mgLab(k))}</span><span class="c" title="${c == null ? '' : cntT(c)}">${c || ''}</span><button type="button" class="solo" data-solo="${k.id}" title="רק ${esc(mgLab(k))}: שאר המפרשים וההערות יוסתרו, ואפשר לחזור אליהם בלחיצה">רק זה</button></label>`; };
   const p = popAt(anchor, `<div class="mgp">
     ${list.length > 8 ? `<input type="search" class="mgps" placeholder="חיפוש מפרש" aria-label="חיפוש מפרש">` : ''}
-    <div class="mgpq"><button data-q="def">ברירת המחדל</button><button data-q="here" ${cnt ? '' : 'hidden'}>כל המפרשים על הפרק</button><button data-q="none">ניקוי</button><button data-q="back" ${back && back.length ? '' : 'hidden'} title="המפרשים שהיו מסומנים לפני \"רק זה\"">חזרה לבחירה שלי</button></div>
-    <div class="mgpl">${groups.map(([g, l]) => `<div class="mgpg">${groups.length > 1 ? `<div class="mgpgh">${esc(g)}</div>` : ''}${l.map(row).join('')}</div>`).join('')}</div>
-    ${cnt ? '<div class="mgpf">המספר: כמה פסוקים או קטעים בפרק הזה הוא מפרש</div>' : ''}
+    <div class="mgpq"><button data-q="def">ברירת המחדל</button><button data-q="here">כל המפרשים על הפרק</button><button data-q="none">ניקוי</button><button data-q="back" ${back && back.length ? '' : 'hidden'} title="המפרשים שהיו מסומנים לפני \"רק זה\"">חזרה לבחירה שלי</button></div>
+    <div class="mgpl">${bookHasNotes(b) ? `<label class="mgpr notes" data-n="${esc(norm(mgNotesName(f)))}"><input type="checkbox" name="mgpn" ${mgNotesOn(f, b) ? 'checked' : ''}><span class="n">${mgNotesName(f)}</span></label>` : ''}${groups.map(([g, l]) => `<div class="mgpg">${groups.length > 1 ? `<div class="mgpgh">${esc(g)}</div>` : ''}${l.map(row).join('')}</div>`).join('')}</div>
+    <div class="mgpf">המספר: כמה פסוקים או קטעים בפרק הזה הוא מפרש</div>
   </div>`, 'mgpop');
-  const sync = () => { const s = sel(); $$('.mgpr input', p).forEach(c => { c.checked = s.has(+c.value); c.closest('.mgpr').classList.toggle('on', c.checked); }); };
+  const sync = () => { const s = sel(); $$('.mgpr:not(.notes) input', p).forEach(c => { c.checked = s.has(+c.value); c.closest('.mgpr').classList.toggle('on', c.checked); }); };
   sync();
-  $$('.mgpr input', p).forEach(c => c.onchange = () => { mgToggle(LIB.files[+c.value], c.checked); c.closest('.mgpr').classList.toggle('on', c.checked); });
-  $$('[data-q]', p).forEach(bt => bt.onclick = () => {
+  // the ones no link counts come a moment later, each number into its row
+  const all = mgCountsMore(f, b, u, list, (id, c) => { const r = $(`.mgpr input[value="${id}"]`, p); if (!r) return; const l = r.closest('.mgpr'), x = $('.c', l); l.classList.toggle('zero', !c); x.textContent = c || ''; x.title = cntT(c); });
+  $$('.mgpr.notes input', p).forEach(c => c.onchange = () => mgNotesSet(f, c.checked));
+  $$('.mgpr:not(.notes) input', p).forEach(c => c.onchange = () => { mgToggle(LIB.files[+c.value], c.checked, f, b); c.closest('.mgpr').classList.toggle('on', c.checked); });
+  $$('[data-q]', p).forEach(bt => bt.onclick = async () => {
     const q = bt.dataset.q;
-    if (q === 'back') { S.sel[corp] = (S.mgBack || {})[corp] || []; delete S.mgBack[corp]; bt.hidden = true; }
+    if (q === 'here') { bt.disabled = true; const ok = await all; bt.disabled = false; if (!ok || !p.isConnected) return; }
+    if (q === 'back') { S.sel[corp] = (S.mgBack || {})[corp] || []; delete S.mgBack[corp]; bt.hidden = true; if ((S.mgNoNotes || {})[corp] === 'solo') { delete S.mgNoNotes[corp]; const n = $('.mgpr.notes input', p); if (n) n.checked = mgNotesOn(f, b); rerender(); } }
     else if (q === 'def') S.sel[corp] = defaultSel(f);
     else if (q === 'none') S.sel[corp] = [];
-    else if (q === 'here') S.sel[corp] = list.filter(k => cnt && cnt.get(k.id)).map(k => norm(mgLab(k)));
+    else if (q === 'here') S.sel[corp] = list.filter(k => cnt.get(k.id)).map(k => norm(mgLab(k)));
     save(); sync(); mgAfterPick();
   });
   // only this one: the choice of now is kept, to come back to
@@ -756,6 +897,8 @@ function mgPicker(anchor){
     const cur = S.sel[corp] || mgSelKids(f, b).map(x => norm(mgLab(x)));
     S.mgBack = S.mgBack || {}; if (cur.length > 1) S.mgBack[corp] = cur;
     S.sel[corp] = [norm(mgLab(LIB.files[+bt.dataset.solo]))];
+    // (the book's own notes too: they come back with "חזרה לבחירה שלי")
+    S.mgNoNotes = S.mgNoNotes || {}; if (!S.mgNoNotes[corp] && cur.length > 1) S.mgNoNotes[corp] = 'solo';
     save(); closePops(); mgAfterPick();
   });
   const s = $('.mgps', p);
@@ -779,17 +922,16 @@ async function renderMG(f, b, token){
 /** @param {Reader.Book} f */
 function mgPickDraw(f, b){
   const tools = $('#nvTools'); if (!tools) return;
-  const m5 = $('.modes5', tools); if (!m5 || !b || !['mg', 'one', 'dbl'].includes(ST.mode)) return;
+  const m5 = $('.modes5', tools); if (!m5 || !b) return;
   const all = mgAll(f, b); const sel = mgSelKids(f, b); const one = sel.length === 1 ? sel[0] : null;
   const notesOnly = !all.length && bookHasNotes(b);
-  // the button "מפרשים" is also the one that chooses them: in this view a click on it opens the list
-  const bt = $('[data-m5="mg"]', m5);
-  if (all.length && bt) {
-    bt.id = 'mg2pick'; bt.dataset.popkeep = ''; bt.title = 'בחירת המפרשים';
-    let n = $('b', bt); if (!n) { n = document.createElement('b'); ($('.car', bt) || bt.lastChild).before(n); }
-    n.textContent = sel.length;
-    bt.onclick = e => { e.stopPropagation(); mgPicker(bt); };
-  }
+  // the arrow beside "מפרשים" chooses them, from the text alone too (the owner's wish, Dec 27 2026): what is chosen there
+  // is shown at once (mgAfterPick). In the commentaries' own view a click on "מפרשים" opens the list as well
+  const bt = $('[data-m5="mg"]', m5), pk = $('#mg2pick', m5);
+  const open = e => { e.stopPropagation(); if ($('.mgpop')) closePops(); else mgPicker(pk); };
+  if (pk) { $('b', pk).textContent = sel.length || ''; pk.onclick = open; }
+  if (!['mg', 'one', 'dbl'].includes(ST.mode)) return;
+  if (all.length && bt && pk) { bt.dataset.popkeep = ''; bt.title = 'בחירת המפרשים'; bt.onclick = open; }
   // with ONE text beside the book: where it is. Nothing is added to the row (the owner's rule: a button must not
   // make others appear and move the row) — the three ways open as a small list when the mouse rests on the button
   const hb = bt || $('[data-m5="mg"]', m5);
@@ -808,7 +950,7 @@ function mgOneClose(){
 /** @param {HTMLElement} bt @param {Reader.Book} f */
 function mgOnePop(bt, f){
   clearTimeout(MG.oneT);
-  if ((MG.onePop && MG.onePop.isConnected) || $('.mgpick')) return;
+  if ((MG.onePop && MG.onePop.isConnected) || $('.mgpop')) return;
   const O = MG_ONE(corpOfFile(f) === 'tanakh'); const h = mgOneHow();
   const p = popAt(bt, `<div class="mgonehd">מקום הפירוש</div>` + Object.keys(O).map(k =>
     `<button data-one="${k}" class="${h === k ? 'on' : ''}" title="${O[k][2]}">${ICON(O[k][0])}<span>${O[k][1]}</span></button>`).join(''), 'mgonepop');
@@ -825,6 +967,7 @@ function mgStep(d){
   if (pg !== null) { if (pg) mgSelect(pg.i, { user: true, scroll: true, pg: pg.pg }); return !!pg; }
   const vs = $$('#baseText .v[data-i]'); const i = vs.findIndex(v => +v.dataset.i === MG.cur);
   const n = vs[i < 0 ? 0 : i + d];
+  if (!n && i >= 0 && eshFlowMore(MG.b, d)) return mgStep(d);
   if (n) mgSelect(+n.dataset.i, { user: true, scroll: true });
   return !!n;
 }
@@ -855,7 +998,8 @@ function mgBarViews(f, b, hasMG){
       const cur = ST.mode === 'plain' ? 'plain' : 'mg';
       const nm = m => m === 'mg' && !kids ? ['vDbl', 'הערות', 'הטקסט עם ההערות שלו'] : MG_VIEWS[m];
       m5.classList.add('lab');
-      m5.innerHTML = views.map(m => `<button data-m5="${m}" class="${cur === m ? 'on' : ''}" title="${nm(m)[2]}">${ICON(nm(m)[0])}<span>${nm(m)[1]}</span>${m === 'mg' && kids ? '<span class="car">▾</span>' : ''}</button>`).join('');
+      m5.innerHTML = views.map(m => `<button data-m5="${m}" class="${cur === m ? 'on' : ''}" title="${nm(m)[2]}">${ICON(nm(m)[0])}<span>${nm(m)[1]}</span></button>`).join('')
+        + (kids ? `<button id="mg2pick" class="mgpk ${cur === 'mg' ? 'on' : ''}" data-popkeep title="בחירת המפרשים" aria-label="בחירת המפרשים"><b></b><span class="car">▾</span></button>` : '');
       const goMode = m => {
         const same = (ST.mode === 'plain') === (m === 'plain'); ST.mode = m; S.mode[corpusOf(f)] = m; save();
         if (same) rerender(); else go(place({ m }));

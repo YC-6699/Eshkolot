@@ -74,15 +74,12 @@ function mamCrumb(f: Reader.Book, b: MamBook | null): void {
   if (!el || !b || !eshBook(f)) return;
   const parts = mamParts(b);
   if (!parts.length) return;
-  // the portion of the chapter's first verse (a portion that begins inside the chapter is the next one)
-  const first = (b.units[ST.unit]?.start ?? 0) + 1;
-  let cur = -1;
-  parts.forEach((p, i) => { if (p.i <= first) cur = i; });
   const step = document.createElement('span');
-  step.innerHTML = crSep() + `<button class="cr" id="crMam" title="פרשות ועליות">${esc(cur >= 0 ? 'פרשת ' + (parts[cur]?.name ?? '') : 'פרשות')}</button>`;
+  step.innerHTML = crSep() + `<button class="cr" id="crMam" title="פרשות ועליות">פרשות</button>`;
   el.append(...step.childNodes);
   const btn = $('#crMam'); if (!btn) return;
   btn.onclick = () => {
+    const cur = mamPartAt(parts);
     const html = parts.map((p, i) => `<div class="crmam"><button class="crit ${i === cur ? 'on' : ''}" data-mp="${i}"><span>פרשת ${esc(p.name)}</span></button>`
       + (p.reads.length ? `<div class="crmamr">${p.reads.map((r, j) => `<button class="crmama" data-mp="${i}" data-mr="${j}">${esc(r.name)}</button>`).join('')}</div>` : '') + '</div>').join('');
     const pop = crOpen(btn, html);
@@ -96,4 +93,20 @@ function mamCrumb(f: Reader.Book, b: MamBook | null): void {
       };
     });
   };
+}
+
+/** The portion the line at hand is in (-1: before the first). */
+function mamPartAt(parts: MamPart[]): number {
+  let cur = -1;
+  parts.forEach((p, i) => { if (p.i <= NAV.at) cur = i; });
+  return cur;
+}
+
+/** The step of the portion says the portion being read (from `navPlaceAt`). */
+function mamCrumbShow(): void {
+  const btn = $('#crMam');
+  const b: MamBook | null = NAV.b;
+  if (!btn || !b) return;
+  const parts = mamParts(b), p = parts[mamPartAt(parts)];
+  btn.textContent = p ? 'פרשת ' + p.name : 'פרשות';
 }

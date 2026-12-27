@@ -4,7 +4,8 @@
    השלב האחרון (הפרק / הדף / הסימן) נושא את החצים של הקודם והבא; בספר שיש בו גם
    רמה שנייה (סעיף, הלכה) יש חצים גם לה, והשלב שלפניו שומר את שלו.
    ===================================================================== */
-const NAV = { f: null, b: null, subs: [], sub: -1 };
+/** @type {{ f: Reader.Book | null, b: any, subs: number[], sub: number, at: number, book: string, lock?: number, ticking?: boolean, wantLast?: boolean }} */
+const NAV = { f: null, b: null, subs: [], sub: -1, at: 0, book: '' };   // at: the line at hand (51-path-place.ts)
 const crSep = () => `<span class="crsep">${ICON('sep')}</span>`;
 
 function navPlain(){
@@ -44,8 +45,12 @@ function navCrumbs(f, b){
     h += crSep() + `<span class="crstep"><button class="crar" data-cs="-1" title="הקודם (→)" ${ST.unit <= 0 ? 'disabled' : ''}>${ICON('prev')}</button><button class="cr crhere" data-cu="1">${esc(lbl)}</button><button class="crar" data-cs="1" title="הבא (←)" ${ST.unit >= b.units.length - 1 ? 'disabled' : ''}>${ICON('next')}</button></span>`;
   }
   if (NAV.subs.length) h += crSep() + `<span class="crstep" id="crSubStep"><button class="crar" data-ss="-1" title="הקודם">${ICON('prev')}</button><button class="cr crhere" data-csub="1" id="crSub"></button><button class="crar" data-ss="1" title="הבא">${ICON('next')}</button></span>`;
+  // the line at hand: the one of now when it is in this unit (the reading came here), else the unit's first
+  if (b && u && !(NAV.at >= u.start && NAV.at < u.end && NAV.book === f.path)) NAV.at = navFirstLine(b, ST.unit);
+  NAV.book = f.path;
+  h += navVerseHtml(b);
   const el = $('#crumbs2'); el.innerHTML = h;
-  navSubShow();
+  navSubShow(); navVerseWire(b);
   $$('[data-ci]', el).forEach(x => x.onclick = () => { const i = +x.dataset.ci; crPop(x, i ? steps[i - 1].key : '', steps[i].key, f); });
   $('[data-cb]', el).onclick = e => crPop(e.currentTarget, steps.length ? steps[steps.length - 1].key : '', null, f);
   $$('[data-cs]', el).forEach(x => x.onclick = () => stepUnit(+x.dataset.cs));
@@ -54,6 +59,7 @@ function navCrumbs(f, b){
   const cs = $('[data-csub]', el); if (cs) cs.onclick = () => crSubs(cs, b);
   edCrumb(f);   // a book with editions: the one shown, after its name (84-editions.js)
   mamCrumb(f, b);   // the Bible of אשכולות: its portions and readings (85-eshkolot-tanakh.ts)
+  navPlaceAt(NAV.at);
 }
 function navSubShow(){
   const x = $('#crSub'); if (!x || !NAV.b || NAV.sub < 0) return;
@@ -63,6 +69,7 @@ function navSubShow(){
   $('[data-ss="1"]', st).disabled = NAV.sub >= NAV.subs.length - 1 && ST.unit >= NAV.b.units.length - 1;
 }
 function navSubGo(k){
+  if ($('#mg2') && NAV.b) { const i = NAV.b.E.findIndex((e, j) => j > NAV.subs[k] && !e.h); if (i >= 0) navLineGo(NAV.b, i); return; }
   const el = navSubEl(NAV.subs[k]); if (!el) return;
   NAV.sub = k; navSubShow(); NAV.lock = performance.now();
   const m = $('#main'), r = el.getBoundingClientRect(), r0 = m.getBoundingClientRect();
@@ -76,7 +83,7 @@ function navSubStep(d){
 }
 // which section is at the top of the page now
 $('#main').addEventListener('scroll', () => {
-  if (!NAV.subs.length || NAV.ticking) return;
+  if (!NAV.subs.length || NAV.ticking || ST.mode === 'plain' || $('#mg2')) return;   // (the text's own views: 86-plain-run.ts, mgSelect)
   NAV.ticking = true;
   requestAnimationFrame(() => {
     NAV.ticking = false;

@@ -1,5 +1,6 @@
-// The Bavli of אשכולות as one run (the owner's request, Dec 23 2026): in the view of many texts the whole
-// tractate is scrolled, daf after daf, with no button to press. The text holds the amud opened and the amudim
+// A book as one run (the owner's request for the Bavli of אשכולות, Dec 23 2026, and for every book, Dec 27 2026): in the
+// view of many texts the whole tractate or book is scrolled, unit after unit, with no button to press. (The text
+// alone: 86-plain-run.ts.) In every other book a unit begins with its heading, as it does when opened. The text holds the amud opened and the amudim
 // around it, more of them put in as the scroll comes near an end (`eshFlowScroll`); where an amud begins a small
 // mark stands in the text (`span.es-daf`, as in the tool ירוץ קורא), and when the place at hand goes into another
 // amud the view is of that amud — the path, the tab, the commentaries — while the text stays as it is
@@ -19,13 +20,20 @@ function eshFlowOn(): boolean {
 /** One amud of the run: its lines, with the amud's mark inside its first line (after the sign that the line goes
     on with the paragraph before), so a paragraph's break comes before the mark. The mark holds no text of its own
     (`data-d`, drawn by the style): the words of a line are counted for the commentaries' anchors. */
-function eshFlowUnit(b: FlowBook, n: number): HTMLElement {
+function eshFlowUnit(f: Reader.Book, b: FlowBook, n: number): HTMLElement {
   const u = b.units[n];
   const box = document.createElement('div');
   box.className = 'mgu';
   box.dataset.u = String(n);
   if (!u) return box;
   box.innerHTML = renderBaseUnit(b, u);
+  if (!eshShasBook(f)) {
+    const h = document.createElement('div');
+    h.className = 'unit-h';
+    h.textContent = `${f.title} ${u.title || ''}`;
+    box.prepend(h);
+    return box;
+  }
   const mark = document.createElement('span');
   mark.className = 'es-daf';
   mark.contentEditable = 'false';
@@ -46,9 +54,9 @@ function eshFlowUnit(b: FlowBook, n: number): HTMLElement {
 
 /** Draws the text as a run that begins with unit `n` (from `mgDrawText`); false when this text is not drawn so. */
 function eshFlowDraw(t: HTMLElement, f: Reader.Book, b: FlowBook, n: number): boolean {
-  if (!eshShasBook(f) || !b.units[n]) { ESH_FLOW.from = ESH_FLOW.to = -1; return false; }
+  if (!b.units[n]) { ESH_FLOW.from = ESH_FLOW.to = -1; return false; }
   t.classList.remove('grid');
-  t.replaceChildren(eshFlowUnit(b, n));
+  t.replaceChildren(eshFlowUnit(f, b, n));
   ESH_FLOW.from = ESH_FLOW.to = n;
   return true;
 }
@@ -60,7 +68,9 @@ function eshFlowMore(b: FlowBook, d: number): boolean {
   if (!t || !eshFlowOn()) return false;
   const n = d > 0 ? ESH_FLOW.to + 1 : ESH_FLOW.from - 1;
   if (!b.units[n]) return false;
-  const box = eshFlowUnit(b, n);
+  const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
+  if (!f) return false;
+  const box = eshFlowUnit(f, b, n);
   if (d > 0) { t.append(box); ESH_FLOW.to = n; }
   else {
     const h = t.scrollHeight, top = t.scrollTop;
@@ -68,9 +78,12 @@ function eshFlowMore(b: FlowBook, d: number): boolean {
     ESH_FLOW.from = n;
     eshPgWrap();
     t.scrollTop = top + (t.scrollHeight - h);
+    MG.heldTop += t.scrollTop - top;
+    fbAdded([box], true);
     return true;
   }
   eshPgWrap();
+  fbAdded([box], false);
   return true;
 }
 
@@ -80,7 +93,7 @@ function eshFlowScroll(b: FlowBook): boolean {
   const t = document.getElementById('baseText');
   if (!t || !eshFlowOn()) return false;
   let n = 0;
-  while (n++ < 4 && t.scrollHeight - t.scrollTop - t.clientHeight < 900 && eshFlowMore(b, 1)) { /* until the screen below is full */ }
+  while (n++ < 12 && t.scrollHeight - t.scrollTop - t.clientHeight < 900 && eshFlowMore(b, 1)) { /* until the screen below is full */ }
   if (t.scrollTop < 300 && eshFlowMore(b, -1)) return true;
   return false;
 }
@@ -99,11 +112,11 @@ function eshFlowUnitOf(b: FlowBook, i: number, cur: number): number {
     moves the text himself; false when it is not drawn. */
 function eshFlowTop(n: number): boolean {
   const t = document.getElementById('baseText');
-  const m = t && eshFlowOn() ? t.querySelector(`.mgu[data-u="${n}"] .es-daf`) : null;
+  const m = t && eshFlowOn() ? t.querySelector(`.mgu[data-u="${n}"] :is(.es-daf, .unit-h)`) : null;
   if (!t || !m) return false;
-  // the row the mark stands in, whole
-  const row = parseFloat(getComputedStyle(t).lineHeight) || 30;
+  // the row the mark stands in, whole (a heading is a row of its own)
   const r = m.getBoundingClientRect();
+  const row = m.classList.contains('unit-h') ? r.height : parseFloat(getComputedStyle(t).lineHeight) || 30;
   t.scrollTop += r.top - (row - r.height) / 2 - t.getBoundingClientRect().top - 6;
   ESH_FLOW.pin = n;
   if (!ESH_FLOW.seen.has(t)) {
