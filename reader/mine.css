@@ -1,7 +1,5 @@
 /* האשכול שלי (reader/src/73-mine.ts, 74-mine-books.ts … …): the page of the user's own things. The themes' variables only. */
 #view:has(> .mn){height:100%;box-sizing:border-box;max-width:none;padding:0}
-#main:has(> #view > .mn){overflow:hidden}
-#content:has(> #view > .mn){padding:0;height:100%;box-sizing:border-box}
 .mn{display:flex;height:100%;font-family:var(--ui);color:var(--ink);background:var(--bg)}
 .mn svg.ic{width:17px;height:17px;flex:none}
 .mngrow{flex:1}
@@ -163,7 +161,7 @@ mark.um.umh{background:color-mix(in srgb,var(--c,#fde047) 62%,transparent);color
 .unwtopic{padding:0 7px;border-radius:999px;background:var(--brandSoft);color:var(--brand)}
 .unwtopic[hidden]{display:none}
 .unwrs{flex:none;width:14px;height:14px;cursor:nesw-resize;background:linear-gradient(45deg,transparent 0 45%,var(--muted) 45% 55%,transparent 55% 70%,var(--muted) 70% 80%,transparent 80%);opacity:.6;transform:scaleX(-1)}
-#umUndo,#umAttach{position:fixed;z-index:70;bottom:26px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:9px 16px;border-radius:11px;background:var(--ink);color:var(--paper);font:13.5px var(--ui);box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#umUndo,#umAttach{position:fixed;z-index:880;bottom:26px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:9px 16px;border-radius:11px;background:var(--ink);color:var(--paper);font:13.5px var(--ui);box-shadow:0 6px 20px rgba(0,0,0,.25)}
 #umUndo button,#umAttach button{border:0;background:transparent;color:color-mix(in srgb,var(--brand2) 60%,var(--paper));font:600 13.5px var(--ui);cursor:pointer;padding:2px 4px}
 @media print{.unw,#umUndo,#umAttach{display:none!important}.um.umn{text-decoration:none}}
 
@@ -243,3 +241,78 @@ body.wr #view{display:none}
 .mkrow .mkgo{color:var(--muted);pointer-events:none}
 .mkrow .mkgo svg.ic{width:14px;height:14px;transform:scaleX(-1)}
 .mklink{border:0;background:transparent;padding:0;margin-inline-start:6px;color:var(--brand);font:inherit;text-decoration:underline;cursor:pointer}
+
+/* מחברת: a collection of cards (76-mine-nb.ts) */
+.nbtop{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:nowrap}
+.nbback{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:13px var(--ui);cursor:pointer;flex:none}
+.nbback:hover{background:var(--brandSoft);color:var(--brand)}
+.nbback svg.ic{width:15px;height:15px}
+.nbname{display:inline-flex;align-items:center;gap:8px;min-width:0;padding:5px 10px;border:1px solid transparent;border-radius:9px;background:none;color:var(--ink);font:600 18px var(--ui);cursor:pointer}
+.nbname:hover{border-color:var(--line);background:var(--paper)}
+.nbname b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nbname svg.ic{width:19px;height:19px;color:var(--brand2);flex:none}
+.nbkinds{display:flex;gap:6px;margin-bottom:10px;overflow-x:auto;scrollbar-width:none}
+.nbkinds button{display:inline-flex;align-items:center;gap:5px;flex:none;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);font:13px var(--ui);cursor:pointer}
+.nbkinds button svg.ic{width:14px;height:14px;color:var(--muted)}
+.nbkinds button i{font-style:normal;color:var(--muted);font-size:12px;min-width:0}
+.nbkinds button:hover{border-color:var(--brand)}
+.nbkinds button.sel{background:var(--brandSoft);border-color:var(--brand);color:var(--brand)}
+.nbkinds button.sel svg.ic,.nbkinds button.sel i{color:var(--brand)}
+.nbkinds button.none:not(.sel){opacity:.5}
+.nbquick{display:flex;align-items:center;gap:8px;height:40px;margin-bottom:14px;padding:0 12px;border:1px dashed var(--line);border-radius:11px;background:var(--paper);color:var(--muted)}
+.nbquick:focus-within{border-style:solid;border-color:var(--brand)}
+.nbquick svg.ic{width:16px;height:16px;flex:none}
+.nbquick input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--ink);font:14.5px var(--ui)}
+.nbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-items:start}
+.nbgrid .mnempty{grid-column:1/-1}
+.nbcard{display:flex;flex-direction:column;gap:7px;min-width:0;padding:9px 12px 11px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.nbcard:hover{border-color:color-mix(in srgb,var(--brand) 45%,var(--line))}
+.nbgrid:not(.still) .nbcard,.nbgrid:not(.still) .nbdiv{cursor:grab}
+.nbcard.drag,.nbdiv.drag{opacity:.45}
+.nbcard.over,.nbdiv.over{outline:2px solid var(--brand);outline-offset:2px}
+.nbch{display:flex;align-items:center;gap:6px;height:22px;color:var(--muted)}
+.nbch svg.ic{width:14px;height:14px;color:var(--brand2)}
+.nbch small{font:12px var(--ui)}
+.nbmore{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;opacity:0}
+.nbcard:hover .nbmore,.nbdiv:hover .nbmore,.nbmore:focus-visible{opacity:1}
+.nbmore:hover{background:var(--brandSoft);color:var(--brand)}
+.nbmore svg.ic{width:16px;height:16px;color:inherit}
+.nbtext{font:15px/1.65 var(--font);color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;max-height:15em;overflow:auto;cursor:text}
+.nbtext em{color:var(--muted);font-style:normal}
+.nbtext.ro{cursor:default;font-size:14px}
+.nbtext.cap{font:13.5px/1.5 var(--ui);color:var(--muted)}
+.nbedit{width:100%;box-sizing:border-box;min-height:5.2em;padding:6px 8px;border:1px solid var(--brand);border-radius:8px;background:var(--bg);color:var(--ink);font:15px/1.65 var(--font);resize:vertical;outline:2px solid color-mix(in srgb,var(--brand) 25%,transparent)}
+.nbsrc{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;max-width:100%;padding:2px 9px;border:0;border-radius:999px;background:var(--brandSoft);color:var(--brand);font:12.5px var(--ui);cursor:pointer}
+.nbsrc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nbsrc svg.ic{width:13px;height:13px;flex:none}
+.nbsrc.ro{background:none;padding:0;color:var(--muted);cursor:default}
+button.nbsrc:hover{background:var(--brand);color:var(--priInk)}
+.nbopen{display:flex;flex-direction:column;gap:2px;align-items:flex-start;width:100%;padding:0;border:0;background:none;color:var(--ink);text-align:start;font:15px var(--ui);cursor:pointer}
+.nbopen b{font-weight:600;overflow-wrap:anywhere}
+.nbopen:hover b{color:var(--brand);text-decoration:underline}
+.nbopen small{max-width:100%;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nbsub{color:var(--muted);font:13px/1.55 var(--ui);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.nbquote span{font:15px/1.65 var(--font);padding:0 3px;border-radius:3px;background:var(--mk,transparent);border-bottom:1px dotted var(--muted)}
+.nbquote:hover span{text-decoration:none}
+.nbgone{color:var(--muted);font:13px var(--ui);padding:4px 0}
+.nbtask{display:flex;align-items:flex-start;gap:8px}
+.nbtask .nbtext,.nbtask .nbedit{flex:1;min-width:0}
+.nbcheck{display:grid;place-items:center;flex:none;width:24px;height:26px;padding:0;border:0;background:none;color:var(--muted);cursor:pointer}
+.nbcheck svg.ic{width:20px;height:20px}
+.nbcheck svg.ic path:last-child{opacity:0}
+.nbcheck:hover{color:var(--brand)}
+.nbcheck:hover svg.ic path:last-child{opacity:.5}
+.nbtask.done .nbcheck{color:var(--brand)}
+.nbtask.done .nbcheck svg.ic path:last-child{opacity:1}
+.nbtask.done .nbtext{color:var(--muted);text-decoration:line-through}
+.nbpic{display:block;width:100%;min-height:90px;padding:0;border:0;border-radius:8px;background:color-mix(in srgb,var(--line) 40%,transparent);overflow:hidden;cursor:zoom-in;color:var(--muted);font:12.5px var(--ui)}
+.nbpic img{display:block;width:100%;max-height:240px;object-fit:cover}
+.nbpic.lost{cursor:default}
+.nbdiv{grid-column:1/-1;display:flex;align-items:center;gap:10px;height:34px;margin-top:6px;color:var(--brand);font:600 15px var(--ui)}
+.nbdiv i{flex:1;height:1px;background:color-mix(in srgb,var(--brand2) 55%,var(--line))}
+.nbbig{max-width:min(900px,86vw)}
+.nbbig img{display:block;max-width:100%;max-height:74vh;margin:auto;border-radius:8px}
+.nbpick{min-width:min(480px,82vw)}
+.nbpick .mbdir span{display:flex;flex-direction:column;min-width:0;text-align:start}
+.nbpick .mbdir small{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nbpick .mbdirs{min-height:120px}

@@ -138,6 +138,8 @@ function writeRenamed(id: number, title: string): void {
 }
 /** Opens a document in its tab (the tab it has, when it has one); `q` = words to find in it. */
 function writeOpen(id: number, title = '', q = ''): void {
+  // from the Eshkol: it goes up (the document may be the very tab behind it, and then no place changes)
+  if (toolSheetOn('mine')) toolSheetClose();
   if (title) WR.titles.set(id, title);
   const i = (S.tabs || []).findIndex(t => t && wrIdOf(t.params) === id);
   const t = i >= 0 && S.tabs ? S.tabs[i] : null;

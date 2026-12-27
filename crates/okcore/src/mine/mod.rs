@@ -1,5 +1,5 @@
-//! "האשכול שלי": what the user wrote in the program — notes and highlights on the books (`marks`), notebooks and
-//! the books the user writes (`docs`) — kept in `<data>/mine.sqlite`. The window only draws: what is kept, found,
+//! "האשכול שלי": what the user wrote in the program — notes and highlights on the books (`marks`), the books the
+//! user writes (`docs`) and the notebooks, each a collection of things gathered for a subject (`nb`) — kept in `<data>/mine.sqlite`. The window only draws: what is kept, found,
 //! sorted and exported is done here.
 //!
 //! Every command opens the database itself (a connection is a few tens of microseconds, and nothing is held
@@ -14,6 +14,7 @@ pub mod docx;
 pub mod docx_in;
 mod docx_look;
 pub mod marks;
+pub mod nb;
 pub mod publish;
 
 static LOCK: Mutex<()> = Mutex::new(());

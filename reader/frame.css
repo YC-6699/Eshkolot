@@ -1348,6 +1348,8 @@ body.tool-open #toolSheet{transform:none;visibility:visible;transition:transform
 #toolSheet .tsx{top:10px;inset-inline-end:14px}
 @media (prefers-reduced-motion:reduce){#toolSheet,body.tool-open #toolSheet{transition:none}}
 #toolSheet .mnhead{padding-inline-end:62px}
+/* what the program says in a line is said above the sheet too */
+body.tool-open #toast,body.set-open #toast{z-index:100001}
 /* while the settings or a tool's sheet is down, the sheet belongs to the button that opened it (the owner's report,
    Dec 24 2026: it looked as if it came out of ספרייה): ספרייה / חיפוש rest unpressed, with no strip under them, and
    are pressed again when the sheet goes up; the tool's own button of the top row (a pinned tool's, 70-tools-pin.ts: class `sheet`), or with none כלים, is the

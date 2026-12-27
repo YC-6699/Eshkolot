@@ -91,6 +91,12 @@ fn row(r: &Row) -> rusqlite::Result<Mark> {
     })
 }
 
+/// The mark made at this moment (a notebook's item names a mark so).
+pub(crate) fn by_moment(db: &Connection, t: i64) -> Result<Option<Mark>> {
+    use rusqlite::OptionalExtension;
+    Ok(db.query_row(&format!("SELECT {COLS} FROM mark WHERE t = ?1 AND gone IS NULL ORDER BY id LIMIT 1"), [t], row).optional()?)
+}
+
 fn none_if_empty(s: Option<String>) -> Option<String> {
     s.map(|x| x.trim().to_string()).filter(|x| !x.is_empty())
 }
