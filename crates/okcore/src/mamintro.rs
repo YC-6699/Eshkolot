@@ -823,13 +823,14 @@ fn strip_tags(s: &str) -> String {
     out
 }
 
-/// The book for the pack (its category: the Bible's top folder, before the Torah).
+/// The book for the pack (its category: the Bible's folder of modern authors, מקרא/מחברי זמננו after the
+/// order's renaming — the owner's choice, Dec 2026).
 pub fn book(intro: &Intro) -> crate::okpack::BookIn {
     crate::okpack::BookIn {
         work: WORK.into(),
         title: TITLE.into(),
         authors: vec![],
-        category: vec!["תנ״ך".into()],
+        category: vec!["תנ״ך".into(), "מחברי זמננו".into()],
         ord: 0,
         source: "ויקיטקסט, מבוא למקרא על פי המסורה".into(),
         license: "CC BY-SA 4.0".into(),
