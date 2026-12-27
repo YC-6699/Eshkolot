@@ -28,6 +28,8 @@ declare namespace Reader {
     pin?: boolean;
     /** the size of a PDF's pages in this tab, as `Settings.pdfZoom` (36-pdf-viewer.js): each tab has its own */
     pz?: string | number;
+    /** the document (its path) that `pz` was set in: another document shown in the tab begins at its own kept size */
+    pzb?: string;
     /** split view: the place shown beside the tab's own, a tab of its own (57-split-view.ts) */
     split?: Tab;
     /** a pane's mark, so the pane knows which tab's pane it shows (57-split-view.ts) */
@@ -167,9 +169,8 @@ declare namespace Reader {
     color?: boolean;
     per?: number;
     parity?: string;
-    /** the pictures' sharpness, dpi (200 | 300), when the pages are printed as pictures */
+    /** kept by an older version (the pictures' sharpness and the way of printing, once choices): not read, removed at the next save */
     q?: number;
-    /** 'direct' (also when not set) = the engine draws on the printer itself; 'pic' = the user chose pictures */
     how?: string;
     /** a printer's name → the paper chosen for it */
     paper?: Record<string, string>;
@@ -570,6 +571,8 @@ declare namespace Reader {
     pdfv?: PdfView;
     /** 'fit' | 'page' | 'actual' | percent */
     pdfZoom?: string | number;
+    /** a document's path → the size its pages had last, as `pdfZoom`: a book opened again opens at it (the last 500) */
+    pdfBookZ?: Record<string, string | number>;
     /** a document's path → how it is turned */
     pdfRot?: Record<string, number>;
     pdfBar?: 'bottom' | 'top';
