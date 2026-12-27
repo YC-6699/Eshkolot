@@ -54,6 +54,17 @@ pub fn link_arg(argv: &[String]) -> Option<String> {
     argv.iter().skip(1).find(|a| a.len() > pre.len() && a.get(..pre.len()).is_some_and(|h| h.eq_ignore_ascii_case(pre))).cloned()
 }
 
+/// A start by a link is a start with the link alone. Windows starts the program as `"<program>" "%1"` with the link's
+/// text in place of `%1`, as it is: a browser writes a quote inside a link as %22, but not every program that opens a
+/// link does, and a link whose text closes the quotes would add arguments of its own — a library file to import from
+/// wherever it names, another mode of the program. So whatever else such a command line holds is left out.
+pub fn only_link(argv: Vec<String>) -> Vec<String> {
+    match link_arg(&argv) {
+        Some(link) => argv.into_iter().take(1).chain(std::iter::once(link)).collect(),
+        None => argv,
+    }
+}
+
 #[tauri::command]
 fn open_link_arg(app: tauri::AppHandle) -> Option<String> {
     app.try_state::<OpenLink>().and_then(|o| o.0.lock().ok().and_then(|mut g| g.take()))
@@ -364,7 +375,7 @@ fn ai_host_watch(app: tauri::AppHandle) {
 }
 
 fn main() {
-    let argv: Vec<String> = std::env::args().collect();
+    let argv = only_link(std::env::args().collect());
     // `--tray`: only the Hebrew date in the taskbar and the work clock's icon, with no window (tray.rs, work_tray.rs)
     if argv.iter().any(|a| a == tray::ARG_TRAY) {
         tray::helper_main();

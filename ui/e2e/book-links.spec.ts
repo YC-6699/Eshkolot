@@ -53,6 +53,10 @@ test('a link to a book and to words in it opens them, and a book that is not her
   const want = await page.evaluate(u => linkParse(u), placeLink);
   expect(want && want.q).toBe(await page.evaluate(t => linkWords(t), chosen));
 
+  // a link comes from anywhere: whatever its words are, they are held to what a link of ours has
+  const long = await page.evaluate(() => linkParse('eshkolot://open?p=x&w=y&q=' + encodeURIComponent(Array(400).fill('מִלָּה').join(' '))));
+  expect(long && long.q).toBe(Array(12).fill('מלה').join(' '));
+
   // opened: a tab of its own, the book at that line, the words marked
   const tabs = await page.evaluate(() => (S.tabs ?? []).length);
   await page.evaluate(() => go({}));
