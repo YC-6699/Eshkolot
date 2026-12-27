@@ -260,3 +260,38 @@ test('a notebook an older version wrote as a document becomes cards, nothing of 
   // the text as it was written stays among the notebook's versions
   expect((await api(request, 'mine_doc_vers', { id })).some(v => v.label === 'המחברת כפי שנכתבה כמסמך')).toBe(true);
 });
+
+test('a place of the editor that names a notebook opens its cards and never an editor over them; the text as it was written opens as a book', async ({ page, request }) => {
+  const par = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const body = { v: 1, doc: { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [par('דברים שנכתבו במחברת הישנה')] }] } };
+  const { id } = await api(request, 'mine_doc_put', { kind: 'notebook', title: 'מחברת שהומרה', body: JSON.stringify(body) });
+  await api(request, 'mine_nb', { id });
+  await api(request, 'mine_nb_put', { nb: id, kind: 'note', text: 'פתק שנוסף אחר כך' });
+  await start(page);
+  // a step back in a tab, a tab kept in another desk: the place of the editor with the notebook's number
+  await page.evaluate(id => { location.hash = '#write=' + id; }, id);
+  await expect(page.locator('#nbGrid')).toBeVisible();
+  await expect.poll(() => texts(page)).toEqual(['דברים שנכתבו במחברת הישנה', 'פתק שנוסף אחר כך']);
+  expect(await page.locator('iframe.wrframe, #main iframe[src*="write.html"]').count()).toBe(0);
+  expect(await page.evaluate(() => location.hash.includes('write='))).toBe(false);
+  // and at the start of the program, before the list of documents is known
+  await page.evaluate(id => { S.tabs = [{ params: { write: String(id) }, title: 'מחברת שהומרה' }]; S.tabIdx = 0; save(); location.hash = '#write=' + id; }, id);
+  await page.reload();
+  await page.waitForFunction(() => LIB.ready);
+  await expect.poll(() => page.evaluate(() => location.hash.includes('write='))).toBe(false);
+  expect(await page.locator('#main iframe[src*="write.html"]').count()).toBe(0);
+  // the engine itself refuses an editor's text over the cards
+  const no = await request.post('/api/mine_doc_put', { data: { id, rev: (await api(request, 'mine_nb', { id })).info.rev, body: JSON.stringify(body) } });
+  expect(JSON.stringify(await no.json())).toContain('מחברת של כרטיסים');
+  expect((await items(request, id)).length).toBe(2);
+  // the text as it was written: a button of the notebook opens it as a book that is being written, made once
+  await page.evaluate(id => nbOpen(id), id);
+  await page.locator('#nbOld').click();
+  await expect.poll(() => page.evaluate(() => location.hash)).toContain('write=');
+  const books = await api(request, 'mine_docs', { kind: 'book' });
+  expect(books.map(b => b.title)).toEqual(['מחברת שהומרה (כפי שנכתבה)']);
+  await page.evaluate(id => nbOpen(id), id);
+  await page.locator('#nbOld').click();
+  await expect.poll(() => page.evaluate(() => location.hash)).toContain('write=');
+  expect((await api(request, 'mine_docs', { kind: 'book' })).length).toBe(1);
+});

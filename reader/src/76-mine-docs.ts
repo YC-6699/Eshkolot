@@ -21,7 +21,7 @@ async function docNew(kind: 'notebook' | 'book'): Promise<void> {
   if (title == null) return;
   try {
     const r = await DESK.call('mine_doc_put', { kind, title: title.trim() || (kind === 'notebook' ? 'מחברת' : 'חיבור חדש') });
-    if (kind === 'notebook') { WR.titles.set(r.id, title.trim() || 'מחברת'); nbOpen(r.id); return; }
+    if (kind === 'notebook') { WR.titles.set(r.id, title.trim() || 'מחברת'); WR.nbs.add(r.id); nbOpen(r.id); return; }
     writeOpen(r.id, title.trim());
   } catch (e) { toast(mineErr(e), 5000); }
 }

@@ -460,6 +460,7 @@ async function nbDraw(body: HTMLElement, id: number): Promise<void> {
   body.innerHTML = `<div class="nbtop">
       <button class="nbback" id="nbBack" title="לכל המחברות">${ICON('next')}<span>המחברות</span></button>
       <button class="nbname" id="nbName" title="שינוי שם">${ICON('notebook')}<b>${esc(d.info.title || 'ללא שם')}</b></button>
+      ${d.before ? `<button class="nbback" id="nbOld" title="הטקסט של המחברת כפי שנכתב לפני שהפכה לכרטיסים, עם הכותרות וההדגשות שבו. הוא נפתח כחיבור.">${ICON('clock')}<span>הטקסט כפי שנכתב</span></button>` : ''}
       <div class="mngrow"></div>
       <div class="mnfind mdfind"><input id="nbQ" type="search" placeholder="חיפוש במחברת" value="${esc(NB.q)}" aria-label="חיפוש במחברת">${ICON('search')}</div>
       <button class="pbtn pri" id="nbAdd">${ICON('plus')}<span>הוספה</span></button>
@@ -469,6 +470,8 @@ async function nbDraw(body: HTMLElement, id: number): Promise<void> {
     <input id="nbFile" type="file" accept="image/*" hidden>
     <div class="nbgrid" id="nbGrid"></div>`;
   need($('#nbBack', body), '#nbBack').onclick = () => mineGo('notebooks');
+  const oldB = $('#nbOld', body);
+  if (oldB) oldB.onclick = () => { void nbOldText(d.info, d.before ?? 0); };
   need($('#nbName', body), '#nbName').onclick = async () => {
     const t = await okPrompt('שם המחברת (הנושא שלה)', d.info.title, { title: 'שינוי שם', ok: 'שמירה' });
     if (t == null || !t.trim() || t.trim() === d.info.title) return;
@@ -492,6 +495,20 @@ async function nbDraw(body: HTMLElement, id: number): Promise<void> {
   };
   nbWire(body);
   nbPaint(body);
+}
+
+/** The text of a notebook as an older version wrote it, kept among its versions: opened as a book that is being
+    written (made once, found again by its name), where its headings and its bold letters are seen. */
+async function nbOldText(info: Engine.MineDocInfo, ver: number): Promise<void> {
+  if (!ver) return;
+  const title = (info.title || 'מחברת') + ' (כפי שנכתבה)';
+  try {
+    const have = (await DESK.call('mine_docs', { kind: 'book' })).find(x => x.title === title);
+    if (have) { writeOpen(have.id, title); return; }
+    const body = await DESK.call('mine_doc_ver', { id: ver });
+    const r = await DESK.call('mine_doc_put', { kind: 'book', title, body });
+    writeOpen(r.id, title);
+  } catch (e) { toast(mineErr(e), 5000); }
 }
 
 /* a tab of an older version that showed a notebook in the editor: a notebook is no document any more, the tab goes */
