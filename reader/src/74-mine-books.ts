@@ -68,7 +68,7 @@ function mineNamed(root: string): { named?: string[] } {
 async function minePathMoved(from: string, to: string, title?: string): Promise<void> {
   if (from === to) return;
   const under = (p: string) => p === from ? to : p.startsWith(from + '/') ? to + p.slice(from.length) : null;
-  const maps: (Record<string, unknown> | undefined)[] = [S.mineMeta, S.overrides, S.bookFs, S.catMap, S.notes];
+  const maps: (Record<string, unknown> | undefined)[] = [S.mineMeta, S.overrides, S.bookFs, S.bookCfs, S.catMap, S.notes];
   for (const m of maps) if (m) for (const k of Object.keys(m)) { const n = under(k); if (n) { m[n] = m[k]; delete m[k]; } }
   for (const o of Object.values(S.overrides || {})) if (o && typeof o === 'object') { const n = under(o.path); if (n) o.path = n; }
   if (S.favs) S.favs = S.favs.map(p => under(p) ?? p);

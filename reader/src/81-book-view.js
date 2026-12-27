@@ -6,10 +6,12 @@
 
 /* ---------- a size for each book: + and − inside a book change that book only ---------- */
 const bookFsOf = () => { const f = S.bookZoom && ST.bookId != null && LIB.files[ST.bookId]; return (f && S.bookFs && S.bookFs[f.path]) || 0; };
+const bookCfsOf = () => { const f = S.bookZoom && ST.bookId != null && LIB.files[ST.bookId]; return f && S.bookCfs ? S.bookCfs[f.path] : undefined; };
 function bookFsApply(){
   const d = bookFsOf(), r = document.documentElement.style;
   r.setProperty('--fs', Math.max(12, Math.min(44, S.fs + d)) + 'px');
-  r.setProperty('--cfs', Math.max(11, Math.min(34, S.cfs + d * 0.75)) + 'px');
+  // (the commentaries follow the text's size, unless their own size was changed in this book: 87-text-zoom.ts)
+  r.setProperty('--cfs', Math.max(11, Math.min(34, S.cfs + (bookCfsOf() ?? d * 0.75))) + 'px');
 }
 {
   const step = (d, all) => function(){
@@ -17,20 +19,21 @@ function bookFsApply(){
     if (!S.bookZoom || !f || (ST.mode === 'pdf' && $('.pdfv'))) return all.call(this);
     S.bookFs = S.bookFs || {};
     const n = Math.max(12 - S.fs, Math.min(44 - S.fs, (S.bookFs[f.path] || 0) + d));
+    const c = bookCfsOf(); if (c != null && S.bookCfs) S.bookCfs[f.path] = Math.max(11 - S.cfs, Math.min(34 - S.cfs, c + d * 0.75));
     if (n) S.bookFs[f.path] = n; else delete S.bookFs[f.path];
-    save(); bookFsApply();
+    save(); bookFsApply(); mgSizeSoon();
   };
   $('#bZoomIn').onclick = step(2, $('#bZoomIn').onclick); $('#bZoomOut').onclick = step(-2, $('#bZoomOut').onclick);
 }
 /** The rows of the setting, inside "גופן הספרים"'s group.
     @returns {Reader.Row[]} */
 function bookFsRows(){
-  const n = () => Object.keys(S.bookFs || {}).length;
+  const n = () => new Set([...Object.keys(S.bookFs || {}), ...Object.keys(S.bookCfs || {})]).size;
   return [Object.assign(sw('bookZoom', 'גודל כתב נפרד לכל ספר', 'הגדלה והקטנה בתוך ספר (+ ו־−) נשמרות לאותו ספר בלבד.'), { kw: 'גודל גופן לפי ספר התאמות', sub: () => [
     act('איפוס הגדלים שנשמרו', '', 'איפוס', async () => {
       if (!n()) return;
       if (!await okConfirm('להחזיר את כל הספרים לגודל הכתב הכללי?', { ok: 'איפוס' })) return;
-      S.bookFs = {}; save(); applySettings(); setRedraw();
+      S.bookFs = {}; S.bookCfs = {}; save(); applySettings(); setRedraw();
     }, { val: () => n() ? `נשמר ל־${n()} ספרים` : 'לא נשמר לאף ספר' }),
   ] })];
 }

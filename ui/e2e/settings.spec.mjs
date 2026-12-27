@@ -243,10 +243,10 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   await expect(page.locator('#okSet .setbody h2')).toHaveText('תצוגת הספרים');
   // one switch for the footnotes: the marks and the commentaries' popup together
   await page.evaluate(() => openSettings(['text', 'signs']));
-  await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
+  await page.locator('#okSet .setsw[aria-label="הפניות להערות"]').click();
   expect(await page.evaluate(() => [S.fn, S.fnHide])).toEqual([false, true]);
   await expect(page.locator('#okSet select[aria-label="מקום ההערות"]')).toHaveCount(0);
-  await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
+  await page.locator('#okSet .setsw[aria-label="הפניות להערות"]').click();
   await page.locator('#okSet select[aria-label="מקום ההערות"]').selectOption('inline');
   expect(await page.evaluate(() => [S.fn, S.fnHide, S.fninline])).toEqual([true, false, true]);
   await page.locator('#okSet select[aria-label="מקום ההערות"]').selectOption('pane');

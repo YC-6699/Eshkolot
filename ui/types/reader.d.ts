@@ -346,7 +346,6 @@ declare namespace Reader {
     fnMode: string;
     dictClick: boolean;
     ctxmenu: boolean;
-    infinite: boolean;
     /** a book's path → the path of its translation, both ways (08-source-translation.js) */
     pairs: Record<string, string>;
     synHide: string[];
@@ -400,6 +399,8 @@ declare namespace Reader {
     /** a size of the letters for each book apart, and the difference of each book from the general size */
     bookZoom?: boolean;
     bookFs?: Record<string, number>;
+    /** the same for the commentaries beside a book, once their size was changed in it apart from the text's */
+    bookCfs?: Record<string, number>;
     /** punctuation marks shown (off only when false) */
     punct?: boolean;
     /** the marks commentaries leave in a text, like (א), shown (off only when false) */
@@ -431,6 +432,10 @@ declare namespace Reader {
     mgTr?: boolean;
     /** the least lines of a commentary's window in the view of many texts (5 when not set) */
     mgMinLines?: number;
+    /** the part of a commentary's window that its own notes take, percent (38 when not set) */
+    mgNoteH?: number;
+    /** per corpus: the window of the book's own notes is closed in the view of many texts (by its button, or by "רק זה") */
+    mgNoNotes?: Record<string, 'closed' | 'solo'>;
     /** per corpus: the commentaries that were chosen before "רק זה" left one, to come back to */
     mgBack?: Record<string, string[]>;
     /** a translation's name → its source is shown (off only when false) */

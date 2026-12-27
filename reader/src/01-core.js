@@ -21,7 +21,7 @@ function toast(msg, ms = 2200){ const t = $('#toast'); t.textContent = msg; t.st
 const DEF = {
   fs: 22, cfs: 17, lh: 1.75, font: '', theme: 'light', mgcols: 3,
   nikud: true, teamim: true, vn: true, fn: true, fninline: false, abb: false, emnm: true, aliyah: true,
-  par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, infinite: false, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, censor: false, flow: false, sync: true,
+  par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, censor: false, flow: false, sync: true,
   mode: {}, sel: {}, bookmarks: [], history: [], overrides: {}, libOpen: true, lastPlace: null
 };
 /** @type {Reader.Settings} */
@@ -398,6 +398,8 @@ function render(html, opt = {}){
   if (c0 === 40 || c0 === 60) html = html.replace(VNT_LEAD, '$1<span class="vnt">$2</span>');
   if (c0 === 123 || c0 === 60) html = html.replace(VREF_LEAD, '$1<span class="vref">$2</span>');
   if (html.indexOf('{מ:') >= 0) html = html.replace(/\{מ:פסק\}/g, ' ׀ ').replace(/\{מ:([^}]*)\}/g, '<small class="mnote" title="הערת מסורה">($1)</small>');
+  // the maqaf that joins two words is part of the cantillation (the owner's rule): it is hidden with it, a space in its place
+  const maqaf = !S.teamim && TEAMIM1.test(html);
   tpl.innerHTML = html;
   const walk = (el) => {
     for (const n of Array.from(el.childNodes)) {
@@ -410,6 +412,7 @@ function render(html, opt = {}){
       } else if (n.nodeType === 3) {
         let v = n.nodeValue;
         if (!S.teamim) v = v.replace(TEAMIM_RE, '');
+        if (maqaf) v = v.replace(/\u05BE\s*/g, ' ');
         if (!S.nikud) v = v.replace(NIKUD_RE, '');
         if (S.hashemV || S.elokim) v = hashemShow(v);
         if (opt.hl) v = v; // highlighting is done after
@@ -524,7 +527,7 @@ async function showBook(){
   else if (ST.mode === 'par') await renderPar(f, b, token);
   else if (ST.mode === 'syn') await renderSyn(f, b, token);
   else await renderMG(f, b, token);
-  if (token === ST.loadingToken) { umLater(); footnotesToBottom($('#content')); }   // umLater: the user's notes and highlights (75-mine-marks.ts)
+  if (token === ST.loadingToken) { umLater(); footnotesToBottom($('#content')); if (ST.mode === 'plain') plainRunStart(b); }   // umLater: the user's notes and highlights (75-mine-marks.ts)
   S.lastPlace = place(); save(); syncTab();
 }
 /** @param {Reader.Book} f */
@@ -561,7 +564,7 @@ function barBuild(f, b){
   const parent = f.target != null ? LIB.files[f.target] : null;
   let parsha = '';
   if (TORAH_N.has(norm(f.name)) || TORAH_N.has(norm(f.title))) {
-    if (!b.parsha) { b.parsha = []; b.E.forEach((e, i) => { if (!e.h) { const m = e.html.match(/<aliyah>\{(פרשת [^}]+)\}<\/aliyah>/); if (m) b.parsha.push({ name: m[1], u: unitIndexOfEntry(b, i), k: lineKey(b, e) }); } }); }
+    if (!b.parsha) { b.parsha = []; b.E.forEach((e, i) => { if (!e.h) { const m = e.html.match(/<aliyah>\{(פרשת [^}]+)\}<\/aliyah>/); if (m) b.parsha.push({ name: m[1], i, u: unitIndexOfEntry(b, i), k: lineKey(b, e) }); } }); }
     if (b.parsha.length) parsha = `<select id="selParsha" title="פרשה"><option value="">פרשה…</option>${b.parsha.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('')}</select>`;
   }
   const bar = document.createElement('div'); bar.id = 'bar';
@@ -645,13 +648,13 @@ function lineAlone(b, i){
   return b.paraLines ? !!b.E[i] && !b.E[i].h : b.alone.has(i);
 }
 function renderBaseUnit(b, u){
-  const out = [];
+  const out = [], vs = verseBook(b);
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
     const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? ' hitw' : ' hit') : '';
     if (e.h) { if (i !== u.start) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(e.html)}</div>`); continue; }
     const key = lineKey(b, e);
-    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })} </span>`);
+    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${vs ? verseNo(render(e.html, { hl: ST.hl })) : render(e.html, { hl: ST.hl })} </span>`);
   }
   return out.join('');
 }
@@ -686,28 +689,31 @@ function layoutRest(root){
   };
   requestAnimationFrame(() => setTimeout(step, 0));
 }
-/** @param {Reader.Book} f */
-function renderPlain(f, b){
-  const u = b.units[ST.unit];
-  const out = [];
-  const isComm = f.target != null;
+/** One unit of a book's text, a paragraph a line: the text alone is drawn unit after unit (86-plain-run.ts).
+    @param {Reader.Book} f */
+function plainUnitHtml(f, b, n){
+  const u = b.units[n], out = [];
+  const vs = verseBook(b);
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
     if (e.h) { if (e.h === 1) continue; out.push(`<div class="ph${e.h}" id="e${i}">${render(e.html)}</div>`); continue; }
-    const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? ' hitw' : ' hit') : '';
-    out.push(`<p id="e${i}" class="${hit}${isComm && e.addr && e.addr.length ? ' linked' : ''}" data-i="${i}">${render(e.html, { hl: ST.hl })}</p>`);
+    const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? 'hitw' : 'hit') : '';
+    const h = render(e.html, { hl: ST.hl });
+    out.push(`<p id="e${i}" class="${hit}" data-i="${i}">${vs ? verseNo(h) : h}</p>`);
   }
-  const notice = isComm ? `<div class="notice">זהו ${f.role === 'version' ? 'נוסח מקביל של' : 'פירוש על'} <b>${esc(LIB.files[f.target].title)}</b>. לחיצה על קטע תפתח את המקום בספר המקורי במקראות גדולות.</div>` : '';
-  $('#content').innerHTML = notice + `<div class="plain">${out.join('') || '<div class="empty">אין טקסט</div>'}</div>`;
-  caretHosts();   // a click puts a caret in the text (86-caret.ts)
+  return out.join('');
+}
+/** A book whose lines are verses: a book of the Bible, or a translation of one. */
+function verseBook(b){ lineAlone(b, 0); return b.verses || !!(b.meta && mgIsTr(b.meta)); }
+/** A verse's own number, "(א)" at its start, is drawn as a number beside the verse and not as a word of it: its letters
+    alone, small and in another colour (`.vnb`, the look of the program's own numbers, `.vn`). The brackets stay in the
+    text, hidden: the copying and the user's marks read them. */
+const verseNo = h => h.replace(/<span class="vnt">\(([^<()]+)\)<\/span>/, '<span class="vnt vnb"><i>(</i>$1<i>)</i></span>');
+/** @param {Reader.Book} f */
+function renderPlain(f, b){
+  $('#content').innerHTML = `<div class="plain${S.flow ? ' flow' : ''}">${plainUnitHtml(f, b, ST.unit) || '<div class="empty">אין טקסט</div>'}</div>`;
+  caretHosts();   // a click puts a caret in the text (86-caret.ts), and nothing else: it never opens another book
   layoutRest($('.plain'));
-  if (S.infinite) {
-    let next = ST.unit + 1; const main = $('#main');
-    main.onscroll = () => { if (ST.mode !== 'plain' || next >= b.units.length || !$('.plain')) return; if (main.scrollTop + main.clientHeight < main.scrollHeight - 600) return;
-      const u2 = b.units[next]; const add = []; for (let i = u2.start; i < u2.end; i++) { const e = b.E[i]; if (e.h) { if (e.h > 1) add.push(`<div class="ph${e.h}">${render(e.html)}</div>`); } else add.push(`<p data-i="${i}">${render(e.html)}</p>`); }
-      $('.plain').insertAdjacentHTML('beforeend', add.join('')); ST.unit = next++; history.replaceState(null, '', '#' + Object.entries(place()).filter(([a, v]) => v != null && v !== '').map(([a, v]) => a + '=' + encodeURIComponent(v)).join('&')); $('#selUnit').value = ST.unit; };
-  } else $('#main').onscroll = null;
-  if (isComm) $$('.plain p.linked').forEach(p => p.onclick = ev => { if (ev.target.closest('a.ref,sup')) return; openParentAtEntry(f, b, +p.dataset.i); });
   if (ST.line != null || ST.hl) scrollToHit();
   else if (ST.sel && ST.sel.startsWith('e')) { const el = $('#' + ST.sel); if (el) el.scrollIntoView({ block: 'start' }); }
 }
@@ -725,8 +731,8 @@ async function openParentAtEntry(f, b, i){
   go({ p: p.path, u, k });
 }
 /** @param {Reader.Book} f */
-async function openParentAt(f, b){ const u = b.units[ST.unit]; const i = u ? u.start : 0; let j = i; while (j < b.E.length && (b.E[j].h || !b.E[j].addr || !b.E[j].addr.length)) j++; openParentAtEntry(f, b, j < b.E.length ? j : i); }
-async function openChildAt(cid, b){
+async function openParentAt(f, b){ const i = NAV.b === b ? NAV.at : b.units[ST.unit] ? b.units[ST.unit].start : 0; let j = i; while (j < b.E.length && (b.E[j].h || !b.E[j].addr || !b.E[j].addr.length)) j++; openParentAtEntry(f, b, j < b.E.length ? j : i); }
+async function openChildAt(cid, b, newTab = false){
   const c = LIB.files[cid]; const cb = await loadBook(cid); const u = b.units[ST.unit];
   const ui = cb.unitOfVal.get(String(u.val));
   let idx = null;
@@ -734,7 +740,8 @@ async function openChildAt(cid, b){
   const bl = (ST.sel && m.find(x => x.key === ST.sel)) || m[0];
   if (bl) idx = bl.idx[0];
   const unit = idx != null ? unitIndexOfEntry(cb, idx) : (ui ?? 0);
-  go({ p: c.path, u: unit, m: 'plain', l: idx != null ? cb.E[idx].raw : null });
+  const at = { p: c.path, u: unit, m: 'plain', l: idx != null ? cb.E[idx].raw : null };
+  if (newTab) openInNewTab(at); else go(at);
 }
 
 /* ---------------- panels ---------------- */
@@ -1027,7 +1034,7 @@ $('#bLinks').onclick = () => LIB.ready ? openLinks() : toast('יש לפתוח ס
 $('#bAdd').onclick = () => mineOpen('books');
 $('#bNavTop').onclick = () => LIB.ready ? basePanel() : toast('יש לפתוח ספרייה קודם');
 $('#bHelp').onclick = () => openHelp();
-const zoom = d => { if (ST.mode === 'pdf' && $('.pdfv')) { pdfZoomStep(d > 0 ? 1 : -1); return; } S.fs = Math.max(12, Math.min(44, S.fs + d)); S.cfs = Math.max(11, Math.min(34, S.cfs + d * 0.75)); applySettings(); save(); };
+const zoom = d => { if (ST.mode === 'pdf' && $('.pdfv')) { pdfZoomStep(d > 0 ? 1 : -1); return; } S.fs = Math.max(12, Math.min(44, S.fs + d)); S.cfs = Math.max(11, Math.min(34, S.cfs + d * 0.75)); applySettings(); mgSizeSoon(); save(); };
 $('#bZoomIn').onclick = () => zoom(2); $('#bZoomOut').onclick = () => zoom(-2);
 // the shortcuts are in 80-shortcuts.js (KEYS: every action and its keys, which the user may change); Esc stays here
 document.addEventListener('keydown', e => {

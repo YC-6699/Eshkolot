@@ -47,6 +47,8 @@ function caretFollow(): void {
   if (!sel || !sel.focusNode) return;
   const n = sel.focusNode;
   const el = n instanceof Element ? n : n.parentElement;
+  const p = el ? el.closest('#content > .plain > p[data-i]') : null;
+  if (p instanceof HTMLElement && ST.mode === 'plain') { plainAt(Number(p.dataset.i)); return; }
   const v = el ? el.closest('#baseText .v[data-i]') : null;
   if (!el || !(v instanceof HTMLElement) || !document.getElementById('mg2')) return;
   const i = Number(v.dataset.i), pg = eshPgAt(el);
