@@ -29,7 +29,8 @@ test.beforeAll(() => {
   writeFileSync(join(dir, 'תורה', 'פרשן על ויקרא.txt'), com.join('\n') + '\n');
 });
 
-async function open(page: Page, mode: 'plain' | 'mg', u = 0, title = 'ויקרא') {
+// 'one': the one commentary between the passages, a way of the view of the commentaries
+async function open(page: Page, mode: 'plain' | 'mg' | 'one', u = 0, title = 'ויקרא') {
   await page.setViewportSize({ width: 1500, height: 900 });
   page.on('dialog', d => { void (d.type() === 'prompt' ? d.accept(dir) : d.accept()); });
   await page.goto('/search.html');
@@ -39,17 +40,17 @@ async function open(page: Page, mode: 'plain' | 'mg', u = 0, title = 'ויקרא
   await page.locator('#fxAdd').click();
   await page.locator('#fxGo').click();
   await page.waitForFunction(`LIB.ready && LIB.files.some(f => f.title === 'ויקרא' && f.children.length === 1)`);
-  await page.evaluate(`{ const f = LIB.files.find(f => f.title === 'ויקרא'); S.sel[corpusOf(f)] = childMetas(f).map(k => norm(mgLab(k))); go({ p: LIB.files.find(f => f.title === '${title}').path, u: ${u}, m: '${mode}' }); }`);
-  await expect(page.locator(mode === 'mg' ? '#baseText .v' : '.plain > p').first()).toBeVisible();
+  await page.evaluate(`{ S.oneHow = '${mode === 'one' ? 'one' : 'side'}'; const f = LIB.files.find(f => f.title === 'ויקרא'); S.sel[corpusOf(f)] = childMetas(f).map(k => norm(mgLab(k))); go({ p: LIB.files.find(f => f.title === '${title}').path, u: ${u}, m: '${mode === 'one' ? 'mg' : mode}' }); }`);
+  await expect(page.locator(mode === 'plain' ? '.plain > p' : '#baseText .v').first()).toBeVisible();
 }
 const get = <T>(page: Page, js: string) => page.evaluate<T>(js);
 const portion = (page: Page) => page.locator('#crumbs2 #selParsha option:checked');
 const crumbs = (page: Page) => page.locator('#crumbs2');
 
-for (const mode of ['plain', 'mg'] as const) {
+for (const mode of ['plain', 'mg', 'one'] as const) {
   test(`the whole book is one scroll and the path follows it (${mode})`, async ({ page }) => {
     await open(page, mode);
-    const box = mode === 'mg' ? '#baseText' : '#main';
+    const box = mode === 'plain' ? '#main' : '#baseText';
     await expect(crumbs(page)).toContainText('פרק א');
     await expect(crumbs(page)).toContainText('פסוק א');
     await expect(portion(page)).toHaveText('פרשת ויקרא');
@@ -77,7 +78,7 @@ for (const mode of ['plain', 'mg'] as const) {
     await expect(crumbs(page)).toContainText('פרק ה');
     await page.waitForTimeout(500);
     expect(await get<number>(page, 'ST.unit')).toBe(CH - 1);
-    await expect(page.locator(mode === 'mg' ? '#baseText' : '.plain')).toContainText('פסוק 30 של פרק 4');
+    await expect(page.locator(mode === 'plain' ? '.plain' : '#baseText')).toContainText('פסוק 30 של פרק 4');
   });
 }
 
@@ -137,4 +138,26 @@ test('the commentaries are chosen from the view of the text too, each with the n
   await row.locator('input').check();
   await expect.poll(() => get<string>(page, 'ST.mode')).not.toBe('plain');
   await expect(page.locator('#mg2')).toBeVisible();
+});
+
+test('one commentary between the passages: every chapter comes with its own words, and the passage they are on is the one read', async ({ page }) => {
+  await open(page, 'one', 1);
+  // each chapter's commentary right under its passage, in the chapters after and before the one opened too
+  for (const [c, vs] of [[0, [1]], [1, [0, 3]], [2, [1]]] as const) {
+    const u = page.locator(`#baseText > .mgu[data-u="${c}"]`);
+    await expect(u.locator('.mgin')).toHaveCount(vs.length);
+    for (const v of vs) await expect(u.locator('.v', { hasText: new RegExp(`פסוק ${v + 1} של פרק ${c + 1} `) }).locator('xpath=following-sibling::*[1]')).toContainText(`דברי הפרשן בפרק ${c + 1} על פסוק ${v + 1},`);
+  }
+  await expect(crumbs(page)).toContainText('פרק ב');
+  // the passages stand in their order, none twice
+  expect(await get<boolean>(page, `(() => { const a = $$('#baseText .v[data-i]').map(x => +x.dataset.i); return a.every((x, i) => !i || x > a[i - 1]); })()`)).toBe(true);
+  // scrolled until the commentary on verse 4 is at the top, its verse above it: the place is still verse 4
+  await page.locator('#baseText').hover();
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, 1);   // (the user himself moves the page: the chapter opened is no longer kept at the top)
+    await page.waitForTimeout(60);
+    await get(page, `{ const t = $('#baseText'), c = $$('.mgu[data-u="1"] .mgin', t)[1]; t.scrollTop += c.getBoundingClientRect().bottom - 60 - t.getBoundingClientRect().top; }`);
+    await page.waitForTimeout(60);
+    return page.locator('#crVs').textContent();
+  }, { intervals: [100] }).toContain('פסוק ד');
 });

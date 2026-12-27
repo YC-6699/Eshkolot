@@ -10,7 +10,20 @@
 interface FlowBook { units: { start: number; end: number; title?: string }[] }
 
 /** The amudim drawn: units `from`..`to` of the book (-1: the text is not drawn as a run). */
-const ESH_FLOW: { from: number; to: number; pin: number; seen: WeakSet<Element> } = { from: -1, to: -1, pin: -1, seen: new WeakSet() };
+const ESH_FLOW: { from: number; to: number; pin: number; seen: WeakSet<Element>; wait: number } = { from: -1, to: -1, pin: -1, seen: new WeakSet(), wait: -1 };
+
+/** One commentary between the passages (82-mg-view.js, `mgInline`): a unit is put in with its commentary, so it is
+    read from the engine before, further ahead of the scroll. */
+const eshFlowOne = (): boolean => MG.inline && MG.kids.length > 0;
+
+/** Between the passages a unit off the screen is not laid out (`content-visibility`, frame.css): with the commentary's
+    windows in the text a whole tractate would otherwise be laid out and painted at every step. It keeps the height it
+    has now, so nothing moves. */
+function eshFlowRest(box: HTMLElement): void {
+  if (!MG.inline) return;
+  box.style.containIntrinsicBlockSize = `auto ${Math.ceil(box.getBoundingClientRect().height)}px`;
+  box.classList.add('cv');
+}
 
 /** Whether the text shown is drawn as a run. */
 function eshFlowOn(): boolean {
@@ -20,13 +33,14 @@ function eshFlowOn(): boolean {
 /** One amud of the run: its lines, with the amud's mark inside its first line (after the sign that the line goes
     on with the paragraph before), so a paragraph's break comes before the mark. The mark holds no text of its own
     (`data-d`, drawn by the style): the words of a line are counted for the commentaries' anchors. */
-function eshFlowUnit(f: Reader.Book, b: FlowBook, n: number): HTMLElement {
+function eshFlowUnit(f: Reader.Book, b: FlowBook, n: number, maps: typeof MG.maps): HTMLElement {
   const u = b.units[n];
   const box = document.createElement('div');
   box.className = 'mgu';
   box.dataset.u = String(n);
   if (!u) return box;
-  box.innerHTML = renderBaseUnit(b, u);
+  box.innerHTML = MG.inline ? mgInline(u, maps) : renderBaseUnit(b, u);
+  for (const x of Array.from(box.querySelectorAll<HTMLElement>('.mgin [data-src]'))) x.onclick = () => { void mgInlineSrc(Number(x.dataset.src)); };
   if (!eshShasBook(f)) {
     const h = document.createElement('div');
     h.className = 'unit-h';
@@ -49,6 +63,7 @@ function eshFlowUnit(f: Reader.Book, b: FlowBook, n: number): HTMLElement {
     const first = v.firstElementChild;
     if (first && first.classList.contains('es-kj') && first === v.firstChild) first.after(wrap); else v.prepend(wrap);
   }
+  if (!MG.inline) eshPgCut(box);
   return box;
 }
 
@@ -56,25 +71,48 @@ function eshFlowUnit(f: Reader.Book, b: FlowBook, n: number): HTMLElement {
 function eshFlowDraw(t: HTMLElement, f: Reader.Book, b: FlowBook, n: number): boolean {
   if (!b.units[n]) { ESH_FLOW.from = ESH_FLOW.to = -1; return false; }
   t.classList.remove('grid');
-  t.replaceChildren(eshFlowUnit(f, b, n));
+  const box = eshFlowUnit(f, b, n, MG.maps);
+  t.replaceChildren(box);
+  eshFlowRest(box);
   ESH_FLOW.from = ESH_FLOW.to = n;
   return true;
 }
 
 /** Puts in the amud after the last one drawn (d > 0) or before the first (d < 0), the text staying where it is on
-    the screen; false at the book's end. */
+    the screen; false at the book's end, and when its commentary must be read first (it is put in when it comes). */
 function eshFlowMore(b: FlowBook, d: number): boolean {
-  const t = document.getElementById('baseText');
-  if (!t || !eshFlowOn()) return false;
+  if (!eshFlowOn()) return false;
   const n = d > 0 ? ESH_FLOW.to + 1 : ESH_FLOW.from - 1;
   if (!b.units[n]) return false;
+  if (eshFlowOne()) { void eshFlowRead(b, n, d); return false; }
+  return eshFlowPut(b, n, d, MG.maps);
+}
+
+/** Reads what the one commentary says on a unit and puts the unit in; one at a time. */
+async function eshFlowRead(b: FlowBook, n: number, d: number): Promise<void> {
+  const token = MG.token, u = b.units[n];
+  if (!u || ESH_FLOW.wait === token || !MG.maps.size) return;   // (the unit opened is still being read)
+  ESH_FLOW.wait = token;
+  let maps: typeof MG.maps;
+  try { maps = await mgMapsOf(b, u); } finally { if (ESH_FLOW.wait === token) ESH_FLOW.wait = -1; }
+  // another place was opened, or the text was drawn anew, while it was read
+  if (token !== MG.token || !eshFlowOne() || !eshFlowOn() || n !== (d > 0 ? ESH_FLOW.to + 1 : ESH_FLOW.from - 1)) return;
+  if (!eshFlowPut(b, n, d, maps)) return;
+  eshFlowRepin();
+  eshFlowScroll(b);
+}
+
+/** Puts a unit into the page, after the last one or before the first. */
+function eshFlowPut(b: FlowBook, n: number, d: number, maps: typeof MG.maps): boolean {
+  const t = document.getElementById('baseText');
   const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
-  if (!f) return false;
-  const box = eshFlowUnit(f, b, n);
-  if (d > 0) { t.append(box); ESH_FLOW.to = n; }
+  if (!t || !f) return false;
+  const box = eshFlowUnit(f, b, n, maps);
+  if (d > 0) { t.append(box); eshFlowRest(box); ESH_FLOW.to = n; }
   else {
     const h = t.scrollHeight, top = t.scrollTop;
     t.prepend(box);
+    eshFlowRest(box);
     ESH_FLOW.from = n;
     eshPgWrap();
     t.scrollTop = top + (t.scrollHeight - h);
@@ -87,15 +125,13 @@ function eshFlowMore(b: FlowBook, d: number): boolean {
   return true;
 }
 
-/** While the text is scrolled (`mgOnScroll`): more amudim before the scroll reaches an end. True when one was put
-    in before the first (the text was moved to stay in place). */
-function eshFlowScroll(b: FlowBook): boolean {
+/** While the text is scrolled (`mgOnScroll`): more amudim before the scroll reaches an end. */
+function eshFlowScroll(b: FlowBook): void {
   const t = document.getElementById('baseText');
-  if (!t || !eshFlowOn()) return false;
+  if (!t || !eshFlowOn()) return;
   let n = 0;
-  while (n++ < 12 && t.scrollHeight - t.scrollTop - t.clientHeight < 900 && eshFlowMore(b, 1)) { /* until the screen below is full */ }
-  if (t.scrollTop < 300 && eshFlowMore(b, -1)) return true;
-  return false;
+  while (n++ < 12 && t.scrollHeight - t.scrollTop - t.clientHeight < (eshFlowOne() ? 3000 : 900) && eshFlowMore(b, 1)) { /* until the screen below is full */ }
+  if (t.scrollTop < (eshFlowOne() ? 1200 : 300)) eshFlowMore(b, -1);
 }
 
 /** The unit a line is in when it is another than `cur` of a text drawn as a run; else -1. */
