@@ -188,7 +188,7 @@ fn create(at: POINT) -> Option<HWND> {
     }
 }
 
-/// Size and place: against the taskbar's edge, beside the mouse, inside the screen's free area
+/// Size and place: against the taskbar's edge, in the corner on the date's side, inside the screen's free area
 fn place() {
     ST.with(|s| {
         let b = s.borrow();
@@ -226,8 +226,10 @@ fn place() {
                 }
             };
             let gap = k(12);
-            let cx = |x: i32| (x - wd / 2).clamp(wa.left + gap, (wa.right - wd - gap).max(wa.left + gap));
-            let cy = |y: i32| (y - ht / 2).clamp(wa.top + gap, (wa.bottom - ht - gap).max(wa.top + gap));
+            // in the corner, exactly where Windows opens its own calendar (the owner's wish, Dec 27 2026), whatever the
+            // place of the date beside the clock; a date at the taskbar's other end: that end's corner
+            let cx = |x: i32| if x < (mo.left + mo.right) / 2 { wa.left + gap } else { (wa.right - wd - gap).max(wa.left) };
+            let cy = |y: i32| if y < (mo.top + mo.bottom) / 2 { wa.top + gap } else { (wa.bottom - ht - gap).max(wa.top) };
             let (x, y) = match edge {
                 Edge::Bottom => (cx(st.anchor.x), (wa.bottom - ht - gap).max(wa.top)),
                 Edge::Top => (cx(st.anchor.x), wa.top + gap),
