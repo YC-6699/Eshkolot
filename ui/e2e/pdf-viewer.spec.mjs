@@ -389,6 +389,36 @@ test(mode + ': ' + 'each tab has its own size of the pages: a zoom in one tab ne
   await page.waitForTimeout(600);
   expect(await side.evaluate(() => [S.tabs[0].pz, Math.round(pdfPct())])).toEqual([60, 60]);
 });
+test(mode + ': ' + 'a book keeps its own size: closed and opened again, it opens at the size it had', async ({ page }) => {
+  await openDoc(page, mode, 'מסמך ארוך', 300);
+  const pct = () => page.evaluate(() => Math.round(pdfPct()));
+  const path = await page.evaluate(() => S.tabs[S.tabIdx].params.p);
+  const leave = () => page.evaluate(() => { const v = document.querySelector('#pdfv'); if (v) v.dataset.old = '1'; });
+  const shown = () => page.waitForFunction(() => !!document.querySelector('#pdfv:not([data-old]) .pdfp canvas'));
+  await page.evaluate(() => pdfSetZoom(130));
+  expect(await page.evaluate(p => S.pdfBookZ[p], path)).toBe(130);
+  // its tab is closed, and another size is the one chosen last (as after a zoom in another book)
+  await page.evaluate(() => { openInNewTab({}); tabClose(0); });
+  await page.waitForFunction(() => S.tabs.length === 1 && !document.querySelector('#pdfv'));
+  await page.evaluate(() => { S.pdfZoom = 'fit'; save(); });
+  await page.evaluate(p => go({ p }), path);
+  await shown();
+  expect(await pct()).toBe(130);
+  await expect(page.locator('#pZoom')).toHaveValue('130');
+  // a tab that comes from another book takes this book's size, not the one it had there
+  await leave();
+  await page.evaluate(p => { openInNewTab({}); const t = S.tabs[S.tabIdx]; t.pz = 70; t.pzb = 'another book'; go({ p }); }, path);
+  await shown();
+  expect(await pct()).toBe(130);
+  // and a book with no size of its own yet opens at the size its tab had
+  await leave();
+  await page.evaluate(p => { delete S.pdfBookZ[p]; openInNewTab({}); const t = S.tabs[S.tabIdx]; t.pz = 70; t.pzb = 'another book'; go({ p }); }, path);
+  await shown();
+  expect(await pct()).toBe(70);
+  // the saved settings hold it (the program opened again)
+  await page.evaluate(() => pdfSetZoom(90));
+  expect(await page.evaluate(p => JSON.parse(localStorage.getItem('ohalei-kedem')).pdfBookZ[p], path)).toBe(90);
+});
 test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {
   await openDoc(page, mode);
   await expect(page.locator('#pRot')).toHaveCount(0); // (in the menu ⋯ only)
