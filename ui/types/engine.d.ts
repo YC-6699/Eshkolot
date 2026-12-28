@@ -182,6 +182,11 @@ declare namespace Engine {
    */
   license: string | null, license_url: string | null, notes: string | null,
   /**
+   * the notices of rights and thanks the source puts at the head of the book (Otzaria's banners), in its own words;
+   * a link in them is written `[words](address)`
+   */
+  rights: Array<string>,
+  /**
    * the editions the text was made from, and the other editions the book carries inside it
    */
   text_from: Array<AboutEdition>, other_editions: Array<AboutEdition>,

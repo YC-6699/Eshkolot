@@ -60,6 +60,41 @@ test('the book\'s ⋯ opens its about: source as a link, license, pack and versi
   await expect(w).not.toContainText('רישיון:');
   await expect(w.locator('#bkaCredit')).toHaveText('ברכות.');
 
+  await expect(w).not.toContainText('זכויות');
+
+  // the source's notice of rights (Otzaria's, at the head of the book): whole in the window, its links live, and in the credit line;
+  // a whole license is folded behind its first line, and only that line is in the credit
+  const withMore = (more: Partial<Engine.BookAbout>) => page.evaluate(async more => {
+    closePanel();
+    const call = DESK.call, f = LIB.files.find(b => b.title === 'ברכות');
+    DESK.call = (async (cmd: string, args: unknown) => {
+      const a = await (call as (c: string, x: unknown) => Promise<unknown>)(cmd, args);
+      return cmd === 'book_about' ? { ...(a as Engine.BookAbout), ...more } : a;
+    }) as typeof DESK.call;
+    try { await bookAboutOpen(f); } finally { DESK.call = call; }
+  }, more);
+  await withMore({ rights: ['© כל הזכויות שמורות, מותר בשימוש אישי בלבד. <b>a@example.org</b>.'] });
+  await expect(w.locator('.bkanote')).toHaveText('© כל הזכויות שמורות, מותר בשימוש אישי בלבד. <b>a@example.org</b>.');
+  await expect(w).toContainText('בכפוף לזכויות שלמעלה');
+  await expect(w.locator('#bkaCredit')).toHaveText('ברכות. © כל הזכויות שמורות, מותר בשימוש אישי בלבד. <b>a@example.org</b>.');
+  await withMore({ rights: ["באדיבות 'אוצר'\nאפשר ללחוץ [כאן](https://example.org/w%28a%29) ולתקן את הדף", 'נלקח מהדף: [כאן](https://example.org/%D7%90), מתוך [האתר](https://example.org/)'] });
+  await expect(w.locator('.bkanote a').first()).toHaveAttribute('href', 'https://example.org/w%28a%29');
+  await expect(w.locator('#bkaCredit')).toHaveText("ברכות. באדיבות 'אוצר'. נלקח מהדף: https://example.org/א, מתוך האתר (https://example.org/).");
+  await withMore({ rights: ['כל הזכויות שמורות ל"בדיקה".\n' + 'Permission is granted. '.repeat(40)] });
+  await expect(w.locator('details .bkastart')).toHaveText('כל הזכויות שמורות ל"בדיקה".');
+  await expect(w.locator('#bkaCredit')).toHaveText('ברכות. כל הזכויות שמורות ל"בדיקה".');
+
+  // what the source tells of the book: its description (closed behind an arrow), its era, where and when it was printed
+  const long = 'נדפס לראשונה בליוורנו. '.repeat(30).trim();
+  await withMore({ short: 'ספר פולמוס.', long, generations: ['אחרונים'], print_places: ['ליוורנו'], print_dates: ['1861', 'ה\'תרכ"א'] });
+  await expect(w).toContainText('תיאור הספר');
+  await expect(w.locator('.bkadesc > div'), 'closed until its arrow is clicked').toBeHidden();
+  await w.locator('.bkadesc summary').click();
+  await expect(w.locator('.bkadesc > div')).toBeVisible();
+  await expect(w.locator('.bkadesc > div')).toHaveText(`ספר פולמוס. ${long}`);
+  await expect(w).toContainText('ליוורנו, ה\'תרכ"א (1861)');
+  await expect(w).toContainText('אחרונים');
+
   // a mistake in the book: "כתבו לנו", kind "טעות בספר", the book named
   await w.locator('#bkaReport').click();
   await expect(page.locator('#fbp [data-k="typo"]')).toHaveClass(/on/);
