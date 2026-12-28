@@ -20,7 +20,9 @@ const ADV: {
   t: number;
   /** where to search, as chosen in the window: the search takes it when it runs, a window closed leaves all as it was */
   where: Reader.Search;
-} = { el: null, sx: { words: [], range: '', within: 0 }, text: '', q: null, notes: [], gen: 0, t: 0, where: {} };
+  /** the window shows the passage (מקבילות, 95-search-par.ts), not the words */
+  par: boolean;
+} = { el: null, sx: { words: [], range: '', within: 0 }, text: '', q: null, notes: [], gen: 0, t: 0, where: {}, par: false };
 
 /** a text that uses the syntax: marks before or after a word, patterns, distances, a range before the words */
 function advIsSyntax(text: string): boolean {
@@ -71,18 +73,19 @@ async function advPrepare(q: Reader.Search): Promise<boolean> {
 }
 
 /* ---- the narrow line in the side panel (the mode "מתקדם", searchViewHtml of 57-search-pane.js) ---- */
+const ADV_SIGNS = '<span class="sbexh">הסימנים: " " ביטוי · * ? תבנית · (א/ב) · -בלי</span>';
 function advPaneHtml(q: Reader.Search): string {
   return `<div class="spq sbq advq"><input id="sAdvQ" value="${esc(q.adv || '')}" placeholder="למשל: #נר [1:3] חנוכה#" autocomplete="off" spellcheck="false" aria-label="חיפוש בתחביר">
       <button class="spgo" id="sGo" title="חיפוש (Enter)">${SRCH.running ? ICON('stop') : ICON('search')}</button></div>
-    <div class="advpn" id="sAdvNote"></div>
-    <div class="sbrow"><span class="sbexh grow">הסימנים: " " ביטוי · * ? תבנית · (א/ב) · -בלי</span><button class="spsmall" id="sAdvOpen" title="המילים ברשימה או בטבלה, עם כל האפשרויות (גם: לחיצה כפולה על חיפוש)">החלון המלא</button></div>`;
+    <div class="advpn" id="sAdvNote">${ADV_SIGNS}</div>
+    ${parRowHtml(false)}`;
 }
 function advPaneWire(box: HTMLElement): void {
   const inp = $<HTMLInputElement>('#sAdvQ', box); if (!inp) return;
   const note = async () => {
     const v = inp.value.trim(); const n = $('#sAdvNote', box); if (!n) return;
-    if (!v) { n.textContent = ''; return; }
-    if (await advParse(v)) n.textContent = ADV.notes[0] || '';
+    if (!v) { n.innerHTML = ADV_SIGNS; return; }
+    if (await advParse(v)) { if (ADV.notes[0]) n.textContent = ADV.notes[0]; else n.innerHTML = ADV_SIGNS; }
   };
   inp.addEventListener('input', () => { clearTimeout(ADV.t); ADV.t = window.setTimeout(note, 250); sbTyped(); });
   const o = $<HTMLButtonElement>('#sAdvOpen', box); if (o) o.onclick = () => advOpen(inp.value);
@@ -97,10 +100,11 @@ function advOpen(text?: string): void {
   if (ADV.el) { advClose(); }
   const q = SRCH.q;
   ADV.where = Object.assign({}, q || {});
-  const start = text != null ? text : q ? (q.mode === 'adv' ? q.adv || '' : (q.terms || []).map(t => t.text).join(' ')) : '';
+  const start = text != null ? text : q ? (q.mode === 'adv' || q.mode === 'par' ? q.adv || '' : (q.terms || []).map(t => t.text).join(' ')) : '';
   const bg = document.createElement('div'); bg.className = 'updwin-bg advbg';
   bg.innerHTML = `<div class="updwin advwin" role="dialog" aria-modal="true" aria-label="חיפוש מתקדם"><button class="updx" title="סגירה (Esc)" aria-label="סגירה">${ICON('close')}</button>
-    <div class="advhead"><h2>חיפוש מתקדם</h2><p>כותבים בשורה בתחביר של בר אילן, או בוחרים לכל מילה את האפשרויות שלה ברשימה או בטבלה. שלושתן אותו חיפוש.</p></div>
+    <div class="advhead"><h2>חיפוש מתקדם</h2>${parKindHtml(false)}<p class="advsay">כותבים בשורה בתחביר של בר אילן, או בוחרים לכל מילה את האפשרויות שלה ברשימה או בטבלה. שלושתן אותו חיפוש.</p></div>
+    <div class="advbody"><div class="advwordsw">
     <div class="advline"><input id="advQ" value="${esc(start)}" placeholder="למשל: #נר [1:3] חנוכה#" autocomplete="off" spellcheck="false" aria-label="החיפוש בתחביר">
       <button class="advhelpb advmineb" id="advMineB" title="חיפושים שמורים, משפחות מילים וחיפושים אחרונים" aria-expanded="false">${ICON('star')}</button>
       <button class="advhelpb" id="advHelpB" title="סימני התחביר" aria-expanded="false">?</button></div>
@@ -113,7 +117,7 @@ function advOpen(text?: string): void {
         <label><input type="radio" name="advR" value="sent">באותו משפט</label>
         <label><input type="radio" name="advR" value="line">באותה פסקה</label>
         <label><input type="radio" name="advR" value="within">כולן בתוך <input type="number" id="advWithin" min="1" max="99" value="5"> מילים, בכל סדר</label></div></div>
-    <div class="advwords" id="advWords"></div>
+    <div class="advwords" id="advWords"></div></div>${parWinHtml(q)}</div>
     <div class="advfoot"><label class="spchk"><input type="checkbox" id="advNotesToo" ${q && q.notes ? 'checked' : ''}>גם בהערות השוליים</label>
       <div class="advscope"><span>איפה לחפש:</span><div id="advWhere"></div></div><button class="advgo" id="advGo">${ICON('search')}חיפוש</button></div></div>`;
   bg.addEventListener('mousedown', e => { if (e.target === bg) advClose(); });
@@ -131,16 +135,21 @@ function advOpen(text?: string): void {
   const wi = need($<HTMLInputElement>('#advWithin', bg), '#advWithin');
   wi.addEventListener('input', () => { const r = $<HTMLInputElement>('input[name=advR][value=within]', bg); if (r) r.checked = true; advRangeSet(); });
   need($<HTMLButtonElement>('#advGo', bg), '#advGo').onclick = () => advRun();
+  $$<HTMLButtonElement>('[data-advk]', bg).forEach(b => b.onclick = () => { if (!b.classList.contains('on')) parWinShow(b.dataset.advk === 'par'); });
+  const pt = need($<HTMLTextAreaElement>('#advPar', bg), '#advPar');
+  pt.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void advRun(); } });
   advWhere();
   advParse(start).then(() => { advWords(); advRangeShow(); advNotes(); });
   advWords(); advRangeShow();
   line.focus(); line.setSelectionRange(line.value.length, line.value.length);
+  ADV.par = false;
+  if (text == null && q && q.mode === 'par') parWinShow(true);
 }
 /** where to search: the panel's own row (92-search-basic.ts), here about the window's choice */
 function advWhere(): void {
   const host = $('#advWhere'); if (!host) return;
   host.innerHTML = sbScopeHtml(ADV.where, 'advCats');
-  need($<HTMLButtonElement>('#advCats', host), '#advCats').onclick = () => openCatPicker({ q: ADV.where, done: () => { advWhere(); const line = $<HTMLInputElement>('#advQ'); if (line) line.focus(); } });
+  need($<HTMLButtonElement>('#advCats', host), '#advCats').onclick = () => openCatPicker({ q: ADV.where, done: () => { advWhere(); const line = $<HTMLElement>(ADV.par ? '#advPar' : '#advQ'); if (line) line.focus(); } });
   $$<HTMLButtonElement>('[data-scope]', host).forEach(b => b.onclick = () => { if (b.dataset.scope) sbScope(ADV.where, b.dataset.scope); advWhere(); });
 }
 function advClose(): void {
@@ -281,6 +290,7 @@ for (const o of ADV_OPTS) {
 
 /** the search: the line as it is now, run in the side panel or the results' tab */
 async function advRun(): Promise<void> {
+  if (ADV.par) { parWinRun(); return; }
   const line = $<HTMLInputElement>('#advQ');
   if (line && line.value.trim() !== ADV.text) await advParse(line.value);
   else if (!ADV.q) await advParse(ADV.text);
@@ -288,6 +298,10 @@ async function advRun(): Promise<void> {
   if (!eq || !eq.terms.length) { ADV.notes = ADV.notes.length ? ADV.notes : ['הקלידו לפחות מילה אחת לחפש']; advNotes(); return; }
   const was = SRCH.q;
   const q: Reader.Search = Object.assign({}, was || {}, { mode: 'adv', adv: ADV.text, eq, terms: eq.terms.map(t => ({ text: t.text })) });
+  advRunWith(q);
+}
+/** the window's search: with its notes and its places, in the panel, and the window closes */
+function advRunWith(q: Reader.Search): void {
   const nt = $<HTMLInputElement>('#advNotesToo'); q.notes = !!(nt && nt.checked);
   const { pick, sets, cats, scope, scopeName } = ADV.where;
   Object.assign(q, { pick, sets, cats, scope, scopeName });

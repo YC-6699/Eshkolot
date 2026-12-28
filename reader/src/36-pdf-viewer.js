@@ -896,8 +896,8 @@ function pdfSetCur(n){
   const el = PDFV.pages[n - 1]; if (el) el.classList.add('cur');
   const inp = $('#pdfPg'); if (inp && document.activeElement !== inp) inp.value = n;
   pdfThumbCur();
-  if (ST.bookId == null) return;
-  placeWrite({ l: null });
+  if (ST.bookId == null || PLACE_WAITS) return;
+  history.replaceState(null, '', '#' + Object.entries(place({ l: null })).filter(([a, v]) => v != null && v !== '').map(([a, v]) => a + '=' + encodeURIComponent(v)).join('&'));
   // the tab keeps its page at once (switching to another tab and back never returns to an older page); the rest
   // (history, the saved settings, the tab's title) when the pages rest — and only for this tab and this book
   const f = LIB.files[ST.bookId], t = S.tabs && S.tabs[S.tabIdx];

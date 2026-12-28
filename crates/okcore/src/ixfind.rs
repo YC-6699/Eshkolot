@@ -288,6 +288,16 @@ pub(crate) fn term_lines(seg: &SegmentReader, f: &F, s: &Search, lines: &mut [u6
     Ok(())
 }
 
+/// In how many documents of this part of the index the words stand (a document with two of them counts twice).
+pub(crate) fn docs_count(seg: &SegmentReader, f: &F, words: &[String]) -> Result<u64> {
+    let inv = seg.inverted_index(f.w)?;
+    let mut n = 0;
+    for w in words {
+        n += inv.terms().get(w.as_bytes())?.map(|i| i.doc_freq as u64).unwrap_or(0);
+    }
+    Ok(n)
+}
+
 /// Where the dictionary is cut for reading it in parts: before each second letter of the alphabet.
 fn dict_cuts() -> Vec<String> {
     ('א'..='ת').step_by(2).map(|c| c.to_string()).collect()
@@ -760,10 +770,10 @@ pub(crate) fn seg_found(seg: &SegmentReader, f: &F, s: &Search, allowed: Option<
     Ok(out)
 }
 
-/// The documents in which the words stand one right after the other, each word one of its forms (`runs`: for each
-/// word of the run, the words of the dictionary it may be) — for the parallels' seeds. At most `max` are told
-/// (None = all), and how many there are up to that.
-pub(crate) fn phrase_docs(seg: &SegmentReader, f: &F, run: &[Vec<String>], max: Option<usize>) -> Result<Vec<u32>> {
+/// Where the words stand in the documents that hold all of them, each word one of its forms (`run`: for each word,
+/// the words of the dictionary it may be): `see` is told each such document, by order, and every word's places in it,
+/// until it answers false. For the parallels.
+fn docs_with_all(seg: &SegmentReader, f: &F, run: &[Vec<String>], see: &mut dyn FnMut(u32, &[&[At]]) -> bool) -> Result<()> {
     let max_doc = seg.max_doc();
     let inv = seg.inverted_index(f.w)?;
     let dict = inv.terms();
@@ -776,7 +786,7 @@ pub(crate) fn phrase_docs(seg: &SegmentReader, f: &F, run: &[Vec<String>], max: 
             }
         }
         if v.is_empty() {
-            return Ok(vec![]);
+            return Ok(());
         }
         fs.push(v);
     }
@@ -793,7 +803,7 @@ pub(crate) fn phrase_docs(seg: &SegmentReader, f: &F, run: &[Vec<String>], max: 
     for &i in &order {
         cand.and(&docs_of(&inv, &fs[i], max_doc)?);
         if cand.is_empty() {
-            return Ok(vec![]);
+            return Ok(());
         }
     }
     let mut at: Vec<Vec<At>> = vec![];
@@ -804,7 +814,6 @@ pub(crate) fn phrase_docs(seg: &SegmentReader, f: &F, run: &[Vec<String>], max: 
         a.sort_unstable();
         at.push(a);
     }
-    let mut out = vec![];
     let mut cur = vec![0usize; fs.len()];
     for d in cand.iter() {
         let mut sl: Vec<&[At]> = vec![];
@@ -819,14 +828,39 @@ pub(crate) fn phrase_docs(seg: &SegmentReader, f: &F, run: &[Vec<String>], max: 
             sl.push(&at[i][cur[i]..e]);
             cur[i] = e;
         }
-        let ok = sl[0].iter().any(|x| (1..sl.len()).all(|k| sl[k].binary_search_by_key(&(x.1 + k as u32), |y| y.1).is_ok()));
-        if ok {
-            out.push(d);
-            if max.is_some_and(|m| out.len() > m) {
-                break;
-            }
+        if !see(d, &sl) {
+            break;
         }
     }
+    Ok(())
+}
+
+/// The documents in which the words stand one right after the other (`docs_with_all`) — for the parallels' seeds.
+/// At most `max` are told (None = all), and how many there are up to that.
+pub(crate) fn phrase_docs(seg: &SegmentReader, f: &F, run: &[Vec<String>], max: Option<usize>) -> Result<Vec<u32>> {
+    let mut out = vec![];
+    docs_with_all(seg, f, run, &mut |d, sl| {
+        if sl[0].iter().any(|x| (1..sl.len()).all(|k| sl[k].binary_search_by_key(&(x.1 + k as u32), |y| y.1).is_ok())) {
+            out.push(d);
+        }
+        max.is_none_or(|m| out.len() <= m)
+    })?;
+    Ok(out)
+}
+
+/// The documents in which the words (each another one) stand together in any order, within `within` places from the
+/// first of them to the last, and that distance — for the parallels.
+pub(crate) fn near_docs(seg: &SegmentReader, f: &F, run: &[Vec<String>], within: usize) -> Result<Vec<(u32, u32)>> {
+    let mut out = vec![];
+    docs_with_all(seg, f, run, &mut |d, sl| {
+        let pos: Vec<Vec<usize>> = sl.iter().map(|a| a.iter().map(|x| x.1 as usize).collect()).collect();
+        if let Some((a, b)) = crate::rsearch::shortest_with_all(&pos) {
+            if b - a <= within {
+                out.push((d, (b - a) as u32));
+            }
+        }
+        true
+    })?;
     Ok(out)
 }
 

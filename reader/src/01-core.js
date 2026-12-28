@@ -457,31 +457,23 @@ function stripAllMarksKeepLen(s){ return s.replace(/[֑-ׇ]/g, m => m === '־' ?
 const ST = { bookId: null, unit: 0, sel: null, mode: 'mg', hl: null, line: null, loadingToken: 0, lastBook: null };
 /** @param {Reader.Book} f */
 function corpusOf(f){ if (TANAKH_N.has(norm(f.name)) || TANAKH_N.has(norm(f.title))) return 'תנך'; return f.coll || (f.dirs[1] || f.dirs[0] || 'כללי'); }
+/** the address already names the place asked for, and it is not shown yet (route runs a moment later): what the view of
+    the place that is left still writes to the address (a line reached by scrolling) would lead back to it */
+let PLACE_WAITS = false;
 /* To a place: its parameters become the address (#p=…&u=…), and route shows it. */
 function go(params, push = true){
   const tab = tabGoFrom();          // the tab that is left keeps its spot (86-tab-place.js)
   if (!srchGo(params)) {            // every way that opened the search page opens the search panel (57-search-pane.js)
     const h = '#' + Object.entries(params).filter(([k, v]) => v != null && v !== '').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
-    if (push) { if ((location.hash || '#') === h) route(); else location.hash = h; } else { history.replaceState(null, '', h); route(); }
+    if (push) { const was = location.hash; if ((was || '#') === h) route(); else { location.hash = h; PLACE_WAITS = location.hash !== was; } } else { history.replaceState(null, '', h); route(); }
   }
   tabGoTo(tab, params);             // a tab come back to is put at its spot, once the view is drawn
-}
-/** the address that the view shown was opened by, or has written itself (placeWrite) */
-let ADDR = '';
-/** The address says where the reading is in the view shown, with nothing opened. Not while the address already names
-    another place that is about to be shown (a tab was closed or chosen, and `route` has not run yet): the tab come to
-    would get the place of the one that was left.
-    @param {object} extra */
-function placeWrite(extra){
-  if (location.hash !== ADDR) return;
-  history.replaceState(null, '', '#' + Object.entries(place(extra)).filter(([, v]) => v != null && v !== '').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
-  ADDR = location.hash;
 }
 /** the place the address names
     @returns {Reader.Place} */
 function parseHash(){ const o = {}; location.hash.slice(1).split('&').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }); return o; }
 async function route(){
-  ADDR = location.hash;
+  PLACE_WAITS = false;
   const p = parseHash();
   for (let i = TABVIEWS.length - 1; i >= 0; i--) { const v = TABVIEWS[i]; if (v.leave && !p[v.key]) v.leave(); }   // a tool's own page is left (10-navigation.js)
   if (p.p && LIB.byPath) { const f = LIB.byPath.get(p.p); if (f) ST.lastBook = f.id; }   // the last book a place named (the gematria can search it)

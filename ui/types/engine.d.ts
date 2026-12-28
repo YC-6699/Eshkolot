@@ -294,7 +294,11 @@ declare namespace Engine {
   /**
    * '' = the key kept is taken out
    */
-  key: string, };
+  key: string,
+  /**
+   * the user agreed to the service's terms; without it no key is kept
+   */
+  agreed: boolean, };
   type ChatLive = {
   /**
    * false: the turn ended, and `chat_open` has its answer
@@ -310,6 +314,7 @@ declare namespace Engine {
   wait: number, };
   type ChatModel = { id: string, name: string, };
   type ChatModelArgs = { model: string, };
+  type ChatOwn = { on: boolean, };
   type ChatRow = { id: string, title: string, at: number, running: boolean, };
   type ChatShown = { id: string, title: string, turns: Array<ChatTurn>,
   /**
@@ -320,7 +325,11 @@ declare namespace Engine {
   /**
    * a key was entered: the conversation is offered in the search's panel
    */
-  key: boolean, model: string, models: Array<ChatModel>, };
+  key: boolean, model: string, models: Array<ChatModel>,
+  /**
+   * the user's own books are read too, not only the open libraries
+   */
+  own: boolean, };
   type ChatTurn = { q: string,
   /**
    * the answer, in light markdown; its links open places of the library
@@ -2679,6 +2688,7 @@ declare namespace Engine {
     chat_live: { args: ChatId; answer: ChatLive };
     chat_model: { args: ChatModelArgs; answer: ChatStatus };
     chat_open: { args: ChatId; answer: ChatShown };
+    chat_own: { args: ChatOwn; answer: ChatStatus };
     chat_status: { args: Nothing; answer: ChatStatus };
     chat_stop: { args: ChatId; answer: boolean };
     clear: { args: Which; answer: boolean };

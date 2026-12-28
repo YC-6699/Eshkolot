@@ -102,7 +102,7 @@ function aiDraw(): void {
   const c = AICH.chat, run = !!c?.running;
   const turns = c ? c.turns.map((t, i) => run && i === c.turns.length - 1 ? `<div class="aiq">${esc(t.q)}</div><div id="aiLive"></div>` : aiTurnHtml(t, i)).join('') : '';
   box.innerHTML = `<div class="aihead"><span class="grow" title="${esc(c?.title ?? '')}">${esc(c?.title ?? 'שיחה חדשה')}</span><button class="spsmall" id="aiOld" title="השיחות הקודמות">${ICON('clock')}</button><button class="spsmall" id="aiNew" title="שיחה חדשה">${ICON('plus')}</button></div>
-    <div class="aimsgs" id="aiMsgs">${turns || '<div class="aiempty">שאלו בלשון חופשית. ה־AI יחפש ויקרא בספרים שבספרייה, ויענה עם קישור לכל מקור.</div>'}</div>
+    <div class="aimsgs" id="aiMsgs">${turns || '<div class="aiempty">שאלו בלשון חופשית. ה־AI יחפש ויקרא בספרים, ויענה עם קישור לכל מקור.</div>'}</div>
     <div class="aifoot"><textarea id="aiQ" rows="3" placeholder="מה תרצו לשאול?">${esc(AICH.draft)}</textarea><button class="spgo" id="aiGo" title="${run ? 'עצירה' : 'שליחה (Enter)'}">${ICON(run ? 'stop' : 'send')}</button></div>
     <div class="ainote">AI עלול לטעות. יש לבדוק במקור, והלכה למעשה שואלים רב.</div>`;
   const q = need(box.querySelector<HTMLTextAreaElement>('#aiQ'), '#aiQ');
@@ -190,16 +190,21 @@ function aiKeyHtml(): string {
   if (AICH.st?.key) return '<span class="setmuted">המפתח שמור</span> <button class="setbtn" data-aikey="off">הסרה</button>';
   return '<input type="password" class="settxt" id="aiKeyIn" dir="ltr" autocomplete="off" spellcheck="false" aria-label="מפתח API"> <button class="setbtn pri" data-aikey="on">שמירה</button>';
 }
+/** Before a key is kept: what the service does with what is sent, and its terms (its age limit is a condition of use). */
+const aiAgree = (): Promise<boolean> => okConfirm(
+  'השאלות, וקטעים מהספרים שנמצאו להן, נשלחים ל־Google לפי תנאיה.\nבמפתח חינמי Google רשאית להשתמש בהם לשיפור מוצריה, ועובדיה עשויים לקרוא אותם. אין לכתוב פרטים אישיים או סודיים.\nבאירופה, בבריטניה ובשווייץ נדרש מפתח בתשלום.',
+  { title: 'לפני שמתחילים', ok: 'המשך', link: ['תנאי השימוש של Google', 'https://ai.google.dev/gemini-api/terms'], tick: 'אני בן 18 ומעלה, וקראתי את תנאי Google' });
 async function aiKeySet(key: string): Promise<void> {
+  if (key && !await aiAgree()) return;
   AICH.busy = true; setRedraw();
-  try { await aiStatus(await DESK.call('chat_key', { key })); toast(key ? 'המפתח נשמר. בחלונית החיפוש נוספה הלשונית AI.' : 'המפתח הוסר מהמחשב', 6000); }
+  try { await aiStatus(await DESK.call('chat_key', { key, agreed: !!key })); toast(key ? 'המפתח נשמר. בחלונית החיפוש נוספה הלשונית AI.' : 'המפתח הוסר מהמחשב', 6000); }
   catch(e) { toast(aiErr(e), 9000); }
   AICH.busy = false; setRedraw();
 }
 SET_MORE.push(secs => {
   const rows = setAt(secs, "search/ai/צ'אט בתוך התוכנה");
   const part = secs.find(s => s.id === 'search')?.subs.find(p => p.id === 'ai'), g = part?.groups.find(x => x.rows === rows);
-  if (g) g.lead = 'השאלות והקטעים שנקראו נשלחים ל־Google. במפתח חינמי היא רשאית להשתמש בהם ולקרוא אותם. לפי תנאיה, מגיל 18.';
+  if (g) g.lead = 'השאלות וקטעים מהספרים נשלחים ל־Google. במפתח חינמי היא רשאית להשתמש בהם, ועובדיה עשויים לקרוא אותם. מגיל 18.';
   rows.push(
     { kind: 'html', t: 'מפתח API של Google', kw: 'AI צאט שיחה Gemini ג\'מיני גוגל AI Studio מפתח בינה מלאכותית שאל את הספרים', d: 'עם מפתח תופיע הלשונית AI בחלונית החיפוש. הוא נשמר רק במחשב הזה, ונשלח רק ל־Google.', html: aiKeyHtml,
       wire: (box: HTMLElement) => {
@@ -211,6 +216,10 @@ SET_MORE.push(secs => {
   );
   const st = AICH.st;
   if (st?.key) rows.push({ kind: 'select', k: 'aiModel', t: 'מודל', d: 'מודל Flash מהיר ומתאים למפתח חינמי. מודל Pro מעמיק יותר, ובדרך כלל בתשלום.', opts: st.models.map(m => [m.id, m.name]), get: () => AICH.st?.model,
-    set: (v: string) => { void DESK.call('chat_model', { model: v }).then(s => aiStatus(s), e => toast(aiErr(e), 5000)); } });
+    set: (v: string) => { void DESK.call('chat_model', { model: v }).then(s => aiStatus(s), e => toast(aiErr(e), 5000)); } }, {
+    kind: 'toggle', k: 'aiOwn', t: 'גם מהספרים הפרטיים שלי', kw: 'AI מאגרים פרטיים תיקיות פרטיות',
+    d: 'גם קטעים מהמאגרים הפרטיים ומהתיקיות שלך יישלחו ל־Google. יש לוודא שמותר לשלוח אותם.',
+    get: () => !!AICH.st?.own, on: () => !!AICH.st?.own,
+    set: (v: boolean) => { void DESK.call('chat_own', { on: !!v }).then(s => { void aiStatus(s); setRedraw(); }, e => toast(aiErr(e), 5000)); } });
 });
 setTimeout(() => { void aiStatus(); }, 0);

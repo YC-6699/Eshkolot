@@ -923,7 +923,7 @@ struct Cached {
     /// the searchers the hits came from (their documents are read from the same ones), each with its field of
     /// the line's place
     searchers: Vec<(Searcher, Field)>,
-    /// a matcher for each thread of the search (parallels: with the passage's seeds, `par_seed_runs`)
+    /// a matcher for each thread of the search (parallels: with the passage's seeds, `par_about`)
     each: Vec<Arc<Mutex<rsearch::Search>>>,
 }
 
@@ -1560,10 +1560,10 @@ impl Corpus {
             Ok(s) => s,
             Err(e) => return Ok(json!({ "error": e })),
         };
-        // parallels begin where they begin in the index's books (`par_seed_runs`)
+        // parallels begin where they begin in the index's books (`par_about`)
         if s.is_par() {
-            let seeds = self.par_seed_runs(&s.par_words);
-            s.par_seeds(&seeds);
+            let (seeds, weights) = self.par_about(&s.par_words);
+            s.par_seeds(&seeds, &weights);
         }
         let books = a.books;
         let from = a.from.unwrap_or(0) as usize;
@@ -1646,12 +1646,20 @@ impl Corpus {
         ixfind::dict_words(seg, &self.f, &pat, &|v| rsearch::loose_w(v) == l).unwrap_or_default()
     }
 
-    /// Parallels in this format's indexes: the lines in which a seed's words stand one after the other.
+    /// Parallels in this format's indexes: the lines in which a seed's words stand one after the other, and those that
+    /// have all the passage's words near one another (`PAR_NEAR`; of very many, the `PAR_ALL` where they are closest).
     fn par_candidates(&self, words: &[String], seeds: &[(usize, usize)], searchers: &mut Vec<(Searcher, Field)>) -> Result<Vec<Hit>> {
         let mut hits = vec![];
         let mut runs: Vec<&[String]> = seeds.iter().map(|&(i, n)| &words[i..i + n]).collect();
         runs.sort();
         runs.dedup();
+        let mut own: Vec<&str> = vec![];
+        for w in words {
+            if !own.iter().any(|x| rsearch::loose_w(x) == rsearch::loose_w(w)) {
+                own.push(w);
+            }
+        }
+        let mut near: Vec<(u32, Hit)> = vec![];
         for (s, pack) in self.fresh() {
             let n = searchers.len() as u32;
             let map = pack.as_ref().map(|ix| self.books.read().cov.get(&ix.id).cloned().unwrap_or_default());
@@ -1664,9 +1672,12 @@ impl Corpus {
                 }
                 docs.sort_unstable();
                 docs.dedup();
+                let all: Vec<Vec<String>> = own.iter().map(|&w| forms.entry(w).or_insert_with(|| self.loose_forms(seg, w)).clone()).collect();
+                let mut far = ixfind::near_docs(seg, &self.f, &all, rsearch::PAR_NEAR)?;
+                far.retain(|x| docs.binary_search(&x.0).is_err());
                 let ff = seg.fast_fields();
                 let (book, line, off, len) = (ff.u64("book")?, ff.u64("line")?, ff.u64("off")?, ff.u64("len")?);
-                for d in docs {
+                for (d, apart) in docs.into_iter().map(|d| (d, None)).chain(far.into_iter().map(|x| (x.0, Some(x.1)))) {
                     let (Some(b), Some(l), Some(o), Some(ln)) = (book.first(d), line.first(d), off.first(d), len.first(d)) else { continue };
                     let ord = match &map {
                         Some(m) => match m.get(&b) {
@@ -1675,11 +1686,18 @@ impl Corpus {
                         },
                         None => b,
                     };
-                    hits.push(Hit { book: ord, line: l, off: o, len: ln, addr: DocAddress::new(so as u32, d), ix: n });
+                    let h = Hit { book: ord, line: l, off: o, len: ln, addr: DocAddress::new(so as u32, d), ix: n };
+                    match apart {
+                        Some(a) => near.push((a, h)),
+                        None => hits.push(h),
+                    }
                 }
             }
             searchers.push((s, self.f.reference));
         }
+        near.sort_by_key(|x| x.0);
+        near.truncate(PAR_ALL);
+        hits.extend(near.into_iter().map(|x| x.1));
         Ok(hits)
     }
 
@@ -1837,12 +1855,14 @@ impl Corpus {
                 let mut searchers = vec![];
                 let mut hits;
                 // parallels: the runs of the passage that may begin a match (not the very common ones)
-                let seeds = if s.is_par() { self.par_seed_runs(&s.par_words) } else { vec![] };
+                let (seeds, weights) = if s.is_par() { self.par_about(&s.par_words) } else { Default::default() };
                 if s.is_par() {
                     hits = self.par_candidates(&s.par_words, &seeds, &mut searchers)?;
                     // in an index of the format before: a line that holds all the words of a seed
                     if !self.legacy().is_empty() {
                         let mut runs: Vec<Vec<String>> = seeds.iter().map(|&(i, n)| s.par_words[i..i + n].iter().map(|w| skel(w)).collect::<Vec<_>>()).filter(|r| r.iter().all(|w| !w.is_empty())).collect();
+                        // and one that has all the passage's words
+                        runs.push(s.par_words.iter().map(|w| skel(w)).filter(|w| !w.is_empty()).collect());
                         runs.sort();
                         runs.dedup();
                         let shoulds: Vec<(Occur, Box<dyn Query>)> = runs.iter().map(|r| (Occur::Should, self.all_of(r))).collect();
@@ -1867,7 +1887,7 @@ impl Corpus {
                 let mut each = vec![];
                 for _ in 0..search_pool().current_num_threads() {
                     let mut t = rsearch::Search::new(qin.clone()).map_err(|e| anyhow!(e))?;
-                    t.par_seeds(&seeds);
+                    t.par_seeds(&seeds, &weights);
                     each.push(Arc::new(Mutex::new(t)));
                 }
                 *last = Some(Cached { key: key.clone(), hits, searchers, each });
@@ -1928,21 +1948,22 @@ impl Corpus {
     /// number of words). From each word, the shortest run of two to four words that the library has one after the
     /// other in at most `PAR_COMMON` lines; a word whose runs are all more common begins none (אמר רבי, את השמים
     /// alone make no parallel). When no run is so rare, the rarest one.
-    fn par_seed_runs(&self, words: &[String]) -> Vec<(usize, usize)> {
+    /// And what each word weighs, by the number of lines it stands in (`smart_weights`).
+    fn par_about(&self, words: &[String]) -> (Vec<(usize, usize)>, Vec<u8>) {
         // the pages of one search ask again: the last passage's answer is kept while the index is the same
-        static LAST: parking_lot::Mutex<Option<(String, Vec<(usize, usize)>)>> = parking_lot::Mutex::new(None);
+        static LAST: parking_lot::Mutex<Option<(String, (Vec<(usize, usize)>, Vec<u8>))>> = parking_lot::Mutex::new(None);
         let key = format!("{}|{}|{}", self.data_dir.display(), self.gen.load(Ordering::SeqCst), words.join(" "));
         if let Some((k, runs)) = LAST.lock().as_ref() {
             if *k == key {
                 return runs.clone();
             }
         }
-        let runs = self.par_seed_runs_now(words);
-        *LAST.lock() = Some((key, runs.clone()));
-        runs
+        let about = self.par_about_now(words);
+        *LAST.lock() = Some((key, about.clone()));
+        about
     }
 
-    fn par_seed_runs_now(&self, words: &[String]) -> Vec<(usize, usize)> {
+    fn par_about_now(&self, words: &[String]) -> (Vec<(usize, usize)>, Vec<u8>) {
         let fresh = self.fresh();
         let old: Vec<Searcher> = self.legacy().iter().map(|ix| ix.reader.searcher()).collect();
         let sk: Vec<String> = words.iter().map(|w| skel(w)).collect();
@@ -1992,7 +2013,13 @@ impl Corpus {
         if runs.is_empty() {
             runs.extend(rarest.map(|x| (x.1, x.2)));
         }
-        runs
+        let mut lines = vec![0u64; words.len()];
+        for (si, seg) in segs.iter().enumerate() {
+            for (i, n) in lines.iter_mut().enumerate() {
+                *n += ixfind::docs_count(seg, &self.f, &forms[si][i]).unwrap_or(0);
+            }
+        }
+        (runs, rsearch::smart_weights(&lines))
     }
 
     /// The matching lines of one book's candidates (all of one book), and the book's key when it changed since
@@ -2545,9 +2572,11 @@ fn regex_escape(s: &str) -> String {
 }
 
 /// Parallels: a run of the passage's words found together in more lines than this does not begin a match
-/// (`par_seed_runs`), and at most `PAR_COUNTS` such counts are made for one passage.
+/// (`par_about`), and at most `PAR_COUNTS` such counts are made for one passage.
 const PAR_COMMON: u64 = 5000;
 const PAR_COUNTS: usize = 40;
+/// Parallels: how many lines that only have all the passage's words, not one after the other, are read.
+const PAR_ALL: usize = 5000;
 
 /// The threads that read the candidates' books of a search side by side: the user waits for them, so they run
 /// at normal priority, and one core is left for the window.

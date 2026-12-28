@@ -66,14 +66,12 @@ test('a search result\'s tab shown again marks its words, paints no paragraph an
   expect((await state(page))[1]).toBe(0);
 });
 
-test('a tab closed while the reading in it still writes its place: the tab come to keeps its own book', async ({ page }) => {
+test('a line reached while the tab is being left does not lead back to it', async ({ page }) => {
   await openLibrary(page);
-  for (const b of BOOKS) {
-    await page.evaluate(`openInNewTab({ p: LIB.files.find(f => f.title === ${JSON.stringify(b)}).path, l: 61 })`);
-    await expect(page.locator('#content')).toContainText(b + ' שורה 60');
-  }
-  // the line at hand is told to the address right after the tab was closed, before the other tab is drawn
-  await page.evaluate('(() => { tabClose(3); navHashAt(null); })()');
-  await expect(page.locator('#content')).toContainText('ספר שני שורה 60');
-  expect(await page.evaluate('S.tabs.map(t => t.params.p ? t.params.p.split("/").pop() : "")')).toEqual(['', 'ספר ראשון.txt', 'ספר שני.txt']);
+  for (const b of BOOKS.slice(0, 2)) await page.evaluate(`openInNewTab({ p: LIB.files.find(f => f.title === ${JSON.stringify(b)}).path })`);
+  await expect(page.locator('#content')).toContainText('ספר שני שורה 1 ');
+  // the first book's tab is asked for, and in that very moment the second one's view still writes the line at its top
+  await page.evaluate(`(() => { document.querySelector('#tabs .tab[data-t="1"]').click(); navHashAt(null); })()`);
+  await expect(page.locator('#content')).toContainText('ספר ראשון שורה 1 ');
+  expect(await page.evaluate('parseHash().p')).toContain('ספר ראשון');
 });

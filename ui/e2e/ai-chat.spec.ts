@@ -49,7 +49,7 @@ test('the tab AI: only with a key, an answer from the library, its warning, a st
     null,
   ]);
   try {
-    await request.post('/api/chat_key', { data: { key: '' } });
+    await request.post('/api/chat_key', { data: { key: '', agreed: false } });
     await openLibrary(page);
     await page.goto(READER + '#search=1');
     await expect(page.locator('.spmodes [data-smode=basic]')).toBeVisible();
@@ -60,11 +60,28 @@ test('the tab AI: only with a key, an answer from the library, its warning, a st
     const body = page.locator('#okSet .setbody');
     await body.locator('#aiKeyIn').fill('wrong-key-000');
     await body.locator('[data-aikey=on]').click();
+    // the service's terms first: with no tick there is no going on, and Enter does not pass it either
+    const dlg = page.locator('.okdlg');
+    await expect(dlg.locator('.okdlg-ok')).toBeDisabled();
+    await page.keyboard.press('Enter');
+    await expect(dlg).toBeVisible();
+    await dlg.locator('.okdlg-no').click();
+    expect(await (await request.post('/api/chat_status', { data: {} })).text()).toContain('"key":false');
+    await body.locator('[data-aikey=on]').click();
+    await dlg.locator('.okdlg-tick input').check();
+    await dlg.locator('.okdlg-ok').click();
     await expect(page.locator('#toast')).toContainText('המפתח אינו תקף');
     await body.locator('#aiKeyIn').fill('good-key-000');
     await body.locator('[data-aikey=on]').click();
+    await dlg.locator('.okdlg-tick input').check();
+    await dlg.locator('.okdlg-ok').click();
     await expect(body).toContainText('המפתח שמור');
     await expect(body.locator('select[aria-label="מודל"]')).toHaveValue('gemini-9-flash');
+    // the user's own books are read only when he says so
+    const own = body.getByRole('switch', { name: 'גם מהספרים הפרטיים שלי' });
+    await expect(own).not.toBeChecked();
+    await own.click();
+    await expect(own).toBeChecked();
     // the window never gets the key back
     expect(await (await request.post('/api/chat_status', { data: {} })).text()).not.toContain('good-key');
     await page.evaluate('setClose()');

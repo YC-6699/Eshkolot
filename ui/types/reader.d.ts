@@ -129,8 +129,10 @@ declare namespace Reader {
     trayTurn?: 'midnight' | 'sunset' | 'night';
     /** what stands beside the Hebrew date in the taskbar's text: weekday, event, hour, civil (not set = the first two) */
     trayParts?: string[];
-    /** the text in place of Windows' own clock (win_clock.rs; Windows 11 only) */
+    /** Windows' own clock is hidden while the text is shown (win_clock.rs; Windows 11 only) */
     trayClock?: boolean;
+    /** the text stands exactly where Windows' clock is, drawn over it (win_clock.rs `space_reserve`); wins over trayClock */
+    trayOver?: boolean;
     traySize?: 'small' | 'normal' | 'large';
     /** the hour in the taskbar's text with its seconds */
     traySecs?: boolean;
@@ -692,7 +694,7 @@ declare namespace Reader {
   /** What a row of the settings names (`sw`, `seg`, `sel`, `num`, `rng`, `txt`, `fontRow`, 39-settings.js): a setting — the
       row then reads and writes `S[k]` —, or, for a row that reads and writes a value of its own (`get` / `set`), an
       id of its own, which is listed here. */
-  type RowKey = keyof Settings | `fs_${string}` | `tool:${string}` | `mikdash:${string}` | '' | 'custom' | 'tpl' | 'pos' | 'lines' | 'open' | 'close' | 'q' | 'aiOn' | 'aiModel';
+  type RowKey = keyof Settings | `fs_${string}` | `tool:${string}` | `mikdash:${string}` | '' | 'custom' | 'tpl' | 'pos' | 'lines' | 'open' | 'close' | 'q' | 'aiOn' | 'aiModel' | 'aiOwn';
 
   /** Bytes that are read only when asked for: a `Blob`, or the bridge's own (`DBlob`, 33-desktop.js), which reads that range
       of the file from the disk. */
