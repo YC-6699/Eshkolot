@@ -103,6 +103,10 @@ function wlPaint(box: Element, words: string[], spans: [number, number][]): Elem
   return first;
 }
 
+/** The engine's last answer for a whole verse, kept while the verse and what stands on it are the same: with a hundred
+    commentaries open asking takes up to half a second, and the next word of that verse needs nothing new. */
+const WLINKS_KEPT: { b: WlBook | null; key: string; r: Promise<Engine.WordLinks> | null } = { b: null, key: '', r: null };
+
 /** What the engine finds for a verse: the books asked (`only`: one of them), each with its passages on it. */
 async function wlAsk(i: number, only?: number): Promise<{ ids: number[]; r: Engine.WordLinks } | null> {
   const b = wlBook();
@@ -130,9 +134,16 @@ async function wlAsk(i: number, only?: number): Promise<{ ids: number[]; r: Engi
     if (rows.length) { ids.push(id); books.push({ title: LIB.files[id]?.title || '', rows }); }
   }
   if (!books.length) return null;
+  const kept = i + '|' + books.map((x, n) => ids[n] + ':' + x.rows.map(r => r.i).join()).join(';');
+  if (only == null && WLINKS_KEPT.r && WLINKS_KEPT.b === b && WLINKS_KEPT.key === kept) return { ids, r: await WLINKS_KEPT.r };
   const lines: Engine.WordLine[] = [];
   for (let n = u.start; n < u.end; n++) { const l = b.E[n]; if (l && !l.h) lines.push({ i: n, html: l.html }); }
-  return { ids, r: await DESK.call('word_links', { lines, at: i, books }) };
+  const r = DESK.call('word_links', { lines, at: i, books });
+  if (only == null) {
+    Object.assign(WLINKS_KEPT, { b, key: kept, r });
+    r.catch(() => { if (WLINKS_KEPT.r === r) WLINKS_KEPT.r = null; });
+  }
+  return { ids, r: await r };
 }
 
 /** Marks the passages of the word chosen in their windows, each brought to the top of its own window's words. */
