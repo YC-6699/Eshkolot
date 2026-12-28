@@ -640,7 +640,6 @@ declare namespace Engine {
    * "book" (when not said) or "notebook"
    */
   kind?: string | null, };
-  type Done = { ok: boolean, };
   type Download = { url?: string | null, parts?: Array<DownloadPart> | null, sha256: string, size?: number,
   /**
    * where the file goes (`pack_download`)
@@ -2700,7 +2699,6 @@ declare namespace Engine {
     corpus_scan: { args: CorpusScanArgs; answer: Untyped };
     corpus_status: { args: Nothing; answer: Untyped };
     corpus_sync: { args: CorpusSyncArgs; answer: Untyped };
-    dictate: { args: Nothing; answer: Done };
     export: { args: ExportArgs; answer: number };
     ext_search_line: { args: ExtSearchArgs; answer: ExtSearchLine };
     ext_search_send: { args: ExtSearchArgs; answer: ExtSearchSent };
