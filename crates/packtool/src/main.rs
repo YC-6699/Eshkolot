@@ -19,6 +19,7 @@
 //!   packtool info <pack.okpack>
 //!   packtool catalog <pack.okpack>...   the packs joined as the program shows them (JSON)
 //!   packtool order <pack.okpack> <order.json>   the library's own order (okcore::okorder), applied in place
+//!   packtool bases <pack.okpack> <commentaries.json>   which book comments on which, by the library's own list (okcore::bases), in place; after `order`
 //!   packtool text <pack.okpack> <book id>
 //!   packtool about <pack.okpack> <about folder>   the library's descriptions of sources, authors and books (okcore::about), in place
 //!   packtool mam <pack.okpack> <MAM-simple folder> [--intro <in/mam-ws-intro>]   the Bible's books get MAM's newest text (okcore::mam), in place
@@ -163,6 +164,12 @@ fn main() -> Result<()> {
             let (Some(p), Some(r)) = (args.get(1), args.get(2)) else { bail!("usage: order <pack> <order.json>") };
             let rules: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r)?)?;
             let rep = okcore::okorder::apply(&PathBuf::from(p), &rules)?;
+            println!("{}", serde_json::to_string_pretty(&rep)?);
+        }
+        Some("bases") => {
+            let (Some(p), Some(r)) = (args.get(1), args.get(2)) else { bail!("usage: bases <pack> <commentaries.json>") };
+            let list: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r)?)?;
+            let rep = okcore::bases::apply(&PathBuf::from(p), &list)?;
             println!("{}", serde_json::to_string_pretty(&rep)?);
         }
         Some("about") => {

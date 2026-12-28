@@ -46,6 +46,7 @@ re!(canon_dir, r#"^(תנ״ך|תנ"ך|תנך|תלמוד בבלי|תלמוד יר�
 re!(al_re, r"(^|\s)על\s");
 re!(hearot_re, r"^הערות(\s|$)");
 re!(al_split, r"\s+על\s+");
+re!(dash_split, r"\s+[-–]\s+");
 re!(ws_split, r"\s+");
 re!(tanakh_dirs, r#"^(תנ״ך|תנ"ך|תנך|מקרא|כתר|נוסח|כתבי יד)"#);
 re!(group_dirs, r"^(ראשונים|אחרונים|מחברי זמננו|מפרשים)$");
@@ -68,6 +69,82 @@ pub fn collection_of(dirs: &[String], title: &str) -> &'static str {
         }
     }
     ""
+}
+
+/// The words of a commentary's name that may name its base: when it has the word "על", what stands before it is the
+/// commentary's own name ("דברי יואל על התורה" is not on יואל, "רבנו יונה על פרקי אבות" not on יונה), and only what
+/// follows it counts, with a part of its own between dashes ("שיעורי הגר"י שרייבר - יבמות - הערות על האשה רבה").
+///
+/// The answer: the words of each, and whether it is a part between dashes: that one names only a base text (a
+/// tractate, a book of the Tanakh), as such a part is mostly an author ("עטרת זקנים - בעלי התוספות על התורה").
+fn base_words(s: &str) -> Vec<(Vec<String>, bool)> {
+    let parts = js_split(al_split(), s);
+    if parts.len() < 2 {
+        return vec![(tokens_of(s), false)];
+    }
+    std::iter::once((tokens_of(&parts[1..].join(" על ")), false)).chain(js_split(dash_split(), parts[0])[1..].iter().map(|w| (tokens_of(w), true))).collect()
+}
+
+/// A tractate's own name, of a name already made plain (`norm`): without its collection ("תלמוד ירושלמי שקלים" →
+/// שקלים).
+fn tractate_name(n: &str) -> String {
+    n.split(' ').filter(|w| !["תלמוד", "ירושלמי", "משנה", "תוספתא", "מסכת", "פרקי"].contains(w)).collect::<Vec<_>>().join(" ")
+}
+
+/// A name without ו / י, which are written or not (ביכורים, בכורים).
+fn no_vowel_letters(n: &str) -> String {
+    n.chars().filter(|c| !matches!(c, 'ו' | 'י')).collect()
+}
+
+/// The tractates of one collection by their own names: as they are written, and without ו / י where only one of
+/// them is written so (שבועות and שביעית are not one).
+#[derive(Default)]
+struct Tractates {
+    by_name: HashMap<String, usize>,
+    loosely: HashMap<String, Option<usize>>,
+}
+
+impl Tractates {
+    fn add(&mut self, name: String, id: usize) {
+        let loose = no_vowel_letters(&name);
+        if let std::collections::hash_map::Entry::Vacant(e) = self.by_name.entry(name) {
+            e.insert(id);
+            self.loosely.entry(loose).and_modify(|x| *x = None).or_insert(Some(id));
+        }
+    }
+    fn find(&self, name: &str) -> Option<usize> {
+        self.by_name.get(name).copied().or_else(|| self.loosely.get(&no_vowel_letters(name)).copied().flatten())
+    }
+}
+
+/// A book's name without the collection or the commentary it stands under: "משנה תורה, הלכות שבת" → שבת, "רש\"י על
+/// ברכות" → ברכות.
+fn own_name(title: &str) -> &str {
+    let t = title.rsplit(" על ").next().unwrap_or(title);
+    let t = ["משנה תורה, ", "תלמוד ירושלמי ", "שולחן ערוך, ", "תוספתא ", "משנה ", "רי\"ף "].iter().find_map(|p| t.strip_prefix(p)).unwrap_or(t);
+    t.strip_prefix("הלכות ").unwrap_or(t)
+}
+
+/// A commentary's name without the name of the book it is on, whichever of `names` it ends with, so that it is the
+/// same beside every part of a work: "כסף משנה על משנה תורה, הלכות שבת" → "כסף משנה", "חידושי רבי עקיבא איגר על מסכת
+/// ברכות" → "חידושי רבי עקיבא איגר", "מסורת התוספתא תוספתא שבת" → "מסורת התוספתא".
+fn without_base<'a>(title: &'a str, names: &[&str]) -> &'a str {
+    // what may stand between the two
+    const BETWEEN: [&str; 12] = ["משנה תורה", "תלמוד", "ירושלמי", "מסכת", "משנה", "תוספתא", "ספר", "פרקי", "מגילת", "הלכות", "שולחן ערוך", "שלחן ערוך"];
+    let ends = [' ', ',', '-', '–'];
+    // a whole word at the end of a text, taken off
+    let off = |s: &'a str, w: &str| s.strip_suffix(w).filter(|r| r.ends_with(ends)).map(|r| r.trim_end_matches(ends));
+    for n in names.iter().filter(|n| !n.is_empty()) {
+        let Some(mut lab) = off(title, n) else { continue };
+        while let Some(r) = BETWEEN.iter().find_map(|w| off(lab, w)) {
+            lab = r;
+        }
+        lab = off(lab, "על").unwrap_or(lab);
+        if !lab.is_empty() {
+            return lab;
+        }
+    }
+    title
 }
 
 fn tokens_of(s: &str) -> Vec<String> {
@@ -115,6 +192,11 @@ pub struct FileIn {
     #[serde(default)]
     #[cfg_attr(test, ts(optional = nullable))]
     pub edition: Option<bool>,
+    /// a book of a pack whose commentaries are the library's own list (`bases.rs`): it is a commentary only of its
+    /// `base`, and its name is never asked (the owner's rule, Dec 2026)
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub fixed: bool,
 }
 
 struct F {
@@ -158,6 +240,7 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
     let alias_of: Vec<Vec<String>> = list.iter().map(|x| x.aliases.clone()).collect();
     let base_of: Vec<Option<i64>> = list.iter().map(|x| x.base).collect();
     let pool_of: Vec<Option<String>> = list.iter().map(|x| x.pool.clone()).collect();
+    let fixed: Vec<bool> = list.iter().map(|x| x.fixed).collect();
     // another edition (not the one shown first): never the main book of its name while another is there
     let other_ed: Vec<bool> = list.iter().map(|x| x.edition == Some(false)).collect();
     let mut fs: Vec<F> = list
@@ -326,10 +409,23 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
     let colls_n: HashSet<String> = ["בבלי", "ירושלמי", "תוספתא", "משנה"].iter().map(|c| norm(c)).collect();
     let coll_named: Vec<bool> = (0..fs.len()).map(|id| colls_n.contains(&title_n[id]) || fs[id].k2.as_ref().is_some_and(|k| colls_n.contains(k))).collect();
     let names_coll = |id: usize| coll_named[id];
+    // a base text: a tractate, or a book of the Tanakh
+    let base_text: Vec<bool> = (0..fs.len()).map(|id| !fs[id].commish && (!fs[id].coll.is_empty() || is_tanakh(&title_n[id]))).collect();
+    let is_base_text = |id: usize| base_text[id];
+    // the tractates of the Yerushalmi, the Mishna and the Tosefta by their own names, as their commentaries call
+    // them ("נועם ירושלמי על ברכות", "גליוני הש"ס על ירושלמי שבת"): without this a commentary on the Yerushalmi
+    // went to the Bavli's tractate, which is named by its name alone
+    let mut of_coll: HashMap<&str, Tractates> = HashMap::new();
+    for i in 0..fs.len() {
+        if fs[i].role.is_none() && base_text[i] && matches!(fs[i].coll, "ירושלמי" | "משנה" | "תוספתא") {
+            of_coll.entry(fs[i].coll).or_default().add(tractate_name(&title_n[i]), i);
+        }
+    }
     let mut sorted_titles: Vec<(&str, usize)> = title_map.iter().map(|(k, &v)| (k.as_str(), v)).collect();
     sorted_titles.sort_unstable();
     for i in 0..fs.len() {
-        if !fs[i].commish {
+        // the library's own list says what its books comment on, below
+        if !fs[i].commish || fixed[i] {
             continue;
         }
         let (coll, title, name) = (fs[i].coll, fs[i].title.clone(), fs[i].name.clone());
@@ -429,6 +525,11 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
                     }
                 }
             }
+            // in the Yerushalmi, the Mishna and the Tosefta: that collection's own tractate
+            if hit.is_none() && collection_of(&[], &rest) != "בבלי" {
+                let c = Some(collection_of(&[], &rest)).filter(|c| !c.is_empty()).unwrap_or(coll);
+                hit = of_coll.get(c).and_then(|t| t.find(&tractate_name(&nr))).filter(|&x| x != i).map(|id| Hit { id, len: rest_len });
+            }
             // the whole name of the book it is on, however long (find_key looks at up to 6 words)
             if hit.is_none() {
                 // also without the word "מסכת" ("… על משנה מסכת מדות" = "משנה מדות")
@@ -452,20 +553,25 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
                 }
             }
             if hit.is_none() && !coll.is_empty() {
-                hit = find_key(&tokens_of(&format!("{coll} {rest}")), coll, i).filter(|h| !names_coll(h.id));
+                // also without "מסכת" / "פרקי" ("… על מסכת אהלות", "… על פרקי אבות" = "משנה אהלות", "משנה אבות")
+                let words = tokens_of(&format!("{coll} {rest}"));
+                let bare: Vec<String> = words.iter().filter(|w| *w != "מסכת" && *w != "פרקי").cloned().collect();
+                hit = find_key(&words, coll, i).filter(|h| !names_coll(h.id)).or_else(|| find_key(&bare, coll, i).filter(|h| !names_coll(h.id)));
             }
         }
         let by_on = hit.is_some();
         if hit.is_none() {
-            let mut tt: Vec<String> = tokens_of(&title).into_iter().filter(|t| !chain_tok.contains(t)).collect();
-            if tt.is_empty() {
-                tt = tokens_of(&title);
-            }
-            hit = find_key(&tt, coll, i).filter(|h| !names_coll(h.id));
+            hit = base_words(&title).into_iter().find_map(|(w, part)| {
+                let tt: Vec<String> = w.iter().filter(|t| !chain_tok.contains(*t)).cloned().collect();
+                find_key(if tt.is_empty() { &w } else { &tt }, coll, i).filter(|h| !names_coll(h.id) && (!part || is_base_text(h.id)))
+            });
         }
         if hit.is_none() {
-            let nt: Vec<String> = tokens_of(&name).into_iter().filter(|t| !chain_tok.contains(t)).collect();
-            hit = find_key(&nt, coll, i).filter(|h| !names_coll(h.id)).or_else(|| if !coll.is_empty() { find_key(&tokens_of(&format!("{coll} {name}")), coll, i).filter(|h| !names_coll(h.id)) } else { None });
+            hit = base_words(&name).into_iter().find_map(|(w, part)| {
+                let nt: Vec<String> = w.iter().filter(|t| !chain_tok.contains(*t)).cloned().collect();
+                let with_coll = || if coll.is_empty() { None } else { find_key(&tokens_of(&format!("{coll} {}", w.join(" "))), coll, i).filter(|h| !names_coll(h.id)) };
+                find_key(&nt, coll, i).filter(|h| !names_coll(h.id)).or_else(with_coll).filter(|h| !part || is_base_text(h.id))
+            });
         }
         // a book in the commentaries' folder of a base book, found by the words of its own name (no "על" in it, or
         // what follows it found nothing): a book elsewhere in the library is not its base ("בנין יהושע" among the
@@ -496,6 +602,7 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
         tgt_tok.insert("על".into());
         // "הגהות הב"ח על מסכת ברכות" is "הגהות הב"ח", not "הגהות הב"ח – מסכת"
         tgt_tok.insert("מסכת".into());
+        tgt_tok.insert("פרקי".into());
         let keep = |w: &&str| -> bool {
             let n = norm(w);
             !n.is_empty() && !tgt_tok.contains(&n) && !chain_tok.contains(&n)
@@ -555,18 +662,19 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
             let (bt, bn) = (fs[t].title.clone(), fs[t].name.clone());
             let f = &mut fs[i];
             f.target = Some(t);
-            f.role = Some("comm");
+            f.role = Some(if f.dirs.iter().any(|d| trans_dir().is_match(d)) { "trans" } else { "comm" });
             f.commish = true;
-            // its label: its title without the base's name ("מסורת התוספתא תוספתא שבת" → "מסורת התוספתא")
-            let lab = strip_al(&strip_al(&f.title, &bt), &bn);
-            let lab = [bt.as_str(), bn.as_str()].iter().find_map(|n| lab.strip_suffix(n)).map(|s| s.trim_end_matches([' ', '-', '–', ',']).to_string()).unwrap_or(lab);
-            f.label = if lab.trim().is_empty() { f.title.clone() } else { lab.trim().to_string() };
+            f.label = match without_base(&f.title, &[own_name(&bt), &bt, &bn]) {
+                // "תרגום משלי" → "תרגום כתובים": its folder says which
+                "תרגום" => f.dirs.last().cloned().unwrap_or_else(|| f.title.clone()),
+                lab => lab.to_string(),
+            };
             f.group = if f.comm_root >= 0 { f.dirs[f.comm_root as usize].clone() } else { f.dirs.iter().find(|d| group_dirs().is_match(d)).cloned().unwrap_or_else(|| "פירושים".into()) };
         }
     }
     remember(&fs, &key_map, &short_map);
     let otz_rows = match otz {
-        Some(pairs) => otz_candidates(&fs, &other_ed, pairs),
+        Some(pairs) => otz_candidates(&fs, &other_ed, &fixed, pairs),
         None => vec![],
     };
     let id_of = |i: usize| fs[i].id;
@@ -678,7 +786,7 @@ fn strip_al(title: &str, name: &str) -> String {
 /// user's own links, which the window checks): for every pair of books Otzaria links mostly as commentary
 /// or translation, the library's book of the commentary, the book it is on, its role and its label.
 /// `pairs`: the rows of otzlinks::summary, [src, tgt, links, commentary-like, targum, daf].
-fn otz_candidates(fs: &[F], other_ed: &[bool], pairs: &Value) -> Vec<Value> {
+fn otz_candidates(fs: &[F], other_ed: &[bool], fixed: &[bool], pairs: &Value) -> Vec<Value> {
     let mut named: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, f) in fs.iter().enumerate() {
         let (a, b) = (norm(&f.name), norm(&f.title));
@@ -706,7 +814,8 @@ fn otz_candidates(fs: &[F], other_ed: &[bool], pairs: &Value) -> Vec<Value> {
         let Some(&si) = named.get(&norm(src)).and_then(|v| v.first()) else { continue };
         let Some(c) = named.get(&norm(tgt)) else { continue };
         let ti = if c.len() > 1 && daf { c.iter().copied().find(|&i| talmud.is_match(&fs[i].path)).unwrap_or(c[0]) } else { c[0] };
-        if ti == si {
+        // a book of the library's own list has its one base already, or stands beside each of its bases by its links
+        if ti == si || fixed[si] {
             continue;
         }
         let lab = strip_al(&strip_al(&fs[si].title, &fs[ti].title), &fs[ti].name);
@@ -1108,5 +1217,76 @@ mod tests {
             assert_eq!(r["files"][c][5], b, "{}", files["files"][c]["title"]);
         }
         assert_eq!(r["files"][10][5], Value::Null);
+    }
+    #[test]
+    fn a_commentary_has_one_name_beside_every_part_of_a_work() {
+        for (title, base, want) in [
+            ("כסף משנה על משנה תורה, הלכות שבת", "משנה תורה, הלכות שבת", "כסף משנה"),
+            ("מעשה רקח על הלכות שבת", "משנה תורה, הלכות שבת", "מעשה רקח"),
+            ("חידושי רבי עקיבא איגר על מסכת ברכות", "ברכות", "חידושי רבי עקיבא איגר"),
+            ("פסקי תוספות על ברכות", "תוספות על ברכות", "פסקי תוספות"),
+            ("שיעורי הרב - יבמות", "יבמות", "שיעורי הרב"),
+            ("מסורת התוספתא תוספתא שבת", "תוספתא שבת", "מסורת התוספתא"),
+            ("יד אפרים על שלחן ערוך אורח חיים", "שולחן ערוך, אורח חיים", "יד אפרים"),
+            ("רי\"ף ברכות", "ברכות", "רי\"ף"),
+            ("משנה ברורה", "שולחן ערוך, אורח חיים", "משנה ברורה"),
+            ("ברכות", "ברכות", "ברכות"),
+        ] {
+            assert_eq!(without_base(title, &[own_name(base), base]), want, "{title}");
+        }
+    }
+    #[test]
+    fn the_librarys_list_alone_says_what_a_book_comments_on() {
+        let files = json!([
+            { "id": 0, "path": "ספרייה/תורה/בראשית.txt", "title": "בראשית", "fixed": true },
+            { "id": 1, "path": "ספרייה/מפרשים/רש\"י על בראשית.txt", "title": "רש\"י על בראשית", "fixed": true, "base": 0 },
+            // named as a commentary, and the list does not have it: derashot
+            { "id": 2, "path": "ספרייה/מפרשים/אמרי פלוני על בראשית.txt", "title": "אמרי פלוני על בראשית", "fixed": true },
+            // the user's own book goes by its name
+            { "id": 3, "path": "שלי/מפרשים/ביאורי על בראשית.txt", "title": "ביאורי על בראשית" },
+        ]);
+        let r = links(&json!({ "files": files }), None).unwrap();
+        let of = |i: usize| (r["files"][i][5].clone(), r["files"][i][6].clone(), r["files"][i][7].clone());
+        assert_eq!(of(1), (json!(0), json!("comm"), json!("רש\"י")));
+        assert_eq!((of(2).0, of(2).1), (Value::Null, Value::Null));
+        assert_eq!(of(3), (json!(0), json!("comm"), json!("ביאורי")));
+    }
+    #[test]
+    fn only_what_follows_the_word_on_names_the_base() {
+        let list = [
+            ("מקרא/נביאים/יואל", "יואל"),
+            ("מקרא/נביאים/יונה", "יונה"),
+            ("תלמוד בבלי/סדר זרעים/ברכות", "ברכות"),
+            ("תלמוד בבלי/סדר נשים/יבמות", "יבמות"),
+            ("תלמוד ירושלמי/סדר זרעים/תלמוד ירושלמי ברכות", "תלמוד ירושלמי ברכות"),
+            ("תלמוד ירושלמי/סדר זרעים/תלמוד ירושלמי בכורים", "תלמוד ירושלמי בכורים"),
+            ("תלמוד ירושלמי/סדר זרעים/תלמוד ירושלמי שביעית", "תלמוד ירושלמי שביעית"),
+            ("תלמוד ירושלמי/סדר נזיקין/תלמוד ירושלמי שבועות", "תלמוד ירושלמי שבועות"),
+            ("משנה/סדר נזיקין/משנה אבות", "משנה אבות"),
+            ("משנה/סדר טהרות/משנה אהלות", "משנה אהלות"),
+            ("תלמוד בבלי/אחרונים/מרומי שדה", "מרומי שדה"),
+            ("שו\"ת/ראשונים/בעלי התוספות", "בעלי התוספות"),
+        ];
+        // the commentary, and the book it is on (none: "")
+        let comm = [
+            ("חסידות/סאטמר/דברי יואל על התורה", ""),
+            ("משנה/ראשונים/רבנו יונה על פרקי אבות", "משנה אבות"),
+            ("משנה/אחרונים/מרומי שדה על מסכת אהלות", "משנה אהלות"),
+            ("מקרא/ראשונים/עטרת זקנים - בעלי התוספות על התורה ומגילות", ""),
+            ("תלמוד בבלי/מחברי זמננו/שיעורי הרב - יבמות - הערות על האשה רבה", "יבמות"),
+            ("תלמוד ירושלמי/אחרונים/נועם ירושלמי על ברכות", "תלמוד ירושלמי ברכות"),
+            ("תלמוד ירושלמי/אחרונים/גליוני הש\"ס על ירושלמי ברכות", "תלמוד ירושלמי ברכות"),
+            ("תלמוד ירושלמי/מחברי זמננו/ירושלמי מבואר ומפורש על ביכורים", "תלמוד ירושלמי בכורים"),
+            ("תלמוד ירושלמי/אחרונים/פני משה על שבועות", "תלמוד ירושלמי שבועות"),
+            ("תלמוד ירושלמי/אחרונים/פני משה על שביעית", "תלמוד ירושלמי שביעית"),
+            ("תלמוד בבלי/ראשונים/רשב\"א על ברכות", "ברכות"),
+        ];
+        let title = |p: &str| p.rsplit('/').next().unwrap().to_string();
+        let files: Vec<Value> = list.iter().map(|x| x.0).chain(comm.iter().map(|x| x.0)).enumerate().map(|(i, p)| json!({ "id": i, "path": format!("ספרייה/{p}.txt"), "title": title(p) })).collect();
+        let r = links(&json!({ "files": files }), None).unwrap();
+        for (i, (p, want)) in comm.iter().enumerate() {
+            let t = r["files"][list.len() + i][5].as_u64().map(|t| list[t as usize].1).unwrap_or("");
+            assert_eq!(t, *want, "{p}");
+        }
     }
 }
