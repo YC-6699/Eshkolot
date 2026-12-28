@@ -20,10 +20,13 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const align = (el: HTMLElement): string => {
   const a = el.style.textAlign || el.getAttribute('align') || '';
   if (a === 'justify' && el.style.textAlignLast === 'center') return 'last';
+  if (a === 'justify' && el.style.textAlignLast === 'justify') return 'full';
   return a === 'center' || a === 'left' || a === 'justify' || a === 'right' ? a : '';
 };
-/** the side a paragraph's lines keep to, as declarations of a style sheet; `last` = both sides, the last line in the middle */
-export const alignCss = (a: string): string => (a === 'last' ? 'text-align:justify;text-align-last:center' : `text-align:${a.replace(/[^a-z]/g, '')};text-align-last:auto`);
+/** the side a paragraph's lines keep to, as declarations of a style sheet; both sides has three kinds by its last line:
+ *  `justify` at the right, `last` in the middle, `full` to both sides as well */
+export const alignCss = (a: string): string =>
+  a === 'last' ? 'text-align:justify;text-align-last:center' : a === 'full' ? 'text-align:justify;text-align-last:justify' : `text-align:${a.replace(/[^a-z]/g, '')};text-align-last:auto`;
 /** What a paragraph has of its own over its style (a Word file's paragraph that is not as the others of its style):
  *  the space before and after it (em), the height of its lines, the indent of its first line (em). */
 export interface BlockFmt {
@@ -122,6 +125,9 @@ const nodes: Record<string, NodeSpec> = {
       /** how the text is shown: font, size (percent of the main text's) */
       font: { default: '' },
       size: { default: 0 },
+      /** the look of the notes' marks (marks.ts): `rm` where a mark stands in the main text, `nm` at the head of its note */
+      rm: { default: null },
+      nm: { default: null },
     },
     parseDOM: [{ tag: 'section.ws', getAttrs: (el) => ({ id: el.dataset['id'] || 'main', kind: el.dataset['kind'] || 'main', name: el.dataset['name'] || '' }) }],
     toDOM: (n): DOMOutputSpec => ['section', { class: 'ws ws-' + str(n.attrs['kind']) + (n.attrs['lock'] ? ' locked' : ''), 'data-id': str(n.attrs['id']), 'data-kind': str(n.attrs['kind']), 'data-name': str(n.attrs['name']), 'data-at': n.attrs['kind'] === 'main' || n.attrs['kind'] === 'par' ? 'col' : n.attrs['at'] === 'below' ? 'below' : 'side' }, 0],

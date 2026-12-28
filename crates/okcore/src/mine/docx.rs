@@ -162,6 +162,41 @@ impl<'a> Out<'a> {
         format!("rId{}", self.rels.len() + 10)
     }
 
+    /// A note's mark as the user set its look (`rm` in the text, `nm` at the note's head, the editor's marks.ts):
+    /// the run `inner` with its style, and what was chosen over it — raised or on the line, bold, a colour — and
+    /// what stands around it as text of its own.
+    fn mark_run(&self, sid: &str, field: &str, rstyle: Option<&str>, inner: &str) -> String {
+        let look = self.streams.iter().find(|s| attr(s.node, "id") == sid).and_then(|s| s.node.get("attrs")).and_then(|a| a.get(field));
+        let get = |k: &str| look.and_then(|l| l.get(k));
+        let mut rpr = String::new();
+        if let Some(st) = rstyle {
+            let _ = write!(rpr, "<w:rStyle w:val=\"{st}\"/>");
+        }
+        match get("b").and_then(Value::as_bool) {
+            Some(true) => rpr.push_str("<w:b/><w:bCs/>"),
+            Some(false) => rpr.push_str("<w:b w:val=\"0\"/><w:bCs w:val=\"0\"/>"),
+            None => {}
+        }
+        if let Some(c) = get("color").and_then(Value::as_str).filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())) {
+            let _ = write!(rpr, "<w:color w:val=\"{}\"/>", &c[1..]);
+        }
+        match get("up").and_then(Value::as_bool) {
+            Some(true) => rpr.push_str("<w:vertAlign w:val=\"superscript\"/>"),
+            Some(false) => rpr.push_str("<w:vertAlign w:val=\"baseline\"/>"),
+            None if rstyle.is_none() => rpr.push_str("<w:vertAlign w:val=\"superscript\"/>"),
+            None => {}
+        }
+        let (before, after) = match get("wrap").and_then(Value::as_str) {
+            Some("()") => ("(", ")"),
+            Some("[]") => ("[", "]"),
+            Some(".") => ("", "."),
+            Some(")") => ("", ")"),
+            _ => ("", ""),
+        };
+        let side = |t: &str| if t.is_empty() { String::new() } else { format!("<w:r><w:rPr>{rpr}</w:rPr><w:t>{t}</w:t></w:r>") };
+        format!("{}<w:r><w:rPr>{rpr}<w:rtl/></w:rPr>{inner}</w:r>{}", side(before), side(after))
+    }
+
     fn slot_of(&self, sid: &str) -> Option<Slot> {
         self.streams.iter().find(|s| attr(s.node, "id") == sid).map(|s| s.slot)
     }
@@ -264,24 +299,24 @@ impl<'a> Out<'a> {
                     Some(Slot::Foot) => {
                         self.n_foot += 1;
                         let id = self.n_foot;
-                        let lead = "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>".to_string();
+                        let lead = format!("{}<w:r><w:t xml:space=\"preserve\"> </w:t></w:r>", self.mark_run(attr(n, "sid"), "nm", Some("FootnoteReference"), "<w:footnoteRef/>"));
                         let mut body = String::new();
                         self.blocks(kids(note), &mut body, &Ctx { lead: Some(lead), pstyle: Some("FootnoteText"), ..Ctx::default() });
                         let _ = write!(self.foot, "<w:footnote w:id=\"{id}\">{body}</w:footnote>");
-                        let _ = write!(out, "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{id}\"/></w:r>");
+                        out.push_str(&self.mark_run(attr(n, "sid"), "rm", Some("FootnoteReference"), &format!("<w:footnoteReference w:id=\"{id}\"/>")));
                     }
                     Some(Slot::End) => {
                         self.n_end += 1;
                         let id = self.n_end;
-                        let lead = "<w:r><w:rPr><w:rStyle w:val=\"EndnoteReference\"/></w:rPr><w:endnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>".to_string();
+                        let lead = format!("{}<w:r><w:t xml:space=\"preserve\"> </w:t></w:r>", self.mark_run(attr(n, "sid"), "nm", Some("EndnoteReference"), "<w:endnoteRef/>"));
                         let mut body = String::new();
                         self.blocks(kids(note), &mut body, &Ctx { lead: Some(lead), pstyle: Some("EndnoteText"), ..Ctx::default() });
                         let _ = write!(self.end, "<w:endnote w:id=\"{id}\">{body}</w:endnote>");
-                        let _ = write!(out, "<w:r><w:rPr><w:rStyle w:val=\"EndnoteReference\"/></w:rPr><w:endnoteReference w:id=\"{id}\"/></w:r>");
+                        out.push_str(&self.mark_run(attr(n, "sid"), "rm", Some("EndnoteReference"), &format!("<w:endnoteReference w:id=\"{id}\"/>")));
                     }
                     _ => {
                         let l = self.label.get(aid).cloned().unwrap_or_default();
-                        let _ = write!(out, "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/><w:rtl/></w:rPr><w:t xml:space=\"preserve\">{}</w:t></w:r>", esc(&l));
+                        out.push_str(&self.mark_run(attr(n, "sid"), "rm", None, &format!("<w:t xml:space=\"preserve\">{}</w:t>", esc(&l))));
                     }
                 }
             }
@@ -350,6 +385,8 @@ impl<'a> Out<'a> {
             "center" => ppr.push_str("<w:jc w:val=\"center\"/>"),
             // (Word has no paragraph whose last line alone stands in the middle)
             "justify" | "last" => ppr.push_str("<w:jc w:val=\"both\"/>"),
+            // Word's own name for lines that reach both margins, the last one too
+            "full" => ppr.push_str("<w:jc w:val=\"distribute\"/>"),
             "right" => ppr.push_str("<w:jc w:val=\"left\"/>"),
             _ => {}
         }
@@ -717,6 +754,7 @@ fn styles_xml(styles: &Value, font: &str, size: f64) -> String {
             "left" => p.push_str("<w:jc w:val=\"right\"/>"),
             "center" => p.push_str("<w:jc w:val=\"center\"/>"),
             "justify" | "last" => p.push_str("<w:jc w:val=\"both\"/>"),
+            "full" => p.push_str("<w:jc w:val=\"distribute\"/>"),
             "right" => p.push_str("<w:jc w:val=\"left\"/>"),
             _ => {}
         }
@@ -1155,7 +1193,7 @@ mod tests {
         let note = |aid: &str, text: &str| json!({"type": "note", "attrs": {"aid": aid}, "content": [p(vec![t(text)])]});
         json!({"v": 1, "styles": {"normal": {"name": "רגיל", "line": 1.6}, "mine1": {"name": "שלי", "bold": true, "size": 15}}, "doc": {"type": "doc", "content": [
             {"type": "stream", "attrs": {"id": "main", "kind": "main", "name": "הטקסט הראשי"}, "content": main},
-            {"type": "stream", "attrs": {"id": "n1", "kind": "notes", "name": "הערות", "mark": "let", "restart": "chapter", "place": "foot"}, "content": [note("a1", "הערה ראשונה"), note("a2", "הערה שנייה")]},
+            {"type": "stream", "attrs": {"id": "n1", "kind": "notes", "name": "הערות", "mark": "let", "restart": "chapter", "place": "foot", "rm": {"wrap": "()", "b": true, "color": "#c0392b"}, "nm": {"up": false, "wrap": "."}}, "content": [note("a1", "הערה ראשונה"), note("a2", "הערה שנייה")]},
             {"type": "stream", "attrs": {"id": "n2", "kind": "notes", "name": "הערות סוף", "mark": "num", "place": "end"}, "content": [note("e1", "הערת סוף ראשונה")]},
             {"type": "stream", "attrs": {"id": "n3", "kind": "notes", "name": "מקורות", "mark": "num", "place": "foot"}, "content": [note("x1", "הערה מן הטקסט השלישי")]},
             {"type": "stream", "attrs": {"id": "c1", "kind": "dh", "name": "ביאור"}, "content": [note("d1", "דברי הביאור")]},
@@ -1242,6 +1280,9 @@ mod tests {
         assert_eq!(doc.matches("<w:sectPr>").count(), 2);
         let foot = entry(&buf, "word/footnotes.xml");
         assert!(foot.contains("הערה ראשונה") && foot.contains("הערה שנייה") && foot.contains("<w:footnoteRef/>"));
+        // the look the user gave the marks of this text of notes: in the text bold, coloured and in brackets, at the note's head on the line with a dot
+        assert!(doc.contains("<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/><w:b/><w:bCs/><w:color w:val=\"c0392b\"/></w:rPr><w:t>(</w:t></w:r>"), "{doc}");
+        assert!(foot.contains("<w:vertAlign w:val=\"baseline\"/><w:rtl/></w:rPr><w:footnoteRef/></w:r><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/><w:vertAlign w:val=\"baseline\"/></w:rPr><w:t>.</w:t></w:r>"), "{foot}");
         assert!(entry(&buf, "word/endnotes.xml").contains("הערת סוף ראשונה"));
         // what Word has no form for follows the text: the third text of notes by its marks, the commentary by its opening words
         assert!(doc.contains("<w:t xml:space=\"preserve\">1</w:t>") && doc.contains("הערה מן הטקסט השלישי"));

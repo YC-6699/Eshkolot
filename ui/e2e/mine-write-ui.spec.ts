@@ -166,7 +166,7 @@ test('a side heading is tied to its words and written in the margin; a bookmark 
   await expect(fr.locator('#wpane [data-i="title"]')).toHaveValue('ספר לניווט');
 });
 
-test('a new book begins in one window of four ways; a book with notes opens with its notes beside it', async ({ page, request }) => {
+test('a new book begins in one window of four ways; a book with notes opens with its notes beside it, and the look of the notes\' marks is the user\'s', async ({ page, request }) => {
   await start(page);
   await page.locator('#tbMine').click();
   await page.locator('.mnsec[data-sec=write]').click();
@@ -176,6 +176,8 @@ test('a new book begins in one window of four ways; a book with notes opens with
   await page.locator('#nwNotes').click();
   const fr = await editor(page);
   await expect(fr.locator('.ProseMirror > section.ws-notes')).toHaveCount(1);
+  // the Eshkol's button of the top row is pressed only while its sheet is down, not while a document is open
+  await expect(page.locator('#tbMine')).not.toHaveClass(/(^| )(on|sheet)( |$)/);
   const made = (await api(request, 'mine_docs', { kind: 'book' }))[0];
   expect(made?.title).toBe('ספר עם הערותיו');
   await fr.locator('.ProseMirror > section.ws-main > p').first().click();
@@ -183,4 +185,22 @@ test('a new book begins in one window of four ways; a book with notes opens with
   await page.keyboard.press('Control+Alt+f');
   await page.keyboard.type('הערה ראשונה');
   await saved(request, made?.id ?? 0, 'הערה ראשונה');
+  // the look of the notes' marks is set in the styles pane, the mark in the text and the one at the note's head apart
+  await fr.locator('#wrail [data-p="styles"]').click();
+  await expect(fr.locator('#wpane .wmk')).toHaveCount(2);
+  await fr.locator('#wpane .wmk').nth(0).click();
+  await fr.locator('#wpane .wmedit [data-m="wrap"]').selectOption('()');
+  await fr.locator('#wpane .wmedit [data-m="up"]').uncheck();
+  const ref = fr.locator('.ProseMirror sup.wfn');
+  await expect(ref).toHaveAttribute('data-n', '(1)');
+  expect(await ref.evaluate((e) => getComputedStyle(e).verticalAlign)).toBe('baseline');
+  await fr.locator('#wpane .wmk').nth(1).click();
+  await fr.locator('#wpane .wmedit [data-m="wrap"]').selectOption('.');
+  await expect(fr.locator('.ProseMirror .wnote')).toHaveAttribute('data-n', '1.');
+  await saved(request, made?.id ?? 0, '"rm":{"wrap":"()","up":false}');
+  // on the pages the same
+  await fr.locator('#wrail [data-p="pages"]').click();
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpages .pfn').first()).toHaveText('(1)');
+  await expect(fr.locator('#wpages .pnl').first()).toHaveText('1.');
 });

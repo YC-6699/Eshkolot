@@ -190,7 +190,8 @@ export function barClick(app: App, c: string, el: HTMLElement | { x: number; y: 
     case 'al-center':
     case 'al-left':
     case 'al-justify':
-    case 'al-last': {
+    case 'al-last':
+    case 'al-full': {
       const a = c.slice(3);
       return exec(app, setBlockAttr('align', blockAttr(view.state, 'align') === a || a === 'right' ? '' : a));
     }

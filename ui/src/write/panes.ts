@@ -13,6 +13,8 @@ import { blockAttr, markOn, markValue, moveBlock, setBlockAttr, setMark, setStyl
 import { findClose, findReplace, findSet, findState, findStep } from './find.ts';
 import { DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { analysisOf } from './links.ts';
+import { MARK_SIZES, WRAPS, headCss, markLook, markSays, markText, refCss } from './marks.ts';
+import type { MarkLook } from './marks.ts';
 import { openPages } from './pages.ts';
 import { fmtOf, newId, schema, streams } from './schema.ts';
 import { headings } from './views.ts';
@@ -209,7 +211,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
     ic: 'wpar',
     draw(box) {
       box.innerHTML = `${tgtHead('הפסקה הזאת')}
-        <div class="wplab">יישור</div><div class="wpbtns">${actBtn('al-right')}${actBtn('al-center')}${actBtn('al-left')}${actBtn('al-justify')}${actBtn('al-last')}</div>
+        <div class="wplab">יישור</div><div class="wpbtns">${actBtn('al-right')}${actBtn('al-center')}${actBtn('al-left')}${actBtn('al-justify')}${actBtn('al-last')}${actBtn('al-full')}</div>
         <div class="wplab">רשימה וכניסה</div><div class="wpbtns">${actBtn('ul')}${actBtn('ol')}${actBtn('olheb')}${actBtn('outdent')}${actBtn('indent')}</div>
         <div class="wplab">רווחים</div>
         <div class="wpgrid">${num('before', 'לפני הפסקה', 'רווח מעל הפסקה, בשורות.', 0, 6, 0.1)}${num('after', 'אחרי הפסקה', 'רווח מתחת לפסקה, בשורות.', 0, 6, 0.1)}${num('line', 'גובה שורה', 'המרחק משורה לשורה: 1.5 הוא הרגיל.', 1, 3, 0.05)}${num('first', 'שורה ראשונה', 'כמה נכנסת השורה הראשונה של הפסקה פנימה.', 0, 6, 0.5)}</div>
@@ -345,6 +347,65 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
     if (s.color && /^#[0-9a-f]{3,8}$/i.test(s.color)) d.push(`color:${s.color}`);
     return d.join(';');
   };
+  /* ---------- the look of the notes' marks: `<the text's id>|rm` in the main text, `|nm` at the note's head ---------- */
+  let marking = '';
+  const markAt = (key: string): { pos: number; node: PMNode; f: 'rm' | 'nm'; look: MarkLook } | null => {
+    const [sid, f] = key.split('|');
+    const st = streams(view.state.doc).find((x) => x.id === sid && x.kind === 'notes');
+    if (!st || (f !== 'rm' && f !== 'nm')) return null;
+    return { pos: st.pos, node: st.node, f, look: markLook(st.node.attrs[f]) };
+  };
+  const markSet = (change: (l: MarkLook) => void): void => {
+    const at = markAt(marking);
+    if (!at) return;
+    const look = { ...at.look };
+    change(look);
+    view.dispatch(view.state.tr.setNodeMarkup(at.pos, null, { ...at.node.attrs, [at.f]: Object.keys(look).length ? look : null }));
+  };
+  const drawMarks = (box: HTMLElement): void => {
+    const list = q(box, '.wmarks');
+    const ed = q(box, '.wmedit');
+    if (!list || !ed) return;
+    const ns = streams(view.state.doc).filter((x) => x.kind === 'notes');
+    const html = ns.length
+      ? `<h5 title="הפניות להערות\nאיך נראה הסימן של הערה: במקום שלו בטקסט, ובראש ההערה עצמה. לכל טקסט של הערות בנפרד.">הפניות להערות</h5>` +
+        ns
+          .map((x) => {
+            const name = str(x.node.attrs['name']) || 'הערות';
+            const row = (f: 'rm' | 'nm', what: string, tip: string): string => {
+              const look = markLook(x.node.attrs[f]);
+              const key = x.id + '|' + f;
+              const css = f === 'rm' ? refCss(look) : headCss(look);
+              return `<button type="button" class="wmk${key === marking ? ' on' : ''}" data-mk="${esc(key)}" title="${esc(what + ' (' + name + ')\n' + tip)}"><span class="wmkn">${what}<small>${esc(name)}</small></span><span class="wmks" data-up="${(look.up ?? f === 'rm') ? 1 : 0}"><i style="${esc(css)}">${esc(markText(str(x.node.attrs['mark']) === 'let' ? 'א' : '1', look))}</i></span><em>${esc(markSays(look, f === 'nm'))}</em></button>`;
+            };
+            return row('rm', 'ההפניה בטקסט', 'הסימן שעומד בטקסט הראשי, במקום שההערה שייכת אליו.') + row('nm', 'הסימן בראש ההערה', 'הסימן שפותח את ההערה עצמה.');
+          })
+          .join('')
+      : '';
+    if (list.dataset['h'] !== html) {
+      list.innerHTML = html;
+      list.dataset['h'] = html;
+    }
+    const at = markAt(marking);
+    const shown = !ed.hidden && ed.dataset['id'] === marking;
+    ed.hidden = !at;
+    if (!at) return;
+    const sig = marking + JSON.stringify(at.look);
+    if (ed.dataset['sig'] === sig) return;
+    ed.dataset['id'] = marking;
+    ed.dataset['sig'] = sig;
+    const head = at.f === 'nm';
+    const l = at.look;
+    ed.innerHTML = `<h5>${head ? 'הסימן בראש ההערה' : 'ההפניה בטקסט'}: ${esc(str(at.node.attrs['name']) || 'הערות')}</h5>
+      <label class="wchk" title="מוגבהת\nהסימן קטן ומורם מעל השורה. בלי זה הוא עומד על השורה כמו שאר האותיות."><input type="checkbox" data-m="up"${(l.up ?? !head) ? ' checked' : ''}><span>מוגבהת מעל השורה</span></label>
+      <label class="wchk" title="מודגשת\nהסימן באות עבה."><input type="checkbox" data-m="b"${(l.b ?? head) ? ' checked' : ''}><span>מודגשת</span></label>
+      <div class="wprow"><label class="wfld" title="גודל\nבאחוזים מגודל האותיות שסביב הסימן."><span>גודל</span><select data-m="size"><option value="">כרגיל</option>${MARK_SIZES.map((n) => `<option value="${n}"${l.size === n ? ' selected' : ''}>${n}%</option>`).join('')}</select></label>
+      <label class="wfld" title="מה סביב הסימן\nסוגריים סביבו, נקודה אחריו, או כלום."><span>סביב הסימן</span><select data-m="wrap">${WRAPS.map(([w, n]) => `<option value="${esc(w)}"${(l.wrap ?? '') === w ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <div class="wfld"><span>צבע</span><div class="wsw" data-msw>${COLORS.map((c) => `<button type="button" data-v="${c}" class="${l.color === c ? 'on' : ''}" style="background:${c}" title="${c}" aria-label="${c}"></button>`).join('')}<button type="button" class="none${l.color ? '' : ' on'}" data-v="">כרגיל</button></div></div>
+      <button type="button" class="wlink" data-mreset title="חזרה לרגיל\nהסימן חוזר להיראות כפי שהתוכנה קבעה.">חזרה לרגיל</button>`;
+    if (!shown) ed.scrollIntoView({ block: 'nearest' });
+  };
+
   const styles: PaneDef = {
     id: 'styles',
     name: 'סגנונות',
@@ -357,9 +418,32 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           <button type="button" class="wlink" data-clearall title="ניקוי השינויים\nמסיר את מה שנעשה ביד, והפסקה חוזרת להיראות כמו הסגנון שלה.">ניקוי השינויים</button></div>
         <div class="wslist"></div>
         <button type="button" class="wrow" data-new title="סגנון חדש\nנוצר מהסגנון של הפסקה שהסמן בה, ואפשר לשנות אותו.">${icon('plus')}<span>סגנון חדש</span></button>
-        <div class="wsedit" hidden></div>`;
+        <div class="wsedit" hidden></div>
+        <div class="wmarks"></div>
+        <div class="wmedit" hidden></div>`;
       box.addEventListener('click', (ev) => {
         const t = ev.target instanceof Element ? ev.target : null;
+        const mk = t?.closest<HTMLElement>('[data-mk]');
+        const msw = t?.closest<HTMLElement>('.wmedit [data-msw] [data-v]');
+        if (mk) {
+          marking = marking === mk.dataset['mk'] ? '' : str(mk.dataset['mk']);
+          styles.update?.(box);
+          return;
+        }
+        if (msw) {
+          const v = str(msw.dataset['v']);
+          markSet((l) => {
+            if (v) l.color = v;
+            else delete l.color;
+          });
+          return;
+        }
+        if (t?.closest('[data-mreset]')) {
+          markSet((l) => {
+            for (const k of Object.keys(l)) delete (l as Record<string, unknown>)[k];
+          });
+          return;
+        }
         const ed = t?.closest<HTMLElement>('[data-ed]');
         const pick = t?.closest<HTMLElement>('.wslist [data-id]');
         const cur = editing;
@@ -398,6 +482,22 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
         }
       });
       box.addEventListener('change', (ev) => {
+        const m = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement ? ev.target : null;
+        const mf = m?.dataset['m'];
+        if (m && mf) {
+          markSet((l) => {
+            if (mf === 'up' && m instanceof HTMLInputElement) l.up = m.checked;
+            else if (mf === 'b' && m instanceof HTMLInputElement) l.b = m.checked;
+            else if (mf === 'size') {
+              if (Number(m.value)) l.size = Number(m.value);
+              else delete l.size;
+            } else if (mf === 'wrap') {
+              if (m.value) l.wrap = m.value;
+              else delete l.wrap;
+            }
+          });
+          return;
+        }
         const el = ev.target instanceof HTMLInputElement ? ev.target : null;
         const f = el?.dataset['e'];
         if (!el || !f || !editing) return;
@@ -443,6 +543,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           list.dataset['h'] = html;
         }
       }
+      drawMarks(box);
       const ed = q(box, '.wsedit');
       if (!ed) return;
       const want = editing && (editing in app.styles || editing in BUILTIN) ? editing : '';

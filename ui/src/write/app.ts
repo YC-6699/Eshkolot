@@ -62,7 +62,7 @@ export function stylesCss(styles: Record<string, StyleDef>, root: string): strin
     if (s.line) d.push(`line-height:${Math.max(1, Math.min(3, s.line))}`);
     if (d.length) css += `${sel}{${d.join(';')}}`;
     // an item of a list and a cell are no paragraphs whose last line is set in the middle
-    if (id === 'normal' && s.align === 'last') css += `${root} li p,${root} td p,${root} th p{text-align-last:auto}`;
+    if (id === 'normal' && (s.align === 'last' || s.align === 'full')) css += `${root} li p,${root} td p,${root} th p{text-align-last:auto}`;
   }
   return css;
 }

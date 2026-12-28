@@ -15,6 +15,7 @@ import type { EditorState } from 'prosemirror-state';
 import { type StyleDef, stylesCss } from './app.ts';
 import { $, DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { type Analysis, analysisOf } from './links.ts';
+import { type MarkLook, headCss, markLook, markText, refCss } from './marks.ts';
 import { glyphsReady, openAttrs, openCss, openDeep, openOf, openWord } from './opening.ts';
 import { alignCss, fmtCss, hebMark } from './schema.ts';
 
@@ -241,6 +242,8 @@ class Drawer {
     /** the notes that are shown at the foot of the page (the others go to the end) */
     private under: Set<string>,
     private endLabel: Map<string, string>,
+    /** the look the user gave the marks of each text of notes */
+    private looks: Map<string, { rm: MarkLook; nm: MarkLook }>,
   ) {}
 
   inline(n: PMNode, into: Node): void {
@@ -270,7 +273,10 @@ class Drawer {
       const s = el('sup', 'pfn');
       // a note at the foot of a page is found by its place; one that goes to the end only shows its mark
       if (this.under.has(a.sid)) s.dataset['aid'] = aid;
-      s.textContent = this.endLabel.get(aid) ?? a.label;
+      const look = this.looks.get(a.sid)?.rm ?? {};
+      s.textContent = markText(this.endLabel.get(aid) ?? a.label, look);
+      const css = refCss(look);
+      if (css) s.style.cssText = css;
       into.appendChild(s);
     }
   }
@@ -387,7 +393,12 @@ class Drawer {
       if (x) box.appendChild(x);
     });
     const lead = a?.how === 'dh' ? el('span', 'pdl') : el('span', 'pnl');
-    lead.textContent = a?.how === 'dh' ? a.lemma.replace(/\s+/g, ' ').trim().replace(/[\s,.;:!?\-–]+$/, '') + '. ' : (this.endLabel.get(aid) ?? a?.label ?? '');
+    const look = (a && this.looks.get(a.sid)?.nm) || {};
+    lead.textContent = a?.how === 'dh' ? a.lemma.replace(/\s+/g, ' ').trim().replace(/[\s,.;:!?\-–]+$/, '') + '. ' : markText(this.endLabel.get(aid) ?? a?.label ?? '', look);
+    if (a?.how !== 'dh') {
+      const css = headCss(look);
+      if (css) lead.style.cssText = css;
+    }
     const first = box.firstElementChild;
     if (first && first.tagName === 'P') first.insertBefore(lead, first.firstChild);
     else {
@@ -447,7 +458,8 @@ function draw(of: PagesOf, pics: Map<string, string>): Source {
   const atEnd = rest.filter((s) => kindOf(s) === 'notes' && !under.includes(s));
   const pars = rest.filter((s) => kindOf(s) === 'par');
   const free = rest.filter((s) => kindOf(s) === 'free');
-  const d = new Drawer(an, pics, new Set(under.map((s) => str(s.attrs['id']))), new Map());
+  const looks = new Map(rest.filter((s) => kindOf(s) === 'notes').map((s) => [str(s.attrs['id']), { rm: markLook(s.attrs['rm']), nm: markLook(s.attrs['nm']) }]));
+  const d = new Drawer(an, pics, new Set(under.map((s) => str(s.attrs['id']))), new Map(), looks);
   const notes = new Map<string, { sid: string; el: HTMLElement }>();
   for (const s of under) {
     const sid = str(s.attrs['id']);

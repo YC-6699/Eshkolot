@@ -14,6 +14,8 @@ import type { EditorState, Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { hebMark, newId, schema, streams } from './schema.ts';
 import type { StreamKind } from './schema.ts';
+import { headVars, markLook, markText, refCss } from './marks.ts';
+import type { MarkLook } from './marks.ts';
 
 export interface Anchor {
   aid: string;
@@ -241,21 +243,35 @@ function orphanBar(aid: string): HTMLElement {
 function drawn(doc: PMNode, an: Analysis): { list: Decoration[]; sig: string } {
   const out: Decoration[] = [];
   const sig: string[] = [];
+  // the look the user gave the marks of each text of notes
+  const looks = new Map<string, { rm: MarkLook; nm: MarkLook }>();
+  doc.forEach((st) => {
+    if (st.attrs['kind'] === 'notes') looks.set(str(st.attrs['id']), { rm: markLook(st.attrs['rm']), nm: markLook(st.attrs['nm']) });
+  });
   for (const [aid, a] of an.anchors) {
     if (a.how !== 'ref') continue;
-    out.push(Decoration.node(a.pos, a.pos + 1, { 'data-n': a.label }));
-    sig.push('r', aid, a.label);
+    const look = looks.get(a.sid)?.rm ?? {};
+    const attrs: Record<string, string> = { 'data-n': markText(a.label, look) };
+    const css = refCss(look);
+    if (css) attrs['style'] = css;
+    out.push(Decoration.node(a.pos, a.pos + 1, attrs));
+    sig.push('r', aid, attrs['data-n'] ?? '', css);
   }
   for (const n of an.notes.values()) {
     const a = an.anchors.get(n.aid);
     const orphan = an.orphans.has(n.aid);
     const attrs: Record<string, string> = { class: (an.kinds.get(n.sid) === 'dh' ? 'dh' : 'num') + (orphan ? ' orphan' : '') };
     if (a && !orphan) {
-      if (a.how === 'ref') attrs['data-n'] = a.label;
+      if (a.how === 'ref') {
+        const look = looks.get(n.sid)?.nm ?? {};
+        attrs['data-n'] = markText(a.label, look);
+        const vars = headVars(look);
+        if (vars) attrs['style'] = vars;
+      }
       else attrs['data-lemma'] = a.lemma.replace(/\s+/g, ' ').trim().replace(/[\s,.;:!?\-–]+$/, '');
     }
     out.push(Decoration.node(n.pos, n.pos + n.node.nodeSize, attrs));
-    sig.push('n', n.aid, attrs['class'] ?? '', attrs['data-n'] ?? '', attrs['data-lemma'] ?? '');
+    sig.push('n', n.aid, attrs['class'] ?? '', attrs['data-n'] ?? '', attrs['data-lemma'] ?? '', attrs['style'] ?? '');
     if (orphan) out.push(Decoration.widget(n.pos + 1, () => orphanBar(n.aid), { side: -1, key: 'orph-' + n.aid, ignoreSelection: true }));
   }
   const rows = parRows(doc);

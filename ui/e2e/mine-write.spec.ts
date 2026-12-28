@@ -488,6 +488,14 @@ test('a large opening word and a last line in the middle are seen while writing,
   const last = mid.rows[mid.rows.length - 1];
   expect(Math.abs((last?.left ?? 0) - mid.box.left - (mid.box.right - (last?.right ?? 0)))).toBeLessThan(4);
   expect(mid.rows[4]?.left).toBeLessThan(mid.box.left + 3);
+  // the third kind: the last line too reaches both sides; then back to the middle
+  await fr.locator('#wpane [data-c="al-full"]').click();
+  const full = await lines(fr, `${P} >> nth=0`);
+  const fl = full.rows[full.rows.length - 1];
+  expect((fl?.left ?? 99999) - full.box.left).toBeLessThan(4);
+  expect(full.box.right - (fl?.right ?? 0)).toBeLessThan(4);
+  await expect(fr.locator('#wpane [data-c="al-full"]')).toHaveClass(/on/);
+  await fr.locator('#wpane [data-c="al-last"]').click();
   // of itself at the head of every chapter: the style's, so the second chapter has it too and the paragraph between has not
   await fr.locator('#wpane [data-tg="style"]').click();
   await fr.locator('#wpane [data-s="open"]').selectOption('3');
