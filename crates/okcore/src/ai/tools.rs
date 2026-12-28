@@ -202,6 +202,7 @@ fn parsed(data_dir: &Path, b: &Book) -> Result<Arc<Parsed>> {
 }
 
 /// The link that opens a place in the program (`87-book-links.ts`): only a pack's book has one.
+/// Without the title (`t`): the user sees the address itself, so it is kept short, and the window reads the name from `w`.
 fn link(b: &Book, line: Option<usize>) -> Option<String> {
     if b.pack.is_empty() || b.work.is_empty() {
         return None;
@@ -221,7 +222,6 @@ fn link(b: &Book, line: Option<usize>) -> Option<String> {
     if let Some(l) = line {
         let _ = write!(u, "&l={l}");
     }
-    let _ = write!(u, "&t={}", enc(&b.title));
     Some(u)
 }
 
@@ -632,7 +632,7 @@ fn read(data_dir: &Path, a: &Value) -> Result<String> {
         let _ = writeln!(out, "מקום: {place}");
     }
     if let Some(u) = link(b, Some(p.e[at].raw)) {
-        let _ = writeln!(out, "קישור לפתיחה בתוכנה: {u}");
+        let _ = writeln!(out, "קישור לפתיחה בתוכנה (להביא גלוי, בבלוק קוד משלו): {u}");
     }
     let _ = writeln!(out);
     let end = write_lines(&mut out, &p, from, to, niqqud, 24_000);
@@ -819,7 +819,7 @@ fn reference(data_dir: &Path, a: &Value) -> Result<String> {
     }
     let _ = writeln!(out, "book: {} | line: {}", b.k, p.e[at].raw);
     if let Some(u) = link(b, Some(p.e[at].raw)) {
-        let _ = writeln!(out, "קישור לפתיחה בתוכנה: {u}");
+        let _ = writeln!(out, "קישור לפתיחה בתוכנה (להביא גלוי, בבלוק קוד משלו): {u}");
     }
     let _ = writeln!(out);
     let from = at.saturating_sub(before);
@@ -1070,13 +1070,13 @@ fn cited_by(data_dir: &Path, a: &Value) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
     /// A small library in a data folder of its own: two books in the index, their list noted as the window's
     /// sync notes it.
-    fn library_of(tmp: &Path) -> std::path::PathBuf {
+    pub(crate) fn library_of(tmp: &Path) -> std::path::PathBuf {
         let data = tmp.join("data");
         std::fs::create_dir_all(&data).unwrap();
         let torah = tmp.join("בראשית.txt");

@@ -248,6 +248,11 @@ declare namespace Engine {
    * the book's text, in the reader's format (it stays in the request)
    */
   text: string, title?: string | null, };
+  type BookPic = {
+  /**
+   * the picture's `data-pic`
+   */
+  pic: string, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type BookRef = { title?: string | null, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type BookSrc = { pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type CalAddArgs = { date: CalDay,
@@ -279,6 +284,60 @@ declare namespace Engine {
    */
   n?: Loose, };
   type CalYear = { cal?: string | null, y?: Loose, };
+  type ChatAsk = {
+  /**
+   * '' = a new conversation
+   */
+  id: string, text: string, };
+  type ChatId = { id: string, };
+  type ChatKey = {
+  /**
+   * '' = the key kept is taken out
+   */
+  key: string, };
+  type ChatLive = {
+  /**
+   * false: the turn ended, and `chat_open` has its answer
+   */
+  running: boolean, steps: Array<string>,
+  /**
+   * the answer as far as it was written
+   */
+  text: string,
+  /**
+   * waiting for the service's ration: seconds until it is asked again
+   */
+  wait: number, };
+  type ChatModel = { id: string, name: string, };
+  type ChatModelArgs = { model: string, };
+  type ChatRow = { id: string, title: string, at: number, running: boolean, };
+  type ChatShown = { id: string, title: string, turns: Array<ChatTurn>,
+  /**
+   * the last turn is being answered now (`chat_live`)
+   */
+  running: boolean, };
+  type ChatStatus = {
+  /**
+   * a key was entered: the conversation is offered in the search's panel
+   */
+  key: boolean, model: string, models: Array<ChatModel>, };
+  type ChatTurn = { q: string,
+  /**
+   * the answer, in light markdown; its links open places of the library
+   */
+  a: string,
+  /**
+   * what was searched and read for it
+   */
+  steps: Array<string>,
+  /**
+   * why there is no answer
+   */
+  err: string,
+  /**
+   * quotations of the answer that are in nothing that was read
+   */
+  unread: Array<string>, };
   type ClipImage = { here: boolean, b64: string | null, };
   type ClipText = { here: boolean, text: string | null, };
   type CorpusBook = { k: string, } & ({ db: string, id: number, n?: number | null, } | { pack: string, id: number, h?: string | null, } | { p: string, });
@@ -2608,6 +2667,7 @@ declare namespace Engine {
     book_map: { args: BookMapArgs; answer: Untyped };
     book_open: { args: BookRef; answer: Untyped };
     book_parse: { args: BookParseArgs; answer: Untyped };
+    book_pic: { args: BookPic; answer: string | null };
     book_refs: { args: BookSrc; answer: Untyped };
     book_text: { args: BookSrc; answer: Untyped };
     cal_add: { args: CalAddArgs; answer: Untyped };
@@ -2615,6 +2675,15 @@ declare namespace Engine {
     cal_info: { args: CalDay; answer: Untyped };
     cal_months: { args: CalYear; answer: Untyped };
     cal_year: { args: CalEraYear; answer: Untyped };
+    chat_ask: { args: ChatAsk; answer: string };
+    chat_del: { args: ChatId; answer: boolean };
+    chat_key: { args: ChatKey; answer: ChatStatus };
+    chat_list: { args: Nothing; answer: Array<ChatRow> };
+    chat_live: { args: ChatId; answer: ChatLive };
+    chat_model: { args: ChatModelArgs; answer: ChatStatus };
+    chat_open: { args: ChatId; answer: ChatShown };
+    chat_status: { args: Nothing; answer: ChatStatus };
+    chat_stop: { args: ChatId; answer: boolean };
     clear: { args: Which; answer: boolean };
     clip_image: { args: Nothing; answer: ClipImage };
     clip_read: { args: Nothing; answer: ClipText };

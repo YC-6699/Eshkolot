@@ -28,6 +28,7 @@ const ICONS: Record<string, string> = {
   printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
   next: '<path d="m15 6-6 6 6 6"/>',      // קדימה (בכתיבה מימין לשמאל: שמאלה)
   prev: '<path d="m9 6 6 6-6 6"/>',       // אחורה
+  send: '<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   minimize: '<path d="M5 12h14"/>',

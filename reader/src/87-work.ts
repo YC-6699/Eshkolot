@@ -762,8 +762,8 @@ async function wkDrawStats(body: HTMLElement): Promise<void> {
         let at = H - B, rects = '';
         if (pay) { const h = H - B - y(b.total); rects = `<rect x="${x.toFixed(1)}" y="${(at - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" class="payb"/>`; }
         else for (const [job, ms] of b.parts) { const h = H - B - y(ms); at -= h; rects += `<rect x="${x.toFixed(1)}" y="${at.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${esc(wkColor(job))}"/>`; }
-        const tip = b.total ? `<title>${pay ? wkMoney(b.total) : wkDur(b.total)}</title>` : '';
-        return `<g>${tip}<rect x="${(L + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - B}" class="hit"/>${rects}<text x="${(x + w / 2).toFixed(1)}" y="${H - 6}" class="ax ${b.shabbat ? 'dim' : ''}" text-anchor="middle">${i + 1}</text></g>`;
+        const tip = b.total ? ` title="${esc(pay ? wkMoney(b.total) : wkDur(b.total))}"` : '';
+        return `<g${tip}><rect x="${(L + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - B}" class="hit"/>${rects}<text x="${(x + w / 2).toFixed(1)}" y="${H - 6}" class="ax ${b.shabbat ? 'dim' : ''}" text-anchor="middle">${i + 1}</text></g>`;
       }).join('')}</svg>`;
   // the list under the chart: every job that has time, with its share
   const sumOf = (s: Engine.WorkJobSum): number => pay ? s.pay : s.ms;

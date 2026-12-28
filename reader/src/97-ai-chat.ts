@@ -1,0 +1,216 @@
+/* =====================================================================
+   צ'אט עם AI בחלונית החיפוש (the owner's decision, Dec 28 2026): a tab "AI" beside the kinds of search, there only
+   for a user who entered a key of his own in the settings (חיפוש ← חיבור ל־AI). The answers come from the library.
+   The conversation itself is the engine's (crates/okcore/src/ai/chat): the key, the service, the tools, the
+   conversations kept. Here: the tab, the conversation as it is shown, and the key's rows in the settings.
+   The window asks how an answer stands (`chat_live`) only while one is being written and the tab is shown.
+   ===================================================================== */
+type AiShown = Engine.Commands['chat_open']['answer'];
+const AICH: {
+  st: Engine.Commands['chat_status']['answer'] | null;
+  /** the tab AI is the one shown in the panel */
+  on: boolean;
+  /** the conversation shown; null = a new one */
+  chat: AiShown | null;
+  /** the question's box as it was left */
+  draft: string;
+  timer: number;
+  /** a key is being tried */
+  busy: boolean;
+} = { st: null, on: false, chat: null, draft: '', timer: 0, busy: false };
+
+const aiErr = (e: unknown): string => String(e instanceof Error ? e.message : e);
+/** the tab AI is shown now */
+function aiOn(): boolean { return AICH.on && !!AICH.st?.key; }
+/** its button, the last of the kinds of search (spFormHtml, 57-search-pane.js) */
+function aiTabHtml(): string {
+  return AICH.st?.key ? `<button data-ai="1" class="${aiOn() ? 'on' : ''}" title="שאלה חופשית: AI מחפש וקורא בספרייה, ועונה עם המקורות">AI</button>` : '';
+}
+/** the form was drawn (renderSearchPage): the tab's button, and the conversation in place of the search */
+function aiPlace(): void {
+  const pane = $('#srchPane'); if (!pane) return;
+  const b = pane.querySelector<HTMLElement>('[data-ai]');
+  if (b) b.onclick = () => { if (aiOn()) return; readSearchFormSafe(); AICH.on = true; renderSearchPage(); };
+  pane.classList.toggle('ai', aiOn());
+  let box = document.getElementById('aiPane');
+  if (!aiOn()) { box?.remove(); aiWatch(false); return; }
+  if (!box) { box = document.createElement('div'); box.id = 'aiPane'; pane.appendChild(box); }
+  aiDraw();
+}
+/** another kind of search was chosen, or a search was asked for */
+function aiOff(): void { AICH.on = false; }
+
+/** the engine's answer about the key, at the start and after a change */
+async function aiStatus(st?: Engine.Commands['chat_status']['answer']): Promise<void> {
+  const was = !!AICH.st?.key;
+  try { AICH.st = st ?? await DESK.call('chat_status', {}); } catch { return; }
+  if (was !== !!AICH.st.key && SP.drawn && S.side === 'search') renderSearchPage();
+}
+
+/* ---- an answer's words: light markdown, everything escaped, and only links of the program ---- */
+function aiInline(s: string): string {
+  const words = (t: string) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*\*/g, '').replace(/`([^`]+)`/g, '$1');
+  let out = '', at = 0;
+  for (const m of s.matchAll(/\[([^\]\n]+)\]\(([^)\s]+)\)/g)) {
+    const [all, name = '', url = ''] = m;
+    out += words(s.slice(at, m.index));
+    out += linkParse(url) ? `<a class="ailink" data-u="${esc(url)}" title="פתיחה בספר">${words(name)}</a>` : words(name);
+    at = m.index + all.length;
+  }
+  return out + words(s.slice(at));
+}
+function aiHtml(text: string): string {
+  let out = '', list = '';
+  const close = () => { if (list) { out += `</${list}>`; list = ''; } };
+  const item = (kind: string, t: string) => { if (list !== kind) { close(); out += `<${kind}>`; list = kind; } out += `<li>${aiInline(t)}</li>`; };
+  for (const raw of text.split('\n')) {
+    const l = raw.trim();
+    const [, li] = /^[-*•]\s+(.*)$/.exec(l) ?? [], [, num] = /^\d+[.)]\s+(.*)$/.exec(l) ?? [];
+    if (li != null) { item('ul', li); continue; }
+    if (num != null) { item('ol', num); continue; }
+    // a line that belongs to the item above it, or an empty line between two items
+    if (list && (!l || /^\s{2,}/.test(raw))) { if (l) out = out.replace(/<\/li>$/, `<br>${aiInline(l)}</li>`); continue; }
+    close();
+    const [, head] = /^#{1,6}\s+(.*)$/.exec(l) ?? [], [, quote] = /^>\s?(.*)$/.exec(l) ?? [];
+    if (!l || /^[-*_]{3,}$/.test(l)) continue;
+    if (head != null) out += `<h4>${aiInline(head)}</h4>`;
+    else if (quote != null) out += quote ? `<blockquote>${aiInline(quote)}</blockquote>` : '';
+    else out += `<p>${aiInline(l)}</p>`;
+  }
+  close();
+  return out;
+}
+/** an answer as words alone, for a copy */
+function aiPlain(text: string): string {
+  return text.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1').replace(/\*\*/g, '').replace(/^#{1,6}\s+/gm, '').replace(/^>\s?/gm, '');
+}
+
+/* ---- the conversation ---- */
+function aiStepsHtml(steps: string[], open: boolean): string {
+  if (!steps.length) return '';
+  const all = steps.map(s => `<div>${esc(s)}</div>`).join('');
+  return open ? `<div class="aisteps">${all}</div>` : `<details class="aisteps"><summary>${steps.length === 1 ? 'פעולה אחת בספרייה' : steps.length + ' פעולות בספרייה'}</summary>${all}</details>`;
+}
+function aiTurnHtml(t: AiShown['turns'][number], i: number): string {
+  const bad = t.unread.length ? `<div class="aibad"><b>${t.unread.length === 1 ? 'ציטוט אחד לא נמצא' : t.unread.length + ' ציטוטים לא נמצאו'} במה שנקרא בספרייה. יש לבדוק במקור:</b>${t.unread.map(q => `<div>"${esc(q)}"</div>`).join('')}</div>` : '';
+  return `<div class="aiq">${esc(t.q)}</div>${aiStepsHtml(t.steps, false)}`
+    + (t.a ? `<div class="aia">${aiHtml(t.a)}</div>${bad}<div class="aitools"><button class="spsmall" data-aicopy="${i}">העתקה</button></div>` : '')
+    + (t.err ? `<div class="aierr">${esc(t.err)} <button class="spsmall" data-aiagain="${i}">לשאול שוב</button></div>` : '');
+}
+function aiDraw(): void {
+  const box = document.getElementById('aiPane'); if (!box) return;
+  const c = AICH.chat, run = !!c?.running;
+  const turns = c ? c.turns.map((t, i) => run && i === c.turns.length - 1 ? `<div class="aiq">${esc(t.q)}</div><div id="aiLive"></div>` : aiTurnHtml(t, i)).join('') : '';
+  box.innerHTML = `<div class="aihead"><span class="grow" title="${esc(c?.title ?? '')}">${esc(c?.title ?? 'שיחה חדשה')}</span><button class="spsmall" id="aiOld" title="השיחות הקודמות">${ICON('clock')}</button><button class="spsmall" id="aiNew" title="שיחה חדשה">${ICON('plus')}</button></div>
+    <div class="aimsgs" id="aiMsgs">${turns || '<div class="aiempty">שאלו בלשון חופשית. ה־AI יחפש ויקרא בספרים שבספרייה, ויענה עם קישור לכל מקור.</div>'}</div>
+    <div class="aifoot"><textarea id="aiQ" rows="3" placeholder="מה תרצו לשאול?">${esc(AICH.draft)}</textarea><button class="spgo" id="aiGo" title="${run ? 'עצירה' : 'שליחה (Enter)'}">${ICON(run ? 'stop' : 'send')}</button></div>
+    <div class="ainote">AI עלול לטעות. יש לבדוק במקור, והלכה למעשה שואלים רב.</div>`;
+  const q = need(box.querySelector<HTMLTextAreaElement>('#aiQ'), '#aiQ');
+  q.oninput = () => { AICH.draft = q.value; };
+  q.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!AICH.chat?.running) void aiAsk(q.value); } };
+  need(box.querySelector<HTMLElement>('#aiGo'), '#aiGo').onclick = () => { if (AICH.chat?.running) void aiStop(); else void aiAsk(q.value); };
+  need(box.querySelector<HTMLElement>('#aiNew'), '#aiNew').onclick = () => { AICH.chat = null; aiDraw(); };
+  need(box.querySelector<HTMLElement>('#aiOld'), '#aiOld').onclick = () => { void aiList(); };
+  need(box.querySelector<HTMLElement>('#aiMsgs'), '#aiMsgs').onclick = ev => {
+    const el = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-u],[data-aicopy],[data-aiagain]') : null; if (!el) return;
+    const t = AICH.chat?.turns[Number(el.dataset.aicopy ?? el.dataset.aiagain)];
+    if (el.dataset.u) void linkOpen(el.dataset.u);
+    else if (el.dataset.aicopy != null && t) void clipWrite(aiPlain(t.a), 'התשובה הועתקה');
+    else if (t) void aiAsk(t.q);
+  };
+  // a question just asked, or an answer that came: its beginning is seen
+  const msgs = need(box.querySelector<HTMLElement>('#aiMsgs'), '#aiMsgs'), last = [...msgs.querySelectorAll<HTMLElement>('.aiq')].pop();
+  if (last) msgs.scrollTop = last.offsetTop - msgs.offsetTop - 6;
+  q.focus({ preventScroll: true });
+  aiWatch(run);
+}
+async function aiShow(id: string): Promise<void> {
+  try { AICH.chat = await DESK.call('chat_open', { id }); } catch(e) { AICH.chat = null; toast(aiErr(e), 5000); }
+  aiDraw();
+}
+async function aiAsk(text: string): Promise<void> {
+  if (!text.trim() || AICH.chat?.running) return;
+  try {
+    const id = await DESK.call('chat_ask', { id: AICH.chat?.id ?? '', text });
+    AICH.draft = '';
+    await aiShow(id);
+  } catch(e) { toast(aiErr(e), 7000); }
+}
+async function aiStop(): Promise<void> {
+  const id = AICH.chat?.id; if (!id) return;
+  try { await DESK.call('chat_stop', { id }); } catch { /* it had ended */ }
+  await aiShow(id);
+}
+/** the answer being written: asked for only while it is */
+function aiWatch(on: boolean): void {
+  clearTimeout(AICH.timer); AICH.timer = 0;
+  if (on) AICH.timer = window.setTimeout(() => { void aiTick(); }, 300);
+}
+async function aiTick(): Promise<void> {
+  const id = AICH.chat?.id; if (!id || !aiOn()) return;
+  let l: Engine.Commands['chat_live']['answer'];
+  try { l = await DESK.call('chat_live', { id }); } catch { aiWatch(true); return; }
+  if (AICH.chat?.id !== id || !aiOn()) return;
+  if (!l.running) { await aiShow(id); return; }
+  const box = document.getElementById('aiLive'), msgs = document.getElementById('aiMsgs');
+  if (box && msgs) {
+    // the reader who scrolled up stays where he is
+    const low = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 40;
+    const state = l.wait ? `השירות ביקש להמתין. ממשיך בעוד ${l.wait} שניות` : l.text ? '' : l.steps.length ? 'קורא וחושב…' : 'חושב…';
+    const html = aiStepsHtml(l.steps, !l.text) + (l.text ? `<div class="aia">${aiHtml(l.text)}</div>` : '') + (state ? `<div class="aiwait">${state}</div>` : '');
+    if (box.innerHTML !== html) { box.innerHTML = html; if (low) msgs.scrollTop = msgs.scrollHeight; }
+  }
+  aiWatch(true);
+}
+/** the conversations kept on this computer, over the one shown */
+async function aiList(): Promise<void> {
+  const box = document.getElementById('aiPane'); if (!box) return;
+  const was = document.getElementById('aiListPop'); if (was) { was.remove(); return; }
+  let rows: Engine.Commands['chat_list']['answer'];
+  try { rows = await DESK.call('chat_list', {}); } catch(e) { toast(aiErr(e), 5000); return; }
+  const pop = document.createElement('div'); pop.id = 'aiListPop'; pop.tabIndex = -1;
+  pop.innerHTML = rows.map(r => `<div class="aiold" data-id="${esc(r.id)}"><span>${esc(r.title)}</span><small>${new Date(r.at).toLocaleDateString('he-IL')}</small><button data-del="1" title="מחיקת השיחה">${ICON('close')}</button></div>`).join('') || '<div class="aiempty">אין שיחות קודמות</div>';
+  box.appendChild(pop); pop.focus();
+  pop.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); pop.remove(); } };
+  pop.onclick = ev => {
+    const el = ev.target instanceof Element ? ev.target : null, row = el?.closest<HTMLElement>('[data-id]'), id = row?.dataset.id; if (!row || !id) return;
+    if (!el?.closest('[data-del]')) { void aiShow(id); return; }
+    void okConfirm('למחוק את השיחה הזאת? אי אפשר לשחזר אותה.', { ok: 'מחיקה', danger: true }).then(async yes => {
+      if (!yes) return;
+      try { await DESK.call('chat_del', { id }); } catch(e) { toast(aiErr(e), 5000); return; }
+      row.remove();
+      if (AICH.chat?.id === id) { AICH.chat = null; aiDraw(); }
+    });
+  };
+}
+
+/* ---- the settings: חיפוש ← חיבור ל־AI ---- */
+function aiKeyHtml(): string {
+  if (AICH.busy) return '<span class="setmuted">בודק את המפתח…</span>';
+  if (AICH.st?.key) return '<span class="setmuted">המפתח שמור</span> <button class="setbtn" data-aikey="off">הסרה</button>';
+  return '<input type="password" class="settxt" id="aiKeyIn" dir="ltr" autocomplete="off" spellcheck="false" aria-label="מפתח API"> <button class="setbtn pri" data-aikey="on">שמירה</button>';
+}
+async function aiKeySet(key: string): Promise<void> {
+  AICH.busy = true; setRedraw();
+  try { await aiStatus(await DESK.call('chat_key', { key })); toast(key ? 'המפתח נשמר. בחלונית החיפוש נוספה הלשונית AI.' : 'המפתח הוסר מהמחשב', 6000); }
+  catch(e) { toast(aiErr(e), 9000); }
+  AICH.busy = false; setRedraw();
+}
+SET_MORE.push(secs => {
+  const rows = setAt(secs, 'search/ai/צ׳אט בתוך התוכנה');
+  const part = secs.find(s => s.id === 'search')?.subs.find(p => p.id === 'ai'), g = part?.groups.find(x => x.rows === rows);
+  if (g) g.lead = 'השאלות והקטעים שנקראו נשלחים ל־Google. במפתח חינמי היא רשאית להשתמש בהם ולקרוא אותם. לפי תנאיה, מגיל 18.';
+  rows.push(
+    { kind: 'html', t: 'מפתח API של Google', kw: 'AI צאט שיחה Gemini ג׳מיני גוגל AI Studio מפתח בינה מלאכותית שאל את הספרים', d: 'עם מפתח תופיע הלשונית AI בחלונית החיפוש. הוא נשמר רק במחשב הזה, ונשלח רק ל־Google.', html: aiKeyHtml,
+      wire: (box: HTMLElement) => {
+        const i = box.querySelector<HTMLInputElement>('#aiKeyIn'), b = box.querySelector<HTMLElement>('[data-aikey]');
+        if (b) b.onclick = () => { if (b.dataset.aikey === 'off') void aiKeySet(''); else if (i?.value.trim()) void aiKeySet(i.value); };
+        if (i) i.onkeydown = e => { if (e.key === 'Enter' && i.value.trim()) void aiKeySet(i.value); };
+      } },
+    act('קבלת מפתח', 'נכנסים עם חשבון Google, לוחצים Create API key, ומעתיקים. יש מכסה חינמית, והיא נקבעת בידי Google.', 'פתיחת האתר', () => okOpenUrl('https://aistudio.google.com/apikey')),
+  );
+  const st = AICH.st;
+  if (st?.key) rows.push({ kind: 'select', k: 'aiModel', t: 'מודל', d: 'מודל Flash מהיר ומתאים למפתח חינמי. מודל Pro מעמיק יותר, ובדרך כלל בתשלום.', opts: st.models.map(m => [m.id, m.name]), get: () => AICH.st?.model,
+    set: (v: string) => { void DESK.call('chat_model', { model: v }).then(s => aiStatus(s), e => toast(aiErr(e), 5000)); } });
+});
+setTimeout(() => { void aiStatus(); }, 0);
