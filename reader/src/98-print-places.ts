@@ -171,6 +171,9 @@ function printTarget(at: Element | null): PrintTarget | null {
   if (h.calc != null) return T('הדפסה', printCalc);
   if (h.gars != null) return GR.unit ? T('הדפסת הנוסחאות', () => grPrint(GR.unit, GR.host)) : null;
   if (h.sres != null) return SRCH.total ? T('הדפסת התוצאות', printResults) : null;
+  if (h['write'] != null) { const w = wrPage(wrIdOf(h)); return w ? T('הדפסת החיבור', () => w.pages()) : null; }
+  // another tool's tab has nothing to print: the results at its side are not what is in front of the user
+  if (TABVIEWS.some(v => h[v.key] != null)) return null;
   const f = ST.bookId != null ? LIB.files[ST.bookId] : undefined;
   if (f) return ST.mode === 'pdf' && $('#pdfv') ? T('הדפסת הספר', () => pdfPrint()) : ST.mode === 'cmp' ? T('הדפסת ההשוואה', () => printCompare(f)) : T('הדפסת הספר', () => printBook());
   if (!at && S.side === 'search') return AICH.on ? T('הדפסת השיחה', printChat) : SRCH.total ? T('הדפסת התוצאות', printResults) : null;
