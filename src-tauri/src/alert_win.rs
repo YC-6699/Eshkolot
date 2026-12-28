@@ -46,7 +46,7 @@ pub fn on_done(f: impl Fn(Vec<String>) + Send + Sync + 'static) {
     let _ = ON_DONE.set(Box::new(f));
 }
 
-/// days of the user's own that left the card unread (pushed out by newer ones, or the card was put away for Shabbat):
+/// days of the user's own that left the card unread (the card was put away for Shabbat or a festival):
 /// their keys, to be told again
 type Gone = Box<dyn Fn(Vec<String>) + Send + Sync>;
 static ON_GONE: OnceLock<Gone> = OnceLock::new();
@@ -77,15 +77,12 @@ fn now() -> i64 {
 pub fn show(notes: Vec<Note>) {
     let sound = notes.iter().any(|n| n.sound);
     let there = with_st(|st| {
-        let out = st.card.add(&notes, MOST);
+        st.card.add(&notes, MOST);
         st.until = st.card.until(now());
-        (st.hwnd, out)
+        st.hwnd
     });
     let hwnd = match there {
-        Some((h, out)) => {
-            gone(out);
-            h
-        }
+        Some(h) => h,
         None => {
             let Some(hwnd) = create() else { return };
             let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
