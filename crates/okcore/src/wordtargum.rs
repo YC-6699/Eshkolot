@@ -34,13 +34,30 @@ fn dict() -> &'static Dict {
     })
 }
 
-/// Is a book such a targum, by its name?
+/// The books that Yonatan ben Uziel translated: the Prophets (the targum on the Torah that bears his name expounds,
+/// and is not word for word).
+#[rustfmt::skip]
+const PROPHETS: [&str; 21] = [
+    "יהושע", "שופטים", "שמואל א", "שמואל ב", "מלכים א", "מלכים ב", "ישעיהו", "ירמיהו", "יחזקאל",
+    "הושע", "יואל", "עמוס", "עובדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה", "מלאכי",
+];
+
+/// Is a book such a targum, by its name: Onkelos, or Yonatan on the Prophets (the owner's choice, Dec 28 2026: all
+/// of them alike, also where he often expounds — there `align` links only the words it surely finds)?
 pub(crate) fn is_word_for_word(title: &str) -> bool {
-    title.contains("אונקלוס") && !["על אונקלוס", "על תרגום", "ביאור", "פירוש", "הערות"].iter().any(|w| title.contains(w))
+    if ["על אונקלוס", "על תרגום", "ביאור", "פירוש", "הערות"].iter().any(|w| title.contains(w)) {
+        return false;
+    }
+    let on = title.split_once("יונתן").map(|(_, on)| on.trim().trim_start_matches("על ").trim());
+    title.contains("אונקלוס") || on.is_some_and(|on| PROPHETS.contains(&on))
 }
 
 /// A word as the dictionary keeps it: no final letters, and no ו or י inside it.
 fn key(w: &str) -> String {
+    // (the Name with a letter before it: דיי is not די)
+    if w.chars().count() <= 3 && w.ends_with("יי") {
+        return w.to_string();
+    }
     let c: Vec<char> = w.chars().map(crate::wordlinks::fin).collect();
     let last = c.len().saturating_sub(1);
     c.iter().enumerate().filter(|&(i, c)| i == 0 || i == last || !matches!(c, 'ו' | 'י')).map(|(_, c)| *c).collect()
@@ -94,16 +111,26 @@ fn score(d: &Dict, h: &Word, a: &Word) -> f32 {
     let of = |t: &Table, x: &str, y: &str| t.get(x).and_then(|v| v.iter().find(|p| p.0 == y)).map_or(0.0, |p| p.1 as f32 / 9.0);
     let letters = alike(&h.stem, &a.stem).max(alike(&h.key, &a.key));
     let letters = if letters < 0.6 { 0.0 } else { (letters - 0.45) / 0.55 * 0.9 };
+    // the Name (and אלהים, which the targum gives by it), however either of them writes it
+    if matches!(a.key.as_str(), "יי" | "דיי" | "ויי" | "ביי" | "מיי" | "ליי") && (h.stem == "אלהמ" || h.key.ends_with("הה") && h.key.contains('י')) {
+        return 1.0;
+    }
     1.0 - (1.0 - of(&d.forms, &h.key, &a.key)) * (1.0 - of(&d.stems, &h.stem, &a.stem)) * (1.0 - letters)
 }
 
 /// A word left with no word costs a little, and two words that have nothing to do with one another never meet.
 const ALONE: f32 = 0.05;
 const LEAST: f32 = 0.08;
+/// A pair that needs nothing around it to be believed, and the share of the targum's words in such pairs from which
+/// the whole verse is a translation word for word: there a weaker pair is believed for its place, and elsewhere only
+/// a fair one right beside a sure one.
+const SURE: f32 = 0.35;
+const FAIR: f32 = 0.15;
+const CLOSE: f32 = 0.75;
 
 /// The words of a targum that translate the words of its verse: (word of the verse, word of the targum), in the
-/// targum's order.
-pub(crate) fn align(verse: &[String], targum: &[String]) -> Vec<(usize, usize)> {
+/// targum's order. `faithful`: a targum known to go word for word all along (Onkelos), whose every verse is `CLOSE`.
+pub(crate) fn align(verse: &[String], targum: &[String], faithful: bool) -> Vec<(usize, usize)> {
     let d = dict();
     let h: Vec<Word> = verse.iter().map(|w| word(w, "הבכלמש")).collect();
     let a: Vec<Word> = targum.iter().map(|w| word(w, "דבכלמ")).collect();
@@ -146,7 +173,18 @@ pub(crate) fn align(verse: &[String], targum: &[String]) -> Vec<(usize, usize)> 
             }
         }
     }
-    let mut out = joined(&h, &a, &mut of);
+    let worth: Vec<f32> = of.iter().enumerate().map(|(j, i)| i.map_or(0.0, |i| score(d, &h[i], &a[j]))).collect();
+    let close = faithful || worth.iter().filter(|&&s| s >= SURE).count() as f32 >= CLOSE * k as f32;
+    if !close {
+        // the pair right before it, or right after it
+        let beside = |j: usize, i: usize| {
+            let at = |j: Option<usize>, i: Option<usize>| j.zip(i).is_some_and(|(j, i)| worth.get(j).is_some_and(|&s| s >= SURE) && of[j] == Some(i));
+            at(j.checked_sub(1), i.checked_sub(1)) || at(Some(j + 1), Some(i + 1))
+        };
+        let keep = |j: usize, i: usize| worth[j] >= SURE || worth[j] >= FAIR && beside(j, i);
+        of = of.iter().enumerate().map(|(j, i)| i.filter(|&i| keep(j, i))).collect();
+    }
+    let mut out = joined(&h, &a, &mut of, close);
     out.sort_unstable_by_key(|p| (p.1, p.0));
     out.dedup();
     out
@@ -165,9 +203,9 @@ fn goes_with(h: &[Word], a: &[Word], of: &[Option<usize>], j: usize) -> bool {
 }
 
 /// What stands between two pairs with no pair of its own: as many words on each side, one or two, are one
-/// another's (a rare word that the dictionary does not know); אשר is in the ד of the word after it, אל in its ל; and the
+/// another's in a `close` verse (a rare word that the dictionary does not know); אשר is in the ד of the word after it, אל in its ל; and the
 /// words that Onkelos puts before the Name (מן קדם) are of the Name.
-fn joined(h: &[Word], a: &[Word], of: &mut [Option<usize>]) -> Vec<(usize, usize)> {
+fn joined(h: &[Word], a: &[Word], of: &mut [Option<usize>], close: bool) -> Vec<(usize, usize)> {
     let k = of.len();
     let mut j = 0;
     while j < k {
@@ -177,7 +215,7 @@ fn joined(h: &[Word], a: &[Word], of: &mut [Option<usize>]) -> Vec<(usize, usize
         }
         let end = (j..k).find(|&x| of[x].is_some()).unwrap_or(k);
         // only between two pairs: before the first and after the last there is nothing to hold the words to
-        let held = j > 0 && end < k;
+        let held = close && j > 0 && end < k;
         let from = j.checked_sub(1).and_then(|x| of[x]).map_or(0, |x| x + 1);
         let to = of.get(end).copied().flatten().unwrap_or(h.len());
         if held && end - j == to - from && end - j <= 2 && h[from..to].iter().all(|w| !matches!(w.key.as_str(), "את" | "ואת")) {
@@ -222,13 +260,14 @@ mod tests {
     #[test]
     fn which_targumim_go_word_for_word() {
         assert!(is_word_for_word("תרגום אונקלוס על בראשית") && is_word_for_word("אונקלוס בראשית"));
+        assert!(is_word_for_word("תרגום יונתן על ישעיהו") && is_word_for_word("תרגום יונתן על שמואל א"));
         assert!(!is_word_for_word("תרגום יונתן על בראשית") && !is_word_for_word("נתינה לגר על אונקלוס"));
     }
     #[test]
     fn words_added_by_the_targum_are_linked_to_nothing() {
         let w = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
         let (v, t) = (w("ויעל אלהים מעל אברהם"), w("ואסתלק יקרא דיי מעלוהי דאברהם"));
-        let pairs: Vec<String> = align(&v, &t).into_iter().map(|(i, j)| format!("{}={}", v[i], t[j])).collect();
+        let pairs: Vec<String> = align(&v, &t, false).into_iter().map(|(i, j)| format!("{}={}", v[i], t[j])).collect();
         // (יקרא is the targum's own; and a pair the dictionary does not know, ויעל / ואסתלק, is not guessed)
         assert_eq!(pairs, ["אלהים=דיי", "מעל=מעלוהי", "אברהם=דאברהם"]);
     }

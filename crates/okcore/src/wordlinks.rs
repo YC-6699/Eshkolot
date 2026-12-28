@@ -212,6 +212,9 @@ fn stands_for(d: &str, b: &[String]) -> bool {
 enum Kind {
     /// written as an opening: bold, or in quotes
     Marked,
+    /// in quotes, after words of the commentary's own (ומה שנאמר "והצל"): when they are not here, the passage goes on
+    /// with the one before it
+    Told,
     /// the words before the first stop or dash: an opening only if all of them are in the verse
     Plain,
     /// words of the verse that go on into the commentary's own with nothing to divide them (<b>טפכם</b> נשיכם ואמר):
@@ -265,6 +268,7 @@ fn openings(html: &str) -> Vec<Opening> {
     static NOTE: OnceLock<Regex> = OnceLock::new();
     static CUT: OnceLock<Regex> = OnceLock::new();
     static LEAD: OnceLock<Regex> = OnceLock::new();
+    static TELLS: OnceLock<Regex> = OnceLock::new();
     let empty = re(&EMPTY, r"<(\w+)[^>]*>\s*</(\w+)>");
     let mut h = re(&NOTE, r#"(?s)<i class="footnote">.*?</i>|<sup.*?</sup>"#).replace_all(html, "").into_owned();
     while empty.is_match(&h) {
@@ -278,13 +282,20 @@ fn openings(html: &str) -> Vec<Opening> {
     // (או <b>בן אמך</b>, אמר הכתוב בכאן <b>…</b>)
     let bold = re(
         &BOLD,
-        r#"(?s)^(?:\s|<(?:big|small|span|i|em|p)[^>]*>|[(\[][^)\]<]{1,8}[)\]]|["'״“*.,:(\[]|[א-ת\u{591}-\u{5BD}\u{5BF}-\u{5C7}"'׳״]{1,4}\s)*(?:[א-ת\u{591}-\u{5BD}\u{5BF}-\u{5C7}"'׳״]+\s+){0,4}<(?:b|strong)[^>]*>(.*?)</(?:b|strong)>"#,
+        r#"(?s)^(?:\s|</?(?:big|small|span|i|em|p)\b[^>]*>|[(\[][^)\]<]{1,8}[)\]]|[א-ת]{1,4}\]|["'״“*.,:(\[]|[א-ת\u{591}-\u{5BD}\u{5BF}-\u{5C7}"'׳״]{1,4}\s)*(?:[א-ת\u{591}-\u{5BD}\u{5BF}-\u{5C7}"'׳״]+\s+){0,4}<(?:b|strong)[^>]*>(.*?)</(?:b|strong)>"#,
     );
     // (each word bold by itself, as the editions of כתאב אלתאג' have them: <b>בראשית</b> <b>ברא</b>)
     static SIDE: OnceLock<Regex> = OnceLock::new();
     let h = re(&SIDE, r"</b>([\s־]*)<b>").replace_all(&h, "$1").into_owned();
+    // a heading of the commentary's own before the words: a note of its editor, <b>שאלות:</b>, <b>על דרך המדרש</b>
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    let h = re(&HEAD, r"^\s*(?:<b>\s*\[הערה:[^\]]*\]\s*</b>|\[הערה:[^\]]*\]|<b>\s*(?:שאלות:?|ו?על דרך [א-ת]+[,.:]?)\s*</b>)[\s,.:]*(?:<br\s*/?>\s*)*").replace(&h, "").into_owned();
+    // (the bold of <b>ועל</b> דרך המדרש marks where a passage begins, not the verse's words)
+    static WAY: OnceLock<Regex> = OnceLock::new();
+    let way = re(&WAY, r"^\s*ו?על דרך ה?(?:פשט|מדרש|שכל|קבלה)").is_match(&plain(&h));
+    let h = if way { h.replacen("<b>", "", 1).replacen("</b>", "", 1) } else { h };
     let mut from = 0;
-    if let Some(m) = bold.captures(&h) {
+    if let Some(m) = bold.captures(&h).filter(|_| !way) {
         let (runs, whole) = (runs_of(&plain(&m[1])), m.get(0).map_or(0, |x| x.end()));
         let n: usize = runs.iter().flatten().map(|p| p.len()).sum();
         let head = plain(&m[1]);
@@ -307,8 +318,15 @@ fn openings(html: &str) -> Vec<Opening> {
     }
     let t = plain(&h[from..]);
     let t = t.trim_start_matches(|c: char| !(is_quote(c) || ('א'..='ת').contains(&c)));
-    // "פס'." or ד"א before the words themselves
-    let t = re(&LEAD, r#"^(?:(?:פס['׳]|פסוק|ד["״'׳]+א|דבר אחר)[\s.,:]+)+"#).replace(t, "").into_owned();
+    // "פס'." or ד"א before the words themselves, a number or a note in brackets, על דרך המדרש
+    let t = re(&LEAD, r#"^(?:(?:פס['׳]|פסוק|ד["״'׳]+א|דבר אחר|ו?על דרך ה?(?:פשט|מדרש|שכל|קבלה)|מלבי"ם)[\s.,:]+|(?:\[[^\]]*|[א-ת]{1,4})\]\s*)+"#).replace(t, "").into_owned();
+    // words of the commentary's own that say the verse's words come now: וטעם … , ומלת …
+    let own = re(&TELLS, r#"^ו?(?:(?:טעם|מלת|מילת|ביאור|פי(?:רוש|['׳])|אמרו|אומרו|מאמר)\s+|(אמר|נאמר|מה ש(?:אמר|נאמר|כתוב)|מ["״]ש)\s+|(?:השאלה|הספק)\s+\S+\s+(?:הוא\s+)?ב(אומרו|אמרו|מה שאמר)\s+)+"#);
+    let (t, told) = match own.captures(&t) {
+        // (one word alone is believed only after a word that surely tells of a word)
+        Some(m) if m.get(0).is_some_and(|x| x.end() < t.len()) => (t[m[0].len()..].to_string(), Some(if m.get(1).or(m.get(2)).is_some() { 2 } else { 1 })),
+        _ => (t, None),
+    };
     // words in quotes at its head: "והארץ היתה" –
     let mut it = t.char_indices();
     if let Some((_, q)) = it.next().filter(|(_, c)| is_quote(*c)) {
@@ -317,7 +335,7 @@ fn openings(html: &str) -> Vec<Opening> {
         if let Some((e, _)) = end.filter(|(e, _)| *e < 400) {
             let runs = runs_of(&t[from..from + e]);
             if !runs.is_empty() {
-                out.push(Opening { runs, kind: Kind::Marked });
+                out.push(Opening { runs, kind: if told.is_some() { Kind::Told } else { Kind::Marked } });
                 return out;
             }
         }
@@ -328,8 +346,19 @@ fn openings(html: &str) -> Vec<Opening> {
     if (1..=12).contains(&n) {
         out.push(Opening { runs, kind: Kind::Plain });
     }
-    out.extend(began(&t[..t.find(['.', ':', ';', '(', '[']).unwrap_or(t.len())], 3));
+    out.extend(began(&t[..t.find(['.', ':', ';', '(', '[']).unwrap_or(t.len())], told.unwrap_or(3)));
     out
+}
+
+/// Does a passage that names no word of its verse go on with the one before it? Not when a few words and a stop open
+/// it as a passage of its own (words of another reading, or of another verse), nor a list of questions on the chapter.
+fn goes_on(html: &str) -> bool {
+    static JOINS: OnceLock<Regex> = OnceLock::new();
+    let t = plain(&body(html));
+    let t = t.trim_start_matches(|c: char| !('א'..='ת').contains(&c));
+    let head = &t[..t.find(['.', ':']).unwrap_or(t.len())];
+    let joins = re(&JOINS, r#"^(?:ו|או |עוד |גם |אבל |אמנם |אולם |אך |אלא |לכן |לפי |על כן |כלומר |דבר אחר|ד["״]א|ר['׳] |רבי |אמר |תניא|שאל)"#);
+    !["השאלה", "הספק", "שאלות"].iter().any(|w| t.starts_with(w)) && (letters(head).len() > 6 || joins.is_match(t))
 }
 
 /// A passage, or a part of one: a line of a commentary may hold several passages one after another, each opened by
@@ -365,7 +394,7 @@ fn began_places(d: &[Tok], b: &[String], least: usize) -> Vec<Place> {
             let Some((v, len)) = (i < b.len()).then(|| word_at(t, b, i)).flatten().filter(|x| x.0 >= 3) else { break };
             (i, score, got) = (i + len, score + v, got + 1);
         }
-        let alone = got == 1 && (d[0].t.chars().count() < 3 || COMMON.contains(&d[0].t.as_str()));
+        let alone = got == 1 && (d[0].t.chars().count() < 3 || [&d[0].t, &b[s]].iter().any(|w| COMMON.contains(&w.as_str())));
         if got >= least && !alone {
             out.push(Place { s, e: i - 1, score, got, of: got });
         }
@@ -471,7 +500,7 @@ fn sure(p: &Place, d: &[Tok], kind: Kind) -> bool {
     match (kind, p.of) {
         (_, 1) => long(&d[0]) && p.score >= if kind == Kind::Plain { 4 } else { 3 },
         (Kind::Plain, _) => p.got == p.of && p.score >= 4 * p.of as i32 - 2,
-        (Kind::Marked, 2) => p.got == 2,
+        (Kind::Marked | Kind::Told, 2) => p.got == 2,
         (_, _) => p.got * 3 >= p.of * 2 && p.score >= 2 * p.of as i32,
     }
 }
@@ -610,7 +639,7 @@ fn of_line(rows: &[Part], lines: &[Vec<String>], own: usize) -> Vec<Vec<Run>> {
         }
         out[i] = os.iter().map(|o| elsewhere(o, lines, own)).find(|r| !r.is_empty()).unwrap_or_default();
         // no words of its own: it goes on with the one before it
-        on[i] = out[i].is_empty() && os.first().is_none_or(|o| o.kind != Kind::Marked);
+        on[i] = out[i].is_empty() && os.first().is_none_or(|o| o.kind != Kind::Marked) && goes_on(&r.html);
     }
     // where the same words stand twice in the line the passages' own order chooses: a commentary goes on along the
     // verse, so the choice with the fewest steps back, and then the earliest words
@@ -784,7 +813,7 @@ pub(crate) fn word_links(_: &Path, a: Args) -> Result<WordLinks> {
         if crate::wordtargum::is_word_for_word(&b.title) {
             let words: Vec<Vec<String>> = b.rows.iter().map(|r| base_words(&r.html)).collect();
             let places: Vec<(usize, usize)> = words.iter().enumerate().flat_map(|(r, w)| (0..w.len()).map(move |n| (r, n))).collect();
-            for (x, y) in crate::wordtargum::align(&lines[own], &words.concat()) {
+            for (x, y) in crate::wordtargum::align(&lines[own], &words.concat(), b.title.contains("אונקלוס")) {
                 let (r, n) = places[y];
                 out.links.push(WordLink { c: b.rows[r].i, i: a.at, s: x, e: x, own: Some(n), part: None });
             }
@@ -836,6 +865,18 @@ mod tests {
     fn a_passage_goes_on_with_the_one_before_and_over_two_verses() {
         assert_eq!(links(&[V2], 0, "פירוש", &[("<b>תהום.</b> דברים", None), ("ויש שפירשו בדרך אחרת לגמרי", None)]), ["0: תהום", "1: תהום"]);
         assert_eq!(links(&[V2, V3], 0, "פירוש", &[("<b>המים ויאמר אלהים.</b> סמוכים", None)]), ["0: המים", "0: ויאמר אלהים"]);
+    }
+    #[test]
+    fn what_comes_before_the_words_of_the_verse() {
+        let one = |row: &str| links(&[V2], 0, "פירוש", &[(row, None)]);
+        assert_eq!(one("<small>[לג]</small> <b>תהו ובהו</b>. דברי הפירוש"), ["0: תהו ובהו"]);
+        assert_eq!(one("[קכח] ורוח אלהים מרחפת, ר\"ל דברי הפירוש"), ["0: ורוח אלהים מרחפת"]);
+        assert_eq!(one("<b>ועל</b> דרך המדרש, ״וחשך על פני תהום״ – דברי המדרש"), ["0: וחשך על פני תהום"]);
+        assert_eq!(one("וטעם מרחפת כאשר יעשה הנשר"), ["0: מרחפת"]);
+        // a list of questions on the chapter, and a passage on words that are not here, are not of the one before
+        for row in ["השאלה הב' למה לא נזכרה בריאת המלאכים בכל המעשה הזה", "שלש אמות. דברי הפירוש"] {
+            assert_eq!(links(&[V2], 0, "פירוש", &[("<b>תהום.</b> דברים", None), (row, None)]), ["0: תהום"]);
+        }
     }
     #[test]
     fn the_same_words_twice_go_in_the_order_of_the_passages() {

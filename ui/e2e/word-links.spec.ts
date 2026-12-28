@@ -13,7 +13,7 @@ const long = Array.from({ length: 120 }, (_, i) => `המשך דברי הפירו
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(() => {
   mkdirSync(join(dir, 'תורה'), { recursive: true });
-  const put = (title: string, on: [string, string[]][]) => writeFileSync(join(dir, 'תורה', title + '.txt'), text(title, on));
+  const put = (title: string, on: [string, string[]][]) => writeFileSync(join(dir, 'תורה', title.replaceAll('"', '') + '.txt'), text(title, on));
   put('בראשית', [['', ['בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃', 'וְהָאָ֗רֶץ הָיְתָ֥ה תֹ֙הוּ֙<sup class="footnote-marker">א</sup><i class="footnote">תהו בהערה</i> וָבֹ֔הוּ וְחֹ֖שֶׁךְ עַל־פְּנֵ֣י תְה֑וֹם', 'וַיֹּ֥אמֶר אֱלֹהִ֖ים יְהִ֣י א֑וֹר וַֽיְהִי־אֽוֹר׃']]]);
   put('רש"י על בראשית', [['א', ['<b>בראשית.</b> ראשון']], ['ב', [`<b>והארץ.</b> תחילה ${long}`, '<b>תהו ובהו.</b> לשון תמה', '<b>על פני תהום.</b> על פני המים']]]);
   put('רמבן על בראשית', [['ב', ['<b>והארץ</b> <b>היתה</b> - ראשון בקטע. <b>תהו</b> - שני בקטע. <b>ובהו</b> - שלישי בקטע']]]);
