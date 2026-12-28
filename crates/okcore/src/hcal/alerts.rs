@@ -225,29 +225,27 @@ impl Card {
     fn at(&self) -> i64 {
         self.notes.iter().filter(|n| !n.is_day()).map(|n| n.at).min().unwrap_or(i64::MAX)
     }
-    /// The user's own days in it, by their keys: read, they are not told again
-    /// More reminders into the card, at most `most` in all: the times of the day that wait there longest go first, and
-    /// only then the user's own days — → the keys of those, which were not read and are to be told again
-    pub fn add(&mut self, notes: &[Note], most: usize) -> Vec<String> {
+    /// More reminders into the card. The user's own days are never pushed out of it — each stays until it is read, and
+    /// the card grows by them —, so the limit `most` is on the times of the day alone: the ones that wait there longest
+    /// go, and the newest always stays
+    pub fn add(&mut self, notes: &[Note], most: usize) {
         for n in notes {
             self.notes.retain(|o| o.name != n.name || o.at != n.at);
             self.notes.push(n.clone());
         }
-        let mut out = vec![];
-        while self.notes.len() > most {
-            let i = self.notes.iter().position(|n| !n.is_day()).unwrap_or(0);
-            let n = self.notes.remove(i);
-            if n.is_day() {
-                out.push(n.key);
-            }
+        let days = self.notes.iter().filter(|n| n.is_day()).count();
+        let room = most.saturating_sub(days).max(1);
+        while self.notes.len() - days > room {
+            let Some(i) = self.notes.iter().position(|n| !n.is_day()) else { break };
+            self.notes.remove(i);
         }
-        out
     }
     /// Does what the card says change as time goes (the minutes left to a time of the day)? A card of the user's own
     /// days alone says the same until it is read, and needs no timer
     pub fn moves(&self) -> bool {
         self.notes.iter().any(|n| !n.is_day())
     }
+    /// The user's own days in it, by their keys: read, they are not told again
     pub fn keys(&self) -> Vec<String> {
         self.notes.iter().filter(|n| n.is_day()).map(|n| n.key.clone()).collect()
     }
@@ -438,13 +436,20 @@ mod tests {
         let mut mine = Card { notes: vec![note("הדלקת נרות", t), day.clone()], dark: false, hover: Hit::None, hm };
         assert_eq!((mine.until(now), mine.keys(), mine.again(now).is_some()), (i64::MAX, vec!["a@1".to_string()], true));
         assert!(!mine.tidy(t) && mine.tidy(t + 2 * MIN) && mine.notes == [day.clone()] && mine.again(now).is_none() && worth(&day, t + 9 * 86_400_000));
-        // a card of days alone says the same until it is read; more reminders push the times of the day out first,
-        // and a day pushed out is named, to be told again
+        // a card of days alone says the same until it is read; more reminders push only times of the day out, a day
+        // never, and the time that came last is always there
         assert!(!mine.moves() && two.moves());
         let other = |k: &str| Note { name: format!("יום {k}"), key: k.into(), ..day.clone() };
-        assert!(mine.add(&[note("א", t), note("ב", t), other("b@1")], 4).is_empty() && mine.notes.len() == 4 && mine.moves());
-        assert!(mine.add(&[other("c@1"), other("d@1")], 4).is_empty() && !mine.moves());
-        assert_eq!((mine.add(&[other("e@1")], 4), mine.keys()), (vec!["a@1".to_string()], ["b@1", "c@1", "d@1", "e@1"].map(String::from).to_vec()));
+        mine.add(&[note("א", t), note("ב", t), other("b@1")], 4);
+        assert!(mine.notes.len() == 4 && mine.moves());
+        mine.add(&[other("c@1"), other("d@1")], 4);
+        assert!(mine.keys().len() == 4 && mine.notes.len() == 5 && mine.notes.iter().any(|n| n.name == "ב"));
+        for k in ["e@1", "f@1", "e@1"] {
+            mine.add(&[other(k)], 4);
+        }
+        mine.add(&[note("ג", t)], 4);
+        assert_eq!(mine.keys(), ["a@1", "b@1", "c@1", "d@1", "f@1", "e@1"].map(String::from).to_vec());
+        assert!(mine.notes.len() == 7 && mine.notes.iter().any(|n| n.name == "ג") && !mine.notes.iter().any(|n| n.name == "ב"));
         let both = Card { notes: vec![note("הדלקת נרות", t), day], dark: false, hover: Hit::None, hm };
         if let Ok(dir) = std::env::var("OK_FLYVIEW_SHOTS") {
             for (n, c, now) in [("alert-light", &c, now), ("alert-two-dark", &two, now), ("alert-now", &c, t), ("alert-day", &mine, now), ("alert-day-and-time", &both, now)] {

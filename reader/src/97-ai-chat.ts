@@ -201,6 +201,20 @@ async function aiKeySet(key: string): Promise<void> {
   catch(e) { toast(aiErr(e), 9000); }
   AICH.busy = false; setRedraw();
 }
+/** The switch of the private books shows the user's choice at once (a second click must turn over what he sees, not
+    what the engine last said); the engine is told one choice at a time, in their order, and the last one counts. */
+const AIOWN: { n: number; sent: Promise<void> } = { n: 0, sent: Promise.resolve() };
+function aiOwnSet(on: boolean): Promise<void> {
+  const n = ++AIOWN.n;
+  if (AICH.st) AICH.st.own = on;
+  return AIOWN.sent = AIOWN.sent.then(async () => {
+    if (n !== AIOWN.n) return;
+    let st: Engine.Commands['chat_status']['answer'] | undefined;
+    try { st = await DESK.call('chat_own', { on }); } catch(e) { toast(aiErr(e), 5000); }
+    if (n !== AIOWN.n) return;
+    await aiStatus(st); setRedraw();
+  });
+}
 SET_MORE.push(secs => {
   const rows = setAt(secs, "search/ai/צ'אט בתוך התוכנה");
   const part = secs.find(s => s.id === 'search')?.subs.find(p => p.id === 'ai'), g = part?.groups.find(x => x.rows === rows);
@@ -220,6 +234,6 @@ SET_MORE.push(secs => {
     kind: 'toggle', k: 'aiOwn', t: 'גם מהספרים הפרטיים שלי', kw: 'AI מאגרים פרטיים תיקיות פרטיות',
     d: 'נשלחים גם קטעים מהמאגרים הפרטיים, מהתיקיות שלך ומספרים שבעליהם הגבילו. בכיבוי: מהמאגרים הפתוחים בלבד.',
     get: () => !!AICH.st?.own, on: () => !!AICH.st?.own,
-    set: (v: boolean) => { void DESK.call('chat_own', { on: !!v }).then(s => { void aiStatus(s); setRedraw(); }, e => toast(aiErr(e), 5000)); } });
+    set: (v: boolean) => { void aiOwnSet(!!v); } });
 });
 setTimeout(() => { void aiStatus(); }, 0);
