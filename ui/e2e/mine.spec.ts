@@ -294,9 +294,15 @@ test('the logo of the bar of sections folds it to its icons and opens it again, 
   await expect(fold.locator('svg.fold')).toHaveCSS('opacity', '1');
   await expect(fold.locator('svg.own')).toHaveCSS('opacity', '0');
   // folded: only the icons, a section's name is its tip, and the sections still work
+  // (it slides there, its width passing through the sizes between, and no icon moves from its place)
+  const icon = async (): Promise<number> => Math.round((await nav.locator('.mnsec[data-sec=marks] svg').boundingBox())?.x ?? 0);
+  const at = await icon();
+  await nav.evaluate(n => { n.addEventListener('transitionrun', e => { if (e instanceof TransitionEvent && e.target === n && e.propertyName === 'width') n.dataset['slid'] = '1'; }); });
   await fold.click();
   await expect(page.locator('.mn')).toHaveClass(/fold/);
-  expect((await nav.boundingBox())?.width ?? 0).toBeLessThan(wide / 2);
+  await expect.poll(async () => (await nav.boundingBox())?.width ?? 0).toBeLessThan(wide / 2);
+  await expect(nav).toHaveAttribute('data-slid', '1');
+  expect(await icon()).toBe(at);
   await expect(nav.locator('.mnsec[data-sec=marks] span')).toBeHidden();
   await expect(nav.locator('.mnsec[data-sec=marks]')).toHaveAttribute('title', 'ההערות שלי');
   await nav.locator('.mnsec[data-sec=marks]').click();

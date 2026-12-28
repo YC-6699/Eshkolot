@@ -474,8 +474,10 @@ declare namespace Reader {
     /* האשכול שלי (73-mine.ts …) */
     /** the section of the Eshkol shown last: 'books', 'marks', 'docs' … */
     mineSec?: string;
-    /** the Eshkol's bar of sections is folded to its icons (the logo's button, 73-mine.ts) */
+    /** the Eshkol's bar of sections is folded to its icons (its head's button, 72-side-bar.ts) */
     mineFold?: boolean;
+    /** the same of ניהול זמן's bar (each tool keeps its own) */
+    workFold?: boolean;
     /** what the user wrote of a book of his own, by the book's path: the name it is shown by, its author (74-mine-books.ts) */
     mineMeta?: Record<string, { title?: string; author?: string }>;
     /** the size the user gave the floating window of a note, in pixels (75-mine-marks.ts) */
