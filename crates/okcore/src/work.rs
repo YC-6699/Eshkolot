@@ -1592,6 +1592,50 @@ mod tests {
         assert_eq!(clock(8 * 60 + 5), "8:05");
     }
     #[test]
+    fn a_pay_that_changed_keeps_the_old_hours_and_each_money_is_summed_by_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        // 70 an hour, and 80 from the 21st on: an hour worked on the 20th stays at 70
+        let client = job(d, json!({ "name": "מכון", "rate": 70.0, "since": [["2026-12-21", 80.0]], "memo": "לשלוח דוח בכל ראש חודש" }));
+        let book = job(d, json!({ "name": "ספר", "parent": client }));
+        rec(d, book, D24 - 4 * 24 * H + 6 * H, D24 - 4 * 24 * H + 7 * H);
+        rec(d, book, D24 + 6 * H, D24 + 7 * H);
+        let m = month(d, json!({}));
+        assert_eq!((m.pay, m.other.len()), (150.0, 0));
+        assert_eq!(m.days.iter().map(|x| (x.day.as_str(), x.pay)).collect::<Vec<_>>(), vec![("2026-12-24", 80.0), ("2026-12-20", 70.0)]);
+        assert_eq!(money::work_money(d, Nothing {}).unwrap()[0].hourly, 150.0);
+        // a change with no day or no sum is refused, and so is a rounding the program does not offer
+        assert!(run(work_job_put, d, &json!({ "name": "א", "since": [["אתמול", 80.0]] })).is_err());
+        assert!(run(work_job_put, d, &json!({ "name": "א", "round": 7 })).is_err());
+        // a client who pays in dollars, his time charged by quarters of an hour: 50 minutes are 45, 55 are an hour,
+        // five minutes are a quarter — and his dollars are never added to the shekels
+        let abroad = job(d, json!({ "name": "לקוח מחו\"ל", "rate": 40.0, "cur": "$", "round": 15 }));
+        let r1 = rec(d, abroad, D24 + 10 * H, D24 + 10 * H + 50 * 60_000);
+        rec(d, abroad, D24 + 12 * H, D24 + 12 * H + 55 * 60_000);
+        rec(d, abroad, D24 + 14 * H, D24 + 14 * H + 5 * 60_000);
+        let m = month(d, json!({}));
+        assert_eq!((m.pay, m.other.clone()), (150.0, vec![("$".to_string(), 80.0)]));
+        assert_eq!((m.ms, m.bill), (2 * H + 110 * 60_000, 2 * H + 120 * 60_000));
+        let row = m.days[0].recs.iter().find(|r| r.rec.id == r1).unwrap();
+        assert_eq!((row.ms, row.bill, row.pay, row.cur.as_str()), (50 * 60_000, 45 * 60_000, 30.0, "$"));
+        let all = money::work_money(d, Nothing {}).unwrap();
+        let b = all.iter().find(|b| b.job == abroad).unwrap();
+        assert_eq!((b.hourly, b.cur.as_str()), (80.0, "$"));
+        run(money::work_pay_put, d, &json!({ "job": abroad, "day": "2026-12-25", "amount": 50.0 })).unwrap();
+        run(money::work_pay_put, d, &json!({ "job": client, "day": "2026-12-25", "amount": 100.0 })).unwrap();
+        let c = money::work_cash(d, args(json!({ "from": "2026-12-01", "to": "2026-12-31" }))).unwrap();
+        assert_eq!((c.paid, c.other.clone()), (100.0, vec![("$".to_string(), 50.0, 0.0)]));
+        // all of it goes through a backup
+        let kept = serde_json::to_value(work_all(d, args(json!({}))).unwrap()).unwrap();
+        let t2 = tempfile::tempdir().unwrap();
+        run(work_import, t2.path(), &kept).unwrap();
+        let m2 = month(t2.path(), json!({}));
+        assert_eq!((m2.pay, m2.other, m2.bill), (150.0, vec![("$".to_string(), 80.0)], m.bill));
+        let jobs = work_jobs(t2.path(), args(json!({}))).unwrap();
+        assert!(jobs.iter().any(|j| j.job.memo == "לשלוח דוח בכל ראש חודש" && j.job.since == vec![("2026-12-21".to_string(), 80.0)]));
+    }
+
+    #[test]
     fn a_clients_account_is_its_hours_and_agreed_prices_less_what_it_paid() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();

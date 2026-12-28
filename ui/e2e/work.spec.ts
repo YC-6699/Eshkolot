@@ -325,7 +325,7 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   await expect(page.locator('.wkcosts .wkcost')).toHaveCount(1);
   await expect(page.locator('.wkcosts .wkcost')).toContainText('נייר להדפסות');
   await expect(row.locator('.wkmb b.even')).toBeVisible();
-  expect(await api(request, 'work_cash', { from: '2000-01-01', to: '2999-12-31' })).toEqual({ paid: 440, costs: 60, left: 380 });
+  expect(await api(request, 'work_cash', { from: '2000-01-01', to: '2999-12-31' })).toEqual({ paid: 440, costs: 60, left: 380, other: [] });
   await shot(page, 'work-money2');
   // the report: asked for in the side panel, laid out for printing
   await row.locator('[data-a="report"]').click();
@@ -599,7 +599,7 @@ test('tasks: a line adds one, the circle and the star, a list of my own, היו�
   const all = (await api(request, 'work_tasks')).tasks.filter(t => t.title === 'דוח שבועי');
   expect(all.map(t => [t.id === id, t.done != null, t.rep]).sort()).toEqual([[false, false, 'week'], [true, true, '']]);
   // the tool's name, and its tasks in the backups
-  await expect(page.locator('.wklogo b')).toHaveText('ניהול זמן');
+  await expect(page.locator('#toolSheet .mnlogo b')).toHaveText('ניהול זמן');
   expect((await api(request, 'work_all')).tasks.length).toBeGreaterThan(3);
 });
 
@@ -677,7 +677,7 @@ test('Esc in the tool\'s settings closes only the settings, and the month arrows
   expect(await dir('wkPrev')).toBe('right:right');
   expect(await dir('wkNext')).toBe('left:left');
   // the tool's settings come down over the tool; Esc takes them up and the tool is still there
-  await page.locator('#wkSet').click();
+  await page.locator('#mnSet').click();
   await expect(page.locator('body')).toHaveClass(/set-open/);
   await page.keyboard.press('Escape');
   await expect(page.locator('body')).not.toHaveClass(/set-open/);
@@ -866,4 +866,60 @@ test('a focus session, a budget of hours that was passed, and a seder that begin
   await shot(page, 'seder-begins');
   await page.locator('#wkNudge .pbtn.pri').click();
   await expect.poll(async () => (await api(request, 'work_now')).rec?.job).toBe(book);
+});
+
+test('a pay that changes from a day, a client who pays in dollars with his time rounded, and a standing note beside the clock', async ({ page, request }) => {
+  const { client, book, other } = await seed(request);
+  await start(page);
+  await open(page, 'jobs');
+  // the pay typed is not the one of now: the panel asks from when it holds, and "from today" keeps the old hours
+  await page.locator(`.wkjob[data-job="${client}"]`).click();
+  await expect(page.locator('#wjRate')).toHaveValue('80');
+  await expect(page.locator('#wjFromBox')).toBeHidden();
+  await page.locator('#wjRate').fill('90');
+  await expect(page.locator('#wjFromBox')).toBeVisible();
+  await page.locator('#wjMemo').fill('לשלוח דוח בכל ראש חודש');
+  await shot(page, 'more2-rate-from');
+  await page.locator('#wjOk').click();
+  await expect(page.locator(`.wkjob[data-job="${client}"]`)).toContainText('90 ₪ לשעה');
+  const now = new Date(), iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const kept = (await api(request, 'work_jobs')).find(j => j.id === client);
+  expect([kept?.rate, kept?.since, kept?.memo]).toEqual([80, [[iso, 90]], 'לשלוח דוח בכל ראש חודש']);
+  // today's two hours earn 90 each; the other day's three and a half earn what its day had
+  const earlier = now.getDate() > 1;
+  const month = await api(request, 'work_days', { from: iso.slice(0, 8) + '01', to: iso.slice(0, 8) + '31' });
+  expect(month.pay).toBe(2 * 90 + 3.5 * (earlier ? 80 : 90));
+  // the panel again: the pay over time, each change with the way to take it back
+  await page.locator(`.wkjob[data-job="${client}"]`).click();
+  await expect(page.locator('#wjRate')).toHaveValue('90');
+  await expect(page.locator('.wksince div')).toHaveCount(2);
+  await shot(page, 'more2-rate-list');
+  await page.locator('#wjNo').click();
+  // the other client pays in dollars, a quarter of an hour at a time
+  await page.locator(`.wkjob[data-job="${other}"]`).click();
+  await page.locator('#wjCur').selectOption('$');
+  await page.locator('#wjRound').selectOption('15');
+  await page.locator('#wjRate').fill('40');
+  await expect(page.locator('#wjFromBox')).toBeHidden();
+  await shot(page, 'more2-client-cur');
+  await page.locator('#wjOk').click();
+  await expect(page.locator(`.wkjob[data-job="${other}"]`)).toContainText('40 $ לשעה');
+  // his half hour is 20 dollars, and no sum adds them to the shekels
+  await open(page, 'money');
+  await expect(page.locator(`.wkmoney .wkjob[data-client="${other}"]`)).toContainText('20 $');
+  await expect(page.locator(`.wkmoney .wkjob[data-client="${client}"]`)).toContainText('₪');
+  await expect(page.locator('.wkbfacts .wkbf').first()).toContainText('+');
+  await shot(page, 'more2-money-cur');
+  const report = await page.evaluate(job => wkReportHtml({ job, from: '2000-01-01', to: '2999-12-31', pay: true, balance: true }), other);
+  expect(report.html).toContain('מעוגל ל־15 הדקות הקרובות');
+  expect(report.html).toContain('20 $');
+  await open(page, 'log');
+  await expect(page.locator('.wksum .pay')).toContainText('+ 20 $');
+  // the standing note shows beside the clock for the client's job, and goes when another job is chosen
+  await open(page, 'today');
+  await page.locator('#wkJob').selectOption(String(book));
+  await expect(page.locator('#wkMemoAt .wkmemo')).toContainText('לשלוח דוח בכל ראש חודש');
+  await shot(page, 'more2-memo');
+  await page.locator('#wkJob').selectOption(String(other));
+  await expect(page.locator('#wkMemoAt .wkmemo')).toHaveCount(0);
 });

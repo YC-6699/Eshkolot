@@ -1,6 +1,5 @@
 /* ניהול זמן (reader/src/87-work.ts): the tool's page, inside the frame of .mn (mine.css). The themes' variables only;
    a job's own colour comes from the page (--c, inline backgrounds). */
-.wk .wklogo{gap:9px;font-size:15.5px}.wk .wklogo svg.ic{width:22px;height:22px;color:var(--brand2)}
 .wkmain{position:relative}
 .wkheadbtn{display:flex;gap:8px;flex:none}
 .wk .pbtn.danger{color:#b3403a;border-color:color-mix(in srgb,#b3403a 35%,var(--line))}

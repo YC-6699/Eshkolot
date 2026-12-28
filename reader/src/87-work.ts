@@ -337,12 +337,6 @@ function wkShow(): void {
   const sec = wkSec();
   if (!WK.month) WK.month = wkIso(new Date()).slice(0, 7);
   view.innerHTML = `<div class="mn wk">
-      <nav class="mnnav" aria-label="${WORK_NAME}">
-        <div class="mnlogo wklogo">${ICON('work')}<b>${WORK_NAME}</b></div>
-        ${wkSecs().map(s => `<button class="mnsec ${s.id === sec.id ? 'sel' : ''}" data-sec="${s.id}">${ICON(s.icon)}<span>${esc(s.name)}</span></button>`).join('')}
-        <div class="mngrow"></div>
-        <button class="mnsec mnset" id="wkSet">${ICON('settings')}<span>הגדרות הכלי</span></button>
-      </nav>
       <section class="mnmain wkmain">
         <header class="mnhead">
           <div class="mnttl"><h2>${esc(sec.name)}</h2><small>${esc(sec.about)}</small></div>
@@ -351,8 +345,8 @@ function wkShow(): void {
         <div class="mnbody" id="wkBody"><div class="mnwait">טוען…</div></div>
         <aside class="wkside" id="wkSide" hidden></aside>
       </section></div>`;
-  $$('.mnsec[data-sec]', view).forEach(b => b.onclick = () => wkGo(need(b.dataset['sec'], 'a section')));
-  need($('#wkSet'), '#wkSet').onclick = () => openSettings(['tools', 'tool-work']);
+  // the side bar is the one all the tools' sheets share (72-side-bar.ts); only whether it is folded is this tool's own
+  sheetBar(need($('.mn', view), '.mn'), { name: WORK_NAME, icon: 'work', secs: wkSecs(), cur: sec.id, go: wkGo, set: { name: 'הגדרות הכלי', open: () => openSettings(['tools', 'tool-work']) }, fold: 'workFold' });
   wkRedraw(true);
 }
 /** The section is drawn again from what the engine keeps now (after every change). */
