@@ -316,9 +316,8 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   await page.locator('#okSet .setreset').click();
   expect(await tops()).toEqual(t0);
   await shut();
-  // the tools menu: the links between books, and the manual links inside them
-  await page.locator('#tbTools').click();
-  await page.locator('#toolsPop [data-t=links]').click();
+  // the links between books, and the manual links inside them (a page of the settings only: not among the tools)
+  await page.evaluate(() => openOtzPanel());
   expect(await at()).toEqual([true, 'lib', 'links']);
   await page.locator('#okSet .setsw[aria-label="השבתת הקישורים של אוצריא"]').click();
   expect(await page.evaluate(() => S.otzOff)).toBe(true);
@@ -383,7 +382,7 @@ test('כלים: every tool has a switch in the settings (off = not in the menu) 
   await ready(page);
   await page.evaluate(() => { S.toolsOff = []; save(); });
   await page.locator('#tbTools').click();
-  expect(await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t))).toEqual(['nb', 'links', 'dups', 'gloss', 'calc', 'yk', 'cal', 'mikdash', 'garsinan', 'work']);
+  expect(await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t))).toEqual(['dups', 'gloss', 'calc', 'yk', 'cal', 'mikdash', 'garsinan', 'work']);
   // the menu's last row opens the list in the settings
   await page.locator('#tlSet').click();
   await expect(page.locator('.setbody h2')).toHaveText('כלים');
