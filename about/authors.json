@@ -18,6 +18,784 @@
   "from": {
    "name": "ספריא",
    "url": "https://www.sefaria.org.il/topics/israel-meir-kagan"
-  }
+  },
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A8%D7%90%D7%9C_%D7%9E%D7%90%D7%99%D7%A8_%D7%94%D7%9B%D7%94%D7%9F"
+ },
+ "אהרן פרלוב מקרלין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%94%D7%A8%D7%9F_%D7%9E%D7%A7%D7%A8%D7%9C%D7%99%D7%9F_(%D7%94%D7%A9%D7%A0%D7%99)"
+ },
+ "אונקלוס הגר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%95%D7%A0%D7%A7%D7%9C%D7%95%D7%A1"
+ },
+ "בן סירא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%91%D7%9F_%D7%A1%D7%99%D7%A8%D7%90"
+ },
+ "בעלי התוספות": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%AA%D7%95%D7%A1%D7%A4%D7%95%D7%AA"
+ },
+ "הנרבוני": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%A0%D7%A8%D7%91%D7%95%D7%A0%D7%99"
+ },
+ "הרב איסר זלמן מלצר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%99%D7%A1%D7%A8_%D7%96%D7%9C%D7%9E%D7%9F_%D7%9E%D7%9C%D7%A6%D7%A8"
+ },
+ "הרב ברוך הלוי אפשטיין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%91%D7%A8%D7%95%D7%9A_%D7%94%D7%9C%D7%95%D7%99_%D7%90%D7%A4%D7%A9%D7%98%D7%99%D7%99%D7%9F"
+ },
+ "הרב גרשון חנוך העניך ליינר מראדזין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%92%D7%A8%D7%A9%D7%95%D7%9F_%D7%97%D7%A0%D7%95%D7%9A_%D7%94%D7%A0%D7%99%D7%9A_%D7%9C%D7%99%D7%99%D7%A0%D7%A8"
+ },
+ "הרב יהודה דוד אייזנשטיין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%93%D7%95%D7%93_%D7%90%D7%99%D7%99%D7%96%D7%A0%D7%A9%D7%98%D7%99%D7%99%D7%9F"
+ },
+ "הרב יהודה לייב הלוי אשלג": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%9C%D7%99%D7%99%D7%91_%D7%94%D7%9C%D7%95%D7%99_%D7%90%D7%A9%D7%9C%D7%92"
+ },
+ "הרב יוסף דוב הלוי סולובייצ'יק [הגרי\"ד מבוסטון]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%93%D7%95%D7%91_%D7%94%D7%9C%D7%95%D7%99_%D7%A1%D7%95%D7%9C%D7%95%D7%91%D7%99%D7%99%D7%A6%27%D7%99%D7%A7_(%D7%91%D7%95%D7%A1%D7%98%D7%95%D7%9F)"
+ },
+ "הרב יעקב יצחק רודרמן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%99%D7%A6%D7%97%D7%A7_%D7%A8%D7%95%D7%93%D7%A8%D7%9E%D7%9F"
+ },
+ "הרב מרדכי יפה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A8%D7%93%D7%9B%D7%99_%D7%99%D7%A4%D7%94"
+ },
+ "הרב משה דוד טנדלר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%93%D7%95%D7%93_%D7%98%D7%A0%D7%93%D7%9C%D7%A8"
+ },
+ "חזקוני": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%96%D7%A7%D7%99%D7%94_%D7%91%D7%9F_%D7%9E%D7%A0%D7%95%D7%97"
+ },
+ "יוסף בן מתתיהו": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%91%D7%9F_%D7%9E%D7%AA%D7%AA%D7%99%D7%94%D7%95"
+ },
+ "מנחם בן שלמה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%91%D7%9F_%D7%A9%D7%9C%D7%9E%D7%94"
+ },
+ "משה בן יצחק יהודה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%9C%D7%99%D7%9E%D7%90"
+ },
+ "משה קטן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%A7%D7%98%D7%9F"
+ },
+ "ספורנו": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A2%D7%95%D7%91%D7%93%D7%99%D7%94_%D7%A1%D7%A4%D7%95%D7%A8%D7%A0%D7%95"
+ },
+ "רב אחאי גאון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%91_%D7%90%D7%97%D7%90_%D7%9E%D7%A9%D7%91%D7%97%D7%90"
+ },
+ "רב נסים גאון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%91_%D7%A0%D7%99%D7%A1%D7%99%D7%9D_%D7%92%D7%90%D7%95%D7%9F"
+ },
+ "רב סעדיה גאון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A1%D7%A2%D7%93%D7%99%D7%94_%D7%92%D7%90%D7%95%D7%9F"
+ },
+ "רב שרירא גאון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%91_%D7%A9%D7%A8%D7%99%D7%A8%D7%90_%D7%92%D7%90%D7%95%D7%9F"
+ },
+ "רבי אבא מארי מלוניל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%90_%D7%9E%D7%A8%D7%99_%D7%94%D7%99%D7%A8%D7%97%D7%99"
+ },
+ "רבי אברהם אבולעפיה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%90%D7%91%D7%95%D7%9C%D7%A2%D7%A4%D7%99%D7%94"
+ },
+ "רבי אברהם אבלי הלוי גומבינר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%90%D7%91%D7%9C%D7%99_%D7%94%D7%9C%D7%95%D7%99_%D7%92%D7%95%D7%9E%D7%91%D7%99%D7%A0%D7%A8"
+ },
+ "רבי אברהם אזולאי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%90%D7%96%D7%95%D7%9C%D7%90%D7%99"
+ },
+ "רבי אברהם דאנציג": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%93%D7%A0%D7%A6%D7%99%D7%92"
+ },
+ "רבי אברהם דוד מבוטשאטש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%93%D7%95%D7%93_%D7%9E%D7%91%D7%95%D7%98%D7%A9%D7%90%D7%98%D7%A9"
+ },
+ "רבי אברהם די בוטון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%93%D7%99_%D7%91%D7%95%D7%98%D7%95%D7%9F"
+ },
+ "רבי אברהם יהושע העשל מקראקא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%94%D7%A9%D7%99%D7%9C_%D7%9E%D7%A7%D7%A8%D7%90%D7%A7%D7%90"
+ },
+ "רבי אברהם יהושע השיל מאפטא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%99%D7%94%D7%95%D7%A9%D7%A2_%D7%94%D7%A9%D7%99%D7%9C_%D7%9E%D7%90%D7%A4%D7%98%D7%90"
+ },
+ "רבי אברהם משכיל לאיתן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%9E%D7%A9%D7%9B%D7%99%D7%9C_%D7%9C%D7%90%D7%99%D7%AA%D7%9F"
+ },
+ "רבי אברהם סבע": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%A1%D7%91%D7%A2"
+ },
+ "רבי אברהם צבי הירש אייזנשטאט": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%A6%D7%91%D7%99_%D7%94%D7%99%D7%A8%D7%A9_%D7%90%D7%99%D7%99%D7%96%D7%A0%D7%A9%D7%98%D7%98"
+ },
+ "רבי אהרון הלוי הורוביץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%94%D7%A8%D7%9F_%D7%9E%D7%A1%D7%98%D7%A8%D7%A9%D7%9C%D7%94"
+ },
+ "רבי אהרן שמואל קאידנוור": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%95%D7%90%D7%9C_%D7%A7%D7%90%D7%99%D7%99%D7%93%D7%A0%D7%95%D7%91%D7%A8"
+ },
+ "רבי אליהו דוד רבינוביץ תאומים [האדר\"ת]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%99%D7%94%D7%95_%D7%93%D7%95%D7%93_%D7%A8%D7%91%D7%99%D7%A0%D7%95%D7%91%D7%99%D7%A5%27_%D7%AA%D7%90%D7%95%D7%9E%D7%99%D7%9D"
+ },
+ "רבי אליהו הכהן האיתמרי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%99%D7%94%D7%95_%D7%94%D7%9B%D7%94%D7%9F_(%D7%A8%D7%91)"
+ },
+ "רבי אליהו מזרחי [הרא\"ם]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%99%D7%94%D7%95_%D7%9E%D7%96%D7%A8%D7%97%D7%99"
+ },
+ "רבי אליהו שפירא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%99%D7%94_%D7%A9%D7%A4%D7%99%D7%A8%D7%90"
+ },
+ "רבי אלימלך מליז'נסק": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%99%D7%9E%D7%9C%D7%9A_%D7%9E%D7%9C%D7%99%D7%96%27%D7%A0%D7%A1%D7%A7"
+ },
+ "רבי אליעזר פאפו": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%99%D7%A2%D7%96%D7%A8_%D7%A4%D7%90%D7%A4%D7%95"
+ },
+ "רבי אלכסנדר סנדר שור": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%9B%D7%A1%D7%A0%D7%93%D7%A8_%D7%A1%D7%A0%D7%93%D7%A8_%D7%A9%D7%95%D7%A8"
+ },
+ "רבי אלעזר אזכרי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%A2%D7%96%D7%A8_%D7%90%D7%96%D7%9B%D7%A8%D7%99"
+ },
+ "רבי אלעזר פלקלס": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%A2%D7%96%D7%A8_%D7%A4%D7%9C%D7%A7%D7%9C%D7%A1"
+ },
+ "רבי אפרים זלמן מרגליות": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%A4%D7%A8%D7%99%D7%9D_%D7%96%D7%9C%D7%9E%D7%9F_%D7%9E%D7%A8%D7%92%D7%9C%D7%99%D7%95%D7%AA"
+ },
+ "רבי אפרים נבון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%A4%D7%A8%D7%99%D7%9D_%D7%A0%D7%91%D7%95%D7%9F"
+ },
+ "רבי אריה לייב הכהן הלר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%A8%D7%99%D7%94_%D7%9C%D7%99%D7%99%D7%91_%D7%94%D7%9C%D7%A8"
+ },
+ "רבי בנימין זאב וולף בוסקוביץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%91%D7%A0%D7%99%D7%9E%D7%99%D7%9F_%D7%96%D7%90%D7%91_%D7%95%D7%95%D7%9C%D7%A3_%D7%91%D7%95%D7%A1%D7%A7%D7%95%D7%91%D7%99%D7%A5"
+ },
+ "רבי בצלאל אשכנזי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%91%D7%A6%D7%9C%D7%90%D7%9C_%D7%90%D7%A9%D7%9B%D7%A0%D7%96%D7%99"
+ },
+ "רבי ברוך תאומים-פרנקל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%91%D7%A8%D7%95%D7%9A_%D7%AA%D7%90%D7%95%D7%9E%D7%99%D7%9D-%D7%A4%D7%A8%D7%A0%D7%A7%D7%9C"
+ },
+ "רבי דב בער ממזריטש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%93%D7%91_%D7%91%D7%A2%D7%A8_%D7%9E%D7%9E%D7%96%D7%A8%D7%99%D7%98%D7%A9"
+ },
+ "רבי דוד אלטשולר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%93%D7%95%D7%93_%D7%90%D7%9C%D7%98%D7%A9%D7%95%D7%9C%D7%A8"
+ },
+ "רבי דוד הלוי סגל [הט\"ז]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%93%D7%95%D7%93_%D7%94%D7%9C%D7%95%D7%99_%D7%A1%D7%92%D7%9C"
+ },
+ "רבי דוד לוריא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%93%D7%95%D7%93_%D7%9C%D7%95%D7%A8%D7%99%D7%90"
+ },
+ "רבי דוד ניטו": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%93%D7%95%D7%93_%D7%A0%D7%99%D7%98%D7%95"
+ },
+ "רבי דוד צבי הופמן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%93%D7%95%D7%93_%D7%A6%D7%91%D7%99_%D7%94%D7%95%D7%A4%D7%9E%D7%9F"
+ },
+ "רבי זאב וולף [מהרז\"ו] איינהורן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%96%D7%90%D7%91_%D7%95%D7%95%D7%9C%D7%A3_%D7%90%D7%99%D7%99%D7%A0%D7%94%D7%95%D7%A8%D7%9F"
+ },
+ "רבי זכריה מנדל ב\"ר אריה לייב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%96%D7%9B%D7%A8%D7%99%D7%94_%D7%9E%D7%A0%D7%93%D7%9C_%D7%91%D7%9F_%D7%90%D7%A8%D7%99%D7%94_%D7%9C%D7%99%D7%99%D7%91"
+ },
+ "רבי חזקיה די סילוה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%96%D7%A7%D7%99%D7%94_%D7%93%D7%99_%D7%A1%D7%99%D7%9C%D7%95%D7%94"
+ },
+ "רבי חיים ויטאל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%99%D7%99%D7%9D_%D7%95%D7%99%D7%98%D7%90%D7%9C"
+ },
+ "רבי חיים טירר מטשטרנוביץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%99%D7%99%D7%9D_%D7%98%D7%99%D7%A8%D7%A8"
+ },
+ "רבי חיים יוסף דוד אזולאי [החיד\"א]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%99%D7%99%D7%9D_%D7%99%D7%95%D7%A1%D7%A3_%D7%93%D7%95%D7%93_%D7%90%D7%96%D7%95%D7%9C%D7%90%D7%99"
+ },
+ "רבי חיים מוולוז'ין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%99%D7%99%D7%9D_%D7%9E%D7%95%D7%95%D7%9C%D7%95%D7%96%27%D7%99%D7%9F"
+ },
+ "רבי חיים מרדכי מרגליות": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%99%D7%99%D7%9D_%D7%9E%D7%A8%D7%93%D7%9B%D7%99_%D7%9E%D7%A8%D7%92%D7%9C%D7%99%D7%95%D7%AA"
+ },
+ "רבי חנוך זונדל ב\"ר יוסף": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%A0%D7%95%D7%9A_%D7%96%D7%95%D7%A0%D7%93%D7%9C_%D7%91%D7%9F_%D7%99%D7%95%D7%A1%D7%A3"
+ },
+ "רבי חנוך צבי הכהן לוין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%A0%D7%95%D7%9A_%D7%A6%D7%91%D7%99_%D7%94%D7%9B%D7%94%D7%9F_%D7%9C%D7%95%D7%99%D7%9F"
+ },
+ "רבי יאיר חיים בכרך [החוות יאיר]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%90%D7%99%D7%A8_%D7%97%D7%99%D7%99%D7%9D_%D7%91%D7%9B%D7%A8%D7%9A"
+ },
+ "רבי ידידיה שלמה רפאל נורצי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%93%D7%99%D7%93%D7%99%D7%94_%D7%A9%D7%9C%D7%9E%D7%94_%D7%A8%D7%A4%D7%90%D7%9C_%D7%A0%D7%95%D7%A8%D7%A6%D7%99"
+ },
+ "רבי יהודה אריה ליב אלתר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%90%D7%A8%D7%99%D7%94_%D7%9C%D7%99%D7%91_%D7%90%D7%9C%D7%AA%D7%A8"
+ },
+ "רבי יהודה אשכנזי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%90%D7%A9%D7%9B%D7%A0%D7%96%D7%99_(%D7%98%D7%99%D7%A7%D7%98%D7%99%D7%9F)"
+ },
+ "רבי יהודה יודל רוזנברג": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%99%D7%95%D7%93%D7%9C_%D7%A8%D7%95%D7%96%D7%A0%D7%91%D7%A8%D7%92"
+ },
+ "רבי יהודה ליווא [המהר\"ל]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%94%D7%A8%22%D7%9C_%D7%9E%D7%A4%D7%A8%D7%90%D7%92"
+ },
+ "רבי יהודה רוזאניס": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%A8%D7%95%D7%96%D7%90%D7%A0%D7%99%D7%A1"
+ },
+ "רבי יהונתן אייבשיץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%A0%D7%AA%D7%9F_%D7%90%D7%99%D7%99%D7%91%D7%A9%D7%99%D7%A5"
+ },
+ "רבי יהושע בועז": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%A9%D7%A2_%D7%91%D7%95%D7%A2%D7%96"
+ },
+ "רבי יהושע פלק הכהן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%A9%D7%A2_%D7%A4%D7%9C%D7%A7_%D7%9B%D7%A5"
+ },
+ "רבי יהושע צייטלין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%A9%D7%A2_%D7%A6%D7%99%D7%99%D7%98%D7%9C%D7%99%D7%9F"
+ },
+ "רבי יואל סירקיש [הב\"ח]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%90%D7%9C_%D7%A1%D7%99%D7%A8%D7%A7%D7%99%D7%A9"
+ },
+ "רבי יום טוב ליפמן הלר הלוי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%9D-%D7%98%D7%95%D7%91_%D7%9C%D7%99%D7%A4%D7%9E%D7%9F_%D7%94%D7%9C%D7%A8"
+ },
+ "רבי יוסף אבן כספי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%90%D7%91%D7%9F_%D7%9B%D7%A1%D7%A4%D7%99"
+ },
+ "רבי יוסף באב\"ד": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%91%D7%90%D7%91%22%D7%93"
+ },
+ "רבי יוסף דוב הלוי סולובייצ'יק מבריסק": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%93%D7%95%D7%91_%D7%94%D7%9C%D7%95%D7%99_%D7%A1%D7%95%D7%9C%D7%95%D7%91%D7%99%D7%99%D7%A6%27%D7%99%D7%A7_(%D7%91%D7%99%D7%AA_%D7%94%D7%9C%D7%95%D7%99)"
+ },
+ "רבי יוסף חיים מבגדאד": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%97%D7%99%D7%99%D7%9D_%D7%9E%D7%91%D7%92%D7%93%D7%90%D7%93"
+ },
+ "רבי יוסף יוזל הורוביץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%99%D7%95%D7%96%D7%9C_%D7%94%D7%95%D7%A8%D7%95%D7%91%D7%99%D7%A5"
+ },
+ "רבי יוסף מטראני [המהרי\"ט]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%9E%D7%98%D7%A8%D7%90%D7%A0%D7%99"
+ },
+ "רבי יוסף רוזין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%A8%D7%95%D7%96%D7%99%D7%9F"
+ },
+ "רבי יוסף שאול נתנזון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%A9%D7%90%D7%95%D7%9C_%D7%A0%D7%AA%D7%A0%D7%96%D7%95%D7%9F"
+ },
+ "רבי יוסף תאומים": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%AA%D7%90%D7%95%D7%9E%D7%99%D7%9D"
+ },
+ "רבי יחזקאל לנדא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%97%D7%96%D7%A7%D7%90%D7%9C_%D7%9C%D7%A0%D7%93%D7%90"
+ },
+ "רבי יחיאל מיכל הלוי אפשטיין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%97%D7%99%D7%90%D7%9C_%D7%9E%D7%99%D7%9B%D7%9C_%D7%94%D7%9C%D7%95%D7%99_%D7%90%D7%A4%D7%A9%D7%98%D7%99%D7%99%D7%9F"
+ },
+ "רבי יעקב אטלינגר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%90%D7%98%D7%9C%D7%99%D7%A0%D7%92%D7%A8"
+ },
+ "רבי יעקב ב\"ר צבי [היעב\"ץ] עמדין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%A2%D7%9E%D7%93%D7%99%D7%9F"
+ },
+ "רבי יעקב חיים סופר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%97%D7%99%D7%99%D7%9D_%D7%A1%D7%95%D7%A4%D7%A8"
+ },
+ "רבי יעקב יהושע פלק": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%99%D7%94%D7%95%D7%A9%D7%A2_%D7%A4%D7%9C%D7%A7"
+ },
+ "רבי יעקב יוסף כ\"ץ מפולנאה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%99%D7%95%D7%A1%D7%A3_%D7%9B%22%D7%A5"
+ },
+ "רבי יעקב יצחק הלוי הורוויץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%99%D7%A6%D7%97%D7%A7_%D7%94%D7%95%D7%A8%D7%95%D7%91%D7%99%D7%A5"
+ },
+ "רבי יעקב לורברבוים מליסא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%9C%D7%95%D7%A8%D7%91%D7%A8%D7%91%D7%95%D7%99%D7%9D"
+ },
+ "רבי יעקב נאומבורג": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%A0%D7%90%D7%95%D7%9E%D7%91%D7%95%D7%A8%D7%92"
+ },
+ "רבי יעקב נתנאל ווייל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%AA%D7%A0%D7%90%D7%9C_%D7%95%D7%99%D7%99%D7%9C"
+ },
+ "רבי יעקב צבי מקלנבורג": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%A6%D7%91%D7%99_%D7%9E%D7%A7%D7%9C%D7%A0%D7%91%D7%95%D7%A8%D7%92"
+ },
+ "רבי יעקב ריישר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%A8%D7%99%D7%99%D7%A9%D7%A8"
+ },
+ "רבי יצחק אייזיק יהודה יחיאל ספרין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%90%D7%99%D7%99%D7%96%D7%99%D7%A7_%D7%A1%D7%A4%D7%A8%D7%99%D7%9F"
+ },
+ "רבי יצחק מאיו": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%9E%D7%90%D7%99%D7%95_(%D7%A8%D7%91)"
+ },
+ "רבי יצחק מאיר מגור [אלתר]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%9E%D7%90%D7%99%D7%A8_%D7%90%D7%9C%D7%AA%D7%A8"
+ },
+ "רבי יצחק נוניס בילמונטי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%A0%D7%95%D7%A0%D7%99%D7%A9_%D7%91%D7%99%D7%9C%D7%9E%D7%95%D7%A0%D7%98%D7%99"
+ },
+ "רבי יצחק קארו": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%A7%D7%90%D7%A8%D7%95"
+ },
+ "רבי ירוחם פישל [הגרי\"פ] פערלא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A8%D7%95%D7%97%D7%9D_%D7%A4%D7%99%D7%A9%D7%9C_%D7%A4%D7%A8%D7%9C%D7%90"
+ },
+ "רבי ישעיה פיק ברלין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A2%D7%99%D7%94_%D7%A4%D7%99%D7%A7_%D7%91%D7%A8%D7%9C%D7%99%D7%9F"
+ },
+ "רבי ישעיהו הלוי הורוויץ [השל\"ה]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A2%D7%99%D7%94_%D7%94%D7%9C%D7%95%D7%99_%D7%94%D7%95%D7%A8%D7%95%D7%91%D7%99%D7%A5"
+ },
+ "רבי ישעיהו זילברשטיין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A2%D7%99%D7%94%D7%95_%D7%96%D7%99%D7%9C%D7%91%D7%A8%D7%A9%D7%98%D7%99%D7%99%D7%9F"
+ },
+ "רבי ישראל איזנשטיין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A8%D7%90%D7%9C_%D7%90%D7%99%D7%99%D7%96%D7%A0%D7%A9%D7%98%D7%99%D7%99%D7%9F"
+ },
+ "רבי ישראל בעל שם טוב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%94%D7%91%D7%A2%D7%9C_%D7%A9%D7%9D_%D7%98%D7%95%D7%91"
+ },
+ "רבי ישראל הופשטיין מקוז'ניץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A8%D7%90%D7%9C_%D7%94%D7%95%D7%A4%D7%A9%D7%98%D7%99%D7%99%D7%9F_%D7%9E%D7%A7%D7%95%D7%96%27%D7%A0%D7%99%D7%A5"
+ },
+ "רבי ישראל הלוי זמושץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A8%D7%90%D7%9C_%D7%9E%D7%96%D7%9E%D7%95%D7%A9%D7%A5%27"
+ },
+ "רבי ישראל ליפשיץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A8%D7%90%D7%9C_%D7%9C%D7%99%D7%A4%D7%A9%D7%99%D7%A5"
+ },
+ "רבי ישראל מסלנט": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A8%D7%90%D7%9C_%D7%9E%D7%A1%D7%9C%D7%A0%D7%98"
+ },
+ "רבי ישראל משקלוב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A8%D7%90%D7%9C_%D7%9E%D7%A9%D7%A7%D7%9C%D7%95%D7%91"
+ },
+ "רבי לוי יצחק מברדיצ'ב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9C%D7%95%D7%99_%D7%99%D7%A6%D7%97%D7%A7_%D7%9E%D7%91%D7%A8%D7%93%D7%99%D7%A6%27%D7%91"
+ },
+ "רבי מאיר דן רפאל פלוצקי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%90%D7%99%D7%A8_%D7%93%D7%9F_%D7%A4%D7%9C%D7%95%D7%A6%D7%A7%D7%99"
+ },
+ "רבי מאיר הכהן שיף": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%90%D7%99%D7%A8_%D7%A9%D7%99%D7%A3"
+ },
+ "רבי מאיר יונה ברנצקי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%90%D7%99%D7%A8_%D7%99%D7%95%D7%A0%D7%94_%D7%91%D7%A8%D7%A0%D7%A6%D7%A7%D7%99"
+ },
+ "רבי מאיר ליבוש ב\"ר יחיאל מיכל [מלבי\"ם] וייזר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%9C%D7%91%D7%99%22%D7%9D"
+ },
+ "רבי מאיר מלובלין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%90%D7%99%D7%A8_%D7%9E%D7%9C%D7%95%D7%91%D7%9C%D7%99%D7%9F"
+ },
+ "רבי מאיר קצנלנבוגן [מהר\"ם פדואה]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%90%D7%99%D7%A8_%D7%A7%D7%A6%D7%A0%D7%9C%D7%A0%D7%91%D7%95%D7%92%D7%9F"
+ },
+ "רבי מאיר שמחה הכהן מדווינסק": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%90%D7%99%D7%A8_%D7%A9%D7%9E%D7%97%D7%94_%D7%94%D7%9B%D7%94%D7%9F"
+ },
+ "רבי מנחם מנדל אוירבך": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%9E%D7%A0%D7%93%D7%9C_%D7%90%D7%95%D7%99%D7%A8%D7%91%D7%9A"
+ },
+ "רבי מנחם מנדל מוויטבסק": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%9E%D7%A0%D7%93%D7%9C_%D7%9E%D7%95%D7%95%D7%99%D7%98%D7%91%D7%A1%D7%A7"
+ },
+ "רבי מנחם מנדל מפרמישלן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%9E%D7%A0%D7%93%D7%9C_%D7%9E%D7%A4%D7%A8%D7%9E%D7%99%D7%A9%D7%9C%D7%9F"
+ },
+ "רבי מנחם מנדל שניאורסון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%9E%D7%A0%D7%93%D7%9C_%D7%A9%D7%A0%D7%99%D7%90%D7%95%D7%A8%D7%A1%D7%95%D7%9F_(%D7%94%D7%A6%D7%9E%D7%97_%D7%A6%D7%93%D7%A7)"
+ },
+ "רבי מנחם נחום מטשרנובל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%A0%D7%97%D7%95%D7%9D_%D7%9E%D7%A6%27%D7%A8%D7%A0%D7%95%D7%91%D7%99%D7%9C"
+ },
+ "רבי מנחם קרקובסקי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%A7%D7%A8%D7%A7%D7%95%D7%91%D7%A1%D7%A7%D7%99"
+ },
+ "רבי מנחם רקנאטי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%A8%D7%A7%D7%A0%D7%90%D7%98%D7%99"
+ },
+ "רבי מסעוד חי רקח": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A1%D7%A2%D7%95%D7%93_%D7%97%D7%99_%D7%A8%D7%A7%D7%97"
+ },
+ "רבי מרדכי יוסף אלעזר ליינר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A8%D7%93%D7%9B%D7%99_%D7%99%D7%95%D7%A1%D7%A3_%D7%90%D7%9C%D7%A2%D7%96%D7%A8_%D7%9C%D7%99%D7%99%D7%A0%D7%A8"
+ },
+ "רבי מרדכי יוסף ליינר מאיזביצה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A8%D7%93%D7%9B%D7%99_%D7%99%D7%95%D7%A1%D7%A3_%D7%9C%D7%99%D7%99%D7%A0%D7%A8"
+ },
+ "רבי משה אלמושנינו": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%90%D7%9C%D7%9E%D7%95%D7%A9%D7%A0%D7%99%D7%A0%D7%95"
+ },
+ "רבי משה אלשיך": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%90%D7%9C%D7%A9%D7%99%D7%9A"
+ },
+ "רבי משה ב\"ר יוסף מטראני [המבי\"ט]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%9E%D7%98%D7%A8%D7%90%D7%A0%D7%99"
+ },
+ "רבי משה בן מכיר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%91%D7%9F_%D7%9E%D7%9B%D7%99%D7%A8"
+ },
+ "רבי משה חיים אפרים מסדילקוב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%97%D7%99%D7%99%D7%9D_%D7%90%D7%A4%D7%A8%D7%99%D7%9D_%D7%9E%D7%A1%D7%93%D7%99%D7%9C%D7%A7%D7%95%D7%91"
+ },
+ "רבי משה חיים לוצאטו [הרמח\"ל]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%9E%D7%97%22%D7%9C"
+ },
+ "רבי משה טייטלבוים מאוהעל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%98%D7%99%D7%99%D7%98%D7%9C%D7%91%D7%95%D7%99%D7%9D_(%D7%94%D7%A8%D7%90%D7%A9%D7%95%D7%9F)"
+ },
+ "רבי משה סופר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%94%D7%97%D7%AA%22%D7%9D_%D7%A1%D7%95%D7%A4%D7%A8"
+ },
+ "רבי משה קורדובירו [הרמ\"ק]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%A7%D7%95%D7%A8%D7%93%D7%95%D7%91%D7%99%D7%A8%D7%95"
+ },
+ "רבי משה רבקש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%A8%D7%91%D7%A7%D7%A9"
+ },
+ "רבי נחום אש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%97%D7%95%D7%9D_%D7%90%D7%A9"
+ },
+ "רבי נחום טרייביטש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%97%D7%95%D7%9D_%D7%98%D7%A8%D7%99%D7%99%D7%91%D7%99%D7%98%D7%A9"
+ },
+ "רבי נחמן מברסלב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%97%D7%9E%D7%9F_%D7%9E%D7%91%D7%A8%D7%A1%D7%9C%D7%91"
+ },
+ "רבי נפתלי צבי הורוביץ מרופשיץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%A4%D7%AA%D7%9C%D7%99_%D7%A6%D7%91%D7%99_%D7%94%D7%95%D7%A8%D7%95%D7%91%D7%99%D7%A5"
+ },
+ "רבי נפתלי צבי יהודה ברלין [הנצי\"ב]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%A4%D7%AA%D7%9C%D7%99_%D7%A6%D7%91%D7%99_%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%91%D7%A8%D7%9C%D7%99%D7%9F"
+ },
+ "רבי נתן הכהן אדלר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%AA%D7%9F_%D7%9E%D7%A8%D7%A7%D7%95%D7%A1_%D7%90%D7%93%D7%9C%D7%A8"
+ },
+ "רבי נתן שטרנהרץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%AA%D7%9F_%D7%9E%D7%91%D7%A8%D7%A1%D7%9C%D7%91"
+ },
+ "רבי סעדיה ב\"ר נתן נטע": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A1%D7%A2%D7%93%D7%99%D7%94_%D7%AA%D7%9C%D7%9E%D7%99%D7%93_%D7%94%D7%92%D7%A8%22%D7%90"
+ },
+ "רבי עזריאל ב\"ר מנחם": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A2%D7%96%D7%A8%D7%90_%D7%95%D7%A2%D7%96%D7%A8%D7%99%D7%90%D7%9C_%D7%91%D7%A0%D7%99_%D7%A9%D7%9C%D7%9E%D7%94"
+ },
+ "רבי עקיבא איגר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A2%D7%A7%D7%99%D7%91%D7%90_%D7%90%D7%99%D7%92%D7%A8"
+ },
+ "רבי פינחס שפירא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A4%D7%A0%D7%97%D7%A1_%D7%A9%D7%A4%D7%99%D7%A8%D7%90_%D7%9E%D7%A7%D7%95%D7%A8%D7%99%D7%A5"
+ },
+ "רבי צבי אלימלך שפירא מדינוב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A6%D7%91%D7%99_%D7%90%D7%9C%D7%99%D7%9E%D7%9C%D7%9A_%D7%A9%D7%A4%D7%99%D7%A8%D7%90"
+ },
+ "רבי צבי הירש אשכנזי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A6%D7%91%D7%99_%D7%94%D7%99%D7%A8%D7%A9_%D7%90%D7%A9%D7%9B%D7%A0%D7%96%D7%99"
+ },
+ "רבי צדוק הכהן מלובלין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A6%D7%93%D7%95%D7%A7_%D7%94%D7%9B%D7%94%D7%9F_%D7%9E%D7%9C%D7%95%D7%91%D7%9C%D7%99%D7%9F"
+ },
+ "רבי קלונימוס קלמיש שפירא מפיאסצנה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A7%D7%9C%D7%95%D7%A0%D7%99%D7%9E%D7%95%D7%A1_%D7%A7%D7%9C%D7%9E%D7%99%D7%A9_%D7%A9%D7%A4%D7%99%D7%A8%D7%90"
+ },
+ "רבי קלונימוס קלמן אפשטיין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A7%D7%9C%D7%95%D7%A0%D7%99%D7%9E%D7%95%D7%A1_%D7%A7%D7%9C%D7%9E%D7%9F_%D7%90%D7%A4%D7%A9%D7%98%D7%99%D7%99%D7%9F"
+ },
+ "רבי רפאל אהרן בן דוד": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%A4%D7%90%D7%9C_%D7%90%D7%94%D7%A8%D7%9F_%D7%91%D7%9F_%D7%A9%D7%9E%D7%A2%D7%95%D7%9F"
+ },
+ "רבי שבתי הכהן [הש\"ך]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%91%D7%AA%D7%99_%D7%9B%D7%94%D7%9F"
+ },
+ "רבי שבתי משורר בס": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%91%D7%AA%D7%99_%D7%9E%D7%A9%D7%95%D7%A8%D7%A8_%D7%91%D7%A1"
+ },
+ "רבי שלמה אפרים מלונטשיץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%90%D7%A4%D7%A8%D7%99%D7%9D_%D7%9E%D7%9C%D7%95%D7%A0%D7%98%D7%A9%D7%99%D7%A5"
+ },
+ "רבי שלמה בובר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%91%D7%95%D7%91%D7%A8"
+ },
+ "רבי שלמה גאנצפריד": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%92%D7%90%D7%A0%D7%A6%D7%A4%D7%A8%D7%99%D7%93"
+ },
+ "רבי שלמה הכהן מווילנה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%94%D7%9B%D7%94%D7%9F_(%D7%A8%D7%91)"
+ },
+ "רבי שלמה הלוי אלקבץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%90%D7%9C%D7%A7%D7%91%D7%A5"
+ },
+ "רבי שלמה לוריא [המהרש\"ל]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%9C%D7%95%D7%A8%D7%99%D7%90"
+ },
+ "רבי שלמה עדני": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%A2%D7%93%D7%A0%D7%99"
+ },
+ "רבי שלמה קלוגר [המהרש\"ק]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%A7%D7%9C%D7%95%D7%92%D7%A8"
+ },
+ "רבי שלמה רבינוביץ מרדומסק": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%A8%D7%91%D7%99%D7%A0%D7%95%D7%91%D7%99%D7%A5"
+ },
+ "רבי שמואל ב\"ר אורי שרגא פייבוש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%95%D7%90%D7%9C_%D7%9E%D7%A4%D7%99%D7%95%D7%A8%D7%93%D7%90"
+ },
+ "רבי שמואל די אוזידא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%95%D7%90%D7%9C_%D7%90%D7%95%D7%96%D7%99%D7%93%D7%90"
+ },
+ "רבי שמואל די מדינה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%95%D7%90%D7%9C_%D7%93%D7%99_%D7%9E%D7%93%D7%99%D7%A0%D7%94"
+ },
+ "רבי שמואל הלוי קעלין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%95%D7%90%D7%9C_%D7%A7%D7%A2%D7%9C%D7%99%D7%9F"
+ },
+ "רבי שמואל יפה אשכנזי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%95%D7%90%D7%9C_%D7%99%D7%A4%D7%94_%D7%90%D7%A9%D7%9B%D7%A0%D7%96%D7%99"
+ },
+ "רבי שמואל שטראשון [הרש\"ש]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%95%D7%90%D7%9C_%D7%A9%D7%98%D7%A8%D7%90%D7%A9%D7%95%D7%9F"
+ },
+ "רבי שמעון לביא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%A2%D7%95%D7%9F_%D7%9C%D7%91%D7%99%D7%90"
+ },
+ "רבי שמשון ב\"ר רפאל [הרש\"ר] הירש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%A9%22%D7%A8_%D7%94%D7%99%D7%A8%D7%A9"
+ },
+ "רבי שניאור זלמן [הגר\"ז] מלאדי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%A0%D7%99%D7%90%D7%95%D7%A8_%D7%96%D7%9C%D7%9E%D7%9F_%D7%9E%D7%9C%D7%90%D7%93%D7%99"
+ },
+ "רבנו אברהם אבן עזרא [הראב\"ע]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%90%D7%91%D7%9F_%D7%A2%D7%96%D7%A8%D7%90"
+ },
+ "רבנו אברהם ב\"ר דוד [הראב\"ד] מפושקיירה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%90%D7%91%22%D7%93"
+ },
+ "רבנו אברהם בן הרמב\"ם": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%91%D7%A8%D7%94%D7%9D_%D7%91%D7%9F_%D7%94%D7%A8%D7%9E%D7%91%22%D7%9D"
+ },
+ "רבנו אהרן הלוי [הרא\"ה] מברצלונה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%90%22%D7%94"
+ },
+ "רבנו אליהו [הגר\"א] ב\"ר שלמה זלמן מווילנה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%94%D7%92%D7%90%D7%95%D7%9F_%D7%9E%D7%95%D7%95%D7%99%D7%9C%D7%A0%D7%94"
+ },
+ "רבנו אליהו בחור הלוי אשכנזי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%99%D7%94%D7%95_%D7%91%D7%97%D7%95%D7%A8"
+ },
+ "רבנו אליעזר ממיץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%99%D7%A2%D7%96%D7%A8_%D7%9E%D7%9E%D7%99%D7%A5"
+ },
+ "רבנו אלעזר מגרמייזא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%9C%D7%A2%D7%96%D7%A8_%D7%9E%D7%95%D7%95%D7%A8%D7%9E%D7%99%D7%99%D7%96%D7%90"
+ },
+ "רבנו אשר ב\"ר יחיאל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%90%22%D7%A9"
+ },
+ "רבנו אשר קרשקש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%90%D7%A9%D7%A8_%D7%A7%D7%A8%D7%A9%D7%A7%D7%A9"
+ },
+ "רבנו בחיי אבן חלאווה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%91%D7%97%D7%99%D7%99_%D7%91%D7%9F_%D7%90%D7%A9%D7%A8"
+ },
+ "רבנו בחיי אבן פקודה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%91%D7%97%D7%99%D7%99_%D7%90%D7%91%D7%9F_%D7%A4%D7%A7%D7%95%D7%93%D7%94"
+ },
+ "רבנו ברוך מוורמיזא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%91%D7%A8%D7%95%D7%9A_%D7%91%D7%9F_%D7%99%D7%A6%D7%97%D7%A7"
+ },
+ "רבנו דוד אבודרהם": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%93%D7%95%D7%93_%D7%90%D7%91%D7%95%D7%93%D7%A8%D7%94%D7%9D"
+ },
+ "רבנו דוד אבן אבי זמרא [הרדב\"ז]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%93%D7%91%22%D7%96"
+ },
+ "רבנו דוד קמחי [הרד\"ק]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%93%22%D7%A7"
+ },
+ "רבנו וידאל די טולוזא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%95%D7%99%D7%93%D7%90%D7%9C_%D7%93%D7%99_%D7%98%D7%95%D7%9C%D7%95%D7%96%D7%90"
+ },
+ "רבנו זרחיה הלוי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%96%D7%A8%D7%97%D7%99%D7%94_%D7%94%D7%9C%D7%95%D7%99"
+ },
+ "רבנו חיים [אליעזר] ב\"ר יצחק אור זרוע": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%99%D7%99%D7%9D_%D7%90%D7%9C%D7%99%D7%A2%D7%96%D7%A8_%D7%91%D7%9F_%D7%99%D7%A6%D7%97%D7%A7"
+ },
+ "רבנו חננאל [ר\"ח]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%A0%D7%A0%D7%90%D7%9C_%D7%91%D7%9F_%D7%97%D7%95%D7%A9%D7%99%D7%90%D7%9C"
+ },
+ "רבנו חסדאי קרשקש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%97%D7%A1%D7%93%D7%90%D7%99_%D7%A7%D7%A8%D7%A9%D7%A7%D7%A9"
+ },
+ "רבנו טוביה ב\"ר אליעזר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%98%D7%95%D7%91%D7%99%D7%94_%D7%91%D7%9F_%D7%90%D7%9C%D7%99%D7%A2%D7%96%D7%A8"
+ },
+ "רבנו ידעיה הפניני": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%93%D7%A2%D7%99%D7%94_%D7%94%D7%A4%D7%A0%D7%99%D7%A0%D7%99"
+ },
+ "רבנו יהודה ב\"ר שמואל החסיד": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%94%D7%97%D7%A1%D7%99%D7%93"
+ },
+ "רבנו יהודה הלוי [ריה\"ל]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%94%D7%95%D7%93%D7%94_%D7%94%D7%9C%D7%95%D7%99"
+ },
+ "רבנו יום טוב ב\"ר אברהם אשבילי [הריטב\"א]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%99%D7%98%D7%91%22%D7%90"
+ },
+ "רבנו יונה גירונדי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A0%D7%94_%D7%92%D7%99%D7%A8%D7%95%D7%A0%D7%93%D7%99"
+ },
+ "רבנו יוסף אבן מיגאש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%22%D7%99_%D7%9E%D7%99%D7%92%D7%90%D7%A9"
+ },
+ "רבנו יוסף אלבו": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%90%D7%9C%D7%91%D7%95"
+ },
+ "רבנו יוסף אשכנזי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%91%D7%9F_%D7%A9%D7%9C%D7%95%D7%9D_%D7%90%D7%A9%D7%9B%D7%A0%D7%96%D7%99"
+ },
+ "רבנו יוסף בכור שור": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%91%D7%9B%D7%95%D7%A8_%D7%A9%D7%95%D7%A8"
+ },
+ "רבנו יוסף גיקטליה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%92%27%D7%99%D7%A7%D7%98%D7%99%D7%9C%D7%99%D7%94"
+ },
+ "רבנו יוסף קארו [מרן הבית יוסף]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%A7%D7%90%D7%A8%D7%95"
+ },
+ "רבנו יוסף קמחי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%95%D7%A1%D7%A3_%D7%A7%D7%9E%D7%97%D7%99"
+ },
+ "רבנו יעקב ב\"ר אשר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%91%D7%9F_%D7%90%D7%A9%D7%A8"
+ },
+ "רבנו יעקב הלוי [המהרי\"ל] מולין": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%94%D7%A8%D7%99%22%D7%9C"
+ },
+ "רבנו יעקב הלוי ממרויש": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%94%D7%9C%D7%95%D7%99_%D7%9E%D7%9E%D7%A8%D7%95%D7%99%D7%A9_-_%D7%A7%D7%95%D7%A8%D7%91%D7%99%D7%9C"
+ },
+ "רבנו יעקב וייל [מהרי\"ו]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A2%D7%A7%D7%91_%D7%95%D7%99%D7%99%D7%9C"
+ },
+ "רבנו יצחק אברבנאל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%90%D7%91%D7%A8%D7%91%D7%A0%D7%90%D7%9C"
+ },
+ "רבנו יצחק אלפסי [הרי\"ף]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%99%22%D7%A3"
+ },
+ "רבנו יצחק ב\"ר משה הלוי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A4%D7%A8%D7%95%D7%A4%D7%99%D7%99%D7%98_%D7%93%D7%95%D7%A8%D7%90%D7%9F"
+ },
+ "רבנו יצחק ב\"ר ששת": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%99%D7%91%22%D7%A9"
+ },
+ "רבנו יצחק הזקן מדמפייר": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%22%D7%99_%D7%94%D7%96%D7%A7%D7%9F"
+ },
+ "רבנו יצחק מווינה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%9E%D7%95%D7%95%D7%99%D7%A0%D7%94"
+ },
+ "רבנו יצחק מקורביל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%9E%D7%A7%D7%95%D7%A8%D7%91%D7%99%D7%9C"
+ },
+ "רבנו יצחק עראמה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%A2%D7%A8%D7%90%D7%9E%D7%94"
+ },
+ "רבנו יצחק קנפנטון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A6%D7%97%D7%A7_%D7%A7%D7%A0%D7%A4%D7%A0%D7%98%D7%95%D7%9F"
+ },
+ "רבנו ירוחם ב\"ר משולם": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A8%D7%95%D7%97%D7%9D_%D7%91%D7%9F_%D7%9E%D7%A9%D7%95%D7%9C%D7%9D"
+ },
+ "רבנו ישעיה דטראני [הרי\"ד]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A2%D7%99%D7%94_%D7%93%D7%99_%D7%98%D7%A8%D7%90%D7%A0%D7%99"
+ },
+ "רבנו ישראל איסרלן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%99%D7%A9%D7%A8%D7%90%D7%9C_%D7%90%D7%99%D7%A1%D7%A8%D7%9C%D7%9F"
+ },
+ "רבנו לוי ב\"ר גרשום [הרלב\"ג]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%9C%D7%91%22%D7%92"
+ },
+ "רבנו מאיר אבן גבאי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%90%D7%99%D7%A8_%D7%90%D7%91%D7%9F_%D7%92%D7%91%D7%90%D7%99"
+ },
+ "רבנו מאיר ב\"ר ברוך מרוטנבורג [מהר\"ם מרוטנבורג]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%94%D7%A8%22%D7%9D_%D7%9E%D7%A8%D7%95%D7%98%D7%A0%D7%91%D7%95%D7%A8%D7%92"
+ },
+ "רבנו מאיר הלוי אבולעפיה": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%90%D7%99%D7%A8_%D7%94%D7%9C%D7%95%D7%99_%D7%90%D7%91%D7%95%D7%9C%D7%A2%D7%A4%D7%99%D7%94"
+ },
+ "רבנו מנוח ב\"ר יעקב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%95%D7%97_%D7%91%D7%9F_%D7%99%D7%A2%D7%A7%D7%91"
+ },
+ "רבנו מנחם לבית מאיר [המאירי]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A0%D7%97%D7%9D_%D7%94%D7%9E%D7%90%D7%99%D7%A8%D7%99"
+ },
+ "רבנו מרדכי ב\"ר הלל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A8%D7%93%D7%9B%D7%99_%D7%91%D7%9F_%D7%94%D7%9C%D7%9C"
+ },
+ "רבנו משה איסרליש [הרמ\"א]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%9E%22%D7%90"
+ },
+ "רבנו משה ב\"ר נחמן [הרמב\"ן]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%9E%D7%91%22%D7%9F"
+ },
+ "רבנו משה בן מימון [הרמב\"ם]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%9E%D7%91%22%D7%9D"
+ },
+ "רבנו משה מקוצי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%9E%D7%A9%D7%94_%D7%9E%D7%A7%D7%95%D7%A6%D7%99"
+ },
+ "רבנו נסים [הר\"ן] גירונדי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%22%D7%9F"
+ },
+ "רבנו נתן ב\"ר יחיאל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A0%D7%AA%D7%9F_%D7%9E%D7%A8%D7%95%D7%9E%D7%99"
+ },
+ "רבנו עובדיה מברטנורא [הרע\"ב]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A2%D7%95%D7%91%D7%93%D7%99%D7%94_%D7%9E%D7%91%D7%A8%D7%98%D7%A0%D7%95%D7%A8%D7%90"
+ },
+ "רבנו פרץ [הר\"פ] מקורביל": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A4%D7%A8%D7%A5_%D7%9E%D7%A7%D7%95%D7%A8%D7%91%D7%99%D7%9C"
+ },
+ "רבנו צדקיה הרופא": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A6%D7%93%D7%A7%D7%99%D7%94_%D7%91%D7%9F_%D7%90%D7%91%D7%A8%D7%94%D7%9D"
+ },
+ "רבנו שלמה אבן אדרת [הרשב\"א]": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%A9%D7%91%22%D7%90"
+ },
+ "רבנו שלמה ב\"ר שמעון [הרשב\"ש] דוראן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9C%D7%9E%D7%94_%D7%91%D7%9F_%D7%A9%D7%9E%D7%A2%D7%95%D7%9F_%D7%93%D7%95%D7%A8%D7%90%D7%9F"
+ },
+ "רבנו שם טוב אבן גאון": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9D_%D7%98%D7%95%D7%91_%D7%90%D7%91%D7%9F_%D7%92%D7%90%D7%95%D7%9F"
+ },
+ "רבנו שם טוב אבן שם טוב": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9D_%D7%98%D7%95%D7%91_%D7%90%D7%91%D7%9F_%D7%A9%D7%9D_%D7%98%D7%95%D7%91_(%D7%94%D7%A9%D7%A0%D7%99)"
+ },
+ "רבנו שמחה מוויטרי": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%97%D7%94_%D7%91%D7%9F_%D7%A9%D7%9E%D7%95%D7%90%D7%9C_%D7%9E%D7%95%D7%95%D7%99%D7%98%D7%A8%D7%99"
+ },
+ "רבנו שמעון ב\"ר צמח [הרשב\"ץ] דוראן": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%A2%D7%95%D7%9F_%D7%91%D7%9F_%D7%A6%D7%9E%D7%97_%D7%93%D7%95%D7%A8%D7%90%D7%9F"
+ },
+ "רבנו שמשון [הר\"ש] משאנץ": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A9%D7%9E%D7%A9%D7%95%D7%9F_%D7%9E%D7%A9%D7%90%D7%A0%D7%A5"
+ },
+ "רש״י": {
+  "wiki": "https://he.wikipedia.org/wiki/%D7%A8%D7%A9%22%D7%99"
  }
 }
