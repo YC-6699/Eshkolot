@@ -47,7 +47,17 @@ function wkTasksOf(key: string): WkTask[] {
   }
 }
 /** a task as the engine takes it: every field, and the user's clock for one that repeats */
-const wkTaskNew = (title: string): WkTask => ({ id: 0, list: 0, title, note: '', star: false, done: null, myday: '', due: '', rep: '', job: 0, steps: [], ord: 0, t: 0 });
+const wkTaskNew = (title: string): WkTask => ({ id: 0, list: 0, title, note: '', star: false, done: null, myday: '', due: '', rep: '', job: 0, steps: [], ord: 0, t: 0, est: 0, ms: 0 });
+/** the time worked on a task against the time it was expected to take: "0:40 מתוך 1:30", or the one there is */
+const wkTaskTime = (t: WkTask): string => t.ms >= 60000 && t.est ? `${wkDur(t.ms)} מתוך ${wkDur(t.est * 60000)}` : t.ms >= 60000 ? wkDur(t.ms) : t.est ? `משוער ${wkDur(t.est * 60000)}` : '';
+/** a length as it is typed — 1:30, 1.5 (hours), 45 דק — in minutes; 0 for an empty box, -1 when it is no length */
+function wkLen(v: string): number {
+  const x = v.trim(); if (!x) return 0;
+  const hm = /^(\d{1,3}):(\d{2})$/.exec(x); if (hm) return +(hm[1] ?? 0) * 60 + +(hm[2] ?? 0);
+  const mins = /^(\d{1,4})\s*(?:דק|דקות)\.?$/.exec(x); if (mins) return +(mins[1] ?? 0);
+  const h = /^\d{1,3}(?:[.,]\d+)?$/.test(x) ? parseFloat(x.replace(',', '.')) : NaN;
+  return Number.isFinite(h) ? Math.round(h * 60) : -1;
+}
 async function wkTaskPut(t: WkTask): Promise<Engine.WorkTaskPut | null> {
   try { return await DESK.call('work_task_put', { ...t, off: wkOff(Date.now()) }); } catch (e) { toast(wkErr(e), 5000); return null; }
 }
@@ -65,6 +75,7 @@ function wkTaskHtml(t: WkTask, key: string): string {
   if (t.due) meta.push(`<span class="${!t.done && t.due < today ? 'late' : ''}">${ICON('calendar')}${t.due === today ? 'היום' : wkDayText(t.due)}</span>`);
   if (t.rep) meta.push(`<span title="${esc(WKT_REPS.find(r => r[0] === t.rep)?.[1] ?? '')}">${ICON('wkrep')}</span>`);
   if (t.steps.length) meta.push(`${t.steps.filter(s => s.done).length} מתוך ${t.steps.length}`);
+  if (wkTaskTime(t)) meta.push(`<span class="${t.est && t.ms > t.est * 60000 ? 'late' : ''}" title="זמן העבודה על המשימה">${ICON('work')}<bdi>${wkTaskTime(t)}</bdi></span>`);
   if (t.note.trim()) meta.push(`<span title="יש הערה">${ICON('note')}</span>`);
   return `<div class="wktrow ${t.done ? 'done' : ''}" data-id="${t.id}" ${t.done ? '' : 'draggable="true"'}>
       <button class="wktchk" role="checkbox" aria-checked="${t.done ? 'true' : 'false'}" title="${t.done ? 'החזרה ללא בוצע' : 'סימון כבוצע'}">${t.done ? ICON('wktask') : ''}</button>
@@ -115,7 +126,7 @@ async function wkDrawTasks(body: HTMLElement): Promise<void> {
       <div class="wktmain">
         <div class="wktttl"><h3>${esc(wkListName(key))}</h3>${key === 'myday' ? `<small>יום ${WK_DAYS[new Date().getDay()] ?? ''}, ${wkDayText(today)}</small>` : ''}</div>
         ${key === 'owed' ? `<p class="wkmuted">הרשימה נוצרת מעצמה מחשבונות הלקוחות שבמדור כספים. לחיצה על לקוח פותחת את החשבון שלו.</p>
-          <div class="wktrows">${WKT.owed.map(b => `<button class="wktrow owed" data-client="${b.job}">${wkDot(b.job)}<span class="wktbody"><b>${esc(wkName(b.job))}</b></span><b class="wktsum">${wkMoney(b.owed)}</b></button>`).join('')}</div>` : `
+          <div class="wktrows">${WKT.owed.map(b => `<button class="wktrow owed" data-client="${b.job}">${wkDot(b.job)}<span class="wktbody"><b>${esc(wkName(b.job))}</b></span><b class="wktsum">${wkMoney(b.owed, b.cur)}</b></button>`).join('')}</div>` : `
         <div class="wktrows" id="wktRows">${open.map(t => wkTaskHtml(t, key)).join('')}</div>
         ${!open.length && !done.length ? `<p class="wkmuted wktempty">${empty[key] ?? 'הרשימה ריקה. כותבים משימה בשורה שלמטה ולוחצים Enter.'}</p>` : ''}
         ${done.length ? `<button class="wktdone ${S.workDone ? 'open' : ''}" id="wktDoneB" aria-expanded="${S.workDone ? 'true' : 'false'}">${ICON('chev')}הושלם <small>${done.length}</small></button>
@@ -206,6 +217,8 @@ function wkEditTask(t: WkTask): void {
       <button class="pbtn wktmine" id="wktMine" aria-pressed="${mine ? 'true' : 'false'}"></button>
       <div class="wkrow2"><label>מועד<input id="wktDue" type="text" inputmode="numeric" placeholder="למשל 24.12" value="${t.due ? wkDayText(t.due) : ''}"></label>
         <label>חזרה<select id="wktRep">${WKT_REPS.map(r => `<option value="${r[0]}" ${r[0] === t.rep ? 'selected' : ''}>${r[1]}</option>`).join('')}</select></label></div>
+      <label>זמן משוער<input id="wktEst" type="text" inputmode="numeric" dir="ltr" placeholder="למשל 1:30 (לא חובה)" value="${t.est ? wkDur(t.est * 60000) : ''}"></label>
+      ${t.ms >= 60000 ? `<div class="wkacct wkttime"><div><span>נעשה עד עכשיו</span><b>${wkDur(t.ms)}</b></div>${t.est ? `<div class="sum"><span>${t.ms > t.est * 60000 ? 'מעבר למשוער ב־' : 'נשאר מהמשוער'}</span><b>${wkDur(Math.abs(t.est * 60000 - t.ms))}</b></div>` : ''}</div>` : ''}
       <label>רשימה<select id="wktList"><option value="0">משימות</option>${WKT.lists.map(l => `<option value="${l.id}" ${l.id === t.list ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></label>
       ${wkTree(false).length || t.job ? `<label>שייכת לעבודה<select id="wktJob">${wkJobOptions(t.job, 'בלי עבודה')}</select></label>` : ''}
       <label>הערה<textarea id="wktNote" rows="3">${esc(t.note)}</textarea></label>
@@ -234,8 +247,10 @@ function wkEditTask(t: WkTask): void {
     stepsRead();
     const dueText = el('wktDue').value.trim(), due = dueText ? wkDate(dueText) : '';
     if (dueText && !due) { toast('המועד אינו תאריך. כותבים למשל 24.12 או 24.12.2026'); el('wktDue').focus(); return null; }
+    const est = wkLen(el('wktEst').value);
+    if (est < 0) { toast('הזמן המשוער נכתב כך: 1:30 (שעה וחצי), או 45 דק'); el('wktEst').focus(); return null; }
     const jobSel = $<HTMLSelectElement>('#wktJob', side);
-    return { ...t, title: el('wktTitle').value, steps, myday: mine ? today : (t.myday === today ? '' : t.myday), due, rep: el<HTMLSelectElement>('wktRep').value,
+    return { ...t, est, title: el('wktTitle').value, steps, myday: mine ? today : (t.myday === today ? '' : t.myday), due, rep: el<HTMLSelectElement>('wktRep').value,
       list: +el<HTMLSelectElement>('wktList').value, job: jobSel ? +jobSel.value : t.job, note: el<HTMLTextAreaElement>('wktNote').value };
   };
   const saveIt = async (): Promise<boolean> => { const k = read(); if (!k || !await wkTaskPut(k)) return false; wkSideClose(); wkRedraw(false); return true; };
@@ -248,7 +263,7 @@ function wkEditTask(t: WkTask): void {
     wkUndo('המשימה נמחקה', () => DESK.call('work_task_del', { id: t.id, back: true }));
   };
   const run = $('#wktRun', side);
-  if (run) run.onclick = async () => { const k = read(); if (!k || !k.job || !await wkTaskPut(k)) return; wkSideClose(); await wkStart(k.job, k.title); wkGo('today'); };
+  if (run) run.onclick = async () => { const k = read(); if (!k || !k.job || !await wkTaskPut(k)) return; wkSideClose(); await wkStart(k.job, k.title, null, t.id); wkGo('today'); };
 }
 
 /* ---------- סדר יום ---------- */
@@ -260,6 +275,8 @@ function wkDaysText(mask: number): string {
   if (mask === 31) return 'ראשון עד חמישי';
   return WK_DAY1.filter((_, i) => mask & (1 << i)).join(' ');
 }
+/** today, as the sedarim are asked for: with the land the festivals' days are counted by (the calendar's setting) */
+const wkSederDay = (): Engine.WorkOfDay => ({ day: wkToday(), israel: S.cal?.israel !== false });
 const wkSederColor = (s: Engine.WorkSeder): string => (s.job && WK.by.get(s.job) ? wkColor(s.job) : 'var(--brand2)');
 /** how a seder stands today, in a word: [text, class] */
 function wkSederState(r: Engine.WorkSederRow): [string, string] {
@@ -275,7 +292,7 @@ function wkSederHtml(r: Engine.WorkSederRow, lean = false): string {
   const week = r.week.map((k, i) => `<i class="k${k}" title="יום ${WK_DAYS[(today + 1 + i) % 7] ?? ''}${k === 2 ? ': התקיים' : k === 1 ? ': לא התקיים' : ''}"></i>`).join('');
   return `<div class="wkjob wksd ${r.on ? '' : 'off'}" data-seder="${s.id}" style="--c:${esc(wkSederColor(s))}">
       <span class="wksdh"><bdi>${wkMin(s.from)}–${wkMin(s.to)}</bdi></span>
-      <span class="wkjn"><b>${esc(s.name)}</b>${lean ? '' : `<small>${wkDaysText(s.days)}${s.job && WK.by.get(s.job) ? ' · ' + esc(wkName(s.job)) : ''}</small>`}</span>
+      <span class="wkjn"><b>${esc(s.name)}</b>${lean ? '' : `<small>${wkDaysText(s.days)}${s.skip & 1 ? ' · לא בערבי שבת וחג' : ''}${s.skip & 2 ? ' · לא בחול המועד' : ''}${s.job && WK.by.get(s.job) ? ' · ' + esc(wkName(s.job)) : ''}</small>`}</span>
       ${lean ? '' : `<span class="wksdw" aria-label="השבוע האחרון">${week}</span>`}
       <span class="wksds ${cls}">${text}</span>
       ${r.on ? `<button class="pbtn sm ${r.marked ? 'on' : ''}" data-mark aria-pressed="${r.marked ? 'true' : 'false'}" title="${r.marked ? 'ביטול הסימון' : 'סימון שהסדר התקיים היום'}">${r.marked ? ICON('wktask') : ''}התקיים</button>` : ''}
@@ -294,14 +311,27 @@ function wkSederWire(root: HTMLElement, rows: Engine.WorkSederRow[], again: () =
 }
 async function wkDrawSeder(body: HTMLElement): Promise<void> {
   const n = WK.n;
-  const rows = await DESK.call('work_seders', { day: wkToday() });
+  const [rows, days] = await Promise.all([DESK.call('work_seders', wkSederDay()), DESK.call('work_days', { from: wkToday(), to: wkToday() })]);
   if (n !== WK.n || !body.isConnected) return;
   wkHead(`<button class="pbtn pri" id="wkNewSeder">${ICON('plus')}סדר חדש</button>`);
   const d = new Date(), now = (d.getHours() * 60 + d.getMinutes()) / 1440 * 100;
   const todays = rows.filter(r => r.on);
+  // what was planned against what was: the sedarim at their hours, and under them the day's records at theirs (a
+  // seder that was marked kept with no clock is shown at its own hours, lighter)
+  const at = (from: number, len: number): string => `inset-inline-start:${(from / 14.4).toFixed(2)}%;width:${Math.max(.35, Math.min(100 - from / 14.4, len / 14.4)).toFixed(2)}%`;
+  const plan = todays.map(r => `<i title="${esc(r.seder.name)}" style="${at(r.seder.from, r.seder.to - r.seder.from)};background:${esc(wkSederColor(r.seder))}"></i>`).join('');
+  const recs = days.days[0]?.recs ?? [];
+  const actual = todays.filter(r => r.marked && !r.ms).map(r => `<i class="mark" title="${esc(r.seder.name)}: סומן שהתקיים" style="${at(r.seder.from, r.seder.to - r.seder.from)};background:${esc(wkSederColor(r.seder))}"></i>`).join('')
+    + recs.map(r => `<i title="${esc(wkName(r.job))}" style="${at(r.at, ((r.end ?? (r.start + r.ms + r.brk)) - r.start) / 60000)};background:${esc(wkColor(r.job))}"></i>`).join('');
+  const actualMs = days.days[0]?.ms ?? 0;
+  const nowLine = `<u style="inset-inline-start:${now.toFixed(2)}%"></u>`;
   body.innerHTML = rows.length ? `
-    <div class="wksdday"><div class="wkstrip tall" aria-hidden="true">${todays.map(r => `<i title="${esc(r.seder.name)}" style="inset-inline-start:${(r.seder.from / 14.4).toFixed(2)}%;width:${((r.seder.to - r.seder.from) / 14.4).toFixed(2)}%;background:${esc(wkSederColor(r.seder))}"></i>`).join('')}<u style="inset-inline-start:${now.toFixed(2)}%"></u></div>
-      <div class="wksdhours" aria-hidden="true">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span>${h}</span>`).join('')}</div></div>
+    <div class="wksdday" aria-hidden="true">
+      <small class="wkpl">מתוכנן</small>
+      <div class="wkstrip tall plan">${plan}${nowLine}</div>
+      <small class="wkpl">בפועל <span id="wkPlanSum">${wkDur(actualMs)}</span></small>
+      <div class="wkstrip tall act">${actual}${nowLine}</div>
+      <div class="wksdhours">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span>${h}</span>`).join('')}</div></div>
     <div class="wkjobs wksds">${rows.map(r => wkSederHtml(r)).join('')}</div>
     <p class="wkmuted">סדר נחשב שהתקיים ביום שסימנת אותו, או ביום שהשעון פעל על העבודה שלו. הנקודות מראות את שבעת הימים האחרונים.</p>`
     : `<div class="mnempty">${ICON('wkseder')}<b>עוד לא נקבע סדר יום</b><span>סדר הוא חלק קבוע של היום, כמו סדר לימוד או שעות עבודה: שם, שעות וימים בשבוע.</span><button class="pbtn pri" id="wkFirstSeder">${ICON('plus')}סדר ראשון</button></div>`;
@@ -316,6 +346,10 @@ function wkEditSeder(s: Engine.WorkSeder | null): void {
       <div class="wkrow2"><label>משעה<input id="wksFrom" type="text" inputmode="numeric" value="${s ? wkMin(s.from) : ''}" placeholder="9:00"></label>
         <label>עד שעה<input id="wksTo" type="text" inputmode="numeric" value="${s ? wkMin(s.to) : ''}" placeholder="13:00"></label></div>
       <div class="wksdpick"><span>ימים</span><div id="wksDays">${WK_DAY1.map((n, i) => `<button class="wksdb" data-d="${i}" aria-pressed="false" title="יום ${WK_DAYS[i] ?? ''}">${n}</button>`).join('')}</div></div>
+      <label class="wkchk"><input id="wksEve" type="checkbox" ${s && s.skip & 1 ? 'checked' : ''}> לא בערב שבת ובערב חג</label>
+      <label class="wkchk"><input id="wksMoed" type="checkbox" ${s && s.skip & 2 ? 'checked' : ''}> לא בחול המועד</label>
+      <label class="wkchk"><input id="wksRemind" type="checkbox" ${s?.remind ? 'checked' : ''}> תזכורת קטנה כשהסדר מתחיל</label>
+      <p class="wkmuted">בשבת וביום טוב הסדר חל רק אם שבת היא אחד מהימים שלו. התזכורת מוצגת רק כשהתוכנה פתוחה, ולא בשבת ויום טוב.</p>
       ${wkTree(false).length || s?.job ? `<label>העבודה שהשעון רץ עליה בסדר הזה<select id="wksJob">${wkJobOptions(s ? s.job : 0, 'בלי עבודה (סדר שאינו עבודה)')}</select></label>` : ''}
       <div class="wkfoot">${s ? `<button class="pbtn danger" id="wksDel">${ICON('trash')}מחיקה</button>` : ''}<span class="mngrow"></span><button class="pbtn" id="wksNo">ביטול</button><button class="pbtn pri" id="wksOk">שמירה</button></div>`);
   const el = (id: string): HTMLInputElement => need($<HTMLInputElement>('#' + id, side), id);
@@ -328,12 +362,14 @@ function wkEditSeder(s: Engine.WorkSeder | null): void {
     const from = mins(el('wksFrom').value), to = mins(el('wksTo').value);
     if (from < 0 || to < 0) { toast('שעה כותבים כך: 9:00'); return; }
     const jobSel = $<HTMLSelectElement>('#wksJob', side);
-    try { await DESK.call('work_seder_put', { id: s ? s.id : 0, name: el('wksName').value, from, to, days, job: jobSel ? +jobSel.value : (s ? s.job : 0), ord: s ? s.ord : 0, t: s ? s.t : 0 }); wkSideClose(); wkRedraw(false); } catch (e) { toast(wkErr(e), 5000); }
+    try { await DESK.call('work_seder_put', { id: s ? s.id : 0, name: el('wksName').value, from, to, days, job: jobSel ? +jobSel.value : (s ? s.job : 0), ord: s ? s.ord : 0, t: s ? s.t : 0,
+      skip: (el('wksEve').checked ? 1 : 0) | (el('wksMoed').checked ? 2 : 0), remind: el('wksRemind').checked }); wkSideClose(); wkRedraw(false); wkSederWatch(); } catch (e) { toast(wkErr(e), 5000); }
   };
   const del = $('#wksDel', side);
   if (del && s) del.onclick = async () => {
     try { await DESK.call('work_seder_del', { id: s.id }); } catch (e) { toast(wkErr(e)); return; }
     wkSideClose(); wkRedraw(false);
+    wkSederWatch();
     wkUndo('הסדר נמחק', () => DESK.call('work_seder_del', { id: s.id, back: true }));
   };
   el('wksName').focus();
@@ -343,7 +379,7 @@ function wkEditSeder(s: Engine.WorkSeder | null): void {
 /** Fills `#wkMine` of the section היום: the tasks of היום שלי with a line to add one, and today's sedarim. */
 async function wkTodayMine(): Promise<void> {
   const host = $('#wkMine'); if (!host) return;
-  const [, seders] = await Promise.all([wkTasksLoad(), DESK.call('work_seders', { day: wkToday() })]);
+  const [, seders] = await Promise.all([wkTasksLoad(), DESK.call('work_seders', wkSederDay())]);
   if (!host.isConnected) return;
   const today = wkToday(), mine = WKT.tasks.filter(t => t.myday === today && !t.done), todays = seders.filter(r => r.on);
   host.innerHTML = `<div class="wkminecard">
