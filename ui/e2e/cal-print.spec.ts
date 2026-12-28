@@ -47,11 +47,12 @@ test('the month shown is printed as one sheet of squares, with the days of the u
   await expect(page.locator('#calRoot .calgrid')).toBeVisible();
   await keepPrint(page);
   await page.locator('#calPrint').click();
-  const dlg = page.locator('#calDlg');
-  await expect(dlg.locator('#cpW button.on')).toHaveText('החודש העברי שמוצג');
-  await expect(dlg.locator('#cpL button.on')).toHaveText('A4 לרוחב');
-  await dlg.locator('#cpGo').click();
-  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last)).toMatchObject({ how: 'print', pages: 1, w: 297, h: 210 }); }).toPass();
+  const dlg = page.locator('#printWin');
+  await expect(dlg.locator('#prR-what option:checked')).toHaveText('החודש העברי שמוצג');
+  await expect(dlg.locator('#prR-land option:checked')).toHaveText('לרוחב');
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('#printWin') && !PRINTW.busy)).toBe(true);
+  await page.locator('#prGo').click();
+  await expect(async () => { expect(await page.evaluate(() => PRINTW.last)).toMatchObject({ how: 'print', pages: 1, w: 297, h: 210 }); }).toPass();
   await expect(dlg).toHaveCount(0);
   const sheet = page.locator('#prCopy .calpr');
   await expect(sheet.locator('h1')).toHaveText('טבת תשפ"ז');
@@ -84,12 +85,13 @@ test('the month shown is printed as one sheet of squares, with the days of the u
   // upright, without the user's days and the times; the civil month
   await page.locator('#calViews [data-v="gm"]').click();
   await page.locator('#calPrint').click();
-  await expect(dlg.locator('#cpW button.on')).toHaveText('החודש הלועזי שמוצג');
-  await dlg.locator('#cpL [data-v="0"]').click();
-  await dlg.locator('#cpM').uncheck();
-  await dlg.locator('#cpT').uncheck();
-  await dlg.locator('#cpGo').click();
-  await expect(async () => { expect(await page.evaluate(() => CALPRINT.last)).toMatchObject({ what: 'month', w: 210, h: 297 }); }).toPass();
+  await expect(dlg.locator('#prR-what option:checked')).toHaveText('החודש הלועזי שמוצג');
+  await dlg.locator('#prR-land').selectOption('');
+  await dlg.locator('#prR-mine').uncheck();
+  await dlg.locator('#prR-times').uncheck();
+  await expect.poll(() => page.evaluate(() => PRINTW.busy)).toBe(false);
+  await page.locator('#prGo').click();
+  await expect(async () => { expect(await page.evaluate(() => PRINTW.last)).toMatchObject({ pages: 1, w: 210, h: 297 }); }).toPass();
   await expect(sheet.locator('h1')).toHaveText('דצמבר 2026');
   await expect(sheet.locator('.pd:not(.out)')).toHaveCount(31);
   await expect(sheet.locator('.pd .ev')).toHaveCount(0);
@@ -108,12 +110,12 @@ test('the year is printed on one sheet, a small month each', async ({ page }) =>
   await page.locator('#calViews [data-v="year"]').click();
   await keepPrint(page);
   await page.locator('#calPrint').click();
-  const dlg = page.locator('#calDlg');
-  await expect(dlg.locator('#cpW button.on')).toHaveText('השנה כולה בדף אחד');
-  // the times belong to a month's sheet: the row stays in its place, unseen
-  await expect(dlg.locator('#cpTl')).toHaveCSS('visibility', 'hidden');
-  await dlg.locator('#cpGo').click();
-  await expect(async () => { expect(await page.evaluate(() => CALPRINT.last?.what ?? '')).toBe('year'); }).toPass();
+  const dlg = page.locator('#printWin');
+  await expect(dlg.locator('#prR-what option:checked')).toHaveText('השנה כולה בדף אחד');
+  // the times belong to a month's sheet
+  await expect(dlg.locator('#prR-times')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('#printWin') && !PRINTW.busy)).toBe(true);
+  await page.locator('#prGo').click();
   const sheet = page.locator('#prCopy .calpr');
   await expect(sheet.locator('h1')).toContainText('תשפ"ז');
   await expect(sheet.locator('.py section')).toHaveCount(13);

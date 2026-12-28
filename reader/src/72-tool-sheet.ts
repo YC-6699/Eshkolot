@@ -54,7 +54,7 @@ function toolSheetClose(): void {
 /** May this shortcut run while the sheet is shown? The settings, a tool's own row, and the shown tool's actions
     (their ids begin with the tool's id); the page behind the sheet gets no key. */
 function toolSheetKey(action: string): boolean {
-  return !toolSheetOn() || action === 'settings' || action.startsWith('tool:') || action.startsWith(TSHEET.id + '-');
+  return !toolSheetOn() || action === 'settings' || action === 'print' || action.startsWith('tool:') || action.startsWith(TSHEET.id + '-');
 }
 // Esc, heard last (as the settings hear it): a dialog or a window above the sheet takes the key first. The
 // settings come down OVER the sheet (a tool's "הגדרות הכלי") and hear the same key a moment before, on the same

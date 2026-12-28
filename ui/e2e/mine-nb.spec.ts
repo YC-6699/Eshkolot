@@ -339,44 +339,50 @@ test('a notebook is printed: all of it or the items chosen, as it stands or as a
   // everything is ticked, and an empty note is not offered
   await expect(page.locator('.nbplist [data-id]')).toHaveCount(6);
   await expect(page.locator('#nbpN')).toHaveText('נבחרו 4 פריטים');
-  await page.locator('#nbpOk').click();
-  const fr = page.frameLocator('#nbSheet');
-  const pages = fr.locator('#wpgPages .wpg-page');
-  await expect(pages).toHaveCount(1, { timeout: 30000 });
-  const all = (await pages.first().innerText()).replace(/\s+/g, ' ');
+  // the pages, whole, are read as they go out
+  await page.evaluate(() => { window.print = () => { document.querySelector('#prCopy')?.remove(); const c = document.createElement('div'); c.id = 'prCopy'; c.innerHTML = document.querySelector('#wrPrintBox')?.innerHTML ?? ''; document.body.appendChild(c); }; });
+  const pages = page.locator('#prCopy .wpg-page');
+  const ready = () => expect.poll(() => page.evaluate(() => !!document.querySelector('#printWin') && !PRINTW.busy), { timeout: 30000 }).toBe(true);
+  await ready();
+  await expect(page.locator('#prSheet .wpg-page')).toHaveCount(1);
+  await page.locator('#prGo').click();
+  await expect(pages).toHaveCount(1);
+  const all = ((await pages.first().textContent()) ?? '').replace(/\s+/g, ' ');
   for (const s of ['שיעור לדוגמה', 'פתק פתיחה', 'חלק ראשון', 'מילות המקור הראשון', 'ושורה שנייה בו', 'ספר לדוגמה, פרק א', 'משימה לבדיקה', 'חלק שני', 'ספר לדוגמה, פרק ב']) expect(all).toContain(s);
-  await page.evaluate(() => { window.print = () => undefined; });
-  await fr.locator('[data-out="print"]').click();
-  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.pages)).toBe(1); }).toPass();
-  // Esc goes back to the notebook, which is as it was
-  await fr.locator('#wpgView').press('Escape');
-  await expect(page.locator('#nbSheet')).toHaveCount(0);
+  expect(await page.evaluate(() => PRINTW.last?.pages)).toBe(1);
+  // the notebook is as it was
+  await expect(page.locator('#printWin')).toHaveCount(0);
   await expect(page.locator('#nbGrid > [data-id]')).toHaveCount(7);
   // only the second part, as a numbered sheet, with three lines after each source
   await page.locator('#nbPrt').click();
   await page.locator('.nbpq [data-q="none"]').click();
-  await expect(page.locator('#nbpOk')).toBeDisabled();
+  await expect(page.locator('#prGo')).toBeDisabled();
   await page.locator('.nbprow.div', { hasText: 'חלק שני' }).click();
   await expect(page.locator('#nbpN')).toHaveText('נבחר פריט אחד');
   await page.locator('.nbprow', { hasText: 'מילות המקור הראשון' }).click();
-  await page.locator('#nbpF').selectOption('sheet');
-  await page.locator('#nbpL').fill('3');
-  await page.locator('#nbpOk').click();
-  await expect(pages).toHaveCount(1, { timeout: 30000 });
-  const some = (await pages.first().innerText()).replace(/\s+/g, ' ');
-  expect(some).toContain('א. ספר לדוגמה, פרק א');
+  await page.locator('#prR-form').selectOption('sheet');
+  await page.locator('#prR-lines').fill('3');
+  await page.locator('#prR-lines').press('Tab');
+  await ready();
+  await page.locator('#prGo').click();
+  await expect(pages.first()).toContainText('א. ספר לדוגמה, פרק א');
+  const some = ((await pages.first().textContent()) ?? '').replace(/\s+/g, ' ');
   expect(some).toContain('ב. ספר לדוגמה, פרק ב');
   expect(some).not.toContain('פתק פתיחה');
   expect(some).not.toContain('משימה לבדיקה');
   await expect(pages.first().locator('p.st-line')).toHaveCount(6);
-  await fr.locator('[data-x]').click();
-  await expect(page.locator('#nbSheet')).toHaveCount(0);
+  // Esc closes the window alone
+  await page.locator('#nbPrt').click();
+  await expect(page.locator('#printWin')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#printWin')).toHaveCount(0);
+  await expect(page.locator('#nbGrid')).toBeVisible();
   // what a search shows now is what is ticked; and it can be opened as a book that is being written
   await page.locator('#nbQ').fill('הראשון');
   await page.locator('#nbPrt').click();
   await expect(page.locator('#nbpN')).toHaveText('נבחר פריט אחד');
-  expect(await page.locator('#nbpF').inputValue()).toBe('sheet');
-  await page.locator('#nbpDoc').click();
+  expect(await page.locator('#prR-form').inputValue()).toBe('sheet');
+  await page.locator('#prMoreB button').click();
   await expect(page.frameLocator('iframe.wrFrame').locator('.ProseMirror')).toContainText('מילות המקור הראשון');
   expect((await api(request, 'mine_docs', { kind: 'book' })).map(d => d.title)).toEqual(['שיעור לדוגמה']);
   expect((await items(request, nb)).length).toBe(7);

@@ -123,11 +123,12 @@ function srExportPop(): void {
   const old = $('#srExpPop'); if (old) { old.remove(); return; }
   const head = $('#sResBox .sphead2'); if (!head) return;
   const p = document.createElement('div'); p.id = 'srExpPop'; p.className = 'sbpop srexp';
-  p.innerHTML = `<button class="sbhit" id="sExpW">${ICON('file')}<span>קובץ Word</span></button><button class="sbhit" id="sExpC">${ICON('file')}<span>קובץ Excel (CSV)</span></button>`;
+  p.innerHTML = `<button class="sbhit" id="sExpW">${ICON('file')}<span>קובץ Word</span></button><button class="sbhit" id="sExpC">${ICON('file')}<span>קובץ Excel (CSV)</span></button><button class="sbhit" id="sExpP">${ICON('printer')}<span>הדפסה</span></button>`;
   head.appendChild(p);
   const w = $<HTMLButtonElement>('#sExpW', p), c = $<HTMLButtonElement>('#sExpC', p);
   if (w) w.onclick = () => { p.remove(); void exportResults('doc'); };
   if (c) c.onclick = () => { p.remove(); void exportResults('csv'); };
+  const pr = $('#sExpP', p); if (pr) pr.onclick = () => { p.remove(); void printResults(); };
   const close = (ev: MouseEvent) => { const t = ev.target instanceof Node ? ev.target : null; if (t && p.contains(t)) return; p.remove(); document.removeEventListener('mousedown', close, true); };
   setTimeout(() => document.addEventListener('mousedown', close, true), 0);
 }

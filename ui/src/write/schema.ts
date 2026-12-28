@@ -334,24 +334,6 @@ export function newId(prefix: string): string {
   return prefix + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6);
 }
 
-/** A number as a note's mark in letters: א ב … י יא … טו טז … ק קא … */
-export function hebMark(n: number): string {
-  if (n <= 0) return '';
-  let out = '';
-  let rest = n;
-  const hundreds = ['', 'ק', 'ר', 'ש', 'ת', 'תק', 'תר', 'תש', 'תת', 'תתק'];
-  while (rest >= 1000) {
-    out += 'תתר';
-    rest -= 1000;
-  }
-  out += hundreds[Math.floor(rest / 100)] ?? '';
-  rest %= 100;
-  if (rest === 15) return out + 'טו';
-  if (rest === 16) return out + 'טז';
-  out += ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'][Math.floor(rest / 10)] ?? '';
-  out += ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'][rest % 10] ?? '';
-  return out;
-}
 
 /** An empty document of the editor: the main text alone. */
 export function emptyDoc(): PMNode {

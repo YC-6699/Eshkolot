@@ -10,7 +10,7 @@
    ===================================================================== */
 const CMP_ENT = { nbsp: ' ', thinsp: ' ', ensp: ' ', emsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwj: '', zwnj: '', lrm: '', rlm: '' };
 function plainOfHtml(html){ return stripTags(String(html).replace(/^\s*\[[א-ת]{1,3}\]\s*/, '').replace(/<i class="footnote">[\s\S]*?<\/i>/g, '').replace(/<sup[\s\S]*?<\/sup>/g, '').replace(/<openabb>[\s\S]*?<\/openabb>/g, '').replace(/<censored>[\s\S]*?<\/censored>/g, '').replace(/<br\s*\/?>/gi, ' ')).replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : CMP_ENT[e.toLowerCase()] ?? m).replace(/\s+/g, ' ').trim(); }
-const CMP = { off: new Map(), at: -1 };
+const CMP = { /** @type {Reader.Book | null} the text compared with now */ other: null, off: new Map(), at: -1 };
 const cmpName = g => g.label || g.title || g.name;
 const cmpTrail = g => { const t = libTrail(g).map(x => x.label).filter(Boolean); return (t.length ? t : g.dirs || []).slice(-2).join(' › '); };
 // texts that are likely another edition of this book: its versions, its editions, books of the same name elsewhere
@@ -106,6 +106,7 @@ async function renderCmp(f, b, token){
   const content = $('#content');
   const u = b.units[ST.unit];
   const sg = cmpSuggest(f); const g = cmpWith(f) || (sg.sure ? sg[0] : null);
+  CMP.other = g || null;
   const view = S.cmpView === 'one' ? 'one' : 'two';
   const head = `<div class="mg2ch cmp5h">
       <span class="cmpA">${esc(f.title)} ${esc(u.title || '')}</span><span class="cmpvs">מול</span>

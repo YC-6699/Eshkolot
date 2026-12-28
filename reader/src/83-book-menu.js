@@ -82,7 +82,7 @@ function bookExportItems(f, where){
   if (isPdf) out.push({ id: 'pdf', icon: 'file', label: 'ייצוא PDF', run: () => pdfExport(f) });
   out.push({ id: 'print', icon: 'printer', label: 'הדפסה', key: 'Ctrl+P', run: () => {
     if (where === 'pdf' && $('#pdfv')) pdfPrint();
-    else { const p = $('#bPrint'); if (p) p.click(); else window.print(); }
+    else printHere();
   } });
   out.push({ id: 'text', icon: 'download', label: 'ייצוא לטקסט', run: () => openExportBook(f) });
   // a book its pack marked as one that may not be exported (`export_block`): printing only

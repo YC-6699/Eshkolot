@@ -11,7 +11,7 @@
    - on a tab: a new tab, a copy of this tab, closing it, the tab closed last;
    - on text selected elsewhere: copying it;
    - anywhere else: back and forward in the tab, a new tab, the tab closed last, and in a book its
-     bookmark and search;
+     bookmark and search; and where there is something to print, הדפסה (98-print-places.ts);
    - on a result of the search: open (here, in a new tab, with the commentaries), copy it with its
      source, and show only its book's results;
    - in the pages shown inside the program (the files search, ירוץ קורא): the boxes' menu, and copying
@@ -240,6 +240,8 @@ window.addEventListener('contextmenu', ev => {
   if (ST.bookId != null && t && t.closest('#view, #navrow')) rows.push('-',
     { t: 'הוספת סימניה', ic: 'bookmark', key: keysHint('bookmark'), run: () => addBookmark() },
     { t: 'חיפוש בספר', ic: 'find', key: keysHint('find'), run: () => findOpen() });
+  const pt = t && printTarget(t);   // what stands here can be printed (98-print-places.ts)
+  if (pt) rows.push('-', { t: pt.name, ic: 'printer', key: keysHint('print'), run: pt.run });
   cpShow(x, y, rows);
 });
 

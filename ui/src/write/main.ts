@@ -2,7 +2,7 @@
 // reader in a tab (reader/src/78-mine-write.ts). One document, several texts (schema.ts), each in its pane
 // (layout.ts), tied to one another (links.ts). The document is the engine's to keep (`mine_doc_*`): this page
 // sends it a few seconds after every change, with no action of the user.
-import { type PageConf, openPages, pageConf, pageDefaults } from './pages.ts';
+import { type PageConf, pageConf, pageDefaults } from './setter.ts';
 import { baseKeymap, chainCommands } from 'prosemirror-commands';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
@@ -119,17 +119,7 @@ function theme(): WriteLook {
   return l;
 }
 
-/** `write.html?id=<a notebook>&sheet=1`: no editor, only the pages of what the reader made to be printed of it. */
-function bootSheet(): void {
-  const s = HOST.sheet();
-  if (!s) return;
-  const doc = schema.nodeFromJSON(s.doc);
-  doc.check();
-  openPages({ state: EditorState.create({ doc }), title: s.title, styles: {}, font: theme().font, what: 'המחברת', back: 'חזרה למחברת', closed: () => HOST.sheetClosed() }, pageConf(s.page), (c) => HOST.sheetPage(c));
-}
-
 async function boot(): Promise<void> {
-  if (new URLSearchParams(location.search).get('sheet')) return bootSheet();
   const got = await call('mine_doc_get', { id: DOC_ID });
   const info: Engine.MineDocInfo = { id: got.id, kind: got.kind, title: got.title, author: got.author, base: got.base, t: got.t, mt: got.mt, words: got.words, head: got.head, rev: got.rev };
   let doc: PMNode = emptyDoc();
