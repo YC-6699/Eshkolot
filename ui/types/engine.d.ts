@@ -248,6 +248,11 @@ declare namespace Engine {
    * the book's text, in the reader's format (it stays in the request)
    */
   text: string, title?: string | null, };
+  type BookPic = {
+  /**
+   * the picture's `data-pic`
+   */
+  pic: string, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type BookRef = { title?: string | null, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type BookSrc = { pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type CalAddArgs = { date: CalDay,
@@ -279,6 +284,7 @@ declare namespace Engine {
    */
   n?: Loose, };
   type CalYear = { cal?: string | null, y?: Loose, };
+  type ClipImage = { here: boolean, b64: string | null, };
   type ClipText = { here: boolean, text: string | null, };
   type CorpusBook = { k: string, } & ({ db: string, id: number, n?: number | null, } | { pack: string, id: number, h?: string | null, } | { p: string, });
   type CorpusFindArgs = { q: SearchQuery,
@@ -2619,6 +2625,7 @@ declare namespace Engine {
     book_map: { args: BookMapArgs; answer: Untyped };
     book_open: { args: BookRef; answer: Untyped };
     book_parse: { args: BookParseArgs; answer: Untyped };
+    book_pic: { args: BookPic; answer: string | null };
     book_refs: { args: BookSrc; answer: Untyped };
     book_text: { args: BookSrc; answer: Untyped };
     cal_add: { args: CalAddArgs; answer: Untyped };
@@ -2627,6 +2634,7 @@ declare namespace Engine {
     cal_months: { args: CalYear; answer: Untyped };
     cal_year: { args: CalEraYear; answer: Untyped };
     clear: { args: Which; answer: boolean };
+    clip_image: { args: Nothing; answer: ClipImage };
     clip_read: { args: Nothing; answer: ClipText };
     corpus_find: { args: CorpusFindArgs; answer: Untyped };
     corpus_hits: { args: CorpusHitsArgs; answer: CorpusHits };

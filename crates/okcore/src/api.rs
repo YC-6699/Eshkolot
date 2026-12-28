@@ -793,6 +793,22 @@ pub(crate) fn clip_read(_: &Arc<Engine>, _: Nothing) -> Result<ClipText> {
     Ok(ClipText { here: cfg!(windows), text: crate::platform::clipboard_text() })
 }
 
+/// The clipboard's picture as a PNG file, for a notebook's "הדבקת תמונה" (`platform::clipboard_image`).
+/// `here` as in `ClipText`.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct ClipImage {
+    here: bool,
+    b64: Option<String>,
+}
+
+pub(crate) fn clip_image(_: &Arc<Engine>, _: Nothing) -> Result<ClipImage> {
+    if crate::platform::CLIPBOARD_IN_WINDOW.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(ClipImage { here: false, b64: None });
+    }
+    Ok(ClipImage { here: cfg!(windows), b64: crate::platform::clipboard_image().map(|b| crate::feedback::b64(&b)) })
+}
+
 /// Windows' own dictation into the box that has the focus.
 pub(crate) fn dictate(_: &Arc<Engine>, _: Nothing) -> Result<Done> {
     crate::feedback::dictate()?;

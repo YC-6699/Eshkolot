@@ -558,6 +558,19 @@ pub struct FileOut {
     b64: String,
 }
 
+/// A picture of a published document, as its book names it: `<id>-<the moment the document was made>/<name>` (the
+/// moment, as a number is another document's on another computer).
+pub(crate) fn published_pic(data: &Path, of: &str) -> Result<Option<Vec<u8>>> {
+    let Some((doc, name)) = of.split_once('/') else { return Ok(None) };
+    let Some((id, t)) = doc.split_once('-').and_then(|(i, t)| Some((i.parse::<i64>().ok()?, t.parse::<i64>().ok()?))) else { return Ok(None) };
+    let db = open(data)?;
+    let same: Option<i64> = db.query_row("SELECT id FROM doc WHERE id = ?1 AND t = ?2", params![id, t], |r| r.get(0)).optional()?;
+    Ok(match same {
+        Some(id) => file_of(&db, id, name)?.map(|f| f.1),
+        None => None,
+    })
+}
+
 pub(crate) fn file_of(db: &Connection, doc: i64, name: &str) -> Result<Option<(String, Vec<u8>)>> {
     Ok(db.query_row("SELECT mime, data FROM doc_file WHERE doc = ?1 AND name = ?2", params![doc, name], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
 }

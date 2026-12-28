@@ -159,3 +159,149 @@ pub fn clipboard_text() -> Option<String> {
 pub fn clipboard_text() -> Option<String> {
     None
 }
+
+/// A picture of the clipboard as Windows keeps it (a "device independent bitmap": a screenshot, a picture
+/// copied in a browser or in Word) made a PNG file. 24 and 32 bits a pixel, uncompressed: every other form
+/// is `None`, and the user is told that the clipboard holds no picture.
+pub fn dib_png(d: &[u8]) -> Option<Vec<u8>> {
+    let u32_at = |i: usize| d.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let head = u32_at(0)? as usize;
+    if head < 40 {
+        return None;
+    }
+    let w = u32_at(4)? as i32;
+    let h = u32_at(8)? as i32;
+    let bits = u32_at(12)? >> 16;
+    let how = u32_at(16)?;
+    let (wide, high) = (w as usize, h.unsigned_abs() as usize);
+    if w <= 0 || high == 0 || wide > 30_000 || high > 30_000 || wide * high > 80_000_000 {
+        return None;
+    }
+    if !matches!((bits, how), (24, 0) | (32, 0) | (32, 3)) {
+        return None;
+    }
+    // the three colour masks stand after a header of the old size
+    let from = head + if how == 3 && head == 40 { 12 } else { 0 };
+    let px = (bits / 8) as usize;
+    let stride = (wide * px).div_ceil(4) * 4;
+    let rows = d.get(from..from + stride * high)?;
+    let mut rgba = vec![0u8; wide * high * 4];
+    let mut any_alpha = false;
+    for y in 0..high {
+        // the rows stand from the bottom up, unless the height is negative
+        let row = &rows[(if h > 0 { high - 1 - y } else { y }) * stride..][..wide * px];
+        let out = &mut rgba[y * wide * 4..][..wide * 4];
+        for (i, o) in row.chunks_exact(px).zip(out.as_chunks_mut::<4>().0.iter_mut()) {
+            o[0] = i[2];
+            o[1] = i[1];
+            o[2] = i[0];
+            o[3] = if px == 4 { i[3] } else { 255 };
+            any_alpha |= o[3] != 0;
+        }
+    }
+    if !any_alpha {
+        // a picture of 32 bits whose fourth byte was never written is a whole picture, not an empty one
+        rgba.as_chunks_mut::<4>().0.iter_mut().for_each(|o| o[3] = 255);
+    }
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, wide as u32, high as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().ok()?.write_image_data(&rgba).ok()?;
+    }
+    Some(out)
+}
+
+/// The picture on the clipboard as a PNG file, for "הדבקת תמונה" of a notebook: read by the program for the
+/// reason `clipboard_text` is. `None` = no picture there.
+#[cfg(windows)]
+pub fn clipboard_image() -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::*;
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    const CF_DIB: u32 = 8;
+    unsafe {
+        // a program that copies a picture as a PNG file (the browsers do) gives it whole, transparency too
+        let png = RegisterClipboardFormatW(windows::core::w!("PNG"));
+        let has = |f: u32| f != 0 && IsClipboardFormatAvailable(f).is_ok();
+        if !has(png) && !has(CF_DIB) {
+            return None;
+        }
+        let mut open = OpenClipboard(None);
+        for _ in 0..10 {
+            if open.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            open = OpenClipboard(None);
+        }
+        open.ok()?;
+        let bytes = |f: u32| -> Option<Vec<u8>> {
+            if !has(f) {
+                return None;
+            }
+            let mem = HGLOBAL(GetClipboardData(f).ok()?.0);
+            let n = GlobalSize(mem);
+            let p = GlobalLock(mem) as *const u8;
+            if p.is_null() || n == 0 {
+                return None;
+            }
+            let v = std::slice::from_raw_parts(p, n).to_vec();
+            let _ = GlobalUnlock(mem); // as in `clipboard_text`
+            Some(v)
+        };
+        let found = bytes(png).filter(|b| b.starts_with(b"\x89PNG")).or_else(|| bytes(CF_DIB).and_then(|d| dib_png(&d)));
+        let _ = CloseClipboard();
+        found
+    }
+}
+
+#[cfg(not(windows))]
+pub fn clipboard_image() -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dib(w: i32, h: i32, bits: u16, rows: &[u8]) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend(40u32.to_le_bytes());
+        d.extend(w.to_le_bytes());
+        d.extend(h.to_le_bytes());
+        d.extend(1u16.to_le_bytes());
+        d.extend(bits.to_le_bytes());
+        d.extend([0u8; 24]);
+        d.extend(rows);
+        d
+    }
+
+    fn pixels(png_file: &[u8]) -> (u32, u32, Vec<u8>) {
+        let mut r = png::Decoder::new(std::io::Cursor::new(png_file)).read_info().unwrap();
+        let mut buf = vec![0; r.output_buffer_size().unwrap()];
+        let info = r.next_frame(&mut buf).unwrap();
+        buf.truncate(info.buffer_size());
+        (info.width, info.height, buf)
+    }
+
+    #[test]
+    fn a_clipboard_picture_becomes_a_png() {
+        // 2 x 2, 24 bits, the rows from the bottom up, each padded to four bytes: blue, green / red, white
+        let rows = [0, 0, 255, 255, 255, 255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0];
+        let (w, h, px) = pixels(&dib_png(&dib(2, 2, 24, &rows)).unwrap());
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(px, [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255]);
+        // 32 bits from the top down, the fourth byte never written: a whole picture
+        let (_, _, px) = pixels(&dib_png(&dib(1, -2, 32, &[1, 2, 3, 0, 4, 5, 6, 0])).unwrap());
+        assert_eq!(px, [3, 2, 1, 255, 6, 5, 4, 255]);
+        // and one with transparency keeps it
+        let (_, _, px) = pixels(&dib_png(&dib(1, -2, 32, &[1, 2, 3, 128, 4, 5, 6, 255])).unwrap());
+        assert_eq!(px, [3, 2, 1, 128, 6, 5, 4, 255]);
+        // what is not such a picture, or is cut short, is none
+        assert!(dib_png(&dib(2, 2, 8, &rows)).is_none());
+        assert!(dib_png(&dib(2, 2, 24, &rows[..10])).is_none());
+        assert!(dib_png(b"abc").is_none());
+    }
+}
