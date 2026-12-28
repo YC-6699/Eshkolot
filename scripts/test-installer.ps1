@@ -96,6 +96,14 @@ else {
   if (-not $p.HasExited) { $p.StandardInput.Close(); if (-not $p.WaitForExit(10000)) { $bad += 'the bridge does not end when its AI program does' ; $p.Kill() } }
   Start-Process -Wait -FilePath $new.FullName -ArgumentList '/S'
   if (Get-ChildItem $newDir -Filter 'ai-bridge-*.old') { $bad += 'a file of the bridge that was moved aside was not deleted by the next installation' }
+  # uninstalled for good, the program takes a running bridge with it: nothing is left to ask, and its file would
+  # keep the folder (_?= makes the uninstaller wait until it is done; its own file then stays)
+  $p = [Diagnostics.Process]::Start($si)
+  if (-not (Ping 3)) { $bad += 'the bridge does not answer before the program is uninstalled' }
+  Start-Process -Wait -FilePath (Join-Path $newDir 'uninstall.exe') -ArgumentList '/S', "_?=$newDir"
+  if (-not $p.WaitForExit(10000)) { $bad += 'the bridge still runs after the program was uninstalled'; $p.Kill() }
+  $left = @(Get-ChildItem $newDir -Filter 'ai-bridge*' -ErrorAction SilentlyContinue)
+  if ($left) { $bad += "uninstalling left files of the bridge: $($left.Name -join ', ')" }
 }
 if (-not (Test-Path (Join-Path $data 'keep-me.txt'))) { $bad += 'the settings folder was deleted' }
 if ($bad.Count) { $bad | ForEach-Object { Write-Host "FAILED: $_" -ForegroundColor Red }; exit 1 }

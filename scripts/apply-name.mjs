@@ -129,13 +129,22 @@ function installerHooks(a, ident) {
 
 ; The bridge of the user's AI program (src-tauri/src/bin/ai-bridge.rs) may be running, and closing it would show the
 ; user an error there. Windows lets a running file be renamed, so it is moved aside and goes on; what was moved
-; aside before and is not running any more is deleted.
+; aside before and is not running any more is deleted. One that could not be moved (another program holds the file)
+; is closed, or the new file could not take its place.
+!macro OK_BRIDGE_CLOSE
+  nsExec::Exec 'taskkill /F /IM ai-bridge.exe'
+  Sleep 400
+  Delete "${D}INSTDIR\\ai-bridge-*.old"
+!macroend
 !macro OK_BRIDGE_ASIDE
   Delete "${D}INSTDIR\\ai-bridge-*.old"
   ${D}{If} ${D}{FileExists} "${D}INSTDIR\\ai-bridge.exe"
     System::Call 'kernel32::GetTickCount() i .R7'
     Rename "${D}INSTDIR\\ai-bridge.exe" "${D}INSTDIR\\ai-bridge-${D}R7.old"
     Delete "${D}INSTDIR\\ai-bridge-*.old"
+    ${D}{If} ${D}{FileExists} "${D}INSTDIR\\ai-bridge.exe"
+      !insertmacro OK_BRIDGE_CLOSE
+    ${D}{EndIf}
   ${D}{EndIf}
 !macroend
 
@@ -196,8 +205,13 @@ function installerHooks(a, ident) {
   ; the program leaves the list of the AI program it was connected to (okcore's ai/install.rs), while its file is here
   ${D}{If} ${D}UpdateMode <> 1
     nsExec::Exec '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe" --ai-remove'
+    ; nothing is left for a running bridge to ask, and its file would keep the folder from being deleted
+    ; (an installer run by hand over a copy, with "uninstall first" chosen, comes here too: nothing tells it apart, so
+    ; the AI program reports one disconnection then; the program's own update never runs the uninstaller)
+    !insertmacro OK_BRIDGE_CLOSE
+  ${D}{Else}
+    !insertmacro OK_BRIDGE_ASIDE
   ${D}{EndIf}
-  !insertmacro OK_BRIDGE_ASIDE
 !macroend
 
 ; the uninstaller removes the Start menu entry made above (not on an update)

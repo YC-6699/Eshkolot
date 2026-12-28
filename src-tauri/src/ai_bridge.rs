@@ -21,11 +21,19 @@ pub fn run() {
     names();
     let Some(dir) = okcore::ai::data_dir_of(env!("OK_APP_ID")) else { return };
     let start = || {
-        let Ok(me) = std::env::current_exe() else { return };
+        let Ok(me) = std::env::current_exe() else { return false };
         // the program's own file, beside this one; a build that was not installed has another name for it
         let program = me.with_file_name(format!("{}{}", env!("OK_MAIN_BIN"), std::env::consts::EXE_SUFFIX));
-        let program = if program.is_file() { program } else { me };
+        let program = if program.is_file() {
+            program
+        } else if me.file_stem().is_some_and(|n| n.to_string_lossy().starts_with("ai-bridge")) {
+            // the bridge alone is left: the program was uninstalled
+            return false;
+        } else {
+            me
+        };
         let _ = std::process::Command::new(program).arg(ARG_AI_HOST).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        true
     };
     let _ = okcore::ai::bridge(&dir, std::io::stdin().lock(), std::io::stdout().lock(), &start);
 }
