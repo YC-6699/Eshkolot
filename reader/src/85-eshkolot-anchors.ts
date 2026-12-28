@@ -12,8 +12,9 @@
    of it, and their words; a click on a passage of such a commentary marks its words in the Gemara. The commentary's
    lines come wrapped as `span.mgl[data-ci]` (`mgChunks`, 82-mg-view.js). */
 
-/** The commentaries whose passages are anchored, by the key the text names them with: the start of their title. */
-const ESH_AN_BOOKS: Readonly<Record<string, string>> = { r: 'רש"י על ', t: 'תוספות על ' };
+/** The commentaries whose passages are anchored, by the key the text names them with: the start of their title. A gloss
+    of the הב"ח on Rashi or Tosafot (`b`) speaks here of the words that passage of theirs is on. */
+const ESH_AN_BOOKS: Readonly<Record<string, string>> = { r: 'רש"י על ', t: 'תוספות על ', b: 'הגהות הב"ח על מסכת ' };
 
 interface EshAnRow {
   key: string;
