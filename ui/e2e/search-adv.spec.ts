@@ -39,7 +39,7 @@ test('a double click on חיפוש opens the window; the line, the list and the 
   await expect(page.locator('.advw').first()).toHaveValue('נר');
   await expect(page.locator('.advrow').first().locator('input[data-o=pre]')).toBeChecked();
   await expect(page.locator('.advrow').nth(1).locator('input[data-o=suf]')).toBeChecked();
-  await expect(page.locator('.advgap .advhi')).toHaveValue('3');
+  await expect(page.locator('.advgap')).toHaveValue('3');
   await expect(page.locator('.advgn')).toHaveText('1 עד 3 מילים אחריה');
   // the list → the line
   await page.locator('.advrow').nth(1).locator('input[data-o=suf]').uncheck();
@@ -55,7 +55,26 @@ test('a double click on חיפוש opens the window; the line, the list and the 
   // the table shows the same
   await page.locator('[data-advv=table]').click();
   await expect(page.locator('.advtable .advw')).toHaveCount(3);
-  await expect(page.locator('.advtable td.isneg')).toHaveCount(8);
+  await expect(page.locator('.advtable td.isneg')).toHaveCount(7);
+  // the ✕ is inside the word's box, and one box of the distance stands on the line between the two words
+  const inside = await page.locator('.advtable .advwb').first().evaluate(b => {
+    const x = need(b.querySelector('.advx'), 'the x').getBoundingClientRect(), w = need(b.querySelector('.advw'), 'the word').getBoundingClientRect();
+    return x.left >= w.left && x.right < w.left + w.width / 2 && x.top >= w.top && x.bottom <= w.bottom;
+  });
+  expect(inside).toBe(true);
+  await expect(page.locator('.advtable .advgap')).toHaveCount(1);
+  const off = await page.locator('.advtable .advgap').evaluate(g => {
+    const b = g.getBoundingClientRect(), c = need(g.closest('td'), 'its cell').getBoundingClientRect();
+    return Math.abs((b.left + b.right) / 2 - c.left);
+  });
+  expect(off).toBeLessThan(3);
+  const gap = page.locator('.advtable .advgap');
+  await gap.fill('4'); await gap.press('Tab');
+  await expect(page.locator('#advQ')).toHaveValue('#נר [1:4] חנוכה -שבת');
+  await gap.fill('-2'); await gap.press('Tab');
+  await expect(page.locator('#advQ')).toHaveValue('#נר [-2:-1] חנוכה -שבת');
+  await gap.fill('1'); await gap.press('Tab');
+  await expect(page.locator('#advQ')).toHaveValue('#נר חנוכה -שבת');
   // in one sentence
   await page.locator('input[name=advR][value=sent]').check();
   await expect(page.locator('#advQ')).toHaveValue('משפט: #נר חנוכה -שבת');
@@ -99,4 +118,43 @@ test('the narrow line of "מתקדם" and the basic box take the syntax too; wha
   await expect(page.locator('#advHelp')).toContainText('מקורב');
   await page.keyboard.press('Escape');
   await expect(page.locator('.advwin')).toHaveCount(0);
+});
+
+test('where to search is chosen in the window itself, and only its search takes the choice', async ({ page }) => {
+  await openLibrary(page);
+  await page.locator('#tbSearch').dblclick();
+  await page.locator('#advQ').fill('נר חנוכה');
+  await expect(page.locator('#advCats')).toContainText('כל הספרייה');
+  // the choice of books stands over the window; Esc closes it alone
+  await page.locator('#advCats').click();
+  await expect(page.locator('#pkTree')).toBeVisible();
+  await page.locator('#pkQ').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#panel.open')).toHaveCount(0);
+  await expect(page.locator('.advwin')).toBeVisible();
+  await page.locator('#advCats').click();
+  await page.locator('#pkQ').fill('הנרות');
+  await page.locator('[data-hp]').first().uncheck();
+  await page.locator('#pkQ').press('Escape');
+  await expect(page.locator('#pkDrop')).toBeHidden();
+  await page.locator('#pkOk').click();
+  // nothing chosen: said, and the choice stays open
+  await expect(page.locator('#pkTree')).toBeVisible();
+  await page.locator('#pkAll').check();
+  await page.locator('#pkOk').click();
+  await expect(page.locator('#pkTree')).toBeHidden();
+  await expect(page.locator('#advQ')).toHaveValue('נר חנוכה');
+  // a ready scope: the window's own until its search runs
+  await page.evaluate(() => { const f = LIB.files[0]; if (f) go({ p: f.path }); });
+  await expect(page.locator('.advwin')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#tbSearch').dblclick();
+  await page.locator('#advQ').fill('נר חנוכה');
+  await page.locator('#advWhere [data-scope=book]').click();
+  await expect(page.locator('#advCats')).toContainText('ספר הנרות ומפרשיו');
+  await expect(page.locator('#sCats')).toContainText('כל הספרייה');
+  await page.locator('#advGo').click();
+  await done(page);
+  await expect(page.locator('#sCats')).toContainText('ספר הנרות ומפרשיו');
+  expect(await found(page)).toBe(1);   // right after it, as typed
 });
