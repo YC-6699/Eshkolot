@@ -2083,7 +2083,7 @@ declare namespace Engine {
    */
   day: string,
   /**
-   * "כ״ד כסלו תשפ״ז"
+   * "כ"ד כסלו תשפ"ז"
    */
   heb: string,
   /**
@@ -2198,11 +2198,11 @@ declare namespace Engine {
   day: string, week: string, month: string, };
   type WorkHebMonth = {
   /**
-   * the month: its days, "טבת תשפ״ז"
+   * the month: its days, "טבת תשפ"ז"
    */
   month: WorkSpan,
   /**
-   * the year, Tishrei to Elul: its days, "תשפ״ז"
+   * the year, Tishrei to Elul: its days, "תשפ"ז"
    */
   year: WorkSpan,
   /**
@@ -2364,11 +2364,11 @@ declare namespace Engine {
   type WorkList = { id: number, name: string, ord: number, t: number, };
   type WorkMonth = {
   /**
-   * the month's first and last day, "2026-12-01", and its name: "דצמבר 2026", or "טבת תשפ״ז" for a Hebrew one
+   * the month's first and last day, "2026-12-01", and its name: "דצמבר 2026", or "טבת תשפ"ז" for a Hebrew one
    */
   from: string, to: string, title: string,
   /**
-   * the months of the other calendar it runs over: "כסלו – טבת תשפ״ז" / "דצמבר 2026 – ינואר 2027"
+   * the months of the other calendar it runs over: "כסלו – טבת תשפ"ז" / "דצמבר 2026 – ינואר 2027"
    */
   heb: string,
   /**
@@ -2426,7 +2426,7 @@ declare namespace Engine {
    */
   d: number,
   /**
-   * the day of the Hebrew month in letters, "י״ד", and the month's name where it begins (and at the first square)
+   * the day of the Hebrew month in letters, "י"ד", and the month's name where it begins (and at the first square)
    */
   hd: string, hm: string,
   /**
