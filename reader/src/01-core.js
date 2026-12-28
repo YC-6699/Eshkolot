@@ -653,9 +653,9 @@ function renderBaseUnit(b, u){
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
     const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? ' hitw' : ' hit') : '';
-    if (e.h) { if (i !== u.start) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(e.html)}</div>`); continue; }
+    if (e.h) { if (i !== u.start && !verseHeadNum(b, i)) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(e.html)}</div>`); continue; }
     const key = lineKey(b, e);
-    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${vs ? verseNo(render(e.html, { hl: ST.hl })) : render(e.html, { hl: ST.hl })} </span>`);
+    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${verseHeadHtml(b, i) || (S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : '')}${vs ? verseNo(render(e.html, { hl: ST.hl })) : render(e.html, { hl: ST.hl })} </span>`);
   }
   return out.join('');
 }
@@ -697,10 +697,10 @@ function plainUnitHtml(f, b, n){
   const vs = verseBook(b);
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
-    if (e.h) { if (e.h === 1) continue; out.push(`<div class="ph${e.h}" id="e${i}">${render(e.html)}</div>`); continue; }
+    if (e.h) { if (e.h === 1 || verseHeadNum(b, i)) continue; out.push(`<div class="ph${e.h}" id="e${i}">${render(e.html)}</div>`); continue; }
     const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? 'hitw' : 'hit') : '';
     const h = render(e.html, { hl: ST.hl });
-    out.push(`<p id="e${i}" class="${hit}" data-i="${i}">${vs ? verseNo(h) : h}</p>`);
+    out.push(`<p id="e${i}" class="${hit}" data-i="${i}">${verseHeadHtml(b, i)}${vs ? verseNo(h) : h}</p>`);
   }
   return out.join('');
 }
