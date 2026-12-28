@@ -488,6 +488,8 @@ declare namespace Reader {
     mineNote?: { w?: number; h?: number };
     /** the notebook "הוספה למחברת" adds to: the document's number (76-mine-docs.ts) */
     mineNb?: number;
+    /** how a notebook was printed last: its form, with the places of the sources, ruled lines after each item, and the pages' own measures (80-mine-nb-print.ts) */
+    nbPrint?: { form?: 'cards' | 'sheet'; src?: boolean; lines?: number; page?: object };
     /** the notebooks of the old tool (`nb`) were made documents of the Eshkol (76-mine-docs.ts) */
     nbMoved?: boolean;
     /* the editor of the notebooks and the books the user writes (78-mine-write.ts, ui/src/write) */
@@ -670,6 +672,12 @@ declare namespace Reader {
         phone, an address, a number of the business; 88-work-money.ts) */
     workBiz?: string;
     workBizLine?: string;
+    /** the VAT the user charges, in percent (not set or 0 = none: nothing of it is shown); a client's report may
+        then add it under its sum (88-work-money.ts). `workVatOff` = the clients (by number) whose report goes
+        without it; `workSign` = the report ends with lines for signatures, as chosen last */
+    workVat?: number;
+    workVatOff?: Record<string, boolean>;
+    workSign?: boolean;
     /** the minutes of a focus session of the work clock (not set = 25; 88-work-more.ts) */
     workFocus?: number;
     /** the goals of a whole job (its budget of hours) whose overrun was already told, by their numbers, so
