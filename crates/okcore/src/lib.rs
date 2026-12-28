@@ -22,6 +22,7 @@ pub mod fixes;
 pub mod fonts;
 pub mod fsx;
 pub mod garsinan;
+mod glosslinks;
 pub mod grep;
 pub mod guard;
 pub mod hcal;

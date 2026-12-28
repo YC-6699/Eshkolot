@@ -132,6 +132,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("gem", crate::calc::gem_cmd),
     cmd!("gem_calc", crate::calc::gem_calc),
     cmd!("gem_find", crate::calc::gem_find),
+    cmd!("gloss_links", crate::glosslinks::gloss_links),
     cmd!("has_word", crate::api::has_word),
     cmd!("hcal_convert", crate::hcal::hcal_convert),
     cmd!("hcal_days", crate::hcal::hcal_days),

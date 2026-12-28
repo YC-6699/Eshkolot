@@ -20,13 +20,13 @@ use std::path::Path;
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 
-fn re(cell: &'static OnceLock<Regex>, s: &str) -> &'static Regex {
+pub(crate) fn re(cell: &'static OnceLock<Regex>, s: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(s).unwrap())
 }
 
 /// The html without what is no word of the text itself: notes and their marks, and the signs of an open or closed
 /// section.
-fn body(html: &str) -> String {
+pub(crate) fn body(html: &str) -> String {
     static NOTES: OnceLock<Regex> = OnceLock::new();
     static SECT: OnceLock<Regex> = OnceLock::new();
     let t = re(&NOTES, r#"(?s)<i class="footnote">.*?</i>|<sup.*?</sup>"#).replace_all(html, "");
@@ -35,7 +35,7 @@ fn body(html: &str) -> String {
 
 /// Letters of the text with its tags out and its entities read; a tag inside a word does not divide it, a line's
 /// break does.
-fn plain(html: &str) -> String {
+pub(crate) fn plain(html: &str) -> String {
     static BR: OnceLock<Regex> = OnceLock::new();
     static TAG: OnceLock<Regex> = OnceLock::new();
     let t = re(&BR, r"(?i)<br\s*/?>|</p>|</div>").replace_all(html, " ");
@@ -67,12 +67,12 @@ fn base_words(html: &str) -> Vec<String> {
 
 /// A word of a commentary's opening: its letters, and whether it was written with a geresh or gershayim.
 #[derive(Clone, Debug, PartialEq)]
-struct Tok {
-    t: String,
-    abbr: bool,
+pub(crate) struct Tok {
+    pub(crate) t: String,
+    pub(crate) abbr: bool,
 }
 
-fn letters(s: &str) -> Vec<Tok> {
+pub(crate) fn letters(s: &str) -> Vec<Tok> {
     let mut out = vec![];
     let mut w = Tok { t: String::new(), abbr: false };
     // gershayim make an abbreviation only inside a word (at its end they close a quotation), a geresh at its end too
@@ -264,7 +264,7 @@ fn runs_of(s: &str) -> Vec<Vec<Vec<Tok>>> {
 /// Words that open a sentence of the commentary's own as often as they are the verse's: one of them alone, with
 /// no stop after it, says nothing.
 #[rustfmt::skip]
-const COMMON: [&str; 44] = [
+pub(crate) const COMMON: [&str; 44] = [
     "כי", "וכי", "לא", "ולא", "אם", "ואם", "גם", "וגם", "על", "ועל", "אל", "ואל", "כל", "וכל", "אשר", "את", "ואת",
     "הנה", "והנה", "זה", "וזה", "זאת", "וזאת", "כן", "וכן", "אך", "רק", "עוד", "או", "יש", "ויש", "מה", "ומה", "הוא",
     "והוא", "היא", "אמר", "ואמר", "ויאמר", "עתה", "ועתה", "הן", "כאשר", "לכן",
@@ -362,7 +362,7 @@ fn openings(html: &str) -> Vec<Opening> {
 
 /// Does a passage that names no word of its verse go on with the one before it? Not when a few words and a stop open
 /// it as a passage of its own (words of another reading, or of another verse), nor a list of questions on the chapter.
-fn goes_on(html: &str) -> bool {
+pub(crate) fn goes_on(html: &str) -> bool {
     static JOINS: OnceLock<Regex> = OnceLock::new();
     let t = plain(&body(html));
     let t = t.trim_start_matches(|c: char| !('א'..='ת').contains(&c));
@@ -417,14 +417,14 @@ fn began_places(d: &[Tok], b: &[String], least: usize) -> Vec<Place> {
 
 /// Where an opening may stand: its words' run, and how good it is.
 #[derive(Clone, Debug)]
-struct Place {
-    s: usize,
-    e: usize,
+pub(crate) struct Place {
+    pub(crate) s: usize,
+    pub(crate) e: usize,
     /// points of the words found
-    score: i32,
+    pub(crate) score: i32,
     /// words of the opening found, of `of`
-    got: usize,
-    of: usize,
+    pub(crate) got: usize,
+    pub(crate) of: usize,
 }
 
 /// The best place for one run of words beginning at each word of the line.
@@ -480,7 +480,7 @@ fn places(d: &[Tok], b: &[String], from: usize) -> Vec<Place> {
     }
     out
 }
-fn word_at(d: &Tok, b: &[String], i: usize) -> Option<(i32, usize)> {
+pub(crate) fn word_at(d: &Tok, b: &[String], i: usize) -> Option<(i32, usize)> {
     let v = same(&d.t, &b[i]);
     if v > 0 {
         return Some((v, 1));
@@ -652,8 +652,23 @@ fn of_line(rows: &[Part], lines: &[Vec<String>], own: usize) -> Vec<Vec<Run>> {
         // no words of its own: it goes on with the one before it
         on[i] = out[i].is_empty() && os.first().is_none_or(|o| o.kind != Kind::Marked) && goes_on(&r.html);
     }
-    // where the same words stand twice in the line the passages' own order chooses: a commentary goes on along the
-    // verse, so the choice with the fewest steps back, and then the earliest words
+    for ((i, ps), j) in at.iter().zip(in_order(&at)) {
+        out[*i].push((own, ps[j].s, ps[j].e));
+    }
+    for i in 0..rows.len() {
+        out[i].sort_unstable();
+        out[i].dedup();
+        if let (true, Some(p)) = (on[i], (0..i).rev().find(|&p| rows[p].bold.is_none() || !out[p].is_empty())) {
+            out[i] = out[p].clone();
+        }
+    }
+    out
+}
+
+/// Where the same words stand twice in the line the passages' own order chooses: a commentary goes on along the
+/// verse, so the choice with the fewest steps back, and then the earliest words. For each of `at` (the passage and its
+/// places) the number of the place chosen.
+pub(crate) fn in_order(at: &[(usize, Vec<Place>)]) -> Vec<usize> {
     let mut cost: Vec<Vec<(i64, usize)>> = vec![];
     for (n, (r, ps)) in at.iter().enumerate() {
         let row = ps
@@ -672,19 +687,12 @@ fn of_line(rows: &[Part], lines: &[Vec<String>], own: usize) -> Vec<Vec<Run>> {
             .collect();
         cost.push(row);
     }
+    let mut out = vec![0; at.len()];
     if let Some(last) = cost.last() {
         let mut j = (0..last.len()).min_by_key(|&j| last[j].0).unwrap_or(0);
         for n in (0..at.len()).rev() {
-            let (i, ps) = &at[n];
-            out[*i].push((own, ps[j].s, ps[j].e));
+            out[n] = j;
             j = cost[n][j].1;
-        }
-    }
-    for i in 0..rows.len() {
-        out[i].sort_unstable();
-        out[i].dedup();
-        if let (true, Some(p)) = (on[i], (0..i).rev().find(|&p| rows[p].bold.is_none() || !out[p].is_empty())) {
-            out[i] = out[p].clone();
         }
     }
     out
@@ -696,27 +704,27 @@ fn of_line(rows: &[Part], lines: &[Vec<String>], own: usize) -> Vec<Vec<Run>> {
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WordLine"))]
 pub(crate) struct LineIn {
     /// the entry's number in its book
-    i: usize,
-    html: String,
+    pub(crate) i: usize,
+    pub(crate) html: String,
 }
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WordLinksBook"))]
 pub(crate) struct BookIn {
     /// its title: a targum that goes word for word is known by it
-    title: String,
+    pub(crate) title: String,
     /// what it says on the line, in its order
-    rows: Vec<RowIn>,
+    pub(crate) rows: Vec<RowIn>,
 }
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WordRow"))]
 pub(crate) struct RowIn {
     /// the entry's number in its book
-    i: usize,
-    html: String,
+    pub(crate) i: usize,
+    pub(crate) html: String,
     /// the first and the last line of the base text it is placed on, when they are several (a passage on verses א–ג)
     #[serde(default)]
     #[cfg_attr(test, ts(optional = nullable))]
-    on: Option<(usize, usize)>,
+    pub(crate) on: Option<(usize, usize)>,
 }
 /// `word_links`: the words of a line of the base text (a verse) that each passage written on it speaks of.
 #[derive(Deserialize)]
@@ -733,41 +741,41 @@ pub(crate) struct Args {
 #[derive(Serialize, PartialEq, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct WordLink {
-    c: usize,
-    i: usize,
-    s: usize,
-    e: usize,
+    pub(crate) c: usize,
+    pub(crate) i: usize,
+    pub(crate) s: usize,
+    pub(crate) e: usize,
     /// the very word there that translates them (a targum)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    own: Option<usize>,
+    pub(crate) own: Option<usize>,
     /// a passage that is only a part of the entry: the number of its bold words (`<b>`) it begins at, and the
     /// one the next passage begins at (none = to the entry's end)
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    part: Option<(usize, Option<usize>)>,
+    pub(crate) part: Option<(usize, Option<usize>)>,
 }
 /// The words of a line, by which the window finds them in what it drew.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct LineWords {
-    i: usize,
-    words: Vec<String>,
+    pub(crate) i: usize,
+    pub(crate) words: Vec<String>,
 }
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct BookWords {
-    links: Vec<WordLink>,
+    pub(crate) links: Vec<WordLink>,
     /// a targum's lines
-    words: Vec<LineWords>,
+    pub(crate) words: Vec<LineWords>,
 }
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct WordLinks {
     /// the lines of the base text that are spoken of
-    lines: Vec<LineWords>,
+    pub(crate) lines: Vec<LineWords>,
     /// for each of `books`
-    books: Vec<BookWords>,
+    pub(crate) books: Vec<BookWords>,
 }
 
 type Within = Option<(usize, Option<usize>)>;

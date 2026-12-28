@@ -880,6 +880,19 @@ declare namespace Engine {
    * stop after so many were found (2000), or after so many milliseconds (250)
    */
   max?: number | null, ms?: number | null, };
+  type GlossLinksArgs = {
+  /**
+   * the lines of the commentary spoken of: those on the verse, and the others of its chapter
+   */
+  lines: Array<WordLine>,
+  /**
+   * the lines on the verse, by their numbers (`i`)
+   */
+  at: Array<number>,
+  /**
+   * the commentaries on it, each with its passages on the verse (`on` is not used)
+   */
+  books: Array<WordLinksBook>, };
   type HcalConvertArgs = { text?: string | null, near?: Loose, y?: Loose | null, m?: Loose, d?: Loose, date?: string | null,
   /**
    * the day of the month without its marks (the calendar's setting)
@@ -2952,6 +2965,7 @@ declare namespace Engine {
     gem: { args: GemArgs; answer: Untyped };
     gem_calc: { args: GemCalcArgs; answer: Untyped };
     gem_find: { args: GemFindArgs; answer: Untyped };
+    gloss_links: { args: GlossLinksArgs; answer: WordLinks };
     has_word: { args: Nothing; answer: boolean };
     hcal_convert: { args: HcalConvertArgs; answer: Untyped };
     hcal_days: { args: HcalDaysArgs; answer: Untyped };

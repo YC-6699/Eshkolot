@@ -1,6 +1,7 @@
 // The words of a verse and what is written on them (85-word-links.ts, the engine's wordlinks.rs / wordtargum.rs): a click on
 // a word marks the passages of the commentaries that speak of it, and the very word of Onkelos; a click on a passage marks
-// its words in the verse. Several passages written in one line are each a passage of its own.
+// its words in the verse. Several passages written in one line are each a passage of its own. A commentary on Rashi is linked
+// to the words of Rashi alone (85-gloss-links.ts, glosslinks.rs).
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ test.beforeAll(() => {
   const put = (title: string, on: [string, string[]][]) => writeFileSync(join(dir, 'תורה', title.replaceAll('"', '') + '.txt'), text(title, on));
   put('בראשית', [['', ['בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃', 'וְהָאָ֗רֶץ הָיְתָ֥ה תֹ֙הוּ֙<sup class="footnote-marker">א</sup><i class="footnote">תהו בהערה</i> וָבֹ֔הוּ וְחֹ֖שֶׁךְ עַל־פְּנֵ֣י תְה֑וֹם', 'וַיֹּ֥אמֶר אֱלֹהִ֖ים יְהִ֣י א֑וֹר וַֽיְהִי־אֽוֹר׃']]]);
   put('רש"י על בראשית', [['א', ['<b>בראשית.</b> ראשון']], ['ב', [`<b>והארץ.</b> תחילה ${long}`, '<b>תהו ובהו.</b> לשון תמה', '<b>על פני תהום.</b> על פני המים']]]);
+  put('מזרחי על בראשית', [['ב', ['<b>לשון תמה.</b> פירוש ולא לשון ריקות', '<b>תהו ובהו. לשון תמה.</b> עוד בענין']]]);
   put('רמבן על בראשית', [['ב', ['<b>והארץ</b> <b>היתה</b> - ראשון בקטע. <b>תהו</b> - שני בקטע. <b>ובהו</b> - שלישי בקטע']]]);
   put('תרגום אונקלוס על בראשית', [['א', ['בְּקַדְמִין בְּרָא יְיָ יָת שְׁמַיָּא וְיָת אַרְעָא:']], ['ב', ['וְאַרְעָא הֲוַת צָדְיָא וְרֵיקַנְיָא וַחֲשׁוֹכָא עַל אַפֵּי תְהוֹמָא']], ['ג', ['וַאֲמַר יְיָ יְהֵי נְהוֹרָא וַהֲוָה נְהוֹרָא:']]]);
   // Rav Saadia's own words, and under each a line of their translation (a window of two columns)
@@ -31,7 +33,9 @@ async function open(page: Page) {
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
   await page.locator('#fxAdd').click();
   await page.locator('#fxGo').click();
-  await page.waitForFunction(`LIB.ready && LIB.files.some(f => f.title === 'בראשית' && f.children.length === 4)`);
+  await page.waitForFunction(`LIB.ready && LIB.files.some(f => f.title === 'בראשית' && f.children.length === 5)`);
+  // what the line links of a library say, told here: מזרחי is on Rashi
+  await page.evaluate(`glossSet([['מזרחי על בראשית', 'רשי על בראשית']])`);
 }
 async function show(page: Page, kids = 3) {
   await page.evaluate(`{ const f = LIB.files.find(f => f.title === 'בראשית'); S.sel[corpusOf(f)] = childMetas(f).filter(k => ${kids} > 1 || /רש"י/.test(k.title)).map(k => norm(mgLab(k))); go({ p: f.path, u: 0, m: 'mg' }); }`);
@@ -79,7 +83,7 @@ test('a click on a passage shows its words in the verse', async ({ page }) => {
   // (its window is long: a click on its word brings it into view)
   await word(page, verse2(page), 'ובהו');
   await expect(page.locator('.mgl.es-anc')).toBeInViewport();
-  await page.locator('.mgl', { hasText: 'לשון תמה' }).click();
+  await page.locator('.mgl', { hasText: 'לשון תמה' }).first().click();
   await expect.poll(() => marked(page, 'es-an')).toEqual(['תהו', 'ובהו']);
   // one of several passages of a line
   await page.locator('.mgl b', { hasText: 'היתה' }).click();
@@ -108,4 +112,35 @@ test('Rav Saadia\'s translation, his own words and the Hebrew under them', async
   await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['אלסמאואת', 'השמים', 'שמיא']);
   await word(page, page.locator('.mgl', { hasText: 'אַללַּהֻ' }), 'אללה');
   await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['אלהים', 'אללה']);
+});
+
+test('a commentary on Rashi is linked to the words of Rashi, and only to them', async ({ page }) => {
+  await open(page);
+  await show(page);
+  const rashi = page.locator('.mgl', { hasText: 'תהו ובהו. לשון תמה' }).first(), mizrachi = page.locator('.mgl', { hasText: 'ולא לשון ריקות' });
+  // a word of the verse: Rashi is on it, and not the one who comments on Rashi
+  await word(page, verse2(page), 'תהו');
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['תהו ובהו. לשון תמה']);
+  // his passage: the words of Rashi are marked, and none of the verse
+  await mizrachi.click();
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['לשון', 'תמה']);
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['לשון תמה. פירוש ולא לשון ריקות']);
+  await expect(rashi).toBeInViewport();
+  // a word of Rashi: what is written on it, beside the words of the verse that Rashi speaks of
+  await word(page, rashi, 'תמה');
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['לשון תמה. פירוש ולא לשון ריקות', 'תהו ובהו. לשון תמה. עוד בענין']);
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['תהו', 'ובהו']);
+});
+
+test('Rashi open by himself, with the commentaries on him beside him', async ({ page }) => {
+  await open(page);
+  // he opens as text, as before, until a commentary is chosen
+  await page.evaluate(`{ const f = LIB.files.find(f => f.title === 'רש"י על בראשית'); S.sel[corpusOf(f)] = []; go({ p: f.path, u: 0 }); }`);
+  await expect(page.locator('.plain')).toBeVisible();
+  await page.evaluate(`{ const f = LIB.files[ST.bookId]; S.sel[corpusOf(f)] = glossOn(f).map(k => norm(mgLab(k))); go({ p: f.path, u: 0, m: 'mg' }); }`);
+  const line = page.locator('#baseText .v', { hasText: 'לשון תמה' });
+  await word(page, line, 'תמה');
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['לשון תמה. פירוש ולא לשון ריקות', 'תהו ובהו. לשון תמה. עוד בענין']);
+  await page.locator('.mgl', { hasText: 'ולא לשון ריקות' }).click();
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['לשון', 'תמה']);
 });

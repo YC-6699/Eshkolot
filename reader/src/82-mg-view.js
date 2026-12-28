@@ -30,7 +30,7 @@ Object.assign(ICONS, {
 });
 if (S.mgSplit == null) S.mgSplit = 44;
 
-const MG = { f: null, b: null, u: null, kids: [], inline: false, maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
+const MG = { f: /** @type {Reader.Book | null} */ (null), b: null, u: null, kids: [], inline: false, maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
 const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'מחברי זמננו'];
 function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
 
@@ -77,6 +77,8 @@ function mgLinked(f, b){
   const names = new Set(childMetas(f).map(k => norm(mgLab(k))));
   const out = new Map();
   for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if ((x.type === 'commentary' || x.type === 'targum') && !have.has(x.id) && !out.has(x.id)) { const k = LIB.files[x.id]; if (k && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
+  // the commentaries on this commentary (מזרחי, when רש"י is the book open), also where its text is another edition with no links
+  for (const k of glossOn(f)) if (!have.has(k.id) && !out.has(k.id) && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(k.id, k); }
   const list = [...out.values()];
   if (key) b.mgLinked = { key, list };
   return list;

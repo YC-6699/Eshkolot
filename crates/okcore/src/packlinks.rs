@@ -72,6 +72,8 @@ struct Index {
     by_tgt: HashMap<u32, Vec<u32>>,
     links: i64,
     built: u64,
+    /// the commentaries on commentaries (`otzlinks::over`), also on a text that another pack's more exact one replaces
+    over: Vec<(String, String)>,
 }
 
 /// A pair's links kept with a book of a pack (`links_out`): (from_book, the other book's title, "in").
@@ -117,6 +119,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
     // (pair, from_book, to_book, turned) of every row, and the pairs' links to other packs' books
     let mut part_rows: Vec<(u32, u32, u32, bool)> = vec![];
     let mut out_rows: HashMap<usize, Vec<Out>> = HashMap::new();
+    let mut on: HashMap<(u32, u32), i64> = HashMap::new();
     // a title as a book of a pack is called now, also by its source's old title (okorder's aliases): (pack, title)
     let mut called: HashMap<String, (usize, u32)> = HashMap::new();
     let mut outs: Vec<(usize, i64, u32, Value)> = vec![];
@@ -155,9 +158,6 @@ fn index(dir: &str) -> Result<Arc<Index>> {
         let (kinds, rows) = crate::okpack::link_pair_rows(path)?;
         let classes: Vec<u8> = kinds.iter().map(|k| class(k)).collect();
         for (from, to, kind, n) in rows {
-            if gone.contains(&from) || gone.contains(&to) {
-                continue;
-            }
             let (Some(&tf), Some(&tt)) = (ids.get(&from), ids.get(&to)) else { continue };
             let c = classes[kind as usize];
             let turn = c <= 1
@@ -170,6 +170,12 @@ fn index(dir: &str) -> Result<Arc<Index>> {
                 };
             let (src, tgt) = if turn { (tt, tf) } else { (tf, tt) };
             if src == tgt {
+                continue;
+            }
+            if c <= 1 {
+                *on.entry((src, tgt)).or_default() += n;
+            }
+            if gone.contains(&from) || gone.contains(&to) {
                 continue;
             }
             let i = *here.entry((src, tgt)).or_insert_with(|| {
@@ -272,7 +278,8 @@ fn index(dir: &str) -> Result<Arc<Index>> {
         key.hash(&mut h);
         h.finish() >> 12
     };
-    let ix = Arc::new(Index { key, paths, titles, norms, pairs, parts, outs, by_src, by_tgt, links, built });
+    let over = crate::otzlinks::over(on.iter().map(|(&(s, t), &n)| (titles[s as usize].0.as_str(), titles[t as usize].0.as_str(), n)));
+    let ix = Arc::new(Index { over, key, paths, titles, norms, pairs, parts, outs, by_src, by_tgt, links, built });
     *INDEX.lock() = Some(ix.clone());
     Ok(ix)
 }
@@ -344,7 +351,7 @@ pub fn summary(dir: &str) -> Result<Value> {
 pub fn summary_for_window(dir: &str) -> Result<Value> {
     let ix = index(dir)?;
     let rows: Vec<Value> = ix.pairs.iter().filter(|p| p.n >= 3 && (p.comm + p.targ) as f64 / p.n as f64 >= 0.6).map(|p| json!([ix.t(p.src), ix.t(p.tgt), p.n, p.comm, p.targ, false])).collect();
-    Ok(json!({ "pairs": rows, "files": ix.paths.len(), "links": ix.links, "built": ix.built }))
+    Ok(json!({ "pairs": rows, "files": ix.paths.len(), "links": ix.links, "built": ix.built, "over": ix.over }))
 }
 
 /// As `otzlinks::pair_for`.
