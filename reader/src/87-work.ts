@@ -64,7 +64,17 @@ function wkDur(ms: number, sec = false): string {
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return `${h}:${wkPad(m)}` + (sec ? ':' + wkPad(s % 60) : '');
 }
-const wkMoney = (n: number): string => n.toLocaleString('he-IL', { maximumFractionDigits: n >= 100 ? 0 : 2 }) + ' ₪';
+/** a sum of money with its sign: the shekel's, or the one of the money a client pays in */
+const wkMoney = (n: number, cur = ''): string => n.toLocaleString('he-IL', { maximumFractionDigits: n >= 100 ? 0 : 2 }) + ' ' + (cur || '₪');
+/** a total that may hold several kinds of money, each by itself: "1,200 ₪ + 300 $" (never added together) */
+function wkSum(pay: number, other: [string, number][]): string {
+  const parts = other.filter(o => Math.abs(o[1]) >= .005).map(o => wkMoney(o[1], o[0]));
+  if (Math.abs(pay) >= .005 || !parts.length) parts.unshift(wkMoney(pay));
+  return parts.join(' + ');
+}
+const wkAnyPay = (x: { pay: number; other: [string, number][] }): boolean => Math.abs(x.pay) >= .005 || x.other.some(o => Math.abs(o[1]) >= .005);
+/** the kinds of money a client may pay in */
+const WK_CURS: [string, string][] = [['', 'שקל (₪)'], ['$', 'דולר ($)'], ['€', 'אירו (€)'], ['£', 'לירה שטרלינג (£)']];
 const wkShowPay = (): boolean => S.workMoney !== false;
 /** the job and those it is inside, from the client down */
 function wkChain(id: number): WkJob[] {
@@ -72,6 +82,13 @@ function wkChain(id: number): WkJob[] {
   for (let j = WK.by.get(id); j && out.length < 4; j = j.parent ? WK.by.get(j.parent) : undefined) out.unshift(j);
   return out;
 }
+/** the money the job's client pays in ('' = the shekel) */
+const wkCur = (id: number): string => wkChain(id)[0]?.cur ?? '';
+/** the pay for an hour a job has now: its last change, else its first pay */
+const wkRateNow = (j: WkJob): number | null => j.since[j.since.length - 1]?.[1] ?? j.rate ?? null;
+/** the standing notes of a job and of those it is inside, from the client down */
+const wkMemos = (id: number): string[] => wkChain(id).map(j => j.memo.trim()).filter(Boolean);
+const wkMemoHtml = (id: number): string => { const m = wkMemos(id); return m.length ? `<div class="wkmemo">${ICON('info')}<span>${m.map(esc).join('<br>')}</span></div>` : ''; };
 const wkName = (id: number): string => wkChain(id).map(j => j.name).join(' · ') || 'עבודה שנמחקה';
 /** the colour of a job: its own, the nearest above it, or one of the palette by its client */
 function wkColor(id: number): string {
@@ -366,7 +383,7 @@ function wkRecHtml(r: Engine.WorkRecRow): string {
       ${r.out != null ? `<span class="wkrout">${r.out.toLocaleString('he-IL')} ${esc(wkUnit(r.job))}</span>` : ''}
       <span class="wkrt">${wkClockOf(r.start)} – ${run ? 'עכשיו' : wkClockOf(r.end ?? 0)}</span>
       <span class="wkrd">${wkDur(r.ms)}</span>
-      ${wkShowPay() && r.pay >= .5 ? `<span class="wkrp">${wkMoney(r.pay)}</span>` : ''}
+      ${wkShowPay() && r.pay >= .5 ? `<span class="wkrp">${wkMoney(r.pay, r.cur)}</span>` : ''}
     </button>`;
 }
 function wkDayHtml(d: Engine.WorkDay, open: boolean): string {
@@ -374,7 +391,7 @@ function wkDayHtml(d: Engine.WorkDay, open: boolean): string {
   return `<div class="wkday ${open ? 'open' : ''}" data-day="${d.day}">
       <button class="wkdh" aria-expanded="${open}">
         <span class="wkdn"><b>יום ${WK_DAYS[d.dow] ?? ''}, ${esc(d.heb)}</b><small>${date[2]}.${date[1]}.${date[0]}</small></span>
-        ${wkShowPay() && d.pay ? `<span class="wkdp">${wkMoney(d.pay)}</span>` : ''}
+        ${wkShowPay() && wkAnyPay(d) ? `<span class="wkdp">${wkSum(d.pay, d.other)}</span>` : ''}
         <span class="wkdt">${wkDur(d.ms)}</span>
         ${ICON('chev', 'wkchev')}
       </button>
@@ -410,6 +427,7 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
         <div class="wkclock" id="wkClock" role="timer">${wkDur(wkElapsed(), true)}</div>
         <div class="wkstate">${r ? (r.paused != null ? 'בהפסקה' : `פועל מאז ${wkClockOf(r.start)}`) : 'השעון עומד'}</div>
         ${wkFocusLine()}
+        <div id="wkMemoAt">${wkMemoHtml(job)}</div>
         ${WK.now?.gap ? `<button class="wkgapnote" id="wkGapB">${ICON('info')}בין <bdi>${wkClockOf(WK.now.gap.from)}</bdi> ל־<bdi>${wkClockOf(WK.now.gap.to)}</bdi> לא נגעת במחשב. האם העבודה נמשכה?</button>` : ''}
         <div class="wkbtns">${r
           ? `<button class="pbtn" id="wkPauseB">${ICON(r.paused != null ? 'play' : 'pause')}${r.paused != null ? 'המשך' : 'הפסקה'}</button><button class="pbtn pri" id="wkStopB">${ICON('stop')}סיום ושמירה</button>${r.paused == null ? wkFocusButton() : ''}`
@@ -422,7 +440,7 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
       </div>
     </div>
     <div id="wkMine" class="wkmine"></div>
-    <h3 class="wkh">היום <small>${wkDur(d ? d.ms : 0)}${wkShowPay() && d && d.pay ? ' · ' + wkMoney(d.pay) : ''}</small></h3>
+    <h3 class="wkh">היום <small>${wkDur(d ? d.ms : 0)}${wkShowPay() && d && wkAnyPay(d) ? ' · ' + wkSum(d.pay, d.other) : ''}</small></h3>
     ${d ? `<div class="wkday open today" data-day="${d.day}">${wkStrip(d)}<div class="wkrecs">${d.recs.slice().reverse().map(wkRecHtml).join('')}</div></div>` : `<p class="wkmuted">עוד לא נרשמה עבודה היום.</p>`}`;
   need($('#wkAdd'), '#wkAdd').onclick = () => wkEditRec(null);
   const first = $('#wkFirst'); if (first) first.onclick = () => wkEditJob(null);
@@ -432,6 +450,7 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
   const sel = need($<HTMLSelectElement>('#wkJob'), '#wkJob');
   sel.onchange = async () => {
     const id = +sel.value; if (!id) return;
+    const memo = $('#wkMemoAt'); if (memo) memo.innerHTML = wkMemoHtml(id);
     if (!wkRunning()) { S.workJob = id; save(); if (ksel) ksel.value = String(wkKindOf(id)); return; }
     // another job while the clock runs: the clock goes over to it at this moment
     if (await okConfirm(`לעבור עכשיו אל "${wkName(id)}"? העבודה הנוכחית תסתיים ותישמר.`, { title: 'החלפת עבודה', ok: 'מעבר' })) await wkStart(id); else wkRedraw(false);
@@ -535,7 +554,7 @@ async function wkDrawLog(body: HTMLElement): Promise<void> {
       ${WK.kinds.length ? `<select id="wkFKind" class="wksel" aria-label="סינון לפי סוג עבודה">${wkKindOptions(WK.logKind, 'כל הסוגים')}</select>` : ''}
       <div class="wkfind"><input id="wkFQ" type="search" placeholder="חיפוש ברשומות" value="${esc(WK.logQ)}" aria-label="חיפוש ברשומות">${ICON('search')}</div>
       <div class="mngrow"></div>
-      <div class="wksum"><span>${days.n} רשומות</span><b>${wkDur(days.ms)}</b>${wkShowPay() && days.pay ? `<b class="pay">${wkMoney(days.pay)}</b>` : ''}</div>
+      <div class="wksum"><span>${days.n} רשומות</span><b>${wkDur(days.ms)}</b>${wkShowPay() && wkAnyPay(days) ? `<b class="pay">${wkSum(days.pay, days.other)}</b>` : ''}</div>
     </div>
     <div class="wkdays">${days.days.map(d => wkDayHtml(d, openAll !== WK.flip.has(d.day))).join('') || `<div class="mnempty">${ICON('calendar')}<b>אין רשומות בחודש הזה</b><span>${WK.logJob || WK.logKind || WK.logQ ? 'אפשר לנקות את הסינון, או לעבור לחודש אחר.' : 'מפעילים את השעון ב"היום", או מוסיפים רשומה ידנית.'}</span></div>`}</div>`;
   wkWireMonth();
@@ -645,6 +664,7 @@ function wkEditRec(rec: Engine.WorkRec | null): void {
 function wkEditJob(job: WkJob | null, parent = 0): void {
   const p = job ? job.parent : parent;
   const color = job?.color ?? '';
+  const rateNow = job ? wkRateNow(job) : null, sign = (job ? wkCur(job.id) : wkCur(p)) || '₪';
   // a job can go under a client or a job (three levels), and never under itself
   const places = wkTree().filter(({ j, depth }) => depth < 2 && (!job || !wkChain(j.id).some(x => x.id === job.id)));
   const side = wkSide(job ? 'עריכת עבודה' : (p ? 'עבודה חדשה' : 'לקוח או עבודה חדשה'), `
@@ -653,11 +673,19 @@ function wkEditJob(job: WkJob | null, parent = 0): void {
       <div class="wkcolors" id="wjColors" role="radiogroup" aria-label="צבע"><span>צבע</span>
         <button class="wkc auto ${color ? '' : 'sel'}" data-c="" title="כמו העבודה שמעליה">א</button>
         ${WK_COLORS.map(c => `<button class="wkc ${c === color ? 'sel' : ''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>
-      <div class="wkrow2"><label>תעריף לשעה (₪)<input id="wjRate" type="number" min="0" step="any" value="${job && job.rate != null ? job.rate : ''}" placeholder="כמו שמעליה"></label>
-        <label>מחיר קבוע לעבודה (₪)<input id="wjFixed" type="number" min="0" step="any" value="${job && job.fixed != null ? job.fixed : ''}" placeholder="אין"></label></div>
+      ${p === 0 && wkShowPay() ? `<div class="wkrow2"><label>מטבע<select id="wjCur">${WK_CURS.map(c => `<option value="${c[0]}" ${c[0] === (job?.cur ?? '') ? 'selected' : ''}>${c[1]}</option>`).join('')}${job && job.cur && !WK_CURS.some(c => c[0] === job.cur) ? `<option value="${esc(job.cur)}" selected>${esc(job.cur)}</option>` : ''}</select></label>
+        <label>עיגול הזמן לחיוב<select id="wjRound">${[0, 5, 10, 15, 30, 60].map(m => `<option value="${m}" ${m === (job?.round ?? 0) ? 'selected' : ''}>${m ? (m === 60 ? 'לשעה שלמה' : `ל־${m} דקות`) : 'בלי עיגול'}</option>`).join('')}</select></label></div>` : ''}
+      <div class="wkrow2"><label>תעריף לשעה (${sign})<input id="wjRate" type="number" min="0" step="any" value="${rateNow ?? ''}" placeholder="כמו שמעליה"></label>
+        <label>מחיר קבוע לעבודה (${sign})<input id="wjFixed" type="number" min="0" step="any" value="${job && job.fixed != null ? job.fixed : ''}" placeholder="אין"></label></div>
+      <div id="wjFromBox" class="wkfrom" hidden><span>התעריף החדש חל</span>
+        <select id="wjFrom" aria-label="ממתי התעריף החדש חל"><option value="today">מהיום והלאה</option><option value="day">מתאריך</option><option value="all">על כל השעות, גם אלה שכבר נרשמו</option></select>
+        <input id="wjFromDay" type="text" inputmode="numeric" dir="ltr" value="${wkDayText(wkIso(new Date()))}" aria-label="התאריך" hidden>
+        <small>השעות שנרשמו לפני כן נשארות בתעריף הקודם.</small></div>
+      <div id="wjSince"></div>
       ${WK.kinds.length ? `<label>סוג העבודה הרגיל<select id="wjKind">${wkKindOptions(job ? job.kind : 0, 'כמו שמעליה')}</select></label>
       ${wkShowPay() ? `<div class="wkkrates"><span>תעריף לשעה לפי סוג עבודה (₪)</span>${WK.kinds.map(k => `<label>${esc(k.name)}<input data-kr="${k.id}" type="number" min="0" step="any" value="${job?.rates.find(x => x[0] === k.id)?.[1] ?? ''}" placeholder="${k.rate != null ? 'רגיל' : 'כמו העבודה'}"></label>`).join('')}</div>` : ''}` : ''}
       <label>יחידת תפוקה<input id="wjUnit" type="text" value="${esc(job ? job.unit : '')}" placeholder="למשל: עמודים, סימנים (לא חובה)"></label>
+      <label>הערה קבועה ליד השעון<textarea id="wjMemo" rows="2" placeholder="מוצגת ליד השעון בכל פעם שעובדים על העבודה הזאת (לא חובה)">${esc(job ? job.memo : '')}</textarea></label>
       <label>פרטים<textarea id="wjDet" rows="3">${esc(job ? job.details : '')}</textarea></label>
       <label class="wkchk"><input id="wjHid" type="checkbox" ${job && job.hidden ? 'checked' : ''}> הסתרה מרשימת הבחירה של השעון</label>
       <div class="wkfoot">${job ? `<button class="pbtn danger" id="wjDel">${ICON('trash')}מחיקה</button>` : ''}<span class="mngrow"></span><button class="pbtn" id="wjNo">ביטול</button><button class="pbtn pri" id="wjOk">שמירה</button></div>`);
@@ -666,10 +694,42 @@ function wkEditJob(job: WkJob | null, parent = 0): void {
   let col = color;
   $$('.wkc', side).forEach(b => b.onclick = () => { col = b.dataset['c'] ?? ''; $$('.wkc', side).forEach(x => x.classList.toggle('sel', x === b)); });
   const numOr = (id: string): number | null => { const v = parseFloat(el(id).value); return Number.isFinite(v) ? v : null; };
+  // the pay as it changed: the changes kept, each with the way to take it back; a pay typed that is not the
+  // one of now asks from when it holds
+  let since: [string, number][] = job ? job.since.map((x): [string, number] => [x[0], x[1]]) : [];
+  const first = job ? job.rate ?? null : null;
+  const drawSince = (): void => {
+    const box = el<HTMLElement>('wjSince');
+    box.innerHTML = since.length ? `<div class="wksince"><span>התעריף לאורך הזמן</span>
+        ${first != null ? `<div><b>${wkMoney(first, sign === '₪' ? '' : sign)}</b><small>עד ${wkDayText(since[0]?.[0] ?? '')}</small></div>` : ''}
+        ${since.map((x, i) => `<div><b>${wkMoney(x[1], sign === '₪' ? '' : sign)}</b><small>החל מ־${wkDayText(x[0])}</small><button class="wkx" data-si="${i}" title="ביטול השינוי הזה">${ICON('x')}</button></div>`).join('')}</div>` : '';
+    $$('[data-si]', box).forEach(b => b.onclick = () => { since.splice(+(b.dataset['si'] ?? -1), 1); const now = since[since.length - 1]?.[1] ?? first; el('wjRate').value = now != null ? String(now) : ''; drawSince(); askFrom(); });
+  };
+  const askFrom = (): void => {
+    const now = since[since.length - 1]?.[1] ?? first, v = numOr('wjRate');
+    el<HTMLElement>('wjFromBox').hidden = !(job && now != null && v != null && v !== now);
+    el('wjFromDay').hidden = el<HTMLSelectElement>('wjFrom').value !== 'day';
+  };
+  el('wjRate').oninput = askFrom; el<HTMLSelectElement>('wjFrom').onchange = askFrom;
+  drawSince();
+  /** the first pay and its changes as they are to be kept, or null when the day typed is no day */
+  const rateToKeep = (): { rate: number | null; since: [string, number][] } | null => {
+    const now = since[since.length - 1]?.[1] ?? first, v = numOr('wjRate');
+    if (v === now) return { rate: first, since };
+    const how = el<HTMLSelectElement>('wjFrom').value;
+    if (!job || now == null || v == null || how === 'all') return { rate: v, since: [] };
+    const day = how === 'day' ? wkDate(el('wjFromDay').value) : wkIso(new Date());
+    if (!day) return null;
+    return { rate: first, since: [...since.filter(x => x[0] < day), [day, v]] };
+  };
   el<HTMLElement>('wjNo').onclick = wkSideClose;
   el<HTMLElement>('wjOk').onclick = async () => {
+    const keep = rateToKeep();
+    if (!keep) { toast('התאריך שממנו התעריף חל אינו תקין'); el('wjFromDay').focus(); return; }
+    const top = +el<HTMLSelectElement>('wjParent').value === 0;
     const j: Engine.WorkJob = { id: job ? job.id : 0, parent: +el<HTMLSelectElement>('wjParent').value, name: el('wjName').value, details: el<HTMLTextAreaElement>('wjDet').value, color: col,
-      rate: numOr('wjRate'), fixed: numOr('wjFixed'), unit: el('wjUnit').value, hidden: el('wjHid').checked, ord: job ? job.ord : 0, t: job ? job.t : 0,
+      rate: keep.rate, since: keep.since, cur: top ? ($<HTMLSelectElement>('#wjCur', side)?.value ?? job?.cur ?? '') : '', round: top ? +($<HTMLSelectElement>('#wjRound', side)?.value ?? job?.round ?? 0) : 0, memo: el<HTMLTextAreaElement>('wjMemo').value,
+      fixed: numOr('wjFixed'), unit: el('wjUnit').value, hidden: el('wjHid').checked, ord: job ? job.ord : 0, t: job ? job.t : 0,
       kind: +($<HTMLSelectElement>('#wjKind', side)?.value ?? (job ? job.kind : 0)),
       rates: wkShowPay() && WK.kinds.length ? $$<HTMLInputElement>('[data-kr]', side).flatMap((i): [number, number][] => { const v = parseFloat(i.value); return Number.isFinite(v) ? [[+need(i.dataset['kr'], 'a kind'), v]] : []; }) : (job ? job.rates : []) };
     try { const id = await DESK.call('work_job_put', j); if (!job && !S.workJob) { S.workJob = id; save(); } wkSideClose(); wkRedraw(); if (!job) wkLoad().then(wkTraySync).catch((e: unknown) => console.warn('work', e)); } catch (e) { toast(wkErr(e), 5000); }
@@ -711,7 +771,7 @@ async function wkDrawJobs(body: HTMLElement): Promise<void> {
   wkHead(`<button class="pbtn pri" id="wkNewJob">${ICON('plus')}לקוח או עבודה</button>`);
   const tree = wkTree();
   body.innerHTML = tree.length ? `<div class="wkjobs">${tree.map(({ j, depth }) => {
-    const pay = j.fixed != null ? `מחיר קבוע ${wkMoney(j.fixed)}` : (j.rate != null ? `${wkMoney(j.rate)} לשעה` : '');
+    const now = wkRateNow(j), pay = j.fixed != null ? `מחיר קבוע ${wkMoney(j.fixed, wkCur(j.id))}` : (now != null ? `${wkMoney(now, wkCur(j.id))} לשעה` : '');
     return `<div class="wkjob d${depth} ${j.hidden ? 'hid' : ''}" data-job="${j.id}">
         ${wkDot(j.id)}<span class="wkjn"><b>${esc(j.name)}</b>${j.hidden ? '<small>מוסתרת</small>' : ''}</span>
         ${wkShowPay() && pay ? `<span class="wkjr">${pay}</span>` : ''}
@@ -822,15 +882,16 @@ async function wkDrawStats(body: HTMLElement): Promise<void> {
       <div class="wkseg" role="group"><button data-y="0" class="${WK.statsYear ? '' : 'sel'}">חודש</button><button data-y="1" class="${WK.statsYear ? 'sel' : ''}">שנה</button></div>
       ${wkShowPay() ? `<div class="wkseg" role="group"><button data-p="0" class="${pay ? '' : 'sel'}">זמן עבודה</button><button data-p="1" class="${pay ? 'sel' : ''}">הכנסות</button></div>` : ''}
       <div class="mngrow"></div>
-      <div class="wksum"><b>${wkDur(d.ms)}</b>${wkShowPay() && d.pay ? `<b class="pay">${wkMoney(d.pay)}</b>` : ''}</div>
+      <div class="wksum"><b>${wkDur(d.ms)}</b>${wkShowPay() && wkAnyPay(d) ? `<b class="pay">${wkSum(d.pay, d.other)}</b>` : ''}</div>
     </div>
+    ${pay && d.other.length ? '<p class="wkmuted">התרשים והאחוזים בשקלים בלבד. הכנסות במטבע אחר מופיעות ברשימה שמתחתיו.</p>' : ''}
     <div class="wkchartbox">${d.n ? svg : `<div class="mnempty">${ICON('chart')}<b>אין נתונים לתקופה הזאת</b></div>`}</div>
     <div class="wklegend">${rows.map(s => `<div class="wklg">${wkDot(s.job)}<span class="wkjn"><b>${esc(wkName(s.job))}</b></span>
         <span class="wkshare"><i style="width:${(sumOf(s) / all * 100).toFixed(1)}%;background:${esc(wkColor(s.job))}"></i></span>
-        <span class="wkjt">${pay ? wkMoney(s.pay) : wkDur(s.ms)}</span><small>${Math.round(sumOf(s) / all * 100)}%</small></div>`).join('')}</div>
+        <span class="wkjt">${pay ? wkSum(s.pay, s.other) : wkDur(s.ms)}</span><small>${Math.round(sumOf(s) / all * 100)}%</small></div>`).join('')}</div>
     ${kindRows.length > 1 || kindRows.some(s => s.job) ? `<h3 class="wkh">לפי סוג עבודה</h3><div class="wklegend">${kindRows.map(s => `<div class="wklg"><i class="wkdot kind"></i><span class="wkjn"><b>${esc(s.job ? wkKindName(s.job) || 'סוג שנמחק' : 'בלי סוג')}</b></span>
         <span class="wkshare"><i style="width:${(sumOf(s) / all * 100).toFixed(1)}%"></i></span>
-        <span class="wkjt">${pay ? wkMoney(s.pay) : wkDur(s.ms)}</span><small>${Math.round(sumOf(s) / all * 100)}%</small></div>`).join('')}</div>` : ''}`;
+        <span class="wkjt">${pay ? wkSum(s.pay, s.other) : wkDur(s.ms)}</span><small>${Math.round(sumOf(s) / all * 100)}%</small></div>`).join('')}</div>` : ''}`;
   need($('#wkPrev'), '#wkPrev').onclick = () => { wkMonthStep(-1, WK.statsYear); wkRedraw(false); };
   need($('#wkNext'), '#wkNext').onclick = () => { wkMonthStep(1, WK.statsYear); wkRedraw(false); };
   $$('[data-y]', body).forEach(b => b.onclick = () => { WK.statsYear = b.dataset['y'] === '1'; wkRedraw(false); });

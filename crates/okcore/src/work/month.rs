@@ -72,6 +72,8 @@ pub struct Month {
     #[cfg_attr(test, ts(type = "number"))]
     pub ms: i64,
     pub pay: f64,
+    #[cfg_attr(test, ts(type = "[string, number][]"))]
+    pub other: Vec<(String, f64)>,
     /// the days that have work in them
     #[cfg_attr(test, ts(type = "number"))]
     pub worked: i64,
@@ -179,7 +181,7 @@ fn month(db: &Connection, a: &MonthArgs, at: i64) -> Result<Month> {
     let forecast = found.ms + pace * left;
     let goal: Option<i64> = db.query_row("SELECT mins FROM goal WHERE per = 'month' AND job = 0 ORDER BY id LIMIT 1", [], |r| r.get::<_, i64>(0)).optional()?.map(|m| m * 60_000);
     let need = goal.and_then(|g| (left > 0 && g > found.ms).then(|| (g - found.ms) / left));
-    Ok(Month { from: hcal::iso(first), to: hcal::iso(last), title, heb, sd: sd_all, cells, ms: found.ms, pay: found.pay, worked, all, passed, left, pace, forecast, goal, need })
+    Ok(Month { from: hcal::iso(first), to: hcal::iso(last), title, heb, sd: sd_all, cells, ms: found.ms, pay: found.pay, other: found.other.clone(), worked, all, passed, left, pace, forecast, goal, need })
 }
 
 /// The first and the last day of the Hebrew month a day is in.

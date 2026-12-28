@@ -45,9 +45,9 @@ async function start(page: Page) {
 }
 /** a client with a job in it, a second client, and records on two days of this month */
 async function seed(request: APIRequestContext) {
-  const client = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'מכון התורה', details: '', color: '', rate: 80, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [] });
-  const book = await api(request, 'work_job_put', { id: 0, parent: client, name: 'שולחן ערוך', details: '', color: '#b2834b', unit: 'עמודים', hidden: false, ord: 0, t: 0, kind: 0, rates: [] });
-  const other = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כולל', details: '', color: '', unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [] });
+  const client = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'מכון התורה', details: '', color: '', rate: 80, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
+  const book = await api(request, 'work_job_put', { id: 0, parent: client, name: 'שולחן ערוך', details: '', color: '#b2834b', unit: 'עמודים', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
+  const other = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כולל', details: '', color: '', unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
   const now = new Date();
   const day = (d: number, h: number, m = 0) => new Date(now.getFullYear(), now.getMonth(), d, h, m).getTime();
   const today = now.getDate(), second = today > 1 ? today - 1 : today + 1;
@@ -363,7 +363,7 @@ test('money: what each client owes and paid, a payment made and taken back, and 
     await page.evaluate(() => { document.querySelector('#wrPrintBox')?.remove(); document.body.classList.remove('wrprinting'); });
   }
   // a job with an agreed price shows, in its panel, the price against its hours
-  const fixed = await api(request, 'work_job_put', { id: 0, parent: client, name: 'מפתח', details: '', color: '', fixed: 300, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [] });
+  const fixed = await api(request, 'work_job_put', { id: 0, parent: client, name: 'מפתח', details: '', color: '', fixed: 300, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
   const t0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1, 9).getTime();
   await api(request, 'work_rec_put', { id: 0, job: fixed, start: t0, end: t0 + 2 * H, off: -new Date().getTimezoneOffset(), brk: 0, note: '', details: '', out: null, kind: 0, task: 0 });
   await open(page, 'jobs');
@@ -423,7 +423,7 @@ test('the quiet offers: the clock is offered while writing, and a long stretch i
 
 test('a job counted in words: the words written in the program since the clock began are offered as its output', async ({ page, request }) => {
   await seed(request);
-  const job = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כתיבת מאמר', details: '', color: '', unit: 'מילים', hidden: false, ord: 0, t: 0, kind: 0, rates: [] });
+  const job = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כתיבת מאמר', details: '', color: '', unit: 'מילים', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
   await start(page);
   await page.evaluate(async id => { await wkLoad(); await wkStart(id); }, job);
   const para = (text: string) => ({ type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main' }, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }] });

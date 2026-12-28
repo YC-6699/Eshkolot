@@ -2046,12 +2046,20 @@ declare namespace Engine {
   /**
    * the day of his last payment ("" = none)
    */
-  last: string, };
+  last: string,
+  /**
+   * the money all of it is in ("" = the shekel)
+   */
+  cur: string, };
   type WorkCash = {
   /**
    * the payments received, the expenses, and what is left of the one after the other
    */
-  paid: number, costs: number, left: number, };
+  paid: number, costs: number, left: number,
+  /**
+   * the same in every other money: [sign, received, spent]
+   */
+  other: [string, number, number][], };
   type WorkCashArgs = {
   /**
    * the days asked for, "2026-01-01" … "2026-12-31", both inside
@@ -2069,7 +2077,11 @@ declare namespace Engine {
   /**
    * 0 = Sunday … 6 = Shabbat
    */
-  dow: number, ms: number, pay: number,
+  dow: number, ms: number,
+  /**
+   * what the day earned in shekels, and in each other money: [sign, sum]
+   */
+  pay: number, other: [string, number][],
   /**
    * the day's time by job: [job, ms], the longest first
    */
@@ -2090,7 +2102,11 @@ declare namespace Engine {
   /**
    * the same sums by the kind of work (`job` is the kind's number here; 0 = the records that say none)
    */
-  kinds: Array<WorkJobSum>, ms: number, pay: number, n: number, };
+  kinds: Array<WorkJobSum>, ms: number,
+  /**
+   * the time charged (ms: `ms` with each record rounded as its client is charged)
+   */
+  bill: number, pay: number, other: [string, number][], n: number, };
   type WorkDaysArgs = {
   /**
    * the days asked for, "2026-12-01" … "2026-12-31", both inside (by the user's clock)
@@ -2229,7 +2245,25 @@ declare namespace Engine {
   /**
    * the pay for an hour of a kind of work on this job, where it is not the job's own: [kind, pay]
    */
-  rates: [number, number][], };
+  rates: [number, number][],
+  /**
+   * the pay for an hour as it changed: [day "2026-12-21", pay], the oldest first. A record that began on that
+   * day or after it earns that pay, one before it the pay of the change before, and before them all `rate` —
+   * so a pay raised today leaves the hours already worked as they were
+   */
+  since: [string, number][],
+  /**
+   * a client's: the money he pays in, as its sign ("$"; "" = the shekel), for his pay, account and report
+   */
+  cur: string,
+  /**
+   * a client's: every record's time is charged rounded to the nearest so many minutes (0 = as it was worked)
+   */
+  round: number,
+  /**
+   * a standing note, shown beside the clock whenever work on the job (or inside it) begins
+   */
+  memo: string, };
   type WorkJobRow = {
   /**
    * deleted, and listed only because records are still its
@@ -2290,8 +2324,26 @@ declare namespace Engine {
   /**
    * the pay for an hour of a kind of work on this job, where it is not the job's own: [kind, pay]
    */
-  rates: [number, number][], };
-  type WorkJobSum = { job: number, ms: number, pay: number, out: number, n: number, };
+  rates: [number, number][],
+  /**
+   * the pay for an hour as it changed: [day "2026-12-21", pay], the oldest first. A record that began on that
+   * day or after it earns that pay, one before it the pay of the change before, and before them all `rate` —
+   * so a pay raised today leaves the hours already worked as they were
+   */
+  since: [string, number][],
+  /**
+   * a client's: the money he pays in, as its sign ("$"; "" = the shekel), for his pay, account and report
+   */
+  cur: string,
+  /**
+   * a client's: every record's time is charged rounded to the nearest so many minutes (0 = as it was worked)
+   */
+  round: number,
+  /**
+   * a standing note, shown beside the clock whenever work on the job (or inside it) begins
+   */
+  memo: string, };
+  type WorkJobSum = { job: number, ms: number, pay: number, other: [string, number][], out: number, n: number, };
   type WorkKind = { id: number, name: string,
   /**
    * the general pay for an hour of it (none = the job's)
@@ -2310,7 +2362,7 @@ declare namespace Engine {
   /**
    * the sedarim of the days that passed (today among them): how many held, how many were kept
    */
-  sd: [number, number], cells: Array<WorkMonthDay>, ms: number, pay: number,
+  sd: [number, number], cells: Array<WorkMonthDay>, ms: number, pay: number, other: [string, number][],
   /**
    * the days that have work in them
    */
@@ -2487,7 +2539,11 @@ declare namespace Engine {
    * what the same records would have earned by the hour — each at the pay it would have had with no agreed
    * price — and the pay for an hour that this comes to (0 = no pay by the hour is set anywhere above the job)
    */
-  by_hour: number, rate: number, };
+  by_hour: number, rate: number,
+  /**
+   * the money all of it is in ("" = the shekel)
+   */
+  cur: string, };
   type WorkRec = { id: number, job: number,
   /**
    * began, and ended (none = the clock is running), ms UTC
@@ -2526,6 +2582,14 @@ declare namespace Engine {
    * the time worked (ms) and what it earned by the hour
    */
   ms: number, pay: number,
+  /**
+   * the time charged for it (ms): the time worked, rounded where its client is charged so
+   */
+  bill: number,
+  /**
+   * the money `pay` is in ("" = the shekel)
+   */
+  cur: string,
   /**
    * the minutes from the day's midnight to its start, by the user's clock
    */

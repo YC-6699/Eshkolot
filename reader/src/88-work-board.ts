@@ -36,7 +36,7 @@ async function wkDrawBoard(body: HTMLElement): Promise<void> {
       ${wkMonthNav(range.title)}
       <span class="wkbheb">${esc(m.heb)}</span>
       <div class="mngrow"></div>
-      <div class="wksum"><span>${m.worked} ימים עם עבודה</span><b>${wkDur(m.ms)}</b>${wkShowPay() && m.pay ? `<b class="pay">${wkMoney(m.pay)}</b>` : ''}</div>
+      <div class="wksum"><span>${m.worked} ימים עם עבודה</span><b>${wkDur(m.ms)}</b>${wkShowPay() && wkAnyPay(m) ? `<b class="pay">${wkSum(m.pay, m.other)}</b>` : ''}</div>
     </div>
     <div class="wkbfacts">
       ${fact('ימי עבודה בחודש', String(m.all), ended ? '' : `עברו ${m.passed}, נשארו ${m.left}`)}

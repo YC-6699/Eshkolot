@@ -126,7 +126,7 @@ async function wkDrawTasks(body: HTMLElement): Promise<void> {
       <div class="wktmain">
         <div class="wktttl"><h3>${esc(wkListName(key))}</h3>${key === 'myday' ? `<small>יום ${WK_DAYS[new Date().getDay()] ?? ''}, ${wkDayText(today)}</small>` : ''}</div>
         ${key === 'owed' ? `<p class="wkmuted">הרשימה נוצרת מעצמה מחשבונות הלקוחות שבמדור כספים. לחיצה על לקוח פותחת את החשבון שלו.</p>
-          <div class="wktrows">${WKT.owed.map(b => `<button class="wktrow owed" data-client="${b.job}">${wkDot(b.job)}<span class="wktbody"><b>${esc(wkName(b.job))}</b></span><b class="wktsum">${wkMoney(b.owed)}</b></button>`).join('')}</div>` : `
+          <div class="wktrows">${WKT.owed.map(b => `<button class="wktrow owed" data-client="${b.job}">${wkDot(b.job)}<span class="wktbody"><b>${esc(wkName(b.job))}</b></span><b class="wktsum">${wkMoney(b.owed, b.cur)}</b></button>`).join('')}</div>` : `
         <div class="wktrows" id="wktRows">${open.map(t => wkTaskHtml(t, key)).join('')}</div>
         ${!open.length && !done.length ? `<p class="wkmuted wktempty">${empty[key] ?? 'הרשימה ריקה. כותבים משימה בשורה שלמטה ולוחצים Enter.'}</p>` : ''}
         ${done.length ? `<button class="wktdone ${S.workDone ? 'open' : ''}" id="wktDoneB" aria-expanded="${S.workDone ? 'true' : 'false'}">${ICON('chev')}הושלם <small>${done.length}</small></button>

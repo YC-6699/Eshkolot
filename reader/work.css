@@ -265,3 +265,20 @@ button.wktrow.owed{width:100%;gap:12px;padding:0 16px;cursor:pointer;text-align:
 .wkstrip.plan i{opacity:.4}.wkstrip.act i{opacity:.95}
 .wkstrip.act i.mark{opacity:.35;background-image:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--paper) 70%,transparent) 3px 6px)}
 .wkbs{display:flex;gap:3px;margin-top:2px}.wkbs i{width:5px;height:5px;border-radius:50%;border:1px solid color-mix(in srgb,var(--brand) 55%,transparent);box-sizing:border-box}.wkbs i.k{background:var(--brand);border-color:var(--brand)}
+
+/* the pay as it changed, a client's money and rounding, the standing note beside the clock */
+.wkfrom{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 10px;padding:10px 12px;border-radius:10px;background:var(--brandSoft)}
+.wkfrom[hidden]{display:none}
+.wkfrom span{font-weight:600}
+.wkfrom select,.wkfrom input{width:auto;flex:0 1 auto;margin:0}
+.wkfrom input{max-width:120px}
+.wkfrom small{flex:1 1 100%;color:var(--muted)}
+.wksince{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;font-size:13.5px}
+.wksince>span{color:var(--muted)}
+.wksince>div{display:flex;align-items:center;gap:8px}
+.wksince small{color:var(--muted)}
+.wkx{border:0;background:none;color:var(--muted);cursor:pointer;padding:2px;border-radius:6px;display:inline-flex}
+.wkx:hover{color:var(--ink);background:var(--brandSoft)}
+.wkx svg{width:14px;height:14px}
+.wkmemo{display:flex;gap:8px;align-items:flex-start;margin:8px auto 0;padding:8px 12px;max-width:520px;border-radius:10px;background:var(--brandSoft);font-size:14px;text-align:start}
+.wkmemo svg{width:16px;height:16px;flex:none;margin-top:3px;color:var(--brand)}
