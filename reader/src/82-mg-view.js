@@ -30,7 +30,7 @@ Object.assign(ICONS, {
 });
 if (S.mgSplit == null) S.mgSplit = 44;
 
-const MG = { f: /** @type {Reader.Book | null} */ (null), b: null, u: null, kids: [], inline: false, maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
+const MG = { f: /** @type {Reader.Book | null} */ (null), b: null, u: null, kids: [], inline: false, maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0, softU: null, restT: 0 };
 const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'חסידות', 'מחברי זמננו'];
 // the hasidic books on the Torah are a group of their own (the owner's wish, Dec 28 2026), wherever the library keeps
 // them under חסידות — but not the commentaries on a book that is itself there (ליקוטי מוהר"ן), which stay by their era
@@ -293,7 +293,8 @@ async function mgRender(f, b, token){
   const notes = mgNotesOn(f, b);
   const L = mgLayout(); const inline = L === 'inline';
   if (MG.wideOf !== corpusOf(f)) { MG.wideOf = corpusOf(f); MG.wide = new Set(); }
-  Object.assign(MG, { f, b, u, kids, maps: new Map(), cur: -1, token, notes, cnt: null, inline, loading: false, drawn: false });
+  Object.assign(MG, { f, b, u, kids, maps: new Map(), cur: -1, token, notes, cnt: null, inline, loading: false, drawn: false, softU: null });
+  clearTimeout(MG.restT);
   const total = mgAll(f, b).length;
   mgPickDraw(f, b);   // the button that chooses the commentaries is in the row under the tabs
   content.innerHTML = `<div class="mg2 ${L}${mgSideCls()}${single ? ' single' : ''}" id="mg2" style="--noteh:${mgNoteH()};--sidew:${mgClamp(S.mgSideW, 58)}">
@@ -532,7 +533,7 @@ function mgSelect(i, o = {}){
   if (nu >= 0 || pathOff) ST.unit = b.units.indexOf(MG.u);
   if (o.user || o.follow || nu >= 0) {
     ST.sel = key;
-    if (key && !PLACE_WAITS) history.replaceState(null, '', '#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
+    if (key && !placeWaits()) placeKeep('#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
   }
   if (o.user) MG.follow = false, setTimeout(() => MG.follow = true, 500);
   if (v && o.scroll) ESH_FLOW.pin = -1;
@@ -544,17 +545,17 @@ function mgSelect(i, o = {}){
   if (pathOff) navUnitSoft(MG.f, b);
   if (nu < 0) navPlaceAt(i); else NAV.at = i;
   if (nu >= 0) { mgUnitSoft(nu); return; }
-  mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
+  mgCommsAt(o.follow && o.top);
 }
 // The place at hand went into another unit of a text drawn as one run (85-eshkolot-flow.ts): the tab and the path
 // say that unit, and its commentaries are read and drawn; the text itself stays as it is.
 async function mgUnitSoft(n){
   const { f, b } = MG; const u = b.units[n]; const tok = MG.softTok = (MG.softTok || 0) + 1;
-  MG.cnt = null;
+  MG.cnt = null; MG.softU = u;
   navUnitSoft(f, b);
   const maps = await mgMapsOf(b, u);
   if (tok !== MG.softTok || MG.b !== b || MG.u !== u || !$('#mg2')) return;
-  MG.maps = maps; mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
+  MG.maps = maps; MG.softU = null; mgCommsAt(true);
   if (!MG.inline) mgAhead(b, u);   // (between the passages the units ahead are read by the run itself, 85-eshkolot-flow.ts)
 }
 // the book was scrolled and the commentaries do not follow (S.sync off): the path does
@@ -631,6 +632,15 @@ function mgCommsSoon(){
   if (MG.loading) { if (!MG.soonT) MG.soonT = setTimeout(() => { MG.soonT = 0; mgComms(); }, MG.drawn ? 300 : 120); MG.drawn = true; return; }
   if (MG.soon) return;
   MG.soon = requestAnimationFrame(() => { MG.soon = 0; mgComms(); });
+}
+// The windows of another passage. While the book is scrolled (`scrolled`) and they are very many, drawing all of them at
+// every passage made the scroll stutter: they are drawn once the text rests a moment, and the path follows at once.
+const MG_MANY = 30;
+function mgCommsAt(scrolled){
+  clearTimeout(MG.restT); MG.restT = 0;
+  if (scrolled && MG.kids.length > MG_MANY) { MG.restT = setTimeout(() => mgCommsAt(false), 140); return; }
+  if (MG.softU && MG.softU === MG.u) return;   // (its commentaries are still being read: mgUnitSoft draws them)
+  mgComms(); ['#mg2cb', '#mg2cb2'].forEach(s => $(s) && ($(s).scrollTop = 0));
 }
 const mgWhere = k => (S.mgWhere || {})[comKey(mgLab(k))] || '';
 // where a window goes: where the user put it; a translation, until he moves it, beside the text (the setting)
