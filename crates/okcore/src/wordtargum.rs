@@ -249,7 +249,9 @@ pub(crate) fn align(verse: &[String], targum: &[String], of: Targum) -> Vec<(usi
         // the pair right before it, or right after it
         let beside = |j: usize, i: usize| {
             let at = |j: Option<usize>, i: Option<usize>| j.zip(i).is_some_and(|(j, i)| worth.get(j).is_some_and(|&s| s >= SURE) && of[j] == Some(i));
-            at(j.checked_sub(1), i.checked_sub(1)) || at(Some(j + 1), Some(i + 1))
+            // (Arabic has no word for את: the words around it stand side by side)
+            let passed = |x: &usize| tongue == Tongue::Arabic && matches!(h[*x].key.as_str(), "את" | "ואת");
+            at(j.checked_sub(1), (0..i).rev().find(|x| !passed(x))) || at(Some(j + 1), (i + 1..n).find(|x| !passed(x)))
         };
         let keep = |j: usize, i: usize| worth[j] >= SURE || worth[j] >= FAIR && beside(j, i);
         of = of.iter().enumerate().map(|(j, i)| i.filter(|&i| keep(j, i))).collect();
@@ -361,5 +363,19 @@ mod tests {
         assert_eq!(pairs(v, "הדה אסמא בני אסראיל אלדאכלין"), ["ואלה=הדה", "שמות=אסמא", "בני=בני", "ישראל=אסראיל", "הבאים=אלדאכלין"]);
         assert_eq!(pairs(v, "והדה אסמאא בני יסראאיל אלדאכלין"), ["ואלה=והדה", "שמות=אסמאא", "בני=בני", "ישראל=יסראאיל", "הבאים=אלדאכלין"]);
         assert_eq!(pairs(v, "תרגום ואלה שמות בני ישראל הנכנסים"), ["ואלה=ואלה", "שמות=שמות", "בני=בני", "ישראל=ישראל"]);
+    }
+    #[test]
+    fn a_word_of_an_exposition_is_linked_only_among_others() {
+        let w = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let pairs = |v: &str, t: &str| -> Vec<String> {
+            let (v, t) = (w(v), w(t));
+            align(&v, &t, Targum::Yerushalmi).into_iter().map(|(i, j)| format!("{}={}", v[i], t[j])).collect()
+        };
+        // it translates here
+        assert_eq!(pairs("ויקרא אלהים לרקיע שמים ויהי ערב", "וקרא ממרא דיי לרקיעא שמיא והוה רמש"), ["ויקרא=וקרא", "אלהים=דיי", "לרקיע=לרקיעא", "שמים=שמיא", "ויהי=והוה", "ערב=רמש"]);
+        // and here it tells a story, in which one word is of the verse
+        assert!(pairs("שמעון ולוי אחים כלי חמס מכרתיהם", "אמר אבונן מן שרויא הוו כרכא בלבא דילהון כלי דקרבא").is_empty());
+        assert_eq!(["תרגום ירושלמי", "תרגום ניאופיטי"].map(word_for_word), [Some(Targum::Yerushalmi); 2]);
+        assert_eq!(word_for_word("תרגום ירושלמי - כתב יד פאריס"), None);
     }
 }

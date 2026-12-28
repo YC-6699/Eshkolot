@@ -26,10 +26,6 @@
  "reader/src/41-packs.js": {
   "TS2339: Property 'f' does not exist on type '{ d: any; o: any; name: any; }'.": 3
  },
- "reader/src/45-library-engine.js": {
-  "TS2362: The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 1,
-  "TS2363: The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 1
- },
  "reader/src/49-library-scan.js": {
   "TS2339: Property 'cloud' does not exist on type 'DBlob'.": 1
  },

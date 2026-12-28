@@ -107,5 +107,5 @@ test('Rav Saadia\'s translation, his own words and the Hebrew under them', async
   await word(page, page.locator('#baseText .v[data-i="2"]'), 'השמים');
   await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['אלסמאואת', 'השמים', 'שמיא']);
   await word(page, page.locator('.mgl', { hasText: 'אַללַּהֻ' }), 'אללה');
-  await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['אללה', 'אלהים']);
+  await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['אלהים', 'אללה']);
 });

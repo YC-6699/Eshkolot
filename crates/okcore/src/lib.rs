@@ -14,7 +14,6 @@ pub mod booktext;
 pub mod calc;
 pub mod contract;
 pub mod corpus;
-pub mod dups;
 pub mod engine;
 pub mod extract;
 pub mod extsearch;

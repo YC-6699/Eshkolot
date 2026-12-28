@@ -520,7 +520,7 @@ function mgSelect(i, o = {}){
   if (nu >= 0 || pathOff) ST.unit = b.units.indexOf(MG.u);
   if (o.user || o.follow || nu >= 0) {
     ST.sel = key;
-    if (key) history.replaceState(null, '', '#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
+    if (key && !PLACE_WAITS) history.replaceState(null, '', '#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
   }
   if (o.user) MG.follow = false, setTimeout(() => MG.follow = true, 500);
   if (v && o.scroll && eshPgScroll()) MG.lock = performance.now();

@@ -234,32 +234,6 @@ test("Otzaria's commentaries are put on their books in the engine exactly as the
   rmSync(od, { recursive: true, force: true });
 });
 
-test('the duplicates tool finds in the engine exactly the groups the reader found', async ({ page }) => {
-  const d2 = mkdtempSync(join(tmpdir(), 'ok-dups-'));
-  const text = n => '<h1>ספר</h1>\n<h2>פרק א</h2>\n' + Array.from({ length: 60 }, (_, i) => `שורה ${n} מספר ${i} ובה דברים של תורה ומצוות ומעשים טובים ללמוד וללמד`).join('\n');
-  const other = '<h1>ספר</h1>\n' + Array.from({ length: 60 }, (_, i) => `טקסט אחר לגמרי ${i} על נושא שונה שאין בו שום דמיון לספר הראשון כלל`).join('\n');
-  writeFileSync(join(d2, 'ספר הישר.txt'), text('א'));
-  writeFileSync(join(d2, 'עותק של ספר.txt'), text('א')); // identical file, another name
-  writeFileSync(join(d2, 'ספר הישר (מתוקן).txt'), text('א') + '\nתוספת קטנה');
-  writeFileSync(join(d2, 'ספר המדע.txt'), text('ב'));
-  writeFileSync(join(d2, 'ספר המדע חדש.txt'), other); // similar name only
-  writeFileSync(join(d2, 'שונה לגמרי.txt'), other.replace('אחר', 'שלישי'));
-  page.on('dialog', d => d.type() === 'prompt' ? d.accept(d2) : d.accept());
-  await page.goto('/search.html');
-  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
-  await page.goto(READER);
-  await page.locator('#fxAdd').click();
-  await page.locator('#fxGo').click();
-  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 6);
-  const r = await page.evaluate(async () => {
-    const show = gs => JSON.stringify(gs.map(g => ({ items: g.items.map(f => f.path), kind: g.kind, sim: Math.round(g.sim * 1000), hide: [...g.hide].sort() })));
-    return { eng: show(await dupFind(() => {})) };
-  });
-  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
-  expect(JSON.parse(r.eng).length).toBeGreaterThan(0);
-  expect(same(JSON.parse(r.eng))).toEqual(EXP.dups);
-});
-
 test("the engine reads Excel files and aligns witnesses and paragraphs exactly as the reader's own code did", async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
