@@ -132,6 +132,31 @@ test('Enter in a box never prints; a commentary that may not be exported takes t
   await expect(dlg).toBeVisible();
 });
 
+test('the commentaries of the view as it is now are chosen by one button', async ({ page }) => {
+  await start(page);
+  await openBook(page, 'mg');
+  await expect.poll(() => page.evaluate(() => document.querySelectorAll('#mg2 .mgc').length)).toBeGreaterThan(0);
+  await page.keyboard.press('Control+p');
+  const dlg = page.locator('#printWin'), coms = dlg.locator('#prR-coms'), now = coms.locator('[data-q=now]');
+  await expect(coms.locator('.prcoms')).toHaveText('התצוגה הנוכחית (1)');
+  await coms.locator('.prcoms').click();
+  await expect(now).toHaveAttribute('aria-pressed', 'true');
+  await coms.locator('[data-q=none]').click();
+  await expect(now).toHaveAttribute('aria-pressed', 'false');
+  await expect(coms.locator('input:checked')).toHaveCount(0);
+  await now.click();
+  await expect(coms.locator('input:checked')).toHaveCount(1);
+  await coms.locator('[data-q=ok]').click();
+  await expect(coms.locator('.prcoms')).toHaveText('התצוגה הנוכחית (1)');
+  await page.keyboard.press('Escape');
+  // the text alone is shown: nothing is chosen, and those the user chose are one click away
+  await openBook(page, 'plain');
+  await page.keyboard.press('Control+p');
+  await expect(coms.locator('.prcoms')).toHaveText('בלי מפרשים');
+  await coms.locator('.prcoms').click();
+  await expect(now).toHaveText('המפרשים שבחרתי');
+});
+
 test('a tab that is no book prints nothing of the search beside it', async ({ page }) => {
   await start(page);
   await openBook(page, 'plain');

@@ -1519,7 +1519,8 @@ body.tool-open #top .tb2.sheet::before{content:'';position:absolute;inset-inline
 .prcoml label span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prcomf{display:flex;gap:6px;margin-top:6px}
 .prcomf button{padding:3px 12px;border:1px solid var(--line);border-radius:7px;background:none;color:var(--ink);font:12.5px var(--ui);cursor:pointer}
-.prcomf button.pri{background:var(--pri,var(--brand));color:var(--priInk,#fff);border-color:transparent}
+.prcomf button[aria-pressed=true]{background:var(--brandSoft);border-color:var(--brand)}
+.prcomf button.pri{margin-inline-start:auto;background:var(--pri,var(--brand));color:var(--priInk,#fff);border-color:transparent}
 .prw footer{position:relative;flex:none;display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--line)}
 .prw .prb{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:13px var(--ui);cursor:pointer;white-space:nowrap}
 .prw .prb:hover{border-color:var(--muted)}
