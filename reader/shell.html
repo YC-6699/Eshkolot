@@ -102,6 +102,8 @@ a{color:var(--accent2)}
 .v.sel,.cb.sel{background:var(--sel)!important}
 .vn{color:var(--accent);font-size:.62em;font-weight:bold;font-family:var(--ui);margin-left:6px;vertical-align:.25em;user-select:none}
 body.novn :is(.vn,.vnb){display:none}
+.vnh[data-n]::before{content:attr(data-n)}
+.vnh:not([data-n]){margin:0}
 /* the number written in the verse itself, "(א)": drawn as the program's own numbers (verseNo, 01-core.js) */
 body .vnt.vnb{color:var(--accent);font-size:.62em;font-weight:bold;font-family:var(--ui);vertical-align:.25em;margin-left:.25em}
 .vnb>i{font-size:0}
