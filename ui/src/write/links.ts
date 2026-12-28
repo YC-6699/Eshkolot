@@ -14,6 +14,8 @@ import type { EditorState, Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { hebMark, newId, schema, streams } from './schema.ts';
 import type { StreamKind } from './schema.ts';
+import { headVars, markLook, markText, refCss } from './marks.ts';
+import type { MarkLook } from './marks.ts';
 
 export interface Anchor {
   aid: string;
@@ -63,6 +65,38 @@ export function analyse(doc: PMNode): Analysis {
   }
   const counters = new Map<string, number>();
   const lastEnd = new Map<string, number>();
+  // A note on a note: a mark inside a note of one text of notes that leads to a text of notes AFTER it. Such a mark
+  // is counted where its note's own mark stands in the main text, so the notes on notes keep the main text's order.
+  const rankOf = new Map(ss.map((x, n) => [x.id, n]));
+  const noteAt = new Map<string, { node: PMNode; pos: number; sid: string }>();
+  for (const x of ss.slice(1)) {
+    if (x.kind !== 'notes') continue;
+    x.node.forEach((c, off) => {
+      const aid = str(c.attrs['aid']);
+      if (c.type.name === 'note' && aid && !noteAt.has(aid)) noteAt.set(aid, { node: c, pos: x.pos + 1 + off, sid: x.id });
+    });
+  }
+  const nested = new Set<number>();
+  const place = (pos: number, aid: string, sid: string): void => {
+    const n = (counters.get(sid) ?? 0) + 1;
+    counters.set(sid, n);
+    const how = str(ss.find((x) => x.id === sid)?.node.attrs['mark']);
+    an.anchors.set(aid, { aid, sid, pos, label: how === 'let' ? hebMark(n) : how === 'none' ? '' : String(n), lemma: '', how: 'ref' });
+    an.order.get(sid)?.push(aid);
+    const note = noteAt.get(aid);
+    if (!note || note.sid !== sid) return;
+    note.node.descendants((node, rel) => {
+      if (node.type.name !== 'fnref') return true;
+      const at = note.pos + 1 + rel;
+      const a2 = str(node.attrs['aid']);
+      const s2 = str(node.attrs['sid']);
+      if (a2 && an.kinds.get(s2) === 'notes' && (rankOf.get(s2) ?? 0) > (rankOf.get(sid) ?? 0) && !an.anchors.has(a2)) {
+        nested.add(at);
+        place(at, a2, s2);
+      }
+      return false;
+    });
+  };
   const main = ss[0];
   if (main) {
     const base = main.pos + 1;
@@ -77,13 +111,7 @@ export function analyse(doc: PMNode): Analysis {
         const sid = str(node.attrs['sid']);
         if (an.kinds.get(sid) !== 'notes' || !aid) an.deadRefs.push(pos);
         else if (an.anchors.has(aid)) an.dupRefs.push({ pos, aid, sid });
-        else {
-          const n = (counters.get(sid) ?? 0) + 1;
-          counters.set(sid, n);
-          const how = str(ss.find((s) => s.id === sid)?.node.attrs['mark']);
-          an.anchors.set(aid, { aid, sid, pos, label: how === 'let' ? hebMark(n) : how === 'none' ? '' : String(n), lemma: '', how: 'ref' });
-          an.order.get(sid)?.push(aid);
-        }
+        else place(pos, aid, sid);
         return false;
       }
       if (node.isText) {
@@ -109,9 +137,11 @@ export function analyse(doc: PMNode): Analysis {
   }
   for (const s of ss.slice(1)) {
     const base = s.pos + 1;
-    // an anchor outside the main text leads nowhere
+    // an anchor outside the main text leads nowhere, but for the mark of a note on a note
     s.node.descendants((node, rel) => {
-      if (node.type.name === 'fnref') an.deadRefs.push(base + rel);
+      if (node.type.name === 'fnref') {
+        if (!nested.has(base + rel)) an.deadRefs.push(base + rel);
+      }
       else if (node.isText) for (const m of node.marks) if (m.type.name === 'dh') an.deadMarks.push({ from: base + rel, to: base + rel + node.nodeSize, aid: str(m.attrs['aid']), sid: str(m.attrs['sid']) });
       return true;
     });
@@ -241,21 +271,35 @@ function orphanBar(aid: string): HTMLElement {
 function drawn(doc: PMNode, an: Analysis): { list: Decoration[]; sig: string } {
   const out: Decoration[] = [];
   const sig: string[] = [];
+  // the look the user gave the marks of each text of notes
+  const looks = new Map<string, { rm: MarkLook; nm: MarkLook }>();
+  doc.forEach((st) => {
+    if (st.attrs['kind'] === 'notes') looks.set(str(st.attrs['id']), { rm: markLook(st.attrs['rm']), nm: markLook(st.attrs['nm']) });
+  });
   for (const [aid, a] of an.anchors) {
     if (a.how !== 'ref') continue;
-    out.push(Decoration.node(a.pos, a.pos + 1, { 'data-n': a.label }));
-    sig.push('r', aid, a.label);
+    const look = looks.get(a.sid)?.rm ?? {};
+    const attrs: Record<string, string> = { 'data-n': markText(a.label, look) };
+    const css = refCss(look);
+    if (css) attrs['style'] = css;
+    out.push(Decoration.node(a.pos, a.pos + 1, attrs));
+    sig.push('r', aid, attrs['data-n'] ?? '', css);
   }
   for (const n of an.notes.values()) {
     const a = an.anchors.get(n.aid);
     const orphan = an.orphans.has(n.aid);
     const attrs: Record<string, string> = { class: (an.kinds.get(n.sid) === 'dh' ? 'dh' : 'num') + (orphan ? ' orphan' : '') };
     if (a && !orphan) {
-      if (a.how === 'ref') attrs['data-n'] = a.label;
+      if (a.how === 'ref') {
+        const look = looks.get(n.sid)?.nm ?? {};
+        attrs['data-n'] = markText(a.label, look);
+        const vars = headVars(look);
+        if (vars) attrs['style'] = vars;
+      }
       else attrs['data-lemma'] = a.lemma.replace(/\s+/g, ' ').trim().replace(/[\s,.;:!?\-–]+$/, '');
     }
     out.push(Decoration.node(n.pos, n.pos + n.node.nodeSize, attrs));
-    sig.push('n', n.aid, attrs['class'] ?? '', attrs['data-n'] ?? '', attrs['data-lemma'] ?? '');
+    sig.push('n', n.aid, attrs['class'] ?? '', attrs['data-n'] ?? '', attrs['data-lemma'] ?? '', attrs['style'] ?? '');
     if (orphan) out.push(Decoration.widget(n.pos + 1, () => orphanBar(n.aid), { side: -1, key: 'orph-' + n.aid, ignoreSelection: true }));
   }
   const rows = parRows(doc);

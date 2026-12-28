@@ -136,11 +136,6 @@ if (parseHash()['mine']) history.replaceState(null, '', location.pathname + loca
   tree.insertAdjacentHTML('afterend', `<button id="libMine" title="ספרים, קבצים ותיקיות משלכם: מוסיפים ומנהלים ב${MINE_NAME}">${ICON('plus')}<span>לספרים שהוספתי</span>${ICON('next', 'arr')}</button>`);
   need($('#libMine'), '#libMine').onclick = () => mineOpen('books');
 })();
-/** the button shows that the tab on the screen is a document of the Eshkol's */
-function mineBtnState(): void {
-  const b = $('#tbMine'); const h = parseHash(); if (b) b.classList.toggle('on', !!h['write']);
-}
-window.addEventListener('hashchange', mineBtnState);
 
 /** small things the sections share */
 const mineDate = (t: number): string => t ? new Date(t).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' }) : '';
