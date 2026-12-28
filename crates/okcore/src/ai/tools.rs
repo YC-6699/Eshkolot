@@ -17,14 +17,21 @@ use std::sync::Arc;
 pub fn call(data_dir: &Path, tool: &str, a: &Value) -> Result<String> {
     match tool {
         "eshkolot_guide" => Ok(super::mcp::guide()),
-        "eshkolot_library" => library(data_dir, a),
-        "eshkolot_find_book" => find_book(data_dir, a),
-        "eshkolot_search" => search(data_dir, a),
-        "eshkolot_read" => read(data_dir, a),
-        "eshkolot_contents" => contents(data_dir, a),
-        "eshkolot_reference" => reference(data_dir, a),
-        "eshkolot_links" => links(data_dir, a),
-        "eshkolot_cited_by" => cited_by(data_dir, a),
+        _ => call_in(data_dir, &*super::library(data_dir)?, tool, a),
+    }
+}
+/// A tool over a library of the caller's choice: the conversation inside the program reads only a part of it
+/// (`chat/reach.rs`), and no tool gives a word of a book that is not in it.
+pub fn call_in(data_dir: &Path, lib: &Library, tool: &str, a: &Value) -> Result<String> {
+    match tool {
+        "eshkolot_library" => library(lib, a),
+        "eshkolot_find_book" => find_book(lib, a),
+        "eshkolot_search" => search(data_dir, lib, a),
+        "eshkolot_read" => read(data_dir, lib, a),
+        "eshkolot_contents" => contents(data_dir, lib, a),
+        "eshkolot_reference" => reference(data_dir, lib, a),
+        "eshkolot_links" => links(data_dir, lib, a),
+        "eshkolot_cited_by" => cited_by(data_dir, lib, a),
         _ => bail!("אין כלי בשם {tool}"),
     }
 }
@@ -269,8 +276,7 @@ fn around(text: &str, needles: &[&str], n: usize) -> String {
 
 // ---------------------------------------------------------------- eshkolot_library
 
-fn library(data_dir: &Path, a: &Value) -> Result<String> {
-    let lib = super::library(data_dir)?;
+fn library(lib: &Library, a: &Value) -> Result<String> {
     let path = text_of(a, "folder").trim_matches('/').to_string();
     let mut folders: BTreeMap<usize, (String, u32)> = BTreeMap::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -335,14 +341,13 @@ fn library(data_dir: &Path, a: &Value) -> Result<String> {
 
 // ---------------------------------------------------------------- eshkolot_find_book
 
-fn find_book(data_dir: &Path, a: &Value) -> Result<String> {
-    let lib = super::library(data_dir)?;
+fn find_book(lib: &Library, a: &Value) -> Result<String> {
     let name = text_of(a, "name");
     if name.is_empty() {
         bail!("חסר הפרמטר name");
     }
     let max = num_of(a, "limit").unwrap_or(20).clamp(1, 100) as usize;
-    let found = books_named(&lib, &name, max);
+    let found = books_named(lib, &name, max);
     if found.is_empty() {
         return Ok(format!("לא נמצא בספרייה ספר ששמו מתאים ל\"{name}\". כדאי לנסות שם קצר יותר או כתיב אחר, או לדפדף ב־eshkolot_library."));
     }
@@ -417,8 +422,7 @@ fn scope(lib: &Library, items: &[String]) -> Result<Option<Vec<String>>> {
     Ok(Some(keys))
 }
 
-fn search(data_dir: &Path, a: &Value) -> Result<String> {
-    let lib = super::library(data_dir)?;
+fn search(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     let query = text_of(a, "query");
     if query.is_empty() {
         bail!("חסר הפרמטר query");
@@ -440,7 +444,7 @@ fn search(data_dir: &Path, a: &Value) -> Result<String> {
     }
     let per_book = num_of(a, "per_book").unwrap_or(2).clamp(1, 30) as u32;
     let by_library = text_of(a, "sort") == "library";
-    let only = scope(&lib, &list_of(a, "in"))?;
+    let only = scope(lib, &list_of(a, "in"))?;
     let mut notes: Vec<String> = vec![];
     let term = |w: &str, add: bool, stem: bool| TermIn { text: w.to_string(), pre: add, plene: add, suf: add, approx: false, stem, less: vec![] };
     let mut q = match mode {
@@ -469,6 +473,8 @@ fn search(data_dir: &Path, a: &Value) -> Result<String> {
         bail!("אין בשאילתה מילים לחיפוש");
     }
     let scoped = only.is_some();
+    // a part of the library is searched as such: the index holds the whole of it
+    let only = only.or_else(|| lib.part.then(|| lib.books.iter().map(|b| b.k.clone()).collect()));
     let hits = crate::corpus::hits_for(data_dir, q, only)?;
     if let Some(e) = &hits.error {
         bail!("החיפוש לא בוצע: {e}");
@@ -611,9 +617,8 @@ fn write_lines(out: &mut String, p: &Parsed, from: usize, to: usize, niqqud: boo
     i
 }
 
-fn read(data_dir: &Path, a: &Value) -> Result<String> {
-    let lib = super::library(data_dir)?;
-    let b = book_arg(&lib, a)?;
+fn read(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
+    let b = book_arg(lib, a)?;
     let p = parsed(data_dir, b)?;
     if p.e.is_empty() {
         bail!("הספר \"{}\" ריק או שאין לו טקסט (ספר סרוק בלי שכבת טקסט)", b.title);
@@ -647,9 +652,8 @@ fn read(data_dir: &Path, a: &Value) -> Result<String> {
 
 // ---------------------------------------------------------------- eshkolot_contents
 
-fn contents(data_dir: &Path, a: &Value) -> Result<String> {
-    let lib = super::library(data_dir)?;
-    let b = book_arg(&lib, a)?;
+fn contents(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
+    let b = book_arg(lib, a)?;
     let p = parsed(data_dir, b)?;
     let from = num_of(a, "from_line").unwrap_or(0) as usize;
     let to = num_of(a, "to_line").map(|x| x as usize).unwrap_or(usize::MAX);
@@ -770,8 +774,7 @@ fn name_and_numbers(lib: &Library, text: &str) -> Option<(usize, Vec<i64>)> {
     None
 }
 
-fn reference(data_dir: &Path, a: &Value) -> Result<String> {
-    let lib = super::library(data_dir)?;
+fn reference(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     let text = text_of(a, "ref");
     if text.is_empty() {
         bail!("חסר הפרמטר ref, למשל: בראשית א, ג · ברכות ב. · שבת לא:");
@@ -783,7 +786,7 @@ fn reference(data_dir: &Path, a: &Value) -> Result<String> {
         (0..toks.len()).find_map(|i| {
             let key = toks[i..].join(" ");
             let list = lib.by_name.get(&key)?;
-            prefer(&lib, list).map(|i| lib.books[i].k.clone())
+            prefer(lib, list).map(|i| lib.books[i].k.clone())
         })
     };
     let found = crate::refs::of_text(&format!("({inner})"), &find);
@@ -798,7 +801,7 @@ fn reference(data_dir: &Path, a: &Value) -> Result<String> {
             (b, u, v, v == 0)
         }
         None => {
-            let (i, nums) = name_and_numbers(&lib, inner).ok_or_else(none)?;
+            let (i, nums) = name_and_numbers(lib, inner).ok_or_else(none)?;
             (&lib.books[i], nums[0], nums.get(1).copied().unwrap_or(0), false)
         }
     };
@@ -882,13 +885,12 @@ fn kind_rank(t: i64, here: bool) -> u8 {
     }
 }
 
-fn links(data_dir: &Path, a: &Value) -> Result<String> {
-    let lib = super::library(data_dir)?;
-    let b = book_arg(&lib, a)?;
+fn links(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
+    let b = book_arg(lib, a)?;
     let line = num_of(a, "line").ok_or_else(|| anyhow!("חסר הפרמטר line: מספר השורה בספר, כפי שנותנים החיפוש והקריאה"))? as usize;
     let p = parsed(data_dir, b)?;
     let at = entry_at(&p, line);
-    let dir = links_dir(&lib);
+    let dir = links_dir(lib);
     let mut names = vec![b.title.clone()];
     names.extend(b.aliases.iter().cloned());
     let name_refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
@@ -989,9 +991,8 @@ fn links(data_dir: &Path, a: &Value) -> Result<String> {
 
 // ---------------------------------------------------------------- eshkolot_cited_by
 
-fn cited_by(data_dir: &Path, a: &Value) -> Result<String> {
-    let lib = super::library(data_dir)?;
-    let b = book_arg(&lib, a)?;
+fn cited_by(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
+    let b = book_arg(lib, a)?;
     let line = num_of(a, "line").ok_or_else(|| anyhow!("חסר הפרמטר line"))? as usize;
     let p = parsed(data_dir, b)?;
     let at = entry_at(&p, line);
@@ -1034,6 +1035,8 @@ fn cited_by(data_dir: &Path, a: &Value) -> Result<String> {
             }
         }
     }
+    // (only books this library has)
+    cites.retain(|c| refs.n.get(c.0).is_some_and(|k| lib.get(k).is_some()));
     let mut out = String::new();
     let _ = writeln!(out, "{}, {} | line: {}", b.title, place_of(&p, at, b), p.e[at].raw);
     if cites.is_empty() {

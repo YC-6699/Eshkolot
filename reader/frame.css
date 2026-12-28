@@ -705,6 +705,10 @@ body #panel #panelbody{padding:8px 22px 22px;line-height:1.55}
 .okdlg h3{margin:0 0 6px;font-size:17px}
 .okdlg p{margin:0 0 14px;font-size:14px;line-height:1.6;white-space:pre-line}
 .okdlg-in{width:100%;margin:0 0 14px}
+.okdlg .okdlg-link{border:0;background:none;padding:0;margin:0 0 12px;color:var(--brand);text-decoration:underline}
+.okdlg-tick{display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:14px;cursor:pointer}
+.okdlg-tick input{accent-color:var(--brand);width:16px;height:16px;margin:0;flex:none}
+.okdlg .okdlg-ok:disabled{opacity:.45;cursor:default}
 .okdlg-btns{display:flex;gap:8px;justify-content:flex-start}
 .okdlg .okdlg-ok.danger{background:#c62828;border-color:#c62828;color:#fff}
 @keyframes dlgPop{from{opacity:0;transform:scale(.97)}}
