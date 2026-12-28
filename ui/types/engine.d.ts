@@ -188,7 +188,11 @@ declare namespace Engine {
   /**
    * our own corrections of the book (shown for the library אשכולות only)
    */
-  fixes: Array<string>, pack: AboutPack, lines: number, words: number,
+  fixes: Array<string>,
+  /**
+   * it is shown in place of another installed library's book, as the more exact text (`replaces`): that library's name
+   */
+  instead_of: string | null, pack: AboutPack, lines: number, words: number,
   /**
    * the book's own file kept in the pack (a PDF)
    */
