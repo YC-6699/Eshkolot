@@ -534,7 +534,7 @@ function calSettings(){
         cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון. טקסט: התאריך, ומתחתיו היום והחג או הפרשה', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
         ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
           cv('seg', 'trayPos', 'צד הטקסט', 'בצד של השעון הטקסט עומד לידו, ובצד השני בפינת המסך. רק במקום פנוי: אם אין מקום בצד שנבחר הוא עובר לצד השני', { opts: [['left', 'שמאל'], ['right', 'ימין']], get: () => calTrayPos() }),
-          ...(CAL.clock ? [cv('select', 'trayClockHow', 'השעון של Windows', 'מוסתר: הטקסט בצד שנבחר. במקומו: הטקסט מכסה את השעון ועומד בדיוק שם, ולפעמים קופץ לרגע. השעה והתאריך הלועזי מתווספים לטקסט', { opts: [['', 'נשאר'], ['hide', 'מוסתר'], ['over', 'הטקסט במקומו (לא יציב)']],
+          ...(CAL.clock ? [cv('select', 'trayClockHow', 'השעון של Windows', 'מוסתר: הטקסט בצד שנבחר. במקומו: מכסה את השעון ולפעמים קופץ; מוסיף ל-Windows שניות בשעון ורווח בסוף השעה, גם בתוכנות אחרות', { opts: [['', 'נשאר'], ['hide', 'מוסתר'], ['over', 'הטקסט במקומו (לא יציב)']],
             get: () => calSet().trayOver === true ? 'over' : calSet().trayClock === true ? 'hide' : '',
             set: v => { const c = calSet(); c.trayClock = v === 'hide'; c.trayOver = v === 'over'; if (v) c.trayParts = [...new Set([...calParts(), 'hour', 'civil'])]; },
             after: () => { calAfter(); setRedraw(); } })] : []),

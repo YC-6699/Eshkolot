@@ -201,7 +201,12 @@ function installerHooks(a, ident) {
     ClearErrors
     ReadRegStr ${D}R7 HKCU "Software\\${ident}" "ClockFormatBefore"
     ${D}{IfNot} ${D}{Errors}
-      WriteRegStr HKCU "Control Panel\\International" "sTimeFormat" "${D}R7"
+      ; only while the format still ends with our fillers ('⠀⠀'): one the user set himself meanwhile is not written over
+      ReadRegStr ${D}R6 HKCU "Control Panel\\International" "sTimeFormat"
+      StrCpy ${D}R6 ${D}R6 1 -2
+      ${D}{If} ${D}R6 == "${D}{U+2800}"
+        WriteRegStr HKCU "Control Panel\\International" "sTimeFormat" "${D}R7"
+      ${D}{EndIf}
       DeleteRegValue HKCU "Software\\${ident}" "ClockFormatBefore"
     ${D}{EndIf}
     ClearErrors
