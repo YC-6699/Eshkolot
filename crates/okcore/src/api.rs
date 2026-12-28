@@ -751,12 +751,6 @@ pub(crate) fn screen_capture(_: &Arc<Engine>, _: Nothing) -> Result<crate::feedb
     crate::feedback::capture()
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct Done {
-    ok: bool,
-}
-
 /// The clipboard's text, for the program's own menu of a box one types in (`platform::clipboard_text`).
 /// `here` = false where the program cannot read it (not Windows, or the test server): the window then reads it itself.
 #[derive(Serialize)]
@@ -787,12 +781,6 @@ pub(crate) fn clip_image(_: &Arc<Engine>, _: Nothing) -> Result<ClipImage> {
         return Ok(ClipImage { here: false, b64: None });
     }
     Ok(ClipImage { here: cfg!(windows), b64: crate::platform::clipboard_image().map(|b| crate::feedback::b64(&b)) })
-}
-
-/// Windows' own dictation into the box that has the focus.
-pub(crate) fn dictate(_: &Arc<Engine>, _: Nothing) -> Result<Done> {
-    crate::feedback::dictate()?;
-    Ok(Done { ok: true })
 }
 
 #[cfg(test)]

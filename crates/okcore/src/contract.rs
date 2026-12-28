@@ -106,7 +106,6 @@ pub static TABLE: &[Cmd] = &[
     cmd!("corpus_scan", crate::corpus::corpus_scan),
     cmd!("corpus_status", crate::corpus::corpus_status),
     cmd!("corpus_sync", crate::corpus::corpus_sync),
-    cmd!("dictate", crate::api::dictate),
     cmd!("export", crate::api::export),
     cmd!("ext_search_line", crate::extsearch::ext_search_line),
     cmd!("ext_search_send", crate::extsearch::ext_search_send),
