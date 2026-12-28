@@ -99,6 +99,8 @@ declare namespace Reader {
     d: number;
     once?: boolean;
     note?: string;
+    /** days before it the reminder's card comes up (0 = on the day, below zero = never); not set = `S.cal.dayAlert` */
+    remind?: number;
   }
   /** The calendar tool's settings (`S.cal`, the settings page `tool-cal`). */
   interface CalSettings {
@@ -146,6 +148,8 @@ declare namespace Reader {
     flyCal?: 'both' | 'hebrew' | 'civil';
     /** the reminders before times of the day (73-cal-alerts.ts) */
     alerts?: CalAlert[];
+    /** days before one of the user's own days the reminder's card comes up (0 = on the day); not set = none */
+    dayAlert?: number;
   }
   /** A reminder before a time of the day: the time's id ('candles', 'end' = the end of Shabbat and of a festival) and the minutes before it. */
   interface CalAlert {

@@ -67,6 +67,8 @@ pub struct Cfg {
     pub fly: String,
     /// the reminders before times of the day (alert_win.rs); they come also while the date itself is hidden
     pub alerts: Vec<hcal::alerts::Alert>,
+    /// days before one of the user's own days it is told (none = only the days that say so themselves)
+    pub day_alert: Option<i64>,
 }
 
 impl Cfg {
@@ -108,11 +110,12 @@ impl Cfg {
             events: v.get("events").and_then(|x| x.as_array()).cloned().unwrap_or_default(),
             fly: hcal::flyview::Show::of(v.get("fly").and_then(|x| x.as_str()).unwrap_or("")).name().to_string(),
             alerts: hcal::alerts::read(v.get("alerts")),
+            day_alert: v.get("day_alert").and_then(|x| x.as_i64()).filter(|n| *n >= 0),
         }
     }
     /// The helper has something to do for the calendar
     fn live(&self) -> bool {
-        self.on || !self.alerts.is_empty()
+        self.on || !self.alerts.is_empty() || hcal::alerts::any_day(&self.events, self.day_alert)
     }
     /// The small calendar's settings
     fn flyout(&self) -> hcal::flyout::Cfg {
@@ -162,7 +165,7 @@ impl Cfg {
         };
         json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "over": self.over, "secs": self.secs, "day_plain": self.day_plain, "hide": self.hide, "walled": self.walled,
             "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.want.zm, "shab_end": self.want.shab_end, "candles": self.want.candles,
-            "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly, "alerts": hcal::alerts::write(&self.alerts) })
+            "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly, "alerts": hcal::alerts::write(&self.alerts), "day_alert": self.day_alert })
     }
 }
 
@@ -590,6 +593,32 @@ fn reload(h: &Helper) -> Cfg {
 /// The reminders the user asked to be told again, each with its moment
 static AGAIN: Mutex<Vec<(i64, Vec<hcal::alerts::Note>)>> = Mutex::new(Vec::new());
 
+/// The user's own days he was told of and read (`<data>/calendar/told.json`: "<event>@<day>"), so each is told once
+static TOLD: Mutex<Option<(std::path::PathBuf, Vec<String>)>> = Mutex::new(None);
+fn told_open(data: &Path) {
+    let file = dir(data).join("told.json");
+    let list = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok()).unwrap_or_default();
+    if let Ok(mut g) = TOLD.lock() {
+        *g = Some((file, list));
+    }
+}
+fn told(key: &str) -> bool {
+    TOLD.lock().ok().is_some_and(|g| g.as_ref().is_some_and(|(_, l)| l.iter().any(|k| k == key)))
+}
+/// Read: kept, without the days that are long over
+fn told_add(keys: Vec<String>) {
+    let Ok(mut g) = TOLD.lock() else { return };
+    let Some((file, list)) = g.as_mut() else { return };
+    let old = civil_today() - 3;
+    list.retain(|k| k.rsplit('@').next().and_then(|d| d.parse::<i64>().ok()).is_some_and(|d| d >= old));
+    list.extend(keys);
+    list.sort();
+    list.dedup();
+    if let Ok(text) = serde_json::to_vec(list) {
+        let _ = std::fs::write(file, text);
+    }
+}
+
 /// The reminders before times of the day, looked at in the helper's loop
 #[derive(Default)]
 struct Reminders {
@@ -598,6 +627,8 @@ struct Reminders {
     next: Vec<hcal::alerts::Note>,
     /// everything up to this moment was told
     from: i64,
+    /// the user's own days whose card came up in this run
+    shown: Vec<String>,
 }
 
 impl Reminders {
@@ -636,6 +667,14 @@ impl Reminders {
                 tell(notes);
             }
         }
+        // the user's own days that are near: once each, and never on Shabbat or a festival
+        if hcal::alerts::any_day(&cfg.events, cfg.day_alert) && !hcal::alerts::silent(&fly, now) {
+            let days: Vec<_> = hcal::alerts::days(&fly, cfg.day_alert, civil, now).into_iter().filter(|n| !self.shown.contains(&n.key) && !told(&n.key)).collect();
+            if !days.is_empty() {
+                self.shown.extend(days.iter().map(|n| n.key.clone()));
+                tell(days);
+            }
+        }
         let next = self.next.first().map(|n| n.ring).into_iter().chain(wait).min();
         next.map_or(u64::MAX, |t| (t - now).max(1) as u64 + 5)
     }
@@ -653,6 +692,7 @@ pub fn helper_main() {
             }
             let _ = std::fs::write(dir(&data).join("tray.pid"), std::process::id().to_string());
             let work = crate::work_tray::on(&data);
+            told_open(&data);
             let h = Helper { data, _lock: lock, cfg: Mutex::new((Cfg::default(), None)) };
             if !reload(&h).live() && !work {
                 std::process::exit(0);
@@ -669,6 +709,7 @@ pub fn helper_main() {
                     crate::taskbar_text::Act::Open => flyout(&b),
                     crate::taskbar_text::Act::Hide => hide_by_user(&a),
                 });
+                crate::alert_win::on_done(told_add);
                 crate::alert_win::on_again(|notes, at| {
                     if let Ok(mut g) = AGAIN.lock() {
                         g.push((at, notes));
