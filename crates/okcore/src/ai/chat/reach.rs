@@ -1,7 +1,7 @@
 //! Which books the conversation may read. What it reads is sent to the service, and by a free key the service may
-//! use it and let people read it; so it reads the open libraries alone (those that anyone downloads), and the
-//! user's own books — his folders, what he imported and wrote, a private library sent to him as a file — only when
-//! he said so in the settings (`own`). A book whose own notice keeps it for personal use, or forbids copying it, is
+//! use it and let people read it. It reads the whole library (the owner's decision, Dec 28 2026), and is told so
+//! before a key is kept; whoever turns `own` off in the settings leaves it the open libraries alone (those that
+//! anyone downloads), without his folders, what he imported and wrote, and a private library sent to him as a file. A book whose own notice keeps it for personal use, or forbids copying it, is
 //! never read here, whatever library it came with. The other AI program (the connector) is not bound by this: there
 //! the user connected a program of his own.
 

@@ -327,7 +327,7 @@ declare namespace Engine {
    */
   key: boolean, model: string, models: Array<ChatModel>,
   /**
-   * the user's own books are read too, not only the open libraries
+   * the user's own books are read too, not only the open libraries (on until he turns it off)
    */
   own: boolean, };
   type ChatTurn = { q: string,

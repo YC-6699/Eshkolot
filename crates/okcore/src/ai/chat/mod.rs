@@ -54,16 +54,20 @@ fn system() -> String {
 
 // ---------------------------------------------------------------- what is kept
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 struct Conf {
     model: String,
     models: Vec<Model>,
     /// the user agreed to the service's terms (his age, what it does with what is sent) before his key was kept
-    #[serde(default)]
     agreed: bool,
-    /// the user's own books are read too (`reach.rs`)
-    #[serde(default)]
+    /// the user's own books are read too (`reach.rs`); so it is until he turns it off
     own: bool,
+}
+impl Default for Conf {
+    fn default() -> Self {
+        Conf { model: String::new(), models: vec![], agreed: false, own: true }
+    }
 }
 fn conf_file(data_dir: &Path) -> PathBuf {
     super::dir(data_dir).join("chat.json")
@@ -301,7 +305,7 @@ pub struct ChatStatus {
     key: bool,
     model: String,
     models: Vec<Model>,
-    /// the user's own books are read too, not only the open libraries
+    /// the user's own books are read too, not only the open libraries (on until he turns it off)
     own: bool,
 }
 fn status(data_dir: &Path) -> ChatStatus {
@@ -328,7 +332,7 @@ pub(crate) fn chat_key(data_dir: &Path, a: ChatKey) -> Result<ChatStatus> {
         key::set(data_dir, None)?;
         super::unnote(data_dir);
         // whoever enters a key next agrees and chooses for himself
-        let c = Conf { agreed: false, own: false, ..conf(data_dir) };
+        let c = Conf { agreed: false, own: true, ..conf(data_dir) };
         put(&conf_file(data_dir), &c)?;
         return Ok(status(data_dir));
     }
