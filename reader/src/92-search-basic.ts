@@ -321,7 +321,7 @@ function sbDropPaint(): void {
     const out = smart && SB.drop.has(sbBare(b.dataset.w || ''));
     if (out === b.classList.contains('out')) return;
     b.classList.toggle('out', out);
-    if (out) { b.dataset.t = b.title; b.title = 'מילת שאלה או קישור: החיפוש החכם מחפש בלעדיה'; } else if (b.dataset.t) b.title = b.dataset.t;
+    if (out) { b.dataset.t = tipOf(b); b.title = 'מילת שאלה או קישור: החיפוש החכם מחפש בלעדיה'; } else if (b.dataset.t) b.title = b.dataset.t;
   });
 }
 /** the line over the results that says what was searched instead of what was typed */
