@@ -27,7 +27,11 @@ const swipe = (page: Page, sign: 1 | -1, o: { size?: number; dy?: number; at?: s
     await new Promise(r => setTimeout(r, 10));
   }
 }, { sign, size: o.size ?? 1, dy: o.dy ?? 0, at: o.at ?? '#main', tail: o.tail ?? true });
-const unit = (page: Page) => page.evaluate<number>('ST.bookId == null ? -1 : ST.unit');
+/** the unit shown (-1 = the home page), once its tab has it too: a place left before that is no step of the tab's way back */
+const unit = (page: Page) => page.evaluate<number | null>(`(() => {
+  const u = ST.bookId == null ? -1 : ST.unit, p = S.tabs[S.tabIdx].params;
+  return u === (p.p ? +p.u || 0 : -1) ? u : null;
+})()`);
 const rest = (page: Page) => page.waitForTimeout(250);   // longer than the pause that ends a swipe
 
 test.beforeEach(async ({ page }) => {
