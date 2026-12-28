@@ -29,7 +29,7 @@ const mapAsk = async function(c, b, k){
 };
 /* which lines of a commentary, translation or edition belong to which place of its base text, Map(unit → [{key, label, idx: []}]):
    the engine works it out. mapOnto gives the answer the engine already gave, mapOntoReady asks for it */
-async function mapOntoReady(c, b){ try { await BOOKENG.mapFetch(c, b); } catch(e) { console.warn('map', e); } return mapOnto(c, b); }
+async function mapOntoReady(c, b){ try { await BOOKENG.mapFetch(c, b); await glossMap(c, b); } catch(e) { console.warn('map', e); } return mapOnto(c, b); }
 function mapOnto(c, b){
   const m = c.engMap && c.engMap.get(mapKey(c, b));
   return m || new Map(); // not asked yet (callers that draw use mapOntoReady)

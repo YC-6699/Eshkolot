@@ -499,14 +499,15 @@ async function route(){
   // "source and translation" belongs to a book that has a paired book; it is never the default of other books
   if (!p.m && (ST.mode === 'par' || ST.mode === 'syn') && !(ST.mode === 'par' && pairOf(f))) ST.mode = 'mg';
   ST.pg = p.pg != null ? +p.pg : null;
-  await showBook();
+  await showBook(!!p.m);
 }
 function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign({ p: f.path, u: ST.unit, m: ST.mode, k: ST.sel, pg: ST.mode === 'pdf' && ST.pg ? ST.pg : null, ocr: f.ext === 'pdf' && ST.mode !== 'pdf' ? 1 : null }, extra); }
 
 /* ---------------- views ---------------- */
 function setProg(p){ $('#prog').style.width = p ? p + '%' : '0'; }
 
-async function showBook(){
+// `asked`: the view was asked for by name, and is not only the usual one
+async function showBook(asked = true){
   const token = ++ST.loadingToken;
   const f = LIB.files[ST.bookId];
   markTree(f);
@@ -519,7 +520,9 @@ async function showBook(){
   if (ST.line != null) { const ei = rawToEntry(b, ST.line); ST.unit = unitIndexOfEntry(b, ei); }
   if (ST.unit >= b.units.length) ST.unit = b.units.length - 1;
   if (ST.unit < 0) ST.unit = 0;
-  const hasMG = (b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b); // bookHasNotes: 82-mg-view.js
+  const hasMG = (b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b) || (b.depth > 0 && glossOn(f).length > 0); // bookHasNotes: 82-mg-view.js
+  // a commentary with commentaries of its own (85-gloss-links.ts) opens as it always did, as text, until one of them is chosen
+  if (!asked && ST.mode === 'mg' && !f.children.length && !f.versions.length && glossOn(f).length && !mgSelKids(f, b).length && !bookHasNotes(b)) ST.mode = 'plain';
   if (!hasMG && !['plain', 'par', 'syn', 'cmp'].includes(ST.mode)) ST.mode = 'plain';
   pushHistory(f, b);
   renderBar(f, b, hasMG);
