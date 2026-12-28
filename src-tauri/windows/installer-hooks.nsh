@@ -162,6 +162,8 @@
   ${If} $UpdateMode <> 1
     nsExec::Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --ai-remove'
     ; nothing is left for a running bridge to ask, and its file would keep the folder from being deleted
+    ; (an installer run by hand over a copy, with "uninstall first" chosen, comes here too: nothing tells it apart, so
+    ; the AI program reports one disconnection then; the program's own update never runs the uninstaller)
     !insertmacro OK_BRIDGE_CLOSE
   ${Else}
     !insertmacro OK_BRIDGE_ASIDE
