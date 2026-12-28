@@ -1460,3 +1460,13 @@ body.tool-open #top .tb2.sheet::before{content:'';position:absolute;inset-inline
 #nvTools .modes5.lab button.mgpk.on{border-inline-start-color:rgba(255,255,255,.35)}
 #crVs{min-width:62px}
 .mg2 .mg2tb>.mgu:not(:first-child)>.unit-h{margin-top:.9em}
+/* ---------- the arrow of a swipe on the touchpad (89-swipe.ts): moved by transform and opacity only ---------- */
+#swipeNav{--go:0;position:fixed;top:50%;z-index:860;width:46px;height:46px;margin-top:-23px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--brand);box-shadow:0 2px 12px rgba(0,0,0,.22);pointer-events:none;opacity:0;transition:transform .18s ease,opacity .18s ease,background-color .12s,color .12s}
+#swipeNav .ic{width:22px;height:22px}
+#swipeNav.l{left:0;transform:translateX(-52px)}
+#swipeNav.r{right:0;transform:translateX(52px)}
+#swipeNav.on{opacity:calc(.35 + .65*var(--go));transition-duration:.06s,.06s,.12s,.12s}
+#swipeNav.l.on{transform:translateX(calc(-52px + 78px*var(--go)))}
+#swipeNav.r.on{transform:translateX(calc(52px - 78px*var(--go)))}
+#swipeNav.full{background:var(--pri);color:var(--priInk)}
+@media (prefers-reduced-motion:reduce){#swipeNav,#swipeNav.on{transition:none}}
