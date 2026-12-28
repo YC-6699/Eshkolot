@@ -188,6 +188,7 @@ body:is(.theme-dark,.theme-brown,.theme-navy,.theme-slate){--esAn:#6b5a1e}
 /* the same for a passage that is a part of its line (85-word-links.ts) */
 ::highlight(wl-part){background-color:var(--brandSoft)}
 ::highlight(es-gr){text-decoration:underline;text-decoration-color:var(--esGr);text-decoration-thickness:1.5px;text-underline-offset:.3em}
+.refmk::before{content:"(" attr(data-n) ")";font-size:.62em;font-weight:normal;font-family:var(--ui);color:var(--accent);vertical-align:.25em;margin-left:.2em;unicode-bidi:isolate}
 .es-grw{text-decoration:underline 1.5px var(--esGr);text-underline-offset:.3em}
 ::highlight(es-nm){color:var(--brand)}
 .es-nmw{color:var(--brand)}
