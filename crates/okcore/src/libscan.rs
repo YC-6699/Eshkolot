@@ -409,6 +409,12 @@ pub(crate) fn pack_order() -> Option<PackOrder> {
     Some(PackOrder { folders, books, names })
 }
 
+/// The books that a pack's book is shown in place of with the setting on: the one it is a more exact text of,
+/// or those it is the whole of.
+pub(crate) fn replaced_by(b: &Value) -> impl Iterator<Item = &str> {
+    b["replaces"].as_str().into_iter().chain(b["replaces_all"].as_array().into_iter().flatten().filter_map(|w| w.as_str()))
+}
+
 /// The root and its rows (just made, or read back from the kept ones).
 fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>, Value)> {
     let c = pack_kept();
@@ -433,8 +439,17 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>
             better.insert(w, b);
         }
     }
+    // a book that is the whole of others (`replaces_all`): it or they, by the setting, never both
+    let mut parts: HashSet<&str> = HashSet::new();
+    for b in books {
+        parts.extend(b["replaces_all"].as_array().into_iter().flatten().filter_map(|w| w.as_str()).filter(|w| works.contains(w)));
+    }
     for b in books {
         if b["replaces"].as_str().is_some_and(|w| better.contains_key(w)) {
+            continue;
+        }
+        let whole = b["replaces_all"].as_array().is_some_and(|l| l.iter().any(|w| w.as_str().is_some_and(|w| works.contains(w))));
+        if (whole && !exact) || (exact && b["work"].as_str().is_some_and(|w| parts.contains(w))) {
             continue;
         }
         let served = if exact { b["work"].as_str().and_then(|w| better.get(w)).copied().unwrap_or(b) } else { b };
@@ -782,6 +797,45 @@ mod tests {
             let pack = root["packs"][rashi[4].as_u64().unwrap() as usize]["path"].as_str().unwrap();
             assert_eq!(okpack::book_text(pack, rashi[5].as_i64().unwrap()).unwrap().ends_with("מדויק"), exact);
         }
+    }
+
+    #[test]
+    fn a_whole_book_is_listed_instead_of_its_parts() {
+        use crate::okpack::{self, BookIn, PackMeta, Writer};
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |name: &str, prio: i64, books: &[(&str, &str)]| {
+            let path = dir.path().join(format!("{name}.okpack"));
+            let mut w = Writer::create(&path, PackMeta { id: name.into(), name: name.into(), priority: prio, ..Default::default() }).unwrap();
+            for (work, title) in books {
+                w.add(BookIn { work: work.to_string(), title: title.to_string(), category: vec!["הלכה".into()], lines: vec![format!("<h1>{title}</h1>"), "טקסט".into()], ..Default::default() }).unwrap();
+            }
+            w.finish().unwrap();
+            path
+        };
+        let o = mk("o", 10, &[("o/1", "הספר חלק א"), ("o/2", "הספר חלק ב"), ("o/3", "ספר אחר")]);
+        let e = mk("e", 20, &[("e/all", "הספר"), ("e/lost", "השלם")]);
+        let fx = dir.path().join("fixes");
+        std::fs::create_dir_all(&fx).unwrap();
+        std::fs::write(fx.join("a.json"), r#"[{"work": "e/all", "replaces": ["o/1", "o/2"]}, {"work": "e/lost", "replaces": ["o/nothing"]}]"#).unwrap();
+        let done = crate::fixes::apply_dir(&e, &fx).unwrap();
+        assert!(done["missing"].as_array().unwrap().is_empty() && done["failed"].as_array().unwrap().is_empty(), "{done}");
+        let titles = |exact: bool, packs: &[&std::path::PathBuf]| {
+            let packs: Vec<Value> = packs.iter().map(|p| json!({ "path": p.to_string_lossy() })).collect();
+            let r = scan(dir.path(), &json!({ "exact": exact, "roots": [{ "name": "ספרייה", "kind": "packs", "packs": packs }] }));
+            let mut t: Vec<String> = r["roots"][0]["rows"].as_array().unwrap().iter().map(|x| x[1].as_str().unwrap().to_string()).collect();
+            t.sort();
+            t
+        };
+        assert_eq!(titles(true, &[&o, &e]), ["הספר", "השלם", "ספר אחר"]);
+        assert_eq!(titles(false, &[&o, &e]), ["הספר חלק א", "הספר חלק ב", "השלם", "ספר אחר"]);
+        // only one of the libraries installed: its own books, whatever the setting
+        for exact in [true, false] {
+            assert_eq!(titles(exact, &[&e]), ["הספר", "השלם"]);
+            assert_eq!(titles(exact, &[&o]), ["הספר חלק א", "הספר חלק ב", "ספר אחר"]);
+        }
+        let _ = okpack::verify(&e.to_string_lossy()).unwrap();
+        let (p, q) = (e.to_string_lossy().to_string(), o.to_string_lossy().to_string());
+        assert_eq!(crate::about::book_about(&p, 1, &[q, p.clone()]).unwrap().instead_of.as_deref(), Some("o"));
     }
 
     #[test]

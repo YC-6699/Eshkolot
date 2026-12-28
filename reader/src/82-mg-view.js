@@ -31,8 +31,12 @@ Object.assign(ICONS, {
 if (S.mgSplit == null) S.mgSplit = 44;
 
 const MG = { f: null, b: null, u: null, kids: [], inline: false, maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
-const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'מחברי זמננו'];
-function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
+const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'חסידות', 'מחברי זמננו'];
+// the hasidic books on the Torah are a group of their own (the owner's wish, Dec 28 2026), wherever the library keeps
+// them under חסידות — but not the commentaries on a book that is itself there (ליקוטי מוהר"ן), which stay by their era
+/** @param {Reader.Book} k */
+function mgHasid(k){ const base = k.target != null ? LIB.files[k.target] : null; return k.dirs.includes('חסידות') && !(base && base.dirs.includes('חסידות')); }
+function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; if (mgHasid(k)) return 'חסידות'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
 
 /* the book's own notes: <sup class="footnote-marker">א</sup><i class="footnote">…</i> */
 function bookHasNotes(b){
@@ -76,8 +80,10 @@ function mgLinked(f, b){
   const have = new Set(childMetas(f).map(k => k.id)); have.add(f.id);
   const names = new Set(childMetas(f).map(k => norm(mgLab(k))));
   const out = new Map();
-  for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if ((x.type === 'commentary' || x.type === 'targum') && !have.has(x.id) && !out.has(x.id)) { const k = LIB.files[x.id]; if (k && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
+  const own = new Map();
+  for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if (x.type === 'commentary' || x.type === 'targum') { own.set(x.id, (own.get(x.id) || 0) + 1); if (have.has(x.id) || out.has(x.id)) continue; const k = LIB.files[x.id]; if (k && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
   const list = [...out.values()];
+  b.mgOwn = own;
   if (key) b.mgLinked = { key, list };
   return list;
 }
@@ -857,12 +863,15 @@ async function mgRefreshKids(){
     if (mgTrSide() && mgIsTr(k)) mgTextSoon(); else mgCommsSoon();
   });
 }
-// how often each commentary comments on this chapter: from the line links of the book, without opening the commentaries
+// how often each commentary comments on this chapter: from the line links of the book, without opening the commentaries;
+// one that has links of its own on this book (ten and more, as the engine's by_otzaria) is counted by them alone, not by
+// the references of the two books to one another
 /** @param {Reader.Book} f */
 function mgCounts(f, b, u){
   if (MG.cnt && MG.cnt.u === u) return MG.cnt.n;
-  const n = new Map();
-  for (let i = u.start; i < u.end; i++) { const e = b.E[i]; if (e.h) continue; const seen = new Set(); for (const x of otzLinksFor(f, b, e)) if (!seen.has(x.id)) { seen.add(x.id); n.set(x.id, (n.get(x.id) || 0) + 1); } }
+  const n = new Map(); mgLinked(f, b);
+  const own = x => x.type === 'commentary' || x.type === 'targum' || !(b.mgOwn.get(x.id) >= 10);
+  for (let i = u.start; i < u.end; i++) { const e = b.E[i]; if (e.h) continue; const seen = new Set(); for (const x of otzLinksFor(f, b, e)) if (!seen.has(x.id) && own(x)) { seen.add(x.id); n.set(x.id, (n.get(x.id) || 0) + 1); } }
   if (MG.b === b && MG.u === u) for (const [id, r] of MG.maps) if (!n.has(id) && r.c) n.set(id, mgKeys(r.m));
   MG.cnt = { u, n };
   return MG.cnt.n;

@@ -332,14 +332,22 @@ impl<'a> Target<'a> {
     }
 }
 
+/// As many links of a commentary are its own (it comments on the line, or translates it): the others of the
+/// pair — the references of one book to the other, wherever they stand in it — do not place its lines.
+const OWN_LINKS: usize = 10;
+
 /// The Otzaria version of mapOnto: the commentary's lines go where Otzaria's links put them.
 fn by_otzaria(c: &Parsed, b: &Parsed, l: &crate::otzlinks::PairLists) -> Option<Res> {
-    let (l1, l2, _, he) = l;
+    let (l1, l2, ty, he) = l;
+    let own = ty.iter().filter(|t| **t <= 1).count() >= OWN_LINKS;
     let mut t = Target { b, r2i: raw_to_idx(b), he_cache: HashMap::new() };
     let mode = t.mode(l2, he)?;
     let cr = raw_to_idx(c);
     let mut at: HashMap<usize, (String, String)> = HashMap::new();
     for j in 0..l1.len() {
+        if own && ty.get(j).is_some_and(|t| *t > 1) {
+            continue;
+        }
         let Some(&ci) = cr.get(&(l1[j] as i64 - 1)) else { continue };
         if c.e[ci].h.is_some() {
             continue;
@@ -834,6 +842,31 @@ mod tests {
         }
         assert!(all[7]["error"].is_string());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_commentary_s_lines_stand_by_its_own_links_not_by_its_references() {
+        let text = |t: &str| crate::bookparse::parse_book(&format!("<h1>{t}</h1>\n<h2>פרק א</h2>\n{}", (1..=12).map(|n| format!("({}) שורה של {t}", crate::hebnum::heb(n))).collect::<Vec<_>>().join("\n")), t);
+        let (b, c) = (text("ספר"), text("פירוש"));
+        // every line comments on the line of its number; the first line of the commentary also cites the base's last
+        let mut l: crate::otzlinks::PairLists = (vec![3], vec![14], vec![5], vec![String::new()]);
+        for n in 3..=14 {
+            l.0.push(n);
+            l.1.push(n);
+            l.2.push(0);
+            l.3.push(String::new());
+        }
+        let keys = |l: &crate::otzlinks::PairLists| by_otzaria(&c, &b, l).unwrap().by.values().flatten().map(|x| (x.idx[0], x.key.clone())).collect::<Vec<_>>();
+        let (with, mut plain) = (keys(&l), l.clone());
+        for v in [&mut plain.0, &mut plain.1] {
+            v.remove(0);
+        }
+        plain.2.remove(0);
+        plain.3.remove(0);
+        assert_eq!(with, keys(&plain));
+        // a pair of nothing but references is placed by them, as before
+        l.2.iter_mut().for_each(|t| *t = 4);
+        assert_ne!(keys(&l), with);
     }
 
     #[test]
