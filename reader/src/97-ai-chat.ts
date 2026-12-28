@@ -192,7 +192,7 @@ function aiKeyHtml(): string {
 }
 /** Before a key is kept: what the service does with what is sent, and its terms (its age limit is a condition of use). */
 const aiAgree = (): Promise<boolean> => okConfirm(
-  'השאלות, וקטעים מהספרים שנמצאו להן, נשלחים ל־Google לפי תנאיה. גם מהמאגרים הפרטיים ומהתיקיות שלך, ואפשר לכבות זאת בהגדרות.\nבמפתח חינמי Google רשאית להשתמש בהם לשיפור מוצריה, ועובדיה עשויים לקרוא אותם. אין לכתוב פרטים אישיים או סודיים.\nבאירופה, בבריטניה ובשווייץ נדרש מפתח בתשלום.',
+  'השאלות, וקטעים מהספרים שנמצאו להן, נשלחים ל־Google לפי תנאיה. הם נלקחים מכל הספרייה, גם מהמאגרים הפרטיים, מהתיקיות שלך ומספרים שבעליהם הגבילו את השימוש בהם, ואפשר לכבות זאת בהגדרות.\nבמפתח חינמי Google רשאית להשתמש בהם לשיפור מוצריה, ועובדיה עשויים לקרוא אותם. אין לכתוב פרטים אישיים או סודיים.\nבאירופה, בבריטניה ובשווייץ נדרש מפתח בתשלום.',
   { title: 'לפני שמתחילים', ok: 'המשך', link: ['תנאי השימוש של Google', 'https://ai.google.dev/gemini-api/terms'], tick: 'אני בן 18 ומעלה, וקראתי את תנאי Google' });
 async function aiKeySet(key: string): Promise<void> {
   if (key && !await aiAgree()) return;
@@ -218,7 +218,7 @@ SET_MORE.push(secs => {
   if (st?.key) rows.push({ kind: 'select', k: 'aiModel', t: 'מודל', d: 'מודל Flash מהיר ומתאים למפתח חינמי. מודל Pro מעמיק יותר, ובדרך כלל בתשלום.', opts: st.models.map(m => [m.id, m.name]), get: () => AICH.st?.model,
     set: (v: string) => { void DESK.call('chat_model', { model: v }).then(s => aiStatus(s), e => toast(aiErr(e), 5000)); } }, {
     kind: 'toggle', k: 'aiOwn', t: 'גם מהספרים הפרטיים שלי', kw: 'AI מאגרים פרטיים תיקיות פרטיות',
-    d: 'גם קטעים מהמאגרים הפרטיים ומהתיקיות שלך נשלחים ל־Google. בכיבוי נשלחים קטעים מהמאגרים הפתוחים בלבד.',
+    d: 'נשלחים גם קטעים מהמאגרים הפרטיים, מהתיקיות שלך ומספרים שבעליהם הגבילו. בכיבוי: מהמאגרים הפתוחים בלבד.',
     get: () => !!AICH.st?.own, on: () => !!AICH.st?.own,
     set: (v: boolean) => { void DESK.call('chat_own', { on: !!v }).then(s => { void aiStatus(s); setRedraw(); }, e => toast(aiErr(e), 5000)); } });
 });
