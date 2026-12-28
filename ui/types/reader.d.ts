@@ -138,6 +138,8 @@ declare namespace Reader {
     traySize?: 'small' | 'normal' | 'large';
     /** the hour in the taskbar's text with its seconds */
     traySecs?: boolean;
+    /** the hour in the taskbar's text as an hour of twelve, with AM / PM */
+    trayH12?: boolean;
     /** the day of the month without its marks everywhere in the calendar (יח; the year keeps them) */
     dayPlain?: boolean;
     /** the groups of days not told (the engine's `holidays::GROUPS`) */

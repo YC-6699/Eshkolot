@@ -8,7 +8,7 @@
 //
 // The program and the helper share only files in `<data>/calendar`:
 //   tray.json – the setting, written by the program (`cal_tray`, sent by the window's calTraySync): {on, israel,
-//               turn: midnight|sunset|night, lat, lon, elev, style: icon|text|both, pos: clock|left|right, parts, size, secs, day_plain, hide, walled …}; `off_by_user` when the helper's menu hid the date (the window then turns its
+//               turn: midnight|sunset|night, lat, lon, elev, style: icon|text|both, pos: clock|left|right, parts, size, secs, h12, day_plain, hide, walled …}; `off_by_user` when the helper's menu hid the date (the window then turns its
 //               own setting off)
 //   tray.lock – held by the running helper (one helper at a time; the program starts one when none holds it)
 //   tray.pid  – the helper's process, closed by the installer before it installs (NSIS_HOOK_PREINSTALL, apply-name.mjs)
@@ -53,6 +53,8 @@ pub struct Cfg {
     pub over: bool,
     /// the hour with its seconds; the day of the month without its marks (יח), everywhere in the calendar
     pub secs: bool,
+    /// the hour of twelve, with AM / PM
+    pub h12: bool,
     pub day_plain: bool,
     /// the groups of days not told, and Purim as in the walled cities
     pub hide: Vec<String>,
@@ -101,6 +103,7 @@ impl Cfg {
             over: v.get("over").and_then(|x| x.as_bool()).unwrap_or(false),
             size: one_of(v, "size", &["normal", "small", "large"]),
             secs: v.get("secs").and_then(|x| x.as_bool()).unwrap_or(false),
+            h12: v.get("h12").and_then(|x| x.as_bool()).unwrap_or(false),
             day_plain: v.get("day_plain").and_then(|x| x.as_bool()).unwrap_or(false),
             hide: texts(v.get("hide")).unwrap_or_default(),
             walled: v.get("walled").and_then(|x| x.as_bool()).unwrap_or(false),
@@ -148,6 +151,9 @@ impl Cfg {
         if self.secs {
             p.push(hcal::barline::WITH_SECONDS.to_string());
         }
+        if self.h12 {
+            p.push(hcal::barline::TWELVE.to_string());
+        }
         p
     }
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -163,7 +169,7 @@ impl Cfg {
             Some((a, b, c)) => (Some(a), Some(b), Some(c)),
             None => (None, None, None),
         };
-        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "over": self.over, "secs": self.secs, "day_plain": self.day_plain, "hide": self.hide, "walled": self.walled,
+        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "over": self.over, "secs": self.secs, "h12": self.h12, "day_plain": self.day_plain, "hide": self.hide, "walled": self.walled,
             "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.want.zm, "shab_end": self.want.shab_end, "candles": self.want.candles,
             "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly, "alerts": hcal::alerts::write(&self.alerts), "day_alert": self.day_alert })
     }

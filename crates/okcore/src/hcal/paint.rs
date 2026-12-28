@@ -187,7 +187,7 @@ fn visual(s: &str) -> Vec<char> {
     while i < c.len() {
         if digit(i) {
             let from = i;
-            while digit(i) || (matches!(c.get(i), Some(':' | '.' | ',' | '/' | '\'' | '-')) && digit(i + 1)) || (c.get(i) == Some(&' ') && latin(i - 1) && latin(i + 1)) {
+            while digit(i) || (matches!(c.get(i), Some(':' | '.' | ',' | '/' | '\'' | '-')) && digit(i + 1)) || (c.get(i) == Some(&' ') && latin(i + 1)) {
                 i += 1;
             }
             runs.push(c[from..i].to_vec());
@@ -201,6 +201,17 @@ fn visual(s: &str) -> Vec<char> {
         }
     }
     runs.into_iter().rev().flatten().collect()
+}
+
+/// A little room between a digit and the slash beside it, in a date like 28/12/2026 (the owner's wish: the digits
+/// themselves stay as close as they are)
+fn slash_room(a: char, b: char, px: f32) -> f32 {
+    if (a == '/' && b.is_ascii_digit()) || (a.is_ascii_digit() && b == '/') {
+        // whole pixels, so the digits after it stay as sharp as they were
+        (px * 0.07).round().max(1.0)
+    } else {
+        0.0
+    }
 }
 
 impl Letters {
@@ -220,7 +231,9 @@ impl Letters {
     fn width(&self, f: Face, px: f32, s: &str) -> f32 {
         let Some(face) = self.faces.get(&f) else { return 0.0 };
         let k = px / face.units_per_em() as f32;
-        s.chars().filter_map(|c| face.glyph_index(c)).map(|g| face.glyph_hor_advance(g).unwrap_or(0) as f32 * k).sum()
+        let all: f32 = s.chars().filter_map(|c| face.glyph_index(c)).map(|g| face.glyph_hor_advance(g).unwrap_or(0) as f32 * k).sum();
+        let c: Vec<char> = s.chars().collect();
+        all + c.windows(2).map(|w| slash_room(w[0], w[1], px)).sum::<f32>()
     }
     fn glyph(&mut self, f: Face, g: ttf_parser::GlyphId, px: f32, sub: u8) -> Option<Rc<Glyph>> {
         let key = (f, g.0, px.to_bits(), sub);
@@ -367,7 +380,10 @@ impl Canvas {
             // the middle of a full letter in the middle of the box, the base on a whole pixel
             let tall = l.faces.get(&f).and_then(|c| Some(c.glyph_bounding_box(c.glyph_index('ה')?)?.y_max as f32 / c.units_per_em() as f32)).unwrap_or(0.6) * px;
             let base = ((r.1 + r.3) / 2.0 * k + tall / 2.0).round() as i32;
+            let mut before = ' ';
             for c in visual(&line) {
+                x += slash_room(before, c, px);
+                before = c;
                 let Some(g) = l.faces.get(&f).and_then(|c2| c2.glyph_index(c)) else { continue };
                 let adv = l.faces.get(&f).map(|c2| c2.glyph_hor_advance(g).unwrap_or(0) as f32 * px / c2.units_per_em() as f32).unwrap_or(0.0);
                 let q = (x * 4.0).round() / 4.0;
