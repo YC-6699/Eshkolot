@@ -59,6 +59,7 @@ function navCrumbs(f, b){
   const cs = $('[data-csub]', el); if (cs) cs.onclick = () => crSubs(cs, b);
   edCrumb(f);   // a book with editions: the one shown, after its name (84-editions.js)
   mamCrumb(f, b);   // the Bible of אשכולות: its portions and readings (85-eshkolot-tanakh.ts)
+  shasCrumb(f, b);   // the Bavli and the books on it: the chapters by their names (85-shas-chapters.ts)
   navPlaceAt(NAV.at);
 }
 function navSubShow(){

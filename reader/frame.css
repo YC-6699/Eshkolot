@@ -116,6 +116,9 @@ span.crhere{font:600 14px var(--ui);padding:5px 8px}
 .crit span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .crit:hover{background:var(--hov)}
 .crit.on{background:var(--sel);font-weight:600}
+.crit .crpkn{min-width:18px;text-align:center}
+.bsppk{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:1px 8px}
+.bsppk .crit small{color:var(--muted);font-size:11.5px}
 .crit .ic{width:15px;height:15px;flex:none;color:var(--muted);pointer-events:none}
 .crit .go{opacity:.6}
 .crit.crback{color:var(--muted);border-bottom:1px solid var(--line);border-radius:6px 6px 0 0;margin-bottom:3px}
