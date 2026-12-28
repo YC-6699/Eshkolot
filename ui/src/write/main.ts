@@ -835,6 +835,15 @@ async function boot(): Promise<void> {
       const d = isObj(j) && isObj(j['doc']) ? j['doc'] : j;
       const node = schema.nodeFromJSON(d);
       node.check();
+      if (broken) {
+        // nothing of this window may be written: the text the engine keeps is kept as a version of its own, the version
+        // chosen takes its place, and the page loads again and opens it unlocked
+        void call('mine_doc_get', { id: DOC_ID })
+          .then((d) => call('mine_doc_put', { id: DOC_ID, body: d.body, version: 'לפני השחזור' }))
+          .then(() => call('mine_doc_put', { id: DOC_ID, body: text }))
+          .then(() => location.reload());
+        return;
+      }
       void flush()
         .then(() => call('mine_doc_put', { id: DOC_ID, body: body(), version: 'לפני השחזור', rev: info.rev }))
         .then((put) => {

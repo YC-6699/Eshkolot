@@ -34,6 +34,9 @@ test.afterEach(async ({ request }) => {
   for (const m of await api(request, 'mine_marks_all')) { await api(request, 'mine_mark_del', { id: m.id }); }
   // the folders and files a test mirrored are the window's, and the engine keeps a copy of them: it goes too
   await api(request, 'user_put', { t: Date.now(), del: ['@extra', '@mineFiles'] });
+  const st = await api(request, 'settings');
+  st.roots = [];
+  await api(request, 'save_settings', { settings: st });
 });
 
 /** the library opens with one book pack, and the answers the folder windows will give */
