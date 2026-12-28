@@ -16,10 +16,12 @@ function wkBalanceText(b: Engine.WorkBalance): string {
 }
 
 async function wkDrawMoney(body: HTMLElement): Promise<void> {
+  const n = WK.n;
   const rows = await DESK.call('work_money', {});
   const clients = wkClients();
   const year = new Date().getFullYear();
   const [cash, costs] = await Promise.all([DESK.call('work_cash', { from: `${year}-01-01`, to: `${year}-12-31` }), DESK.call('work_pays', { out: true })]);
+  if (n !== WK.n || !body.isConnected) return; // a newer drawing was asked for meanwhile: this one would put old rows over it
   wkHead(`<button class="pbtn" id="wkNewCost">${ICON('plus')}הוצאה</button><button class="pbtn pri" id="wkNewPay" ${clients.length ? '' : 'disabled'}>${ICON('plus')}תשלום שהתקבל</button>`);
   // each kind of money by itself: what the clients owe, and what came in and went out
   const owedIn = (cur: string): number => rows.filter(b => b.cur === cur).reduce((n, b) => n + Math.max(0, b.owed), 0);
@@ -33,7 +35,7 @@ async function wkDrawMoney(body: HTMLElement): Promise<void> {
     <div class="wkjobs wkmoney">${rows.map(b => `<div class="wkjob d0" data-client="${b.job}">
         ${wkDot(b.job)}<span class="wkjn"><b>${esc(wkName(b.job))}</b></span>
         <span class="wkmc"><small>זמן עבודה</small>${wkDur(b.ms)}</span>
-        <span class="wkmc"><small>לתשלום</small>${wkMoney(b.hourly + b.fixed, b.cur)}</span>
+        <span class="wkmc"><small>${b.vat ? 'לתשלום, כולל מע"מ' : 'לתשלום'}</small>${wkMoney(b.hourly + b.fixed + b.vat, b.cur)}</span>
         <span class="wkmc"><small>שולם</small>${wkMoney(b.paid, b.cur)}</span>
         <span class="wkmb">${wkBalanceText(b)}</span>
         <span class="wkja">
@@ -60,8 +62,9 @@ async function wkAccount(b: Engine.WorkBalance): Promise<void> {
       <div class="wkacct">
         <div><span>זמן עבודה (${wkDur(b.ms)})</span><b>${wkMoney(b.hourly, b.cur)}</b></div>
         ${b.fixed ? `<div><span>מחירים קבועים לעבודות</span><b>${wkMoney(b.fixed, b.cur)}</b></div>` : ''}
+        ${b.vat ? `<div class="vat"><span>מע"מ ${b.vatp}%</span><b>${wkExact(b.vat)}</b></div>` : ''}
         <div><span>שולם</span><b>${wkMoney(b.paid, b.cur)}</b></div>
-        <div class="sum"><span>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</span><b>${wkMoney(Math.abs(b.owed), b.cur)}</b></div>
+        <div class="sum"><span>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</span><b>${b.vat ? wkExact(Math.abs(b.owed)) : wkMoney(Math.abs(b.owed), b.cur)}</b></div>
       </div>
       <h4 class="wkh4">תשלומים</h4>
       <div class="wkpays">${pays.map(p => `<button class="wkpay" data-pay="${p.id}"><span>${wkDayText(p.day)}</span><em>${esc([p.note, wkPayMore(p)].filter(Boolean).join(' · '))}</em><b>${wkMoney(p.amount, b.cur)}</b></button>`).join('') || '<p class="wkmuted">עוד לא נרשם תשלום מהלקוח הזה.</p>'}</div>
@@ -124,6 +127,15 @@ function wkEditPay(pay: Engine.WorkPay | null, client: number, out = false): voi
 interface WkReportAsk { job: number; from: string; to: string; pay: boolean; balance: boolean; vat?: number; sign?: boolean }
 
 /** the VAT the user charges, in percent, as set in the tool's settings (0 = none: nothing of it is shown anywhere) */
+/** the rate was changed in the settings: the clients whose account counts VAT take the new one (none = they keep theirs) */
+async function wkVatSync(): Promise<void> {
+  const rate = wkVatRate(); if (!rate) return;
+  for (const j of WK.jobs) if (!j.gone && j.parent === 0 && j.vat > 0 && j.vat !== rate) {
+    const { gone: _g, ms: _m, n: _n, out: _o, last: _l, ...job } = j;
+    await DESK.call('work_job_put', { ...job, vat: rate });
+  }
+  await wkLoad();
+}
 function wkVatRate(): number { const v = typeof S.workVat === 'number' ? S.workVat : 0; return v > 0 && v <= 100 ? v : 0; }
 /** a sum to the agora, as a sum with VAT is written */
 const wkExact = (n: number): string => n.toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₪';
@@ -152,15 +164,16 @@ async function wkReportHtml(a: WkReportAsk): Promise<{ html: string; css: string
         <tr class="sum tot"><td colspan="${span}">סך הכול כולל מע"מ</td><td class="n">${wkExact(d.pay + vatSum)}</td></tr>` : '';
   let account = '';
   if (a.balance) {
-    const note = vat ? '<p class="small">הסכומים בחלק הזה הם כפי שנרשמו בחשבון הלקוח, בלי תוספת המע"מ שבדוח.</p>' : '';
     const b = (await DESK.call('work_money', {})).find(x => x.job === a.job);
+    const note = vat && !b?.vat ? '<p class="small">הסכומים בחלק הזה הם כפי שנרשמו בחשבון הלקוח, בלי תוספת המע"מ שבדוח.</p>' : '';
     const pays = (await DESK.call('work_pays', { job: a.job })).filter(p => p.day >= a.from && p.day <= a.to);
     if (pays.length) account += `<h2>תשלומים שהתקבלו בתקופה</h2><table class="pays"><tbody>${[...pays].reverse().map(p => `<tr><td class="d"><b>${wkDayText(p.day)}</b></td><td>${esc([p.note, wkPayMore(p)].filter(Boolean).join(' · '))}</td><td class="n">${wkMoney(p.amount, cur)}</td></tr>`).join('')}</tbody></table>`;
     if (b) account += `<h2>מצב החשבון היום</h2><table class="acct"><tbody>
         <tr><td>זמן עבודה, מתחילת העבודה (${wkDur(b.ms)})</td><td class="n">${wkMoney(b.hourly, b.cur)}</td></tr>
         ${b.fixed ? `<tr><td>מחירים קבועים לעבודות</td><td class="n">${wkMoney(b.fixed, b.cur)}</td></tr>` : ''}
+        ${b.vat ? `<tr><td>מע"מ ${b.vatp}%</td><td class="n">${wkExact(b.vat)}</td></tr>` : ''}
         <tr><td>שולם עד היום</td><td class="n">${wkMoney(b.paid, b.cur)}</td></tr>
-        <tr class="sum"><td>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</td><td class="n">${wkMoney(Math.abs(b.owed), b.cur)}</td></tr></tbody></table>${note}`;
+        <tr class="sum"><td>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</td><td class="n">${b.vat ? wkExact(Math.abs(b.owed)) : wkMoney(Math.abs(b.owed), b.cur)}</td></tr></tbody></table>${note}`;
   }
   const biz = typeof S.workBiz === 'string' ? S.workBiz.trim() : '', bizLine = typeof S.workBizLine === 'string' ? S.workBizLine.trim() : '';
   // the lines for the signatures stand with what is before them (one row that is never cut), so they are never alone on a sheet
