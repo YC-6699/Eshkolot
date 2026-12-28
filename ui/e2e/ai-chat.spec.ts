@@ -84,6 +84,20 @@ test('the tab AI: only with a key, an answer from the library, its warning, a st
     await expect(own).not.toBeChecked();
     await own.click();
     await expect(own).toBeChecked();
+    // a second click before the engine answered the first turns over what is shown, and the last choice is the one kept
+    await page.route('**/api/chat_own', async r => { await new Promise(done => setTimeout(done, 700)); await r.continue(); });
+    const kept = async (): Promise<string> => (await request.post('/api/chat_status', { data: {} })).text();
+    await own.click();
+    await expect(own).not.toBeChecked();
+    await own.click();
+    await expect(own).toBeChecked();
+    await own.click();
+    await expect(own).not.toBeChecked();
+    await expect.poll(kept).toContain('"own":false');
+    await own.click();
+    await expect.poll(kept).toContain('"own":true');
+    await expect(own).toBeChecked();
+    await page.unroute('**/api/chat_own');
     // the window never gets the key back
     expect(await (await request.post('/api/chat_status', { data: {} })).text()).not.toContain('good-key');
     await page.evaluate('setClose()');
