@@ -1068,7 +1068,12 @@ declare namespace Engine {
    * shown first, `false` another. The book that is not another edition is the group's main book, which the
    * commentaries of every other pack go to
    */
-  edition?: boolean | null, };
+  edition?: boolean | null,
+  /**
+   * a book of a pack whose commentaries are the library's own list (`bases.rs`): it is a commentary only of its
+   * `base`, and its name is never asked (the owner's rule, Dec 2026)
+   */
+  fixed?: boolean, };
   type Loose = number | string | null;
   type MarkPlaces = {
   /**

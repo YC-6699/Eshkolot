@@ -313,6 +313,16 @@ if (S.rashi) { if (!S.cfont) S.cfont = 'Noto Rashi Hebrew'; S.rashi = false; sav
   S.font = ren(S.font); S.cfont = ren(S.cfont); S.tfont = ren(S.tfont); S.ykFont = ren(S.ykFont); S.ykHFont = ren(S.ykHFont); S.ykNFont = ren(S.ykNFont);
   if ([S.font, S.cfont, S.tfont, S.ykFont, S.ykHFont, S.ykNFont].join('\n') !== was) save();
 }
+// the commentaries' names became one for every part of a work (comKey; Dec 2026): what was chosen by the older ones follows them
+{
+  /** @param {Record<string, string[]> | undefined} by */
+  const lists = by => { for (const c in by || {}) by[c] = [...new Set((by[c] || []).map(comKey))]; };
+  /** @template T @param {Record<string, T> | undefined} by */
+  const keys = by => { for (const k in by || {}) { const n = comKey(k); if (n !== k) { if (!(n in by)) by[n] = by[k]; delete by[k]; } } };
+  const now = () => JSON.stringify([S.sel, S.mgBack, S.mgOrder, S.mgSrc, S.mgWhere]), was = now();
+  lists(S.sel); lists(S.mgBack); lists(S.mgOrder); keys(S.mgSrc); keys(S.mgWhere);
+  if (now() !== was) save();
+}
 // the small (i) beside a name: what it explains is shown when the mouse is on it, or by a click
 function setTip(text){
   if (!text) return '';

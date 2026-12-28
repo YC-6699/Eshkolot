@@ -5,6 +5,7 @@ pub mod added;
 pub mod ai;
 pub mod api;
 pub mod backup;
+pub mod bases;
 pub mod bookmap;
 pub mod bookmeta;
 pub mod bookparse;
