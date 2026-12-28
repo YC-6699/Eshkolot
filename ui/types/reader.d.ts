@@ -132,8 +132,10 @@ declare namespace Reader {
     /** the text in place of Windows' own clock (win_clock.rs; Windows 11 only) */
     trayClock?: boolean;
     traySize?: 'small' | 'normal' | 'large';
-    /** the colour of the Hebrew date in the taskbar's text */
-    trayInk?: 'auto' | 'gold' | 'teal';
+    /** the hour in the taskbar's text with its seconds */
+    traySecs?: boolean;
+    /** the day of the month without its marks everywhere in the calendar (יח; the year keeps them) */
+    dayPlain?: boolean;
     /** the groups of days not told (the engine's `holidays::GROUPS`) */
     hide?: string[];
     /** Purim on the 15th of Adar (not set = where the place chosen is Jerusalem) */
@@ -562,6 +564,8 @@ declare namespace Reader {
     /** copy with the source: the form of the citation, and of each corpus (58-copy-format.js) */
     cite?: {
       pos?: string; lines?: number; open?: string; close?: string; q?: string;
+      /** `q` was set to the plain marks once (Dec 2026) */
+      v3?: boolean;
       /** the fields below were moved into `citeF` (the mark of it: `v2`) */
       v2?: boolean; br?: any; name?: any; word?: any; gersh?: any; sep?: any; daf?: any;
     };
@@ -647,6 +651,8 @@ declare namespace Reader {
     workLong?: number;
     /** while the clock runs, the top row shows it (not `false`) */
     workChip?: boolean;
+    /** the calendar's day shows the tasks due that day, with a line that adds one (not `false`; 88-work-cal.ts) */
+    workCal?: boolean;
     /** the work clock's icon beside the system's clock, there also while the program is closed (87-work.ts,
         src-tauri/src/work_tray.rs); not set = on once the tool has a job; the icon's own menu turns it off */
     workTray?: boolean;

@@ -54,7 +54,7 @@ async function seed(request: APIRequestContext) {
   const off = -now.getTimezoneOffset();
   const rec = (job: number, start: number, end: number, note = '', out: number | null = null) =>
     api(request, 'work_rec_put', { id: 0, job, start, end, off, brk: 0, note, details: '', out, kind: 0, task: 0 });
-  await rec(book, day(today, 6), day(today, 6) + 2 * H, 'הגהת סימן קנ״ח', 12);
+  await rec(book, day(today, 6), day(today, 6) + 2 * H, 'הגהת סימן קנ"ח', 12);
   await rec(other, day(today, 0, 5), day(today, 0, 35), 'סדר בוקר');
   await rec(book, day(second, 9), day(second, 9) + 3 * H + H / 2, 'עריכת הערות');
   return { client, book, other };
@@ -922,4 +922,40 @@ test('a pay that changes from a day, a client who pays in dollars with his time 
   await shot(page, 'more2-memo');
   await page.locator('#wkJob').selectOption(String(other));
   await expect(page.locator('#wkMemoAt .wkmemo')).toHaveCount(0);
+});
+
+test('the calendar shows the tasks of its day: those due that day, a circle that marks one done, a line that adds one', async ({ page, request }) => {
+  await wipe(request);
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = iso(new Date());
+  const task = { id: 0, list: 0, title: '', note: '', star: false, done: null, myday: '', due: '', rep: '', job: 0, steps: [], ord: 0, t: 0, est: 0, ms: 0 };
+  await api(request, 'work_task_put', { ...task, title: 'להחזיר הגהות לדפוס', due: today });
+  await api(request, 'work_task_put', { ...task, title: 'משימה של היום שלי', myday: today });
+  await api(request, 'work_task_put', { ...task, title: 'משימה של יום אחר', due: '2031-03-04' });
+  await start(page);
+  await page.evaluate(() => { S.cal = { israel: true }; save(); calOpen(); });
+  const box = page.locator('#calRoot .cdmore').filter({ hasText: 'משימות' });
+  await expect(box.locator('.wkcd')).toHaveCount(2);
+  await expect(box).toContainText('להחזיר הגהות לדפוס');
+  await expect(box).toContainText('משימה של היום שלי');
+  await expect(box).not.toContainText('משימה של יום אחר');
+  await box.scrollIntoViewIfNeeded();
+  await shot(page, 'cal-tasks');
+  // a task typed there is due that day
+  await box.locator('.wkcdadd input').fill('לשלוח חשבון');
+  await box.locator('.wkcdadd input').press('Enter');
+  await expect(box.locator('.wkcd')).toHaveCount(3);
+  await expect.poll(async () => (await api(request, 'work_tasks')).tasks.find(t => t.title === 'לשלוח חשבון')?.due).toBe(today);
+  // the circle marks it done, and it goes under the ones that are not
+  await box.locator('.wkcd', { hasText: 'להחזיר הגהות לדפוס' }).locator('.wktchk').click();
+  await expect(box.locator('.wkcd.done')).toHaveCount(1);
+  await expect(box.locator('.wkcd').last()).toContainText('להחזיר הגהות לדפוס');
+  // the setting takes the part away, and brings it back
+  await page.evaluate(() => { S.workCal = false; save(); calDayRedraw(); });
+  await expect(page.locator('#calRoot .wkcd')).toHaveCount(0);
+  await page.evaluate(() => { delete S.workCal; save(); calDayRedraw(); });
+  await expect(box.locator('.wkcd')).toHaveCount(3);
+  // a click on a task opens the tasks of ניהול זמן
+  await box.locator('.wkcdt', { hasText: 'לשלוח חשבון' }).click();
+  await expect(page.locator('#toolSheet .wktrow', { hasText: 'לשלוח חשבון' })).toBeVisible();
 });

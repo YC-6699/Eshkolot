@@ -74,7 +74,8 @@ pub fn gem(s: &str) -> Option<u32> {
     Some(sum)
 }
 
-/// A number in Hebrew letters with geresh / gershayim (15 = ט״ו, 16 = ט״ז).
+/// A number in Hebrew letters with geresh / gershayim (15 = ט"ו, 16 = ט"ז), written with the plain marks ' and " as
+/// everything the program shows is (the owner's rule).
 pub fn heb(n: i64) -> String {
     if n <= 0 {
         return n.to_string();
@@ -98,11 +99,17 @@ pub fn heb(n: i64) -> String {
         }
     }
     if s.len() == 1 {
-        format!("{}׳", s[0])
+        format!("{}'", s[0])
     } else {
         let last = s.pop().unwrap();
-        format!("{}״{}", s.into_iter().collect::<String>(), last)
+        format!("{}\"{}", s.into_iter().collect::<String>(), last)
     }
+}
+
+/// The same with the marks ׳ ״, only for what is written INTO a book's text (a page's heading of a converted PDF, the
+/// marks of MAM's notes): changing those letters would make every kept conversion and every pack's book a new text.
+pub fn heb_in_text(n: i64) -> String {
+    heb(n).replace('"', "״").replace('\'', "׳")
 }
 
 pub fn daf_label(v: i64) -> String {
@@ -386,11 +393,11 @@ mod tests {
         assert_eq!(gem("קכ״ג"), Some(123));
         assert_eq!(gem("אב"), None);
         assert_eq!(gem("תתק"), Some(900));
-        assert_eq!(heb(15), "ט״ו");
-        assert_eq!(heb(1), "א׳");
-        assert_eq!(heb(123), "קכ״ג");
-        assert_eq!(heb(400), "ת׳");
-        assert_eq!(daf_label(5), "ב׳:");
+        assert_eq!(heb(15), "ט\"ו");
+        assert_eq!(heb(1), "א'");
+        assert_eq!(heb(123), "קכ\"ג");
+        assert_eq!(heb(400), "ת'");
+        assert_eq!(daf_label(5), "ב':");
     }
     #[test]
     fn headings() {

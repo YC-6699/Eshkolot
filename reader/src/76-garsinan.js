@@ -176,7 +176,7 @@ const grReady = () => !!(GR.st && GR.st.installed);
 function grDlParts(b){
   const t = b && b.total, d = (b && b.done) || 0;
   // megabytes in Hebrew letters: "13 MB" beside Hebrew words is turned round by the right-to-left order
-  const mb = n => Math.round(n / 1048576) + ' מ״ב';
+  const mb = n => Math.round(n / 1048576) + ' מ"ב';
   if (!t) return { wait: true, w: 0, l: d ? mb(d) : 'מתחבר…', r: '' };
   const pc = Math.min(100, Math.floor(100 * d / t));
   return { wait: false, w: pc, l: Math.round(d / 1048576) + ' מתוך ' + mb(t), r: pc + '%' };
@@ -785,7 +785,7 @@ async function grRedraw(){
     if (busy && box.querySelector('.grdl') && grDlTick(busy)) return;
     box.innerHTML = `<div class="grmsg"><div>${ICON('versions')}<b>${GR_NAME}</b>`
       + (busy ? `<p>מוריד את נוסחאות הבבלי והרמב"ם. זה נעשה פעם אחת בלבד.</p>${grDlHtml(busy)}`
-        : `<p>נוסחאות התלמוד הבבלי והרמב"ם בכתבי היד, בדפוסים הראשונים ובקטעי הגניזה, מתוך פרויקט "הכי גרסינן" של קרן פרידברג.${s.error ? '<br>ההורדה האחרונה נכשלה: ' + esc(s.error) : ''}</p><button class="setbtn pri" id="grGet">הורדת הנתונים (כ־40 מ״ב)</button>`)
+        : `<p>נוסחאות התלמוד הבבלי והרמב"ם בכתבי היד, בדפוסים הראשונים ובקטעי הגניזה, מתוך פרויקט "הכי גרסינן" של קרן פרידברג.${s.error ? '<br>ההורדה האחרונה נכשלה: ' + esc(s.error) : ''}</p><button class="setbtn pri" id="grGet">הורדת הנתונים (כ־40 מ"ב)</button>`)
       + '</div></div>';
     const g = $('#grGet', box); if (g) g.onclick = () => grCheck(true);
     // the first opening downloads at once: the user opened the tool to use it
@@ -878,7 +878,7 @@ function grSettings(){
       act('הסרת הנתונים מהמחשב', 'אפשר להוריד אותם שוב בכל עת', 'הסרה', grRemove),
     ] },
     { name: 'אודות', rows: [{ kind: 'html', t: '', d: '', wideRow: true,
-      html: () => '<span class="setmuted">נוסחאות התלמוד הבבלי ומשנה תורה לרמב"ם בכתבי היד, בדפוסים הראשונים ובקטעי הגניזה, מתוך פרויקט "הכי גרסינן" של קרן פרידברג (FJMS), ברשות. כל דף מוצג מול נוסח בסיס לבחירתכם: לחיצה על מילה מראה את נוסחאותיה, ולחיצה על שם עד מראה את פרטיו. אפשר לפתוח את הכלי גם מתוך דף גמרא או פרק רמב"ם פתוחים, בכפתור כ״י שבסרגל הספר.</span>' }] },
+      html: () => '<span class="setmuted">נוסחאות התלמוד הבבלי ומשנה תורה לרמב"ם בכתבי היד, בדפוסים הראשונים ובקטעי הגניזה, מתוך פרויקט "הכי גרסינן" של קרן פרידברג (FJMS), ברשות. כל דף מוצג מול נוסח בסיס לבחירתכם: לחיצה על מילה מראה את נוסחאותיה, ולחיצה על שם עד מראה את פרטיו. אפשר לפתוח את הכלי גם מתוך דף גמרא או פרק רמב"ם פתוחים, בכפתור כ"י שבסרגל הספר.</span>' }] },
   ];
 }
 

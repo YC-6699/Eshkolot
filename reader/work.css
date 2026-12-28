@@ -281,3 +281,14 @@ button.wktrow.owed{width:100%;gap:12px;padding:0 16px;cursor:pointer;text-align:
 .wkx svg{width:14px;height:14px}
 .wkmemo{display:flex;gap:8px;align-items:flex-start;margin:8px auto 0;padding:8px 12px;max-width:520px;border-radius:10px;background:var(--brandSoft);font-size:14px;text-align:start}
 .wkmemo svg{width:16px;height:16px;flex:none;margin-top:3px;color:var(--brand)}
+
+/* the day's tasks in the calendar's day (88-work-cal.ts) */
+.wkcd{display:flex;align-items:center;gap:2px;font-size:14px}
+.wkcd .wktchk{margin-inline-start:-6px}
+.wkcdt{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;text-align:start;padding:3px 0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wkcdt:hover{color:var(--brand)}
+.wkcd.done .wkcdt{color:var(--muted);text-decoration:line-through}
+.wkcdadd{position:relative;display:flex;align-items:center;margin-top:4px}
+.wkcdadd svg{position:absolute;inset-inline-start:9px;width:14px;height:14px;color:var(--muted);pointer-events:none}
+.wkcdadd input{flex:1;min-width:0;box-sizing:border-box;padding:6px 10px;padding-inline-start:30px;border:1px dashed var(--line);border-radius:8px;background:none;color:var(--ink);font:13px var(--ui)}
+.wkcdadd input:focus{outline:0;border-style:solid;border-color:var(--brand)}

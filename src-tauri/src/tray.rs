@@ -8,7 +8,7 @@
 //
 // The program and the helper share only files in `<data>/calendar`:
 //   tray.json – the setting, written by the program (`cal_tray`, sent by the window's calTraySync): {on, israel,
-//               turn: midnight|sunset|night, lat, lon, elev, style: icon|text|both, pos: clock|left|right, parts, size, ink, hide, walled …}; `off_by_user` when the helper's menu hid the date (the window then turns its
+//               turn: midnight|sunset|night, lat, lon, elev, style: icon|text|both, pos: clock|left|right, parts, size, secs, day_plain, hide, walled …}; `off_by_user` when the helper's menu hid the date (the window then turns its
 //               own setting off)
 //   tray.lock – held by the running helper (one helper at a time; the program starts one when none holds it)
 //   tray.pid  – the helper's process, closed by the installer before it installs (NSIS_HOOK_PREINSTALL, apply-name.mjs)
@@ -44,13 +44,14 @@ pub struct Cfg {
     pub style: String,
     /// where the text stands: "clock" (beside the notification area), "left" or "right" (that side of the taskbar)
     pub pos: String,
-    /// the text beside the clock: what stands in it (hcal::barline::PARTS), its size (small | normal | large) and its colour
-    /// (auto | gold | teal)
+    /// the text beside the clock: what stands in it (hcal::barline::PARTS), its size (small | normal | large)
     pub parts: Vec<String>,
     pub size: String,
-    /// the text stands in place of Windows' own clock (win_clock.rs): the hour and the civil date are then always in it
+    /// Windows' own clock is hidden (win_clock.rs); the window then adds the hour and the civil date to the text, and the user may take them out
     pub clock: bool,
-    pub ink: String,
+    /// the hour with its seconds; the day of the month without its marks (יח), everywhere in the calendar
+    pub secs: bool,
+    pub day_plain: bool,
     /// the groups of days not told, and Purim as in the walled cities
     pub hide: Vec<String>,
     pub walled: bool,
@@ -94,7 +95,8 @@ impl Cfg {
             parts: texts(v.get("parts")).unwrap_or_else(|| hcal::barline::PARTS_DEF.map(String::from).to_vec()),
             clock: v.get("clock").and_then(|x| x.as_bool()).unwrap_or(false),
             size: one_of(v, "size", &["normal", "small", "large"]),
-            ink: one_of(v, "ink", &["auto", "gold", "teal"]),
+            secs: v.get("secs").and_then(|x| x.as_bool()).unwrap_or(false),
+            day_plain: v.get("day_plain").and_then(|x| x.as_bool()).unwrap_or(false),
             hide: texts(v.get("hide")).unwrap_or_default(),
             walled: v.get("walled").and_then(|x| x.as_bool()).unwrap_or(false),
             ashkenaz: v.get("minhag").and_then(|x| x.as_str()) == Some("ash"),
@@ -111,7 +113,17 @@ impl Cfg {
     }
     /// The small calendar's settings
     fn flyout(&self) -> hcal::flyout::Cfg {
-        hcal::flyout::Cfg { israel: self.israel, ashkenaz: self.ashkenaz, place: self.place, place_name: self.place_name.clone(), want: self.want.clone(), events: self.events.clone(), hide: self.hide.clone(), walled: self.walled }
+        hcal::flyout::Cfg {
+            israel: self.israel,
+            ashkenaz: self.ashkenaz,
+            place: self.place,
+            place_name: self.place_name.clone(),
+            want: self.want.clone(),
+            events: self.events.clone(),
+            hide: self.hide.clone(),
+            walled: self.walled,
+            plain_day: self.day_plain,
+        }
     }
     /// Does the text stand in place of Windows' clock
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -122,8 +134,8 @@ impl Cfg {
     #[cfg_attr(not(windows), allow(dead_code))]
     fn parts(&self) -> Vec<String> {
         let mut p = self.parts.clone();
-        if self.clock {
-            p.extend(["hour", "civil"].map(String::from));
+        if self.secs {
+            p.push(hcal::barline::WITH_SECONDS.to_string());
         }
         p
     }
@@ -140,7 +152,7 @@ impl Cfg {
             Some((a, b, c)) => (Some(a), Some(b), Some(c)),
             None => (None, None, None),
         };
-        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "ink": self.ink, "hide": self.hide, "walled": self.walled,
+        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "secs": self.secs, "day_plain": self.day_plain, "hide": self.hide, "walled": self.walled,
             "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.want.zm, "shab_end": self.want.shab_end, "candles": self.want.candles,
             "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly, "alerts": hcal::alerts::write(&self.alerts) })
     }
@@ -473,7 +485,7 @@ pub(crate) fn promote_icon() {
 fn text_now(rd: i64, cfg: &Cfg) -> hcal::barline::Lines {
     use chrono::Timelike;
     let n = chrono::Local::now();
-    hcal::barline::lines(rd, civil_today(), (n.hour(), n.minute()), &cfg.parts(), &cfg.flyout().opts())
+    hcal::barline::lines(rd, civil_today(), (n.hour(), n.minute(), n.second()), &cfg.parts(), &cfg.flyout().opts())
 }
 
 /// The day as the setting wants it: the picture in the notification area, the text beside the clock, or both
@@ -486,7 +498,7 @@ fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
                 "right" => crate::taskbar_text::Pos::Right,
                 _ => crate::taskbar_text::Pos::Clock,
             };
-            crate::taskbar_text::show(crate::taskbar_text::Text { lines: text_now(rd, cfg), size: cfg.size.clone(), ink: cfg.ink.clone() }, pos);
+            crate::taskbar_text::show(crate::taskbar_text::Text { lines: text_now(rd, cfg), size: cfg.size.clone() }, pos);
         } else {
             crate::taskbar_text::hide();
         }
@@ -634,6 +646,7 @@ pub fn helper_main() {
                 // the text's clicks come on the main thread (its window's messages)
                 let a = handle.clone();
                 let b = handle.clone();
+                crate::taskbar_text::note_at(&dir(&handle.state::<Helper>().data));
                 crate::taskbar_text::on_act(move |act| match act {
                     crate::taskbar_text::Act::Open => flyout(&b),
                     crate::taskbar_text::Act::Hide => hide_by_user(&a),
@@ -705,7 +718,8 @@ pub fn helper_main() {
                                 minute = l.clock[0].clone();
                                 let _ = handle.run_on_main_thread(move || crate::taskbar_text::lines(l));
                             }
-                            ms = ms.min(60_000 - (now.second() as u64 * 1000 + now.timestamp_subsec_millis() as u64).min(59_900) + 30);
+                            // until the minute turns; with the seconds, until the second does
+                            ms = ms.min(if cfg.secs { 1000 - (now.timestamp_subsec_millis() as u64).min(990) + 15 } else { 60_000 - (now.second() as u64 * 1000 + now.timestamp_subsec_millis() as u64).min(59_900) + 30 });
                         }
                         let midnight = (now.date_naive() + chrono::Days::new(1)).and_hms_opt(0, 0, 1).unwrap();
                         ms = ms.min((midnight - now.naive_local()).num_milliseconds().max(1000) as u64);

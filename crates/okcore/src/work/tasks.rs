@@ -437,7 +437,7 @@ impl Sedarim {
         } else {
             Vec::new()
         };
-        let opts = hcal::Opts { israel, ashkenaz: false, learn: Vec::new(), events: Vec::new(), hide: Vec::new(), walled: false };
+        let opts = hcal::Opts { plain_day: false, israel, ashkenaz: false, learn: Vec::new(), events: Vec::new(), hide: Vec::new(), walled: false };
         let mut yc = hcal::holidays::YearCache::default();
         let mut holy = HashMap::new();
         if !seders.is_empty() {

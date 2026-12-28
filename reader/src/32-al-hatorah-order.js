@@ -3,7 +3,7 @@
    התיקייה "מכון תורת הגאונים" מוצגת כמו שהיא, בלי חלוקה מחדש.
    ===================================================================== */
 const MACHON = 'מכון תורת הגאונים';
-const ERA_SUB = new Set(['מפרשי המקרא', 'מפרשי התלמוד', 'הלכה', 'שו״ת', 'מחשבה ומוסר', 'קבלה וחסידות', 'תפילה ופיוט', 'ערבית־יהודית']);
+const ERA_SUB = new Set(['מפרשי המקרא', 'מפרשי התלמוד', 'הלכה', 'שו"ת', 'מחשבה ומוסר', 'קבלה וחסידות', 'תפילה ופיוט', 'ערבית־יהודית']);
 /** @param {Reader.Book} f */
 function catSubOf(f, c){
   if (c === 'מקרא') { const d = f.dirs.slice().reverse().find(x => /^(תורה|נביאים|כתובים|חמשה חומשי תורה)$/.test(x)); if (d) return d === 'חמשה חומשי תורה' ? 'תורה' : d; }
@@ -50,6 +50,16 @@ function catTreeFolders(){
     h += '</div>';
   }
   tree.innerHTML = h || '<div class="empty" style="padding:10px">אין ספרים</div>';
+}
+// a section's name was written with the mark ״ until Dec 2026: what the user chose for it stays his
+{
+  const was = 'שו״ת', now = 'שו"ת', to = l => (l || []).map(n => n === was ? now : n);
+  if (JSON.stringify([S.cats, S.catMap, S.topSec]).includes(was)) {
+    for (const c of S.cats || []) if (c.name === was) c.name = now;
+    for (const p in S.catMap || {}) if (S.catMap[p] === was) S.catMap[p] = now;
+    if (S.topSec) S.topSec = { order: to(S.topSec.order), hide: to(S.topSec.hide) };
+    save();
+  }
 }
 // the order of the categories changed: start from the new order once (hidden flags and the user's own assignments are kept)
 if (S.catsV !== 2) { const hid = new Set((S.cats || []).filter(c => c.hidden).map(c => c.name)); S.cats = CAT_DEFAULT.map(n => ({ name: n, hidden: hid.has(n) || undefined })); S.catsV = 2; save(); }

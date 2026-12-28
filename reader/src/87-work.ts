@@ -239,7 +239,7 @@ function wkTick(): void {
 /** the tool's button of the top row: while a clock runs it says so, and when the tool is pinned there
     (`toolsPinned`) it is always there, with the tool's name while the clock rests; a click opens the tool */
 function wkChip(): void {
-  const r = wkRunning(), pin = toolsPinned('work');
+  const r = wkRunning(), pin = toolsPinShown('work');
   let chip = $('#tbWork');
   if (!TOOLS.on('work') || !(pin || (r && S.workChip !== false))) { chip?.remove(); return; }
   if (!chip) {
@@ -863,7 +863,7 @@ async function wkDrawStats(body: HTMLElement): Promise<void> {
         if (pay) { const h = H - B - y(b.total); rects = `<rect x="${x.toFixed(1)}" y="${(at - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" class="payb"/>`; }
         else for (const [job, ms] of b.parts) { const h = H - B - y(ms); at -= h; rects += `<rect x="${x.toFixed(1)}" y="${at.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${esc(wkColor(job))}"/>`; }
         const tip = b.total ? ` title="${esc(pay ? wkMoney(b.total) : wkDur(b.total))}"` : '';
-        return `<g${tip}><rect x="${(L + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - B}" class="hit"/>${rects}<text x="${(x + w / 2).toFixed(1)}" y="${H - 6}" class="ax ${b.shabbat ? 'dim' : ''}" text-anchor="middle">${WK.statsYear && hy ? esc((hy.months[i]?.name ?? '').replace(/^אדר (.)׳$/, 'אדר $1')) : i + 1}</text></g>`;
+        return `<g${tip}><rect x="${(L + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - B}" class="hit"/>${rects}<text x="${(x + w / 2).toFixed(1)}" y="${H - 6}" class="ax ${b.shabbat ? 'dim' : ''}" text-anchor="middle">${WK.statsYear && hy ? esc((hy.months[i]?.name ?? '').replace(/^אדר (.)['׳]$/, 'אדר $1')) : i + 1}</text></g>`;
       }).join('')}</svg>`;
   // the list under the chart: every job that has time, with its share
   const sumOf = (s: Engine.WorkJobSum): number => pay ? s.pay : s.ms;
@@ -911,7 +911,7 @@ const WK_SECS: WkSection[] = [
   { id: 'goals', name: 'יעדים', icon: 'target', about: 'שעות ליום, לשבוע, לחודש או לעבודה שלמה, והקצב אליהן', draw: wkDrawGoals },
   { id: 'stats', name: 'ניתוח', icon: 'chart', about: 'לאן הלך הזמן: לפי ימים, חודשים ועבודות', draw: wkDrawStats },
 ];
-TOOLS.add({ id: 'work', icon: 'work', name: WORK_NAME, about: 'שעון עבודה ויומן שעות, משימות, סדר יום, לקוחות ועבודות, כספים ויעדים', open: () => workOpen(), settings: wkSettings, toggled: () => { wkChip(); wkTraySync().catch((e: unknown) => console.warn('work', e)); } });
+TOOLS.add({ id: 'work', icon: 'work', name: WORK_NAME, about: 'שעון עבודה ויומן שעות, משימות, סדר יום, לקוחות ועבודות, כספים ויעדים', open: () => workOpen(), settings: wkSettings, toggled: () => { wkChip(); calDayRedraw(); wkTraySync().catch((e: unknown) => console.warn('work', e)); } });
 KEYS.add({ id: 'work-clock', g: 'tools', name: 'שעון העבודה: התחלה או סיום', d: 'מפעיל את השעון על העבודה האחרונה, או מסיים ושומר את מה שפועל.', keys: [], run: () => { wkToggle(); }, when: () => TOOLS.on('work') });
 
 /** the key combinations offered for the clock from any program (named as the program's shortcuts are) */
@@ -923,6 +923,7 @@ function wkSettings(): Reader.Group[] {
     Object.assign(sw('workMoney', 'הצגת השכר', 'הסכום שכל רשומה, יום ועבודה הרוויחו מוצג ליד השעות, לפי התעריף של העבודה.'), { on: () => S.workMoney !== false, after: again }),
     Object.assign(sw('workOpen', 'ימים פתוחים ביומן', 'כל יום ביומן מוצג עם הרשומות שלו. כשכבוי: רק שורת היום והפס שלה, ולחיצה פותחת.'), { after: again }),
     Object.assign(sw('workChip', 'השעון בשורה העליונה', 'כשהשעון פועל, הזמן מוצג בשורה העליונה של התוכנה בכל לשונית. לחיצה עליו פותחת את הכלי.'), { on: () => S.workChip !== false, after: again }),
+    Object.assign(sw('workCal', 'משימות בלוח השנה', 'ביום הנבחר בלוח השנה מוצגות המשימות שנקבעו לאותו יום, ואפשר להוסיף שם משימה ליום.'), { on: () => S.workCal !== false, after: () => calDayRedraw() }),
     Object.assign(sel('workDays', 'ימי העבודה', 'הימים שנספרים כימי עבודה בלוח החודשי ובצפי. שבתות וימים טובים לעולם אינם נספרים.', [['01234', 'ראשון עד חמישי'], ['012345', 'ראשון עד שישי'], ['12345', 'שני עד שישי']]), { get: () => (typeof S.workDays === 'string' ? S.workDays : '01234'), after: again }),
     Object.assign(sel('workWeek', 'תחילת השבוע', 'היום שממנו נספר היעד השבועי.', [[0, 'יום ראשון'], [1, 'יום שני']]), { after: again }),
     Object.assign(sw('workHeb', 'סיכום לפי חודשים עבריים', 'היומן, הלוח החודשי, הניתוח והיעד החודשי נספרים מראש חודש עברי עד סופו, ובניתוח השנתי לפי שנה עברית.'), { after: () => { WK.hday = ''; WK.heb = null; again(); } }),

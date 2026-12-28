@@ -85,7 +85,7 @@ async function runCorpusSearch(how){
   const missed = fast.rest.length;
   const groups = srGroups();
   const ms = performance.now() - t0;
-  SRCH.stat = `${total.toLocaleString()}${SRCH.max ? '+' : ''} תוצאות ב־${groups.reduce((a, g) => a + g.books.length, 0).toLocaleString()} חיבורים ב־${groups.length} מאגרים · ${ms < 950 ? Math.max(1, Math.round(ms)) + ' אלפיות שנייה' : (ms / 1000).toFixed(1) + ' שנ׳'}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && !SRCH.max ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
+  SRCH.stat = `${total.toLocaleString()}${SRCH.max ? '+' : ''} תוצאות ב־${groups.reduce((a, g) => a + g.books.length, 0).toLocaleString()} חיבורים ב־${groups.length} מאגרים · ${ms < 950 ? Math.max(1, Math.round(ms)) + ' אלפיות שנייה' : (ms / 1000).toFixed(1) + ' שנ\''}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && !SRCH.max ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
   srStat();
   drawSearchResults();
   sbFoundLine();   // the forms the smart search found, in the form's line of forms

@@ -17,7 +17,7 @@ function renderDups(){
     const t0 = performance.now();
     try { DUP.groups = await dupFind(m => { if ($('#dupStat')) $('#dupStat').textContent = m; }); } catch(e) { console.warn(e); toast('שגיאה בחיפוש הכפולים: ' + e.message); }
     DUP.running = false; if ($('#dupRun')) $('#dupRun').textContent = 'חיפוש כפולים';
-    if ($('#dupStat')) $('#dupStat').textContent = `נמצאו ${DUP.groups.length.toLocaleString()} קבוצות של ספרים כפולים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ׳${DUP.stop ? ' · נעצר' : ''}`;
+    if ($('#dupStat')) $('#dupStat').textContent = `נמצאו ${DUP.groups.length.toLocaleString()} קבוצות של ספרים כפולים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ'${DUP.stop ? ' · נעצר' : ''}`;
     dupDraw();
   };
   if ($('#dupShowH')) $('#dupShowH').onclick = () => dupDrawHidden();

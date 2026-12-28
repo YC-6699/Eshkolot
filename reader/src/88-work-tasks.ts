@@ -268,7 +268,7 @@ function wkEditTask(t: WkTask): void {
 
 /* ---------- סדר יום ---------- */
 const wkMin = (m: number): string => `${Math.floor(m / 60)}:${wkPad(m % 60)}`;
-const WK_DAY1 = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+const WK_DAY1 = ['א\'', 'ב\'', 'ג\'', 'ד\'', 'ה\'', 'ו\'', 'ש\''];
 function wkDaysText(mask: number): string {
   if (mask === 127) return 'כל יום';
   if (mask === 63) return 'ראשון עד שישי';

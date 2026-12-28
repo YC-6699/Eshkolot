@@ -47,7 +47,7 @@ Object.defineProperty(S, 'hashem', { enumerable: false, configurable: true, get:
 const HASHEM_RE = /י([\u0591-\u05C7]*)ה([\u0591-\u05C7]*)ו([\u0591-\u05C7]*)ה([\u0591-\u05C7]*)(?![א-ת])/g;
 function hashemShow(v){
   const m = S.hashemV;
-  if (m === 'h') v = v.replace(HASHEM_RE, 'ה׳');
+  if (m === 'h') v = v.replace(HASHEM_RE, 'ה\'');
   else if (m === 'yy') v = v.replace(HASHEM_RE, 'יי');
   else if (m === 'ykvk' || m === 'ydvd') { const x = m === 'ykvk' ? 'ק' : 'ד'; v = v.replace(HASHEM_RE, `י$1${x}$2ו$3${x}$4`); }
   if (S.elokim) v = v.replace(/(^|[^א-ת])(ו?[\u0591-\u05C7]*(?:[לבכמה][\u0591-\u05C7]*)?)א([\u0591-\u05C7]*)ל([\u0591-\u05C7]*)ה([\u0591-\u05C7]*)(?=י[\u0591-\u05C7]*[םנהכ])/g, '$1$2א$3ל$4ק$5');
@@ -102,7 +102,7 @@ function heb(n){
   let s = '', x = n;
   const T = [[400,'ת'],[300,'ש'],[200,'ר'],[100,'ק'],[90,'צ'],[80,'פ'],[70,'ע'],[60,'ס'],[50,'נ'],[40,'מ'],[30,'ל'],[20,'כ'],[10,'י'],[9,'ט'],[8,'ח'],[7,'ז'],[6,'ו'],[5,'ה'],[4,'ד'],[3,'ג'],[2,'ב'],[1,'א']];
   for (const [v, c] of T) while (x >= v) { if (x === 15) { s += 'טו'; x = 0; break; } if (x === 16) { s += 'טז'; x = 0; break; } s += c; x -= v; }
-  return s.length === 1 ? s + '׳' : s.slice(0, -1) + '״' + s.slice(-1);
+  return s.length === 1 ? s + '\'' : s.slice(0, -1) + '"' + s.slice(-1);
 }
 const stripTags = s => String(s).replace(/<[^>]*>/g, '');
 const NIKUD_RE = /[ְ-ׇּֿׁׂׅׄ]/g;
@@ -577,7 +577,7 @@ function barBuild(f, b){
     <span class="grow"></span>
     <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת הטקסט לטקסט אחר מהספרייה – ההבדלים מסומנים">השוואה</button>
     <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">מקור ותרגום</button>
-    ${synInfoFor(f, b, b.units[ST.unit]) || grBookOk(f, b) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
+    ${synInfoFor(f, b, b.units[ST.unit]) || grBookOk(f, b) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ"י</button>` : ''}
     ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}
     <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא</button>
     <button class="bt" id="bNav" title="ניווט מהיר: ספר ← פרק ← פסוק (G)">${ICON('compass')}</button>
@@ -609,9 +609,9 @@ function childMetas(f){ return f.versions.concat(f.children).map(id => LIB.files
 /** @param {Reader.Book} f */
 function defaultSel(f){
   const kids = childMetas(f); const corp = corpusOf(f);
-  const pref = corp === 'תנך' ? ['תרגום אונקלוס','תרגום יונתן','רש״י','אבן עזרא','רמב״ן','רד״ק','ספורנו','מצודות']
-    : corp === 'משנה' ? ['ברטנורא','רמב״ם','תוספות יום טוב','כתב יד קאופמן','משנת ארץ ישראל']
-    : corp === 'בבלי' ? ['רש״י','תוספות','ביאור שטיינזלץ'] : [];
+  const pref = corp === 'תנך' ? ['תרגום אונקלוס','תרגום יונתן','רש"י','אבן עזרא','רמב"ן','רד"ק','ספורנו','מצודות']
+    : corp === 'משנה' ? ['ברטנורא','רמב"ם','תוספות יום טוב','כתב יד קאופמן','משנת ארץ ישראל']
+    : corp === 'בבלי' ? ['רש"י','תוספות','ביאור שטיינזלץ'] : [];
   const out = [];
   // the very name first (תוספות, not תוספות רבינו יהודה החסיד), then the largest book of that name
   for (const p of pref) { const np = norm(p); const c = kids.filter(k => norm(k.label).includes(np) && !out.includes(norm(k.label))).sort((a, b) => (norm(b.label) === np) - (norm(a.label) === np) || (b.size || 0) - (a.size || 0))[0]; if (c) out.push(norm(c.label)); if (out.length >= 4) break; }
@@ -827,7 +827,7 @@ function openSearch(scope){
       ${f ? `<option value="book" ${scope==='book'?'selected':''}>בספר הנוכחי</option><option value="family">בספר ובכל מפרשיו</option>` : ''}
       <option value="folder" ${scope==='folder'?'selected':''}>בתיקייה: ${esc(SEARCH.folder || (f ? f.dirs.join('/') : (LIB.roots[0]||{}).name || ''))}</option>
       <option value="all" ${scope==='all'||!f?'selected':''}>בכל הספרייה</option>
-      <option value="tanakh" ${scope==='tanakh'?'selected':''}>בתנ״ך בלבד (קונקורדנציה)</option>
+      <option value="tanakh" ${scope==='tanakh'?'selected':''}>בתנ"ך בלבד (קונקורדנציה)</option>
       ${f && f.coll ? `<option value="coll">בכל ספרי ה${esc(f.coll)}</option>` : ''}</select></div>
     <label class="chk"><input type="checkbox" id="sim" checked> התעלם מניקוד וטעמים</label>
     <label class="chk"><input type="checkbox" id="swh"> מילה שלמה</label>
@@ -868,7 +868,7 @@ async function runSearch(){
   }
   SEARCH.running = false; $('#sgo').textContent = 'חפש';
   if (err) { $('#sstat').textContent = err; return; }
-  $('#sstat').textContent = `${count}${count >= MAX ? '+' : ''} תוצאות ב־${filesDone} ספרים (${((performance.now() - t0) / 1000).toFixed(1)} שנ׳)${SEARCH.stop ? ' – נעצר' : ''}`;
+  $('#sstat').textContent = `${count}${count >= MAX ? '+' : ''} תוצאות ב־${filesDone} ספרים (${((performance.now() - t0) / 1000).toFixed(1)} שנ')${SEARCH.stop ? ' – נעצר' : ''}`;
   SEARCH.last = { text: q, opts };
   $$('.res', res).forEach(d => d.onclick = () => { ST.hl = Object.assign({ path: d.dataset.p }, SEARCH.last); go({ p: d.dataset.p, l: d.dataset.l }); });
 }
@@ -933,7 +933,7 @@ $('#tree').onclick = e => {
   const d = e.target.closest('[data-dir]');
   if (d) { const p = d.dataset.dir; openDirs.has(p) ? openDirs.delete(p) : openDirs.add(p); localStorage.setItem('ok-open', JSON.stringify([...openDirs])); SEARCH.folder = p; drawTree(); return; }
   const fl = e.target.closest('[data-file]');
-  if (fl) { const f = LIB.files[+fl.dataset.file]; if (!f.supported) { toast(f.synKey ? 'זהו קובץ סינופסיס – הוא מוצג בכפתור כ״י בתוך הספר עצמו' : 'סוג הקובץ אינו נתמך'); return; } ST.hl = null; if (e.ctrlKey || e.metaKey) openInNewTab({ p: f.path }); else go({ p: f.path }); }
+  if (fl) { const f = LIB.files[+fl.dataset.file]; if (!f.supported) { toast(f.synKey ? 'זהו קובץ סינופסיס – הוא מוצג בכפתור כ"י בתוך הספר עצמו' : 'סוג הקובץ אינו נתמך'); return; } ST.hl = null; if (e.ctrlKey || e.metaKey) openInNewTab({ p: f.path }); else go({ p: f.path }); }
 };
 $$('#libmode [data-tm]').forEach(b => b.onclick = () => { S.treeMode = b.dataset.tm; save(); drawTree(); });
 $('#libCats').onclick = () => LIB.ready && openCatManager();

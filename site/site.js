@@ -148,7 +148,7 @@
   function heb(n) {
     const ones = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'], tens = ['', 'י', 'כ', 'ל'];
     const r = n === 15 ? 'טו' : n === 16 ? 'טז' : tens[Math.floor(n / 10)] + ones[n % 10];
-    return r.length > 1 ? r.slice(0, -1) + '״' + r.slice(-1) : r + '׳';
+    return r.length > 1 ? r.slice(0, -1) + '"' + r.slice(-1) : r + '\'';
   }
 })();
 

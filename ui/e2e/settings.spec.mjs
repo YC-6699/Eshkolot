@@ -48,7 +48,7 @@ test('sub-pages: a row goes into its own page, with a path back; the search find
   await expect(page.locator('body')).not.toHaveClass(/set-open/);
   // what a row explains is behind its (i): shown while the mouse is on it, and by a click
   await page.evaluate(() => openSettings(['copy', 'what']));
-  const tip = page.locator('#okSet .setrow', { hasText: 'פסוקי תנ״ך ברצף' }).locator('.seti');
+  const tip = page.locator('#okSet .setrow', { hasText: 'פסוקי תנ"ך ברצף' }).locator('.seti');
   await expect(page.locator('#okSet .setbody')).not.toContainText('כמה פסוקים בפסקה אחת');
   await tip.click();
   await expect(page.locator('#setTip.on')).toContainText('כמה פסוקים בפסקה אחת');
@@ -73,23 +73,23 @@ test('the source of a copy follows the form chosen for its corpus, a ready form,
   expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית א, ב)');
   // the Tanakh's page: the word "פרק", numbers with gershayim, "פסוק" between them
   await page.evaluate(() => openSettings(['copy', 'cite', 'tanakh']));
-  await expect(page.locator('#okSet .setbody h2')).toContainText('תנ״ך');
+  await expect(page.locator('#okSet .setbody h2')).toContainText('תנ"ך');
   await page.locator('#okSet select[aria-label=\'המילה "פרק"\']').selectOption('word');
   await page.locator('#okSet select[aria-label="מספר הפרק"]').selectOption('gersh');
   await page.locator('#okSet select[aria-label="בין פרק לפסוק"]').selectOption('word');
   await page.locator('#okSet select[aria-label="מספר הפסוק"]').selectOption('gersh');
-  await expect(page.locator('#okSet .citeprev').first()).toContainText('שמואל א פרק י״ז פסוק ט׳');
-  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית פרק א׳ פסוק ב׳)');
+  await expect(page.locator('#okSet .citeprev').first()).toContainText('שמואל א פרק י"ז פסוק ט\'');
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית פרק א\' פסוק ב\')');
   // a ready form
   await page.locator('#okSet .citepre button').nth(1).click();
-  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בר׳ א, ב)');
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בר\' א, ב)');
   // the free form, with Bar-Ilan's codes
   await page.locator('#okSet input[aria-label="התבנית"]').fill('%א %ה, %ט');
   await page.locator('#okSet input[aria-label="התבנית"]').press('Tab');
-  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית פ״א, פ״ב)');
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית פ"א, פ"ב)');
   // the place of the source, the lines before it, and its marks
   await page.evaluate(() => { S.cite.pos = 'before'; S.cite.lines = 1; S.cite.open = '['; S.cite.close = ']'; });
-  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toMatch(/^\[בראשית פ״א, פ״ב\]\nתֹהוּ וָבֹהוּ/);
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toMatch(/^\[בראשית פ"א, פ"ב\]\nתֹהוּ וָבֹהוּ/);
   // the page's reset brings the default back
   await page.locator('#okSet .setreset').click();
   await page.evaluate(() => { S.cite.pos = 'after'; S.cite.lines = 0; S.cite.open = '('; S.cite.close = ')'; save(); });
@@ -110,17 +110,17 @@ test("an older version's copy settings become the forms of every corpus", async 
   await page.waitForFunction(() => LIB.ready);
   const r = await page.evaluate(() => ({ cite: S.cite, t: citeExamples('tanakh')[0], b: citeExamples('בבלי')[0], sa: citeExamples('sa')[0] }));
   expect(r.cite).toMatchObject({ pos: 'after', lines: 1, open: '[', close: ']' });
-  expect(r.t).toBe('ש״א י״ז:ט׳');
-  expect(r.b).toBe('ר״ה כ״ג ע״א');
-  expect(r.sa).toBe('שו״ע או״ח ג׳:י״ב');
+  expect(r.t).toBe('ש"א י"ז:ט\'');
+  expect(r.b).toBe('ר"ה כ"ג ע"א');
+  expect(r.sa).toBe('שו"ע או"ח ג\':י"ב');
   await page.evaluate(() => { localStorage.setItem('ohalei-kedem', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('ohalei-kedem')), { cite: { pos: 'after', lines: 0, open: '(', close: ')', q: 'heb', v2: true }, citeF: {} }))); });
 });
 
-test('the divine name: as written, ה׳, יקוק, ידוד or יי, and אלקים; the old switch still works', async ({ page }) => {
+test('the divine name: as written, ה\', יקוק, ידוד or יי, and אלקים; the old switch still works', async ({ page }) => {
   await ready(page);
   const show = m => page.evaluate(([m, el]) => { S.hashemV = m; S.elokim = el; return hashemShow('וַיֹּאמֶר יְהוָה אֱלֹהִים'); }, m);
   expect(await show(['', false])).toBe('וַיֹּאמֶר יְהוָה אֱלֹהִים');
-  expect(await show(['h', false])).toBe('וַיֹּאמֶר ה׳ אֱלֹהִים');
+  expect(await show(['h', false])).toBe('וַיֹּאמֶר ה\' אֱלֹהִים');
   expect(await show(['ykvk', true])).toBe('וַיֹּאמֶר יְקוָק אֱלֹקִים');
   expect(await show(['ydvd', false])).toBe('וַיֹּאמֶר יְדוָד אֱלֹהִים');
   expect(await show(['yy', false])).toBe('וַיֹּאמֶר יי אֱלֹהִים');
@@ -129,7 +129,7 @@ test('the divine name: as written, ה׳, יקוק, ידוד or יי, and אלק�
   // in the settings: the part נוסח of the books' display (the old way in, a sub-page of its own, still leads there)
   await page.evaluate(() => openSettings(['text', 'hashem']));
   await expect(page.locator('#okSet .settabs [role=tab].on')).toHaveText('נוסח');
-  await expect(page.locator('#okSet .setbody h4')).toContainText(['שמות ה׳']);
+  await expect(page.locator('#okSet .setbody h4')).toContainText(['שמות ה\'']);
   await page.locator('#okSet .setseg button', { hasText: 'יקוק' }).click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ohalei-kedem')).hashemV)).toBe('ykvk');
   await page.locator('#okSet .setseg button', { hasText: 'כמו שכתוב' }).click();

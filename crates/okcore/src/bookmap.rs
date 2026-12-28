@@ -188,7 +188,7 @@ fn by_addresses(c: &Parsed, b: &Parsed, role: &str) -> Res {
             if let Some(r) = e.rend.filter(|&r| r != 0) {
                 if a.len() == db + 1 {
                     l.push('-');
-                    l.push_str(&heb(r).replace(['׳', '״'], ""));
+                    l.push_str(&heb(r).replace(['\'', '"'], ""));
                 }
             }
             label = l;

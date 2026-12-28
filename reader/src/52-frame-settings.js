@@ -6,7 +6,7 @@ SET_MORE.push(secs => {
   // the width of the book goes with the page; the tabs and the library panel are the program's, in כללי
   setAt(secs, 'text/font/עמוד').push(
     Object.assign(seg('pageW', 'רוחב הספר', '', [['full', 'כל הרוחב'], ['a4', 'דף A4'], ['cm', 'אחר']]), {
-      subOn: () => S.pageW === 'cm', sub: () => [rng('pageCm', 'רוחב בס״מ', '', 10, 60)] }));
+      subOn: () => S.pageW === 'cm', sub: () => [rng('pageCm', 'רוחב בס"מ', '', 10, 60)] }));
   setAt(secs, 'text/pdf').push(
     Object.assign(seg('pdfBar', 'סרגל הכלים', 'המעבר בין העמודים, גודל התצוגה והכלים של מסמך PDF.', [['bottom', 'מתחת לספר'], ['top', 'מעל הספר']]), { after: () => { pdfBarPlace(); }, kw: 'סרגל הניווט והתצוגה מסמכי PDF' }));
   setAt(secs, 'gen/look/חלון ולשוניות').push(
