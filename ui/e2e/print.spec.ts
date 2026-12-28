@@ -244,3 +244,30 @@ test('the search results are printed from the export list, and a comparison as i
   expect(await pages(page)).toContain('מול');
   expect(await page.locator('#prCopy ins').count()).toBeGreaterThan(0);
 });
+
+test('a choice changed while the pages are being made: the pages of before are never offered for printing', async ({ page }) => {
+  await start(page);
+  const r = await page.evaluate(async () => {
+    const free: (() => void)[] = [];
+    let word = 'ישן';
+    void printOpen({
+      title: 'בדיקה',
+      rows: () => [{ id: 'w', name: 'מילה', kind: 'check', val: word === 'חדש', set: v => { word = v ? 'חדש' : 'ישן'; } }],
+      sheets: async () => { const w = word; await new Promise<void>(ok => free.push(ok)); return { css: '', html: `<div class="wpg-page">${w}</div>`, w: 210, h: 297 }; },
+    });
+    const until = async (n: number) => { while (free.length < n) await new Promise(ok => setTimeout(ok, 10)); };
+    await until(1);
+    document.querySelector<HTMLInputElement>('#prR-w')?.click();
+    // the first pages come right after the change, before the new ones are begun
+    free[0]?.();
+    await new Promise(ok => setTimeout(ok, 30));
+    const go = document.querySelector<HTMLButtonElement>('#prGo');
+    const between = { busy: PRINTW.busy, off: go?.disabled };
+    await until(2);
+    free[1]?.();
+    return between;
+  });
+  expect(r).toEqual({ busy: true, off: true });
+  await expect.poll(() => page.evaluate(() => PRINTW.busy)).toBe(false);
+  expect(await pages(page)).toContain('חדש');
+});
