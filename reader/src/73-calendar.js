@@ -362,7 +362,6 @@ async function calConverter(){
   let target = sel;
   const months = async y => { const r = await DESK.call('hcal_hmonth', { y, m: 7 }); return r.months; };
   const fillMonths = async (y, keep) => { const ms = await months(y); $('#cvHm', w).innerHTML = ms.map(([m, n]) => `<option value="${m}" ${m === keep ? 'selected' : ''}>${esc(n)}</option>`).join(''); };
-  await fillMonths(c.h[0], c.h[1]);
   const showG = async () => { try { const r = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: $('#cvG', w).value }); $('#cvGout', w).textContent = r.full; target = r.date; } catch(e) { $('#cvGout', w).textContent = ''; } };
   const showH = async () => { try { const r = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, y: +$('#cvHy', w).value, m: +$('#cvHm', w).value, d: +$('#cvHd', w).value }); $('#cvHo', w).textContent = `יום ${CAL_DOW[r.dow]}, ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvHo', w).textContent = String(e.message || e); } };
   const showT = async () => { const t = $('#cvT', w).value.trim(); if (!t) { $('#cvTo', w).textContent = ''; return; } try { const r = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, text: t, near: c.h[0] }); $('#cvTo', w).textContent = `${r.full} = ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvTo', w).textContent = String(e.message || e); } };
@@ -373,7 +372,10 @@ async function calConverter(){
   $('#cvT', w).oninput = showT;
   $('#cvA', w).oninput = showAB; $('#cvB', w).oninput = showAB;
   $('#cvJump', w).onclick = () => { calDlgClose(); if (!toolSheetOn('cal')) calOpen(target); else calJump(target); };
-  showG(); showH(); showAB();
+  // the boxes answer from the moment the window is shown: the months are filled after
+  showG(); showAB();
+  await fillMonths(c.h[0], c.h[1]);
+  showH();
 }
 
 /* ---------- the user's own days (S.calEvents) ---------- */
