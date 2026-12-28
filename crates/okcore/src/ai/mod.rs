@@ -384,6 +384,13 @@ fn serve(data_dir: &Path, token: &str, conn: std::net::TcpStream) -> Result<()> 
 
 // ---------------------------------------------------------------- the bridge: the process the AI program starts
 
+/// An installation is under way: the installer leaves the file `<data>/ai/updating` for as long as it replaces the
+/// program (apply-name.mjs). One that was stopped in the middle leaves it there, so an old one says nothing.
+fn updating(data_dir: &Path) -> bool {
+    let at = std::fs::metadata(dir(data_dir).join("updating")).and_then(|m| m.modified());
+    at.is_ok_and(|t| t.elapsed().is_ok_and(|d| d < std::time::Duration::from_secs(180)))
+}
+
 /// Asks the host for a tool. `start`: starts the program (with no window) when no host answers; it is then
 /// waited for.
 fn ask_host(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn Fn()) -> Result<String> {
@@ -409,9 +416,15 @@ fn ask_host(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn F
     if let Ok(t) = once() {
         return Ok(t);
     }
-    start();
     let t0 = std::time::Instant::now();
+    let mut started: Option<std::time::Instant> = None;
     while t0.elapsed() < std::time::Duration::from_secs(90) {
+        // never while the program's file is being replaced; and once more when the one started did not come up (the
+        // installer closed it). A start beside a running program does nothing.
+        if !updating(data_dir) && started.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(20)) {
+            start();
+            started = Some(std::time::Instant::now());
+        }
         std::thread::sleep(std::time::Duration::from_millis(500));
         if let Ok(t) = once() {
             return Ok(t);
@@ -435,10 +448,12 @@ pub fn bridge(data_dir: &Path, input: impl BufRead, mut output: impl Write, star
     };
     for line in input.lines() {
         let line = line?;
+        // a Windows program may begin what it writes with a byte order mark, which is no part of the message
+        let line = line.trim_start_matches('\u{feff}');
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(answer) = mcp::handle(&line, &call) {
+        if let Some(answer) = mcp::handle(line, &call) {
             output.write_all(answer.as_bytes())?;
             output.write_all(b"\n")?;
             output.flush()?;
@@ -462,6 +477,28 @@ pub fn data_dir_of(identifier: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_installation_under_way_is_told_by_a_fresh_note() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(!updating(d.path()));
+        std::fs::create_dir_all(dir(d.path())).unwrap();
+        let note = std::fs::File::create(dir(d.path()).join("updating")).unwrap();
+        assert!(updating(d.path()));
+        // one an installer that was stopped left behind
+        note.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(600)).unwrap();
+        assert!(!updating(d.path()));
+    }
+
+    #[test]
+    fn a_byte_order_mark_before_the_first_message_is_no_part_of_it() {
+        let d = tempfile::tempdir().unwrap();
+        let mut out = Vec::new();
+        bridge(d.path(), "\u{feff}{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n".as_bytes(), &mut out, &|| panic!("a ping starts nothing")).unwrap();
+        let a: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(a["id"], 1);
+        assert!(a["result"].is_object());
+    }
 
     #[test]
     fn a_host_turned_off_answers_nothing() {

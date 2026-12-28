@@ -70,6 +70,33 @@ else {
     elseif ((Target $pin) -ne $newExe) { $bad += "the taskbar pin opens '$(Target $pin)', not $newExe" }
   }
 }
+# an update must not close the bridge the user's AI program runs (ai_bridge.rs): one is started, the installer runs
+# again over it, and it still answers
+$bridge = Join-Path $newDir 'ai-bridge.exe'
+if (-not (Test-Path $bridge)) { $bad += "the bridge for AI programs (ai-bridge.exe) is not in $newDir" }
+else {
+  New-Item -ItemType Directory -Force (Join-Path $data 'ai') | Out-Null
+  $si = New-Object Diagnostics.ProcessStartInfo $bridge, '--mcp'
+  $si.UseShellExecute = $false; $si.RedirectStandardInput = $true; $si.RedirectStandardOutput = $true
+  $p = [Diagnostics.Process]::Start($si)
+  function Ping($n) {
+    try { $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":' + $n + ',"method":"ping"}'); $p.StandardInput.Flush() } catch { return $false }
+    $t = $p.StandardOutput.ReadLineAsync()
+    if (-not $t.Wait(15000)) { Write-Host "   ping ${n}: no answer in 15 seconds"; return $false }
+    if ($t.Result -match ('"id":' + $n)) { return $true }
+    Write-Host "   ping ${n}: answered '$($t.Result)'"
+    return $false
+  }
+  if (-not (Ping 1)) { $bad += 'the bridge for AI programs does not answer' }
+  Start-Process -Wait -FilePath $new.FullName -ArgumentList '/S'
+  if ($p.HasExited) { $bad += 'an installation closed the running bridge of the AI program' }
+  elseif (-not (Ping 2)) { $bad += 'the bridge does not answer after an installation over it' }
+  if (-not (Test-Path $bridge)) { $bad += 'the installation over a running bridge left no ai-bridge.exe' }
+  if (Test-Path (Join-Path $data 'ai\updating')) { $bad += 'the installer left its note (ai\updating)' }
+  if (-not $p.HasExited) { $p.StandardInput.Close(); if (-not $p.WaitForExit(10000)) { $bad += 'the bridge does not end when its AI program does' ; $p.Kill() } }
+  Start-Process -Wait -FilePath $new.FullName -ArgumentList '/S'
+  if (Get-ChildItem $newDir -Filter 'ai-bridge-*.old') { $bad += 'a file of the bridge that was moved aside was not deleted by the next installation' }
+}
 if (-not (Test-Path (Join-Path $data 'keep-me.txt'))) { $bad += 'the settings folder was deleted' }
 if ($bad.Count) { $bad | ForEach-Object { Write-Host "FAILED: $_" -ForegroundColor Red }; exit 1 }
 Write-Host 'OK: older copies and the old program file were replaced, shortcuts and pins moved, the settings were kept' -ForegroundColor Green

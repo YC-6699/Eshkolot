@@ -3,6 +3,8 @@ name = "ohalei-kedem-search"
 version = "2.0.0"
 description = "אשכולות – מבית מכון אהלי קדם"
 edition = "2021"
+# the package holds a second program, src/bin/ai-bridge.rs
+default-run = "ohalei-kedem-search"
 
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }

@@ -11,6 +11,8 @@ fn main() {
     println!("cargo:rerun-if-changed=tauri.conf.json");
     let conf: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("tauri.conf.json").expect("tauri.conf.json")).expect("tauri.conf.json is not valid JSON");
     println!("cargo:rustc-env=OK_APP_ID={}", conf["identifier"].as_str().expect("tauri.conf.json: identifier"));
+    // the installed program's file, which the bridge starts when no program runs (ai_bridge.rs)
+    println!("cargo:rustc-env=OK_MAIN_BIN={}", conf["mainBinaryName"].as_str().expect("tauri.conf.json: mainBinaryName"));
     // the extension of the library files the user sees: a double click on one opens the program with it (main.rs)
     println!("cargo:rustc-env=OK_PACK_EXT={}", app["packExt"].as_str().unwrap_or("eshkolot").trim_start_matches('.').to_ascii_lowercase());
     // PDFium, the PDF viewer's engine, goes into the installer from src-tauri/pdfium (scripts/get-pdfium.mjs brings
