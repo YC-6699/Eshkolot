@@ -282,20 +282,60 @@ async function nbAddSearch(): Promise<void> {
   });
   if (q && await nbPut({ nb: NB.id, kind: 'search', text: sbLabel(q), q: JSON.stringify(q) })) await nbAgain();
 }
-/** a picture the user chose: the program keeps a copy of it with the notebook */
+/** a file's bytes as base64, as the engine takes them */
+function nbB64(file: Blob): Promise<string> {
+  return new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).replace(/^[^,]*,/, '')); r.onerror = () => rej(r.error ?? new Error('read')); r.readAsDataURL(file); });
+}
+/** A picture becomes a card: the program keeps a copy of it with the notebook. */
+async function nbKeepImage(name: string, mime: string, b64: string): Promise<void> {
+  try {
+    const kept = await DESK.call('mine_doc_file_put', { doc: NB.id, name, mime, b64 });
+    if (await nbPut({ nb: NB.id, kind: 'image', path: kept })) { await nbAgain(); $('#nbGrid > [data-id]:last-child')?.scrollIntoView({ block: 'nearest' }); }
+  } catch (e) { toast(mineErr(e), 5000); }
+}
+/** a picture the user chose */
 function nbAddImage(): void {
   const inp = need($<HTMLInputElement>('#nbFile'), '#nbFile');
   inp.value = '';
   inp.onchange = async () => {
     const file = inp.files && inp.files[0]; if (!file) return;
-    const b64 = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).replace(/^[^,]*,/, '')); r.onerror = () => rej(r.error ?? new Error('read')); r.readAsDataURL(file); });
-    try {
-      const name = await DESK.call('mine_doc_file_put', { doc: NB.id, name: file.name, mime: file.type, b64 });
-      if (await nbPut({ nb: NB.id, kind: 'image', path: name })) await nbAgain();
-    } catch (e) { toast(mineErr(e), 5000); }
+    await nbKeepImage(file.name, file.type, await nbB64(file));
   };
   inp.click();
 }
+/** the name a pasted picture is kept under: it has none of its own */
+function nbPastedName(mime: string): string {
+  const ext = /^image\/(png|jpeg|gif|webp|bmp)$/.exec(mime)?.[1] ?? 'png';
+  return `תמונה מודבקת.${ext === 'jpeg' ? 'jpg' : ext}`;
+}
+/** "הדבקת תמונה" of the list of things to add: the picture on the clipboard, read by the engine (the window's own
+    reading would ask permission in a window of WebView2's); the window reads it only where the engine cannot. */
+async function nbPasteImage(): Promise<void> {
+  let b64: string | null = null, mime = 'image/png', here = false;
+  try { const a = await DESK.call('clip_image', {}); here = a.here; b64 = a.b64; } catch (e) { /* the window's own */ }
+  if (!here) {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find(t => t.startsWith('image/'));
+        if (type) { b64 = await nbB64(await item.getType(type)); mime = type; break; }
+      }
+    } catch (e) { b64 = null; }
+  }
+  if (!b64) { toast('אין תמונה בלוח. מעתיקים תמונה, או מצלמים את המסך, ואז מדביקים כאן.', 5000); return; }
+  await nbKeepImage(nbPastedName(mime), mime, b64);
+}
+/** Ctrl+V on a notebook's page: a picture on the clipboard becomes a card. Text is left to the box it is pasted into. */
+function nbOnPaste(ev: ClipboardEvent): void {
+  const host = toolSheetHost('mine');
+  if (!host || MINEAT.sec !== 'notebooks' || !NB.id || !$('#nbGrid', host)) return;
+  const at = ev.target instanceof Node ? ev.target : null;
+  if (at && at !== document.body && !host.contains(at)) return;   // a window opened above the notebook
+  const file = Array.from(ev.clipboardData?.files ?? []).find(f => f.type.startsWith('image/'));
+  if (!file) return;
+  ev.preventDefault();
+  void nbB64(file).then(b64 => nbKeepImage(file.name && file.name !== 'image.png' ? file.name : nbPastedName(file.type), file.type, b64));
+}
+document.addEventListener('paste', nbOnPaste);
 async function nbAddFile(): Promise<void> {
   const path: unknown = await DESK.pick(false, 'קובץ מהמחשב', ['*']);
   if (typeof path !== 'string' || !path.trim()) return;
@@ -345,6 +385,7 @@ function nbAddMenu(): CtxRow[] {
     { t: 'חיפוש שמור…', ic: 'search', run: () => nbAddSearch() },
     '-',
     { t: 'תמונה…', ic: 'nbimg', run: () => nbAddImage() },
+    { t: 'הדבקת תמונה', ic: 'paste', run: () => nbPasteImage() },
     { t: 'קובץ מהמחשב…', ic: 'file', run: () => nbAddFile() },
     { t: 'כתובת אינטרנט…', ic: 'nbweb', run: () => nbAddUrl() },
     '-',

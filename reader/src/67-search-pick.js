@@ -78,11 +78,14 @@ function searchPickLabel(q){
   return s.size === 1 ? 'איפה לחפש: ספר אחד' : `איפה לחפש: ${s.size.toLocaleString()} ספרים`;
 }
 
-function openCatPicker(){
+/** The choice of the books. `on`: the search it is about when that is not the panel's (the advanced window's, which
+    runs nothing until its own button), and what to do once it is made.
+    @param {{ q: Reader.Search, done: () => void }} [on] */
+function openCatPicker(on){
   if (!LIB.ready) { toast('הספרייה עוד נטענת'); return; }
   pickReset();
-  readSearchFormSafe();
-  const q = SRCH.q, all = pickAll();
+  if (!on) readSearchFormSafe();
+  const q = on ? on.q : SRCH.q, all = pickAll();
   // the choice now: the books ticked in the tree (without the מאגרים) and the מאגרים ticked
   let sel;
   if (q.pick && (q.pick.inc || q.pick.exc)) sel = new Set(q.pick.inc ? q.pick.inc.filter(p => all.has(p)) : [...all].filter(p => !new Set(q.pick.exc).has(p)));
@@ -98,7 +101,7 @@ function openCatPicker(){
     <div class="pkbar"><label class="pkrow pkall"><input type="checkbox" id="pkAll"> <b>כל הספרייה</b></label><span class="grow"></span><span class="pkn" id="pkN"></span></div>
     <div class="pktree" id="pkTree" role="tree"></div>
     <div class="pksets">
-      <div class="pkh">המאגרים שלך<span class="grow"></span><a href="#" id="pkMng">ניהול מאגרים</a></div>
+      <div class="pkh">המאגרים שלך<span class="grow"></span><a href="#" id="pkMng" ${on ? 'hidden' : ''}>ניהול מאגרים</a></div>
       ${sets.length ? sets.map(s => `<label class="pkrow pkset"><input type="checkbox" data-set="${esc(s.id)}" ${setsOn.has(s.id) ? 'checked' : ''}> ${esc(s.name)} <small>(${pickSetPaths(s).length.toLocaleString()})</small></label>`).join('')
         : '<div class="pkempty">עוד לא יצרתם מאגרים משלכם. אפשר ליצור אותם בהגדרות ← ספרייה ← מאגרים, וגם מאגרים לחיפוש בלבד.</div>'}
     </div>
@@ -140,6 +143,7 @@ function openCatPicker(){
     else q.pick = { exc: [...all].filter(p => !sel.has(p)) };
     q.sets = setsOn.size ? [...setsOn] : null;
     q.cats = null;
+    if (on) { closePanel(); on.done(); return; }
     SRCH.q = q; S.lastSearch = q; save(); closePanel(); renderSearchPage(); sbRerun();
   };
 

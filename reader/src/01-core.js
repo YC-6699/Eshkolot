@@ -428,6 +428,7 @@ function render(html, opt = {}){
     }
   };
   walk(tpl.content);
+  if (html.includes('<table class="wt')) tablesDraw(tpl.content);   // a table of the user's Word file (45-book-rich.ts)
   if (opt.hl) highlightIn(tpl.content, opt.hl);
   // the punctuation marks hidden (the setting): out of the text shown, never out of the book (81-book-view.js)
   let out = S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
