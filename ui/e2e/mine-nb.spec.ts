@@ -130,9 +130,36 @@ test('a notebook is a collection of cards: a note, a task, a link, a document, a
   await (await chooser).setFiles(join(lib.base, 'nb-picture.png'));
   await expect(page.locator('#nbGrid .nbcard.k-image img')).toHaveCount(1);
   expect((await api(request, 'mine_doc_file', { doc: nb, name: 'nb-picture.png' })).mime).toBe('image/png');
+  // a picture on the clipboard: Ctrl+V on the page makes a card of it, and so does the row of the list
+  const png = (await api(request, 'mine_doc_file', { doc: nb, name: 'nb-picture.png' })).b64;
+  await page.evaluate(b64 => {
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'image.png', { type: 'image/png' }));
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, png);
+  await expect(page.locator('#nbGrid .nbcard.k-image img')).toHaveCount(2);
+  // (the same picture again is kept once, under the name it has)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 3; c.height = 2;
+    const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/png'));
+    if (!blob) throw new Error('no picture');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  });
+  await page.locator('#nbAdd').click();
+  await menu(page, 'הדבקת תמונה').click();
+  await expect(page.locator('#nbGrid .nbcard.k-image img')).toHaveCount(3);
+  expect((await api(request, 'mine_doc_file', { doc: nb, name: 'תמונה מודבקת.png' })).mime).toBe('image/png');
+  // text on the clipboard and no picture: nothing is added, and the user is told
+  await page.evaluate(() => navigator.clipboard.writeText('מילים'));
+  await page.locator('#nbAdd').click();
+  await menu(page, 'הדבקת תמונה').click();
+  await expect(page.locator('#toast').filter({ hasText: 'אין תמונה בלוח' })).toBeVisible();
+  await expect(page.locator('#nbGrid .nbcard.k-image img')).toHaveCount(3);
 
   // the kinds: one is shown alone, with its count; the search finds by a card's words
-  await expect.poll(() => kinds(page)).toEqual(['note', 'note', 'task', 'div', 'url', 'link', 'doc', 'file', 'image']);
+  await expect.poll(() => kinds(page)).toEqual(['note', 'note', 'task', 'div', 'url', 'link', 'doc', 'file', 'image', 'image', 'image']);
   await page.locator('.nbkinds [data-k="note"]').click();
   await expect.poll(() => kinds(page)).toEqual(['note', 'note', 'div']);
   await expect(page.locator('.nbkinds [data-k="note"] i')).toHaveText('2');
