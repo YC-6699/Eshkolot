@@ -32,7 +32,7 @@ const DAY_MS: i64 = 24 * 3600 * 1000;
 const DEPTH: usize = 3;
 /// the form of the database: 1 = the columns of Dec 28 2026 (a payment's way and receipt, a record's task, a
 /// task's expected time, a seder's days off and reminder)
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 /// R.D. of January 1 1970.
 const EPOCH_RD: i64 = 719_163;
 
@@ -92,6 +92,7 @@ fn open(data: &Path) -> Result<Connection> {
             ("job", "cur", "TEXT NOT NULL DEFAULT ''"),
             ("job", "round", "INTEGER NOT NULL DEFAULT 0"),
             ("job", "memo", "TEXT NOT NULL DEFAULT ''"),
+            ("job", "vat", "REAL NOT NULL DEFAULT 0"),
         ] {
             let there: i64 = db.query_row(&format!("SELECT count(*) FROM pragma_table_info('{table}') WHERE name = ?1"), [col], |r| r.get(0))?;
             if there == 0 {
@@ -173,6 +174,9 @@ pub struct Job {
     /// a standing note, shown beside the clock whenever work on the job (or inside it) begins
     #[serde(default)]
     pub memo: String,
+    /// a client's who pays in shekels: his account counts what is due with VAT at this rate, percent (0 = without)
+    #[serde(default)]
+    pub vat: f64,
 }
 impl Job {
     /// its own pay for an hour on a day ("2026-12-21"): the last change up to that day, else its first pay
@@ -201,7 +205,7 @@ pub struct JobRow {
     pub last: i64,
 }
 
-const JOB_COLS: &str = "id, parent, name, details, color, rate, fixed, unit, hidden, ord, t, kind, cur, round, memo";
+const JOB_COLS: &str = "id, parent, name, details, color, rate, fixed, unit, hidden, ord, t, kind, cur, round, memo, vat";
 fn job_row(r: &Row) -> rusqlite::Result<Job> {
     Ok(Job {
         id: r.get(0)?,
@@ -221,13 +225,14 @@ fn job_row(r: &Row) -> rusqlite::Result<Job> {
         cur: r.get(12)?,
         round: r.get(13)?,
         memo: r.get(14)?,
+        vat: r.get(15)?,
     })
 }
 
 /// Every job, the deleted too (a record of a deleted job still names it), each with whether it is deleted.
 fn jobs_all(db: &Connection) -> Result<Vec<(Job, bool)>> {
     let mut q = db.prepare(&format!("SELECT {JOB_COLS}, gone IS NOT NULL FROM job ORDER BY parent, ord, id"))?;
-    let mut rows = q.query_map([], |r| Ok((job_row(r)?, r.get::<_, i64>(15)? != 0)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut rows = q.query_map([], |r| Ok((job_row(r)?, r.get::<_, i64>(16)? != 0)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut q = db.prepare("SELECT job, kind, rate FROM kind_rate ORDER BY job, kind")?;
     let rates = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, f64>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     for (job, kind, rate) in rates {
@@ -367,6 +372,9 @@ pub(crate) fn work_job_put(data: &Path, mut j: Job) -> Result<i64> {
     if ![0, 5, 6, 10, 15, 30, 60].contains(&j.round) {
         bail!("עיגול הזמן אינו תקין");
     }
+    if !j.vat.is_finite() || !(0.0..=100.0).contains(&j.vat) {
+        bail!("שיעור המע\"מ אינו תקין");
+    }
     j.cur = j.cur.trim().chars().take(4).collect();
     if j.cur == "₪" {
         j.cur.clear();
@@ -401,8 +409,8 @@ pub(crate) fn work_job_put(data: &Path, mut j: Job) -> Result<i64> {
     };
     if j.id > 0 {
         let n = db.execute(
-            "UPDATE job SET parent=?2, name=?3, details=?4, color=?5, rate=?6, fixed=?7, unit=?8, hidden=?9, ord=?10, mt=?11, kind=?12, cur=?13, round=?14, memo=?15 WHERE id=?1 AND gone IS NULL",
-            params![j.id, j.parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit.trim(), j.hidden as i64, j.ord, at, j.kind, j.cur, j.round, j.memo.trim()],
+            "UPDATE job SET parent=?2, name=?3, details=?4, color=?5, rate=?6, fixed=?7, unit=?8, hidden=?9, ord=?10, mt=?11, kind=?12, cur=?13, round=?14, memo=?15, vat=?16 WHERE id=?1 AND gone IS NULL",
+            params![j.id, j.parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit.trim(), j.hidden as i64, j.ord, at, j.kind, j.cur, j.round, j.memo.trim(), j.vat],
         )?;
         if n == 0 {
             bail!("העבודה לא נמצאה");
@@ -412,8 +420,8 @@ pub(crate) fn work_job_put(data: &Path, mut j: Job) -> Result<i64> {
     }
     let ord: i64 = if j.ord != 0 { j.ord } else { db.query_row("SELECT coalesce(max(ord), 0) + 1 FROM job WHERE parent=?1", [j.parent], |r| r.get(0))? };
     db.execute(
-        "INSERT INTO job(parent, name, details, color, rate, fixed, unit, hidden, ord, t, mt, kind, cur, round, memo) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11,?12,?13,?14)",
-        params![j.parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit.trim(), j.hidden as i64, ord, if j.t > 0 { j.t } else { at }, j.kind, j.cur, j.round, j.memo.trim()],
+        "INSERT INTO job(parent, name, details, color, rate, fixed, unit, hidden, ord, t, mt, kind, cur, round, memo, vat) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11,?12,?13,?14,?15)",
+        params![j.parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit.trim(), j.hidden as i64, ord, if j.t > 0 { j.t } else { at }, j.kind, j.cur, j.round, j.memo.trim(), j.vat],
     )?;
     let id = db.last_insert_rowid();
     rates(&db, id)?;
@@ -1169,8 +1177,8 @@ pub(crate) fn work_import(data: &Path, a: All) -> Result<usize> {
                 Some(id) => id,
                 None => {
                     tx.execute(
-                        "INSERT INTO job(parent, name, details, color, rate, fixed, unit, hidden, ord, t, mt, kind, cur, round, memo) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
-                        params![parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit, j.hidden as i64, j.ord, j.t, at, kind_of(j.kind), j.cur, j.round, j.memo],
+                        "INSERT INTO job(parent, name, details, color, rate, fixed, unit, hidden, ord, t, mt, kind, cur, round, memo, vat) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+                        params![parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit, j.hidden as i64, j.ord, j.t, at, kind_of(j.kind), j.cur, j.round, j.memo, j.vat],
                     )?;
                     added += 1;
                     let id = tx.last_insert_rowid();
@@ -1245,6 +1253,10 @@ pub(crate) struct ExportArgs {
     #[serde(default, deserialize_with = "lenient::int")]
     #[cfg_attr(test, ts(optional = nullable))]
     kind: Option<i64>,
+    /// the VAT to add under the sum, in percent: only where the whole sum is shekels
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    vat: Option<f64>,
 }
 fn clock(minutes: i64) -> String {
     format!("{}:{:02}", minutes.rem_euclid(1440) / 60, minutes.rem_euclid(60))
@@ -1312,11 +1324,19 @@ pub(crate) fn work_export(data: &Path, a: ExportArgs) -> Result<usize> {
     if d.bill != d.ms {
         sheet.write_number_with_format(row, 14, d.bill as f64 / DAY_MS as f64, &hours)?;
     }
+    let records = row as usize - 1;
+    if let Some(vat) = a.vat.filter(|v| *v > 0.0 && *v <= 100.0 && d.other.is_empty() && d.pay > 0.0) {
+        let sum = (d.pay * vat).round() / 100.0;
+        sheet.write_string_with_format(row + 1, 5, format!("מע\"מ {vat}%"), &head)?;
+        sheet.write_number_with_format(row + 1, 11, sum, &money)?;
+        sheet.write_string_with_format(row + 2, 5, "סך הכול כולל מע\"מ", &head)?;
+        sheet.write_number_with_format(row + 2, 11, d.pay + sum, &money)?;
+    }
     let out = Path::new(&a.path);
     let part = out.with_extension("xlsx.part");
     book.save(&part)?;
     crate::mine::put_file(&part, out)?;
-    Ok(row as usize - 1)
+    Ok(records)
 }
 
 #[cfg(test)]
@@ -1659,6 +1679,15 @@ mod tests {
         run(money::work_pay_put, d, &json!({ "job": 0, "day": "2026-12-21", "amount": 50.0, "note": "נייר", "out": true })).unwrap();
         run(money::work_pay_put, d, &json!({ "job": book, "day": "2026-11-30", "amount": 70.0, "out": true })).unwrap();
         assert!(run(money::work_pay_put, d, &json!({ "job": 0, "day": "2026-12-21", "amount": 50.0 })).is_err());
+        assert_eq!(money::work_money(d, Nothing {}).unwrap()[0].owed, 260.0);
+        // the client's account with VAT: 18% of the 660 that is due, and without it again
+        let mut with = work_jobs(d, args(json!({}))).unwrap().into_iter().find(|j| j.job.id == client).unwrap().job;
+        with.vat = 18.0;
+        work_job_put(d, with.clone()).unwrap();
+        let m = money::work_money(d, Nothing {}).unwrap();
+        assert_eq!((m[0].vat, m[0].vatp, (m[0].owed * 100.0).round() / 100.0), (118.8, 18.0, 378.8));
+        with.vat = 0.0;
+        work_job_put(d, with).unwrap();
         assert_eq!(money::work_money(d, Nothing {}).unwrap()[0].owed, 260.0);
         assert_eq!(run(money::work_pays, d, &json!({ "out": true })).unwrap().as_array().unwrap().len(), 2);
         assert_eq!(run(money::work_pays, d, &json!({})).unwrap().as_array().unwrap().len(), 2);

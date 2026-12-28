@@ -9,8 +9,9 @@
 //! its lines) and a parallel text (the same headings, a line against a line). A text tied to nothing follows the
 //! main text inside its book. What was written before under another name is taken away, so a document is in the
 //! library once.
-use super::docs::{attr, body_of, create, kids, kind, pm_doc, text_of};
+use super::docs::{attr, body_of, create, kids, kind, text_of};
 use super::docx::heb_mark;
+use super::opening;
 use super::{open, writing};
 use crate::bookrich::{pic, table_lines, Cell};
 use crate::booktext::BookIn;
@@ -64,6 +65,11 @@ impl Pub<'_> {
                     "sup" => "sup",
                     "sub" => "sub",
                     "small" => "small",
+                    opening::MARK => {
+                        open.push_str("<b>");
+                        close.insert_str(0, "</b>");
+                        "big"
+                    }
                     "size" => match m.get("attrs").and_then(|a| a.get("s")).and_then(|s| s.as_f64()) {
                         Some(s) if s >= 16.0 => "big",
                         Some(s) if s > 0.0 && s <= 10.5 => "small",
@@ -234,7 +240,7 @@ struct BookOut {
 /// The books a document becomes: the main one first.
 /// `pics` = whose pictures the books name (`<id>-<the moment it was made>`); None = the books go elsewhere.
 fn books(title: &str, body: &Value, pics: Option<String>) -> Result<Vec<BookOut>> {
-    let pm = pm_doc(body);
+    let pm = &opening::mark_words(body);
     let streams = kids(pm);
     let main = streams.first().context("the document has no text")?;
     let mut notes: HashMap<&str, &Value> = HashMap::new();
@@ -1036,7 +1042,7 @@ pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::docs::{mine_doc_get, mine_doc_put};
+    use super::super::docs::{mine_doc_get, mine_doc_put, pm_doc};
     use super::*;
     use crate::contract::{args, run};
 
@@ -1180,6 +1186,18 @@ mod tests {
         let first = kids(&kids(&kids(pm_doc(&v))[0])[1]).to_vec();
         let at = first.iter().position(|n| kind(n) == "fnref" && attr(n, "aid") == "u1").unwrap();
         assert!(first[at - 1]["text"].as_str().unwrap().ends_with("רִאשׁוֹנָה שֶׁל"));
+    }
+
+    #[test]
+    fn a_large_opening_word_is_large_in_the_book_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let body = json!({"v": 1, "doc": {"type": "doc", "content": [{"type": "stream", "attrs": {"id": "main", "kind": "main"}, "content": [
+            {"type": "paragraph", "attrs": {"open": 3}, "content": [t("פתיחה של פסקה")]}, par("", "", vec![t("פסקה רגילה")])]}]}});
+        let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור", "body": body.to_string()})).unwrap()["id"].as_i64().unwrap();
+        let p = mine_doc_publish(d, args(json!({"id": id}))).unwrap();
+        let main = std::fs::read_to_string(d.join("added").join(&p.main)).unwrap();
+        assert_eq!(main.lines().skip(1).collect::<Vec<_>>(), ["<b><big>פתיחה </big></b>של פסקה", "פסקה רגילה"]);
     }
 
     #[test]
