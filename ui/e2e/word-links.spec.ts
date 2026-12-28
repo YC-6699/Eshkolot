@@ -126,9 +126,9 @@ test('a commentary on Rashi is linked to the words of Rashi, and only to them', 
   await expect.poll(() => marked(page, 'es-an')).toEqual(['לשון', 'תמה']);
   await expect(page.locator('.mgl.es-anc')).toHaveText(['לשון תמה. פירוש ולא לשון ריקות']);
   await expect(rashi).toBeInViewport();
-  // a word of Rashi: what is written on it, beside the words of the verse that Rashi speaks of
+  // a word of Rashi: what is written on it, beside his own passage and the words of the verse that it speaks of
   await word(page, rashi, 'תמה');
-  await expect(page.locator('.mgl.es-anc')).toHaveText(['לשון תמה. פירוש ולא לשון ריקות', 'תהו ובהו. לשון תמה. עוד בענין']);
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['תהו ובהו. לשון תמה', 'לשון תמה. פירוש ולא לשון ריקות', 'תהו ובהו. לשון תמה. עוד בענין']);
   await expect.poll(() => marked(page, 'es-an')).toEqual(['תהו', 'ובהו']);
 });
 
@@ -139,6 +139,9 @@ test('Rashi open by himself, with the commentaries on him beside him', async ({ 
   await expect(page.locator('.plain')).toBeVisible();
   await page.evaluate(`{ const f = LIB.files[ST.bookId]; S.sel[corpusOf(f)] = glossOn(f).map(k => norm(mgLab(k))); go({ p: f.path, u: 0, m: 'mg' }); }`);
   const line = page.locator('#baseText .v', { hasText: 'לשון תמה' });
+  // (the text's window becomes smaller when the first passages come beside it: a word is clicked once it stands still)
+  await line.click();
+  await expect(page.locator('#mg2 .mgl', { hasText: 'ולא לשון ריקות' })).toBeVisible();
   await word(page, line, 'תמה');
   await expect(page.locator('.mgl.es-anc')).toHaveText(['לשון תמה. פירוש ולא לשון ריקות', 'תהו ובהו. לשון תמה. עוד בענין']);
   await page.locator('.mgl', { hasText: 'ולא לשון ריקות' }).click();
