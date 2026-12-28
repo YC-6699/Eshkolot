@@ -138,25 +138,27 @@ async function baseDraw(){
   S.baseLast = { corp: BSP.corp, book: BSP.book.f.path, part: BSP.book.part || '' }; save();
   const subOn = baseSubOn(BSP.corp), isDaf = BSP.corp === 'בבלי';
   const isTorah = BSP.corp === 'tanakh' && PARSHIOT[BSP.book.nm];
-  if (!isTorah) BSP.par = false;
+  const byName = isDaf && shasNames(BSP.book.f).length > 0;   // a tractate: its chapters by name (85-shas-chapters.ts)
+  if (!isTorah && !byName) BSP.par = false;
   const subWord = BSP.corp === 'tanakh' ? 'פסוק' : isDaf ? 'קטע' : BSP.corp === 'משנה' ? 'משנה' : BSP.corp === 'sa' || BSP.corp === 'tur' ? 'סעיף' : 'הלכה';
   body.innerHTML = `
     ${groups.length > 1 ? `<div class="bsprow bspgrp">${groups.map(g => `<button data-grp="${esc(g)}" class="${g === BSP.grp ? 'on' : ''}">${esc(g ? g.replace(/^ספר\s+/, '') : 'שונות')}</button>`).join('')}</div>` : ''}
     <div class="bsprow bspbooks">${books.filter(x => x.grp === BSP.grp).map(x => `<button data-bk="${bkId(x)}" class="${x === BSP.book ? 'on' : ''}" title="${esc(x.nm)}">${esc(x.nm.replace(/^הלכות\s+/, ''))}</button>`).join('')}</div>
     <div class="bsphead"><b>${esc(BSP.book.nm)}</b><span class="grow"></span>
-      ${isTorah ? `<span class="bspseg"><button data-par="0" class="${BSP.par ? '' : 'on'}">פרקים</button><button data-par="1" class="${BSP.par ? 'on' : ''}">פרשיות</button></span>` : ''}
+      ${isTorah || byName ? `<span class="bspseg"><button data-par="0" class="${BSP.par ? '' : 'on'}">${byName ? 'דפים' : 'פרקים'}</button><button data-par="1" class="${BSP.par ? 'on' : ''}">${byName ? 'פרקים' : 'פרשיות'}</button></span>` : ''}
       ${BASE_NOSUB.has(BSP.corp) ? '' : `<button class="bspsubt ${subOn ? 'on' : ''}" id="bspSubT" aria-pressed="${subOn}" title="אחרי בחירת הפרק מוצג גם מספר ה${subWord}. לחיצה נוספת מבטלת">${ICON('check')}גם לפי ${subWord}</button>`}
       <button class="bspopen" id="bspOpen">פתיחת הספר</button></div>
     <div id="bspU" class="bspgrid"><div class="bspload">טוען…</div></div>
     <div id="bspSub"></div>`;
   bspGrpFit();
   $$('#bspBody [data-grp]').forEach(x => x.onclick = () => { BSP.grp = x.dataset.grp; BSP.book = books.find(y => y.grp === BSP.grp); BSP.unit = null; baseDraw(); });
-  $$('#bspBody [data-bk]').forEach(x => x.onclick = () => { BSP.book = books.find(y => bkId(y) === x.dataset.bk); BSP.unit = null; BSP.par = false; baseDraw(); });
+  $$('#bspBody [data-bk]').forEach(x => x.onclick = () => { BSP.book = books.find(y => bkId(y) === x.dataset.bk); BSP.unit = null; if (!byName) BSP.par = false; baseDraw(); });
   $$('#bspBody [data-par]').forEach(x => x.onclick = () => { BSP.par = x.dataset.par === '1'; baseDraw(); });
   // the choice down to a verse: this base text's own button (each one apart)
   if ($('#bspSubT')) $('#bspSubT').onclick = () => { S.chzSub[BSP.corp] = !baseSubOn(BSP.corp); save(); baseDraw(); };
   const f = BSP.book.f;
   $('#bspOpen').onclick = () => baseOpen({ p: f.path });
+  if (BSP.par && byName) { shasBasePanel($('#bspU'), f); return; }
   if (BSP.par) {
     $('#bspU').innerHTML = `<div class="bsppar">${PARSHIOT[BSP.book.nm].map(([n, c, v]) => `<button data-pc="${c},${v}">${esc(n.replace(/^פרשת\s+/, ''))}</button>`).join('')}</div>`;
     $$('#bspU [data-pc]').forEach(x => x.onclick = async () => { const [c, v] = x.dataset.pc.split(',').map(Number); const b = await loadBook(f.id); let ui = b.units.findIndex(u => +u.val === c); if (ui < 0) ui = Math.min(c, b.units.length - 1); const ls = unitLineIdx(b, b.units[ui]); const e = ls.map(i => b.E[i]).find(e => e.ord === v); baseOpen({ p: f.path, u: ui, k: e ? lineKey(b, e) : null }); });

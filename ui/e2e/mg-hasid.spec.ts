@@ -9,7 +9,7 @@ const dir = join(lib.base, 'קבוצת חסידות');
 const book = (title: string) => `<h1>${title}</h1>\n<h2>פרק א</h2>\n${Array.from({ length: 6 }, (_, i) => `שורה ${i + 1} של ${title} ובה כמה מילים`).join('\n')}\n`;
 
 test.beforeAll(() => {
-  const files: [string, string][] = [['תורה', 'בראשית'], ['תורה/אחרונים', 'מלבים על בראשית'], ['חסידות', 'דברי הרב על בראשית'], ['חסידות', 'ליקוטי הרב'], ['חסידות/אחרונים', 'ביאור על ליקוטי הרב']];
+  const files: [string, string][] = [['תורה', 'בראשית'], ['תורה/אחרונים', 'מלבים על בראשית'], ['חסידות', 'דברי הרב על בראשית'], ['חסידות', 'ליקוטי הרב'], ['חסידות/אחרונים', 'ביאור על ליקוטי הרב'], ['תורה/ראשונים', 'חזקוני']];
   for (const [d, t] of files) { mkdirSync(join(dir, d), { recursive: true }); writeFileSync(join(dir, d, `${t}.txt`), book(t)); }
 });
 
@@ -28,4 +28,6 @@ test('the hasidic commentaries are a group of their own in the list of commentar
   await expect(group('חסידות')).not.toContainText('מלבים');
   await expect(group('אחרונים')).toContainText('מלבים');
   expect(await page.evaluate(`mgEra(LIB.files.find(f => f.title === 'ביאור על ליקוטי הרב'))`)).toBe('אחרונים');
+  // a commentary on several books has no one base text: its era is its folder's
+  expect(await page.evaluate(`(() => { const f = LIB.files.find(f => f.title === 'חזקוני'); return [f.target ?? null, mgEra(f)]; })()`)).toEqual([null, 'ראשונים']);
 });

@@ -69,6 +69,10 @@ pub struct SrcIn {
 }
 
 impl SrcIn {
+    /// the very book, when it is a pack's (`packlinks`: a link serves the book whose lines it counts)
+    pub fn own(&self) -> crate::packlinks::Own<'_> {
+        Some((self.pack.as_deref()?, self.id?))
+    }
     pub fn src(&self) -> Result<Src> {
         let id = self.id.unwrap_or(0);
         if let Some(pack) = self.pack.clone() {

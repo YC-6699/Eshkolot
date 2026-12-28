@@ -36,7 +36,9 @@ const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונ
 // them under חסידות — but not the commentaries on a book that is itself there (ליקוטי מוהר"ן), which stay by their era
 /** @param {Reader.Book} k */
 function mgHasid(k){ const base = k.target != null ? LIB.files[k.target] : null; return k.dirs.includes('חסידות') && !(base && base.dirs.includes('חסידות')); }
-function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; if (mgHasid(k)) return 'חסידות'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
+function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; if (mgHasid(k)) return 'חסידות'; if (MG_ERAS.includes(k.group)) return k.group;
+  // a commentary on several books at once (חזקוני, מזרחי) has no group of one base text: its era is its folder in the library
+  return k.dirs.find(d => d !== 'חסידות' && MG_ERAS.includes(d)) || 'עוד'; }
 
 /* the book's own notes: <sup class="footnote-marker">א</sup><i class="footnote">…</i> */
 function bookHasNotes(b){
@@ -322,6 +324,8 @@ async function mgRender(f, b, token){
   if (start < 0) { const v = $(`#baseText .mgu[data-u="${ST.unit}"] .v`) || $('#baseText .v'); if (v) start = +v.dataset.i; }
   mgSelect(start, { scroll: start >= 0 && (ST.sel || ST.line != null), top: !(ST.sel || ST.line != null) });
   // a run of amudim: the amud opened begins at the top, the one before it is above
+  // (the amud kept at the top, eshFlowTop, is of the place opened before: a passage opened lets it go)
+  ESH_FLOW.pin = -1;
   if (!(ST.sel || ST.line != null) && eshFlowOpen(ST.unit)) MG.lock = performance.now();
   if (ST.hl) scrollToHit();
   // the texts of this chapter, each drawn as soon as it is ready; the translations beside the text first
@@ -531,6 +535,7 @@ function mgSelect(i, o = {}){
     if (key && !PLACE_WAITS) history.replaceState(null, '', '#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
   }
   if (o.user) MG.follow = false, setTimeout(() => MG.follow = true, 500);
+  if (v && o.scroll) ESH_FLOW.pin = -1;
   if (v && o.scroll && eshPgScroll()) MG.lock = performance.now();
   else if (v && o.scroll) { const t = $('#baseText'); MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - mgLead(t); }
   // a passage chosen by the user stays the one at hand while the text is moved a little; the one the scroll brought

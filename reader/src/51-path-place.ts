@@ -77,6 +77,7 @@ function navPlaceAt(i: number): void {
     if (k !== NAV.sub) { NAV.sub = k; navSubShow(); }
   }
   mamCrumbShow();
+  shasCrumbShow();
   // the portions of a book that marks them its own way (barBuild, 01-core.js)
   const sel = $<HTMLSelectElement>('#selParsha');
   if (sel && b.parsha) {

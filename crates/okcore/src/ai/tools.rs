@@ -894,7 +894,11 @@ fn links(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     let mut names = vec![b.title.clone()];
     names.extend(b.aliases.iter().cloned());
     let name_refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
-    let (as_tgt, as_src) = crate::otzlinks::pairs_touching(&dir, &data_dir.join("otzlinks.sqlite"), &name_refs)?;
+    let own = match &b.src {
+        crate::corpus::Source::Pack { pack, id, .. } => Some((pack.as_str(), *id)),
+        _ => None,
+    };
+    let (as_tgt, as_src) = crate::otzlinks::pairs_touching(&dir, &data_dir.join("otzlinks.sqlite"), &name_refs, own)?;
     let raw = p.e[at].raw as i64 + 1;
     // (the other book's name, its line there, the kind, this book is the one commented on)
     let mut found: Vec<(String, i64, i64, bool)> = vec![];
