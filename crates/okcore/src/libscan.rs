@@ -71,6 +71,9 @@ pub struct Entry {
     pub pack: String,
     /// one of several editions of a title, marked so by the library's order (okorder's `edition`): Some(first)
     pub edition: Option<bool>,
+    /// a book of a pack whose commentaries are the library's own list (`bases.rs`): `base` alone says what it
+    /// comments on, and nothing is guessed by its name
+    pub fixed: bool,
 }
 
 /// The books of a scan. Each is shared: a pack's books are made once for the pack (`PackRoot`) and every scan only
@@ -108,17 +111,23 @@ fn keep(mut entries: Vec<Arc<Entry>>) -> u64 {
     for e in &entries {
         e.path.hash(&mut h);
         e.title.hash(&mut h);
-        // lib_links reads them too: a pool that marks its copies anew gives another answer
+        // lib_links reads them too: a pool that marks its copies anew, or another list of its commentaries, gives another answer
         e.pack.hash(&mut h);
         e.edition.hash(&mut h);
+        e.base.hash(&mut h);
+        e.fixed.hash(&mut h);
     }
     let hash = h.finish();
     let mut s = scans().lock();
     let n = s.next;
     s.next += 1;
     // a scan of an unchanged library (a rescan, another window) shares the books of the one before
-    let same =
-        s.list.iter().rev().find(|(_, v, h)| *h == hash && v.len() == entries.len() && v.iter().zip(&entries).all(|(a, b)| a.path == b.path && a.title == b.title && a.aliases == b.aliases && a.base == b.base)).map(|(_, v, _)| v.clone());
+    let same = s
+        .list
+        .iter()
+        .rev()
+        .find(|(_, v, h)| *h == hash && v.len() == entries.len() && v.iter().zip(&entries).all(|(a, b)| a.path == b.path && a.title == b.title && a.aliases == b.aliases && a.base == b.base && a.fixed == b.fixed))
+        .map(|(_, v, _)| v.clone());
     s.list.push((n, same.unwrap_or_else(|| Arc::new(entries)), hash));
     if s.list.len() > 6 {
         s.list.remove(0);
@@ -295,7 +304,7 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, only: Option<&[String]>, nam
                     need.push((rows.len(), disk, key));
                 }
             }
-            entries.push(Arc::new(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None }));
+            entries.push(Arc::new(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None, fixed: false }));
             rows.push(json!([rel, size, mtime, cloud as u8, title]));
         }
     }
@@ -484,6 +493,7 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>
                 base: s("base"),
                 pack: b["pack"].as_u64().and_then(|n| cat["packs"][n as usize]["meta"]["id"].as_str()).unwrap_or("").to_string(),
                 edition,
+                fixed: b["pack"].as_u64().is_some_and(|n| cat["packs"][n as usize]["meta"][crate::bases::KEY] == crate::bases::EXPLICIT),
             })
         })
         .collect();
@@ -573,6 +583,7 @@ fn links_files(sc: &[Arc<Entry>], gs: &[u64], ids: &[i64]) -> Vec<FileIn> {
             base: by_work.get(e.base.as_str()).filter(|_| !e.base.is_empty()).copied(),
             pool: Some(e.pack.clone()).filter(|p| !p.is_empty()),
             edition: e.edition,
+            fixed: e.fixed,
         })
         .collect()
 }
@@ -674,8 +685,8 @@ mod tests {
     fn a_scan_of_an_unchanged_library_shares_the_books_of_the_one_before() {
         let list = |last: &str| {
             vec![
-                Entry { path: "שורש/א.txt".into(), title: "א".into(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None },
-                Entry { path: format!("שורש/{last}.txt"), title: last.into(), aliases: vec!["שם ישן".into()], work: String::new(), base: String::new(), pack: String::new(), edition: None },
+                Entry { path: "שורש/א.txt".into(), title: "א".into(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None, fixed: false },
+                Entry { path: format!("שורש/{last}.txt"), title: last.into(), aliases: vec!["שם ישן".into()], work: String::new(), base: String::new(), pack: String::new(), edition: None, fixed: false },
             ]
         };
         let list = |last: &str| list(last).into_iter().map(Arc::new).collect::<Vec<_>>();
@@ -801,6 +812,31 @@ mod tests {
         assert_eq!(lib[5], json!(gs[at("c/tos")]), "{lib}");
         assert_eq!(lib[6], "comm");
         assert_eq!(lib[7], "מסורת התוספתא");
+    }
+
+    #[test]
+    fn a_pack_whose_commentaries_are_a_list_is_not_matched_by_names() {
+        use crate::okpack::{BookIn, PackMeta, Writer};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.okpack");
+        let mut w = Writer::create(&path, PackMeta { id: "p".into(), name: "p".into(), ..Default::default() }).unwrap();
+        for (title, cat) in [("בראשית", "תורה"), ("רש\"י על בראשית", "מפרשים"), ("דרשות פלוני על בראשית", "מפרשים")] {
+            w.add(BookIn { work: title.into(), title: title.into(), category: vec!["מקרא".into(), cat.into()], lines: vec![format!("<h1>{title}</h1>"), "א".into()], ..Default::default() }).unwrap();
+        }
+        w.finish().unwrap();
+        let roles = |path: &std::path::Path| {
+            let r = scan(dir.path(), &json!({ "roots": [{ "name": "ספרייה", "kind": "packs", "packs": [{ "path": path.to_string_lossy() }] }] }));
+            let rows = r["roots"][0]["rows"].as_array().unwrap().clone();
+            let g0 = r["roots"][0]["g0"].as_u64().unwrap() as usize;
+            let gs: Vec<usize> = (g0..g0 + rows.len()).collect();
+            let out = crate::contract::run(lib_links, dir.path(), &json!({ "scan": r["scan"], "gs": gs, "ids": gs })).unwrap();
+            ["רש\"י על בראשית", "דרשות פלוני על בראשית"].map(|w| out["files"][rows.iter().position(|x| x[6] == w).unwrap()][6].clone())
+        };
+        assert_eq!(roles(&path), [json!("comm"), json!("comm")], "no list: by the names");
+        let listed = dir.path().join("listed.okpack");
+        std::fs::copy(&path, &listed).unwrap();
+        crate::bases::apply(&listed, &json!({ "books": { "רש\"י על בראשית": "בראשית" } })).unwrap();
+        assert_eq!(roles(&listed), [json!("comm"), Value::Null]);
     }
 }
 
