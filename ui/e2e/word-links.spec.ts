@@ -94,6 +94,21 @@ test('a click on a passage shows its words in the verse', async ({ page }) => {
   await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['ובהו', 'וריקניא']);
 });
 
+test('another word of the same verse asks the engine nothing', async ({ page }) => {
+  await open(page);
+  await show(page);
+  await page.evaluate(`{ window.wlAsked = 0; const c = DESK.call; DESK.call = (cmd, ...a) => { if (cmd === 'word_links') window.wlAsked++; return c.call(DESK, cmd, ...a); }; }`);
+  await word(page, verse2(page), 'תהו');
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['צדיא']);
+  await word(page, verse2(page), 'תהום');
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['תהומא']);
+  expect(await page.evaluate('window.wlAsked')).toBe(1);
+  // another verse: asked anew
+  await word(page, page.locator('#baseText .v[data-i="4"]'), 'אור');
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['נהורא']);
+  expect(await page.evaluate('window.wlAsked')).toBe(2);
+});
+
 test('one commentary between the verses', async ({ page }) => {
   await open(page);
   await page.evaluate(`S.oneHow = 'one'`);

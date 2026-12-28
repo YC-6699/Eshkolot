@@ -132,6 +132,7 @@ async function calShow(host){
         <div class="caltools">
           <button class="calpill" id="calConv">המרת תאריך</button>
           <button class="calpill" id="calMine">הימים שלי</button>
+          <button class="calbtn" id="calPrint" title="הדפסת הלוח">${ICON('printer')}</button>
           <button class="calbtn" id="calGear" title="הגדרות לוח השנה">${ICON('settings')}</button>
         </div>
       </div>
@@ -144,6 +145,7 @@ async function calShow(host){
     $$('#calViews button').forEach(b => b.onclick = () => { CAL.view = b.dataset.v; calDraw(); });
     $('#calConv').onclick = calConverter;
     $('#calMine').onclick = () => calMineList();
+    $('#calPrint').onclick = () => calPrintOpen();
     $('#calGear').onclick = () => openSettings(['tools', 'tool-cal']);
   }
   calDraw();
@@ -392,6 +394,7 @@ async function calEventEdit(ev, iso){
     <div class="cvrow"><label>שם</label><input type="text" id="evN" value="${esc(ev.name || '')}" placeholder="למשל: סבי ר' יעקב ב&quot;ר אברהם" style="flex:1"></div>
     <div class="cvrow"><label>התאריך</label><input type="date" id="evD" value="${gdate}"><label class="cvchk"><input type="checkbox" id="evS"> אחרי השקיעה</label><span class="cvout" id="evH"></span></div>
     <div class="cvrow"><label>חוזר בכל שנה</label><div class="calseg" id="evC">${[['h', 'לפי התאריך העברי'], ['g', 'לפי התאריך הלועזי'], ['once', 'פעם אחת בלבד']].map(([k, n]) => `<button data-v="${k}" class="${(ev.once ? 'once' : ev.cal) === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+    <div class="cvrow"><label>תזכורת</label><select id="evR">${calRemindOpts(ev.remind, true)}</select></div>
     <div class="cvrow"><label>הערה</label><input type="text" id="evT" value="${esc(ev.note || '')}" style="flex:1"></div>
     <div class="cvrow end">${isNew ? '' : '<button class="calpill danger" id="evDel">מחיקה</button>'}<button class="calpill pri" id="evOk">שמירה</button></div>`);
   const seg = id => { $$(`#${id} button`, w).forEach(b => b.onclick = () => { $$(`#${id} button`, w).forEach(x => x.classList.toggle('on', x === b)); showH(); }); };
@@ -414,6 +417,7 @@ async function calEventEdit(ev, iso){
     /** @type {Reader.CalEvent} */
     const out = { id: ev.id, kind: val('evK') || 'other', name, note: $('#evT', w).value.trim() || undefined, cal: c === 'g' ? 'g' : 'h', y, m, d };
     if (c === 'once') out.once = true;
+    const r = $('#evR', w).value; if (r !== '') out.remind = Number(r);
     const list = calEvents().filter(e => e.id !== ev.id); list.push(out); S.calEvents = list; save();
     calDlgClose(); calDraw(); calTraySync();
   };
@@ -452,7 +456,7 @@ async function calTraySync(){
     style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true && c.trayOver !== true, over: c.trayOver === true, size: c.traySize || 'normal', secs: c.traySecs === true, ...calTold(),
     // the small calendar that comes up from the date shows what the calendar's own settings say
     minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', ...calWant(),
-    fly: c.flyCal || 'both', events: calEvents(), alerts: TOOLS.on('cal') ? calAlerts() : [] } }).then(r => {
+    fly: c.flyCal || 'both', events: TOOLS.on('cal') ? calEvents() : [], alerts: TOOLS.on('cal') ? calAlerts() : [], day_alert: calDayAlert() } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray !== false) { c.tray = false; save(); }

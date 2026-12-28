@@ -108,13 +108,40 @@ function sgBarButton(f: Reader.Book, b: SgBook): void {
   sgDraw(f, b);
 }
 
+/** The panel's slide under way, and whether it leaves. */
+const SG_SLIDE: { run: Animation | null; out: boolean } = { run: null, out: false };
+
+/** Slides the panel in or out at the text's edge. While it moves, what is beyond the stage is cut (`sgslide`), so it
+    comes from behind the library's panel and never passes over it. */
+function sgSlide(p: HTMLElement, out: boolean): void {
+  sgSlideStop();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { if (out) p.remove(); return; }
+  document.body.classList.add('sgslide');
+  const off = { transform: 'translateX(100%)' }, on = { transform: 'none' };
+  const run = p.animate(out ? [on, off] : [off, on], out
+    ? { duration: 180, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' }
+    : { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  SG_SLIDE.run = run;
+  SG_SLIDE.out = out;
+  run.onfinish = () => { if (SG_SLIDE.run !== run) return; if (out) p.remove(); sgSlideStop(); };
+}
+
+/** Ends a slide under way at once: a panel opened again while it leaves stays. */
+function sgSlideStop(): void {
+  const run = SG_SLIDE.run;
+  SG_SLIDE.run = null;
+  SG_SLIDE.out = false;
+  document.body.classList.remove('sgslide');
+  if (run) run.cancel();
+}
+
 /** Takes the panel away (`quiet`: no slide, the book shown has none). */
 function sgClose(quiet: boolean): void {
   const p = document.getElementById('sgPanel');
   document.body.classList.remove('sgopen');
   if (!p) return;
-  if (quiet || matchMedia('(prefers-reduced-motion: reduce)').matches) { p.remove(); return; }
-  p.animate([{ transform: 'none' }, { transform: 'translateX(100%)' }], { duration: 180, easing: 'cubic-bezier(.4,0,.6,1)' }).finished.then(() => p.remove(), () => p.remove());
+  if (quiet) { sgSlideStop(); p.remove(); return; }
+  if (!SG_SLIDE.out) sgSlide(p, true);
 }
 
 /** Draws the panel for the book shown. */
@@ -122,7 +149,7 @@ function sgDraw(f: Reader.Book, b: SgBook): void {
   const stage = document.getElementById('stage'), main = document.getElementById('main');
   if (!stage || !main) return;
   let p = document.getElementById('sgPanel');
-  const isNew = !p;
+  const isNew = !p || SG_SLIDE.out;
   if (!p) {
     p = document.createElement('aside');
     p.id = 'sgPanel';
@@ -169,7 +196,7 @@ function sgDraw(f: Reader.Book, b: SgBook): void {
   const nb = p.querySelector('.sgbody');
   if (nb instanceof HTMLElement && top) nb.scrollTop = top;
   document.body.classList.add('sgopen');
-  if (isNew && !matchMedia('(prefers-reduced-motion: reduce)').matches) p.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  if (isNew) sgSlide(p, false);
   const keep = SG.cur;
   SG.cur = -1;
   const m = SG.mark;
