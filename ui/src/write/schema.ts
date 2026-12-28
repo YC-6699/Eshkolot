@@ -217,6 +217,24 @@ const nodes: Record<string, NodeSpec> = {
     parseDOM: [{ tag: 'sup.wfn', getAttrs: (el) => ({ aid: el.dataset['aid'] || '', sid: el.dataset['sid'] || '' }) }],
     toDOM: (n): DOMOutputSpec => ['sup', { class: 'wfn', 'data-aid': str(n.attrs['aid']), 'data-sid': str(n.attrs['sid']) }],
   },
+  /** a bookmark: a place of the text with a name, to come back to (the navigation pane lists them); it is not printed */
+  bmark: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { name: { default: '' } },
+    parseDOM: [{ tag: 'span.wbm', getAttrs: (el) => ({ name: el.dataset['name'] || '' }) }],
+    toDOM: (n): DOMOutputSpec => ['span', { class: 'wbm', 'data-name': str(n.attrs['name']), title: 'סימניה: ' + str(n.attrs['name']) }],
+  },
+  /** a side heading: a few words in the margin, at the height of the line it stands in; it goes with the words it stands before */
+  sideh: {
+    inline: true,
+    group: 'inline',
+    atom: true,
+    attrs: { text: { default: '' } },
+    parseDOM: [{ tag: 'span.wsh', getAttrs: (el) => ({ text: el.dataset['t'] || '' }) }],
+    toDOM: (n): DOMOutputSpec => ['span', { class: 'wsh', 'data-t': str(n.attrs['text']) }, str(n.attrs['text'])],
+  },
 };
 
 const colorOf = (v: string): string => (/^#[0-9a-f]{3,8}$|^rgb/i.test(v) ? v : '');

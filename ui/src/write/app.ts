@@ -25,6 +25,8 @@ export interface StyleDef {
   /** a large opening word: how many lines high (opening.ts); and which paragraphs have it: the first after a heading, or all */
   open?: number;
   openAt?: string;
+  /** the group it is listed in, in the styles pane (not set: by its kind) */
+  group?: string;
 }
 /** the styles every document has; a document may change them and add its own (`c-…`) */
 export const BUILTIN: Record<string, StyleDef> = {
@@ -84,4 +86,6 @@ export interface App {
   restyle(): void;
   /** the bar follows the cursor */
   redraw(): void;
+  /** opens a pane of the right-hand bar (`style` = the font and paragraph panes act on that style) */
+  pane(id: string, style?: string): void;
 }

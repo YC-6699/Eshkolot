@@ -68,6 +68,13 @@ export interface PagesOf {
   what: string;
   back: string;
   closed(): void;
+  /** the pages stand inside this element, in the place of the texts, and not over the whole page */
+  host?: HTMLElement;
+  /** what sets the pages and sends them out is drawn here, a pane beside them, and not in a bar over them; `more` = HTML put after it */
+  side?: HTMLElement;
+  more?: string;
+  /** gets the way to close the pages from outside */
+  handle?: { close?: () => void };
 }
 
 /** The styles of the pages, the same on the screen and in print. Everything is under `.wpg`. */
@@ -113,6 +120,10 @@ export function pagesCss(conf: PageConf, font: string, docStyles: string): strin
 .wpg .pimg.right{text-align:right}
 .wpg .pimg.left{text-align:left}
 .wpg .pimg img{max-width:100%}
+.wpg .pbm{display:none}
+.wpg .psh{position:absolute;left:1.5mm;width:${Math.max(8, conf.side - 3.5)}mm;margin-top:.25em;font:700 ${Math.max(6, conf.size * 0.62)}pt/1.2 var(--ui,sans-serif);text-align:start;text-indent:0;white-space:normal;color:#222}
+.wpg .psh::after{content:attr(data-t)}
+${conf.one ? '' : '.wpg-page:nth-child(even) .psh{left:auto;right:1.5mm}'}
 .wpg .pfn{font-size:.68em;line-height:0;vertical-align:super;font-weight:400;font-style:normal;text-decoration:none;padding-inline-start:.08em}
 .wpg .pn{margin:0 0 .28em;break-inside:avoid-column}
 .wpg .pn p{margin:0 0 .12em}
@@ -246,6 +257,12 @@ class Drawer {
       return;
     }
     if (n.type.name === 'hard_break') into.appendChild(el('br'));
+    else if (n.type.name === 'sideh') {
+      // its words are drawn by the style, so that a line's letters are counted as the document counts them
+      const s = el('span', 'psh');
+      s.dataset['t'] = str(n.attrs['text']);
+      into.appendChild(s);
+    } else if (n.type.name === 'bmark') into.appendChild(el('span', 'pbm'));
     else if (n.type.name === 'fnref') {
       const aid = str(n.attrs['aid']);
       const a = this.an.anchors.get(aid);
@@ -396,7 +413,7 @@ function opened(e: HTMLElement | null, n: PMNode, prev: PMNode | null, styles: R
   for (let x = all.nextNode(); x; x = all.nextNode()) parts.push(x);
   for (const t of parts) {
     if (!(t instanceof Text)) {
-      if (t instanceof Element && (t.tagName === 'BR' || t.classList.contains('pfn'))) at += 1;
+      if (t instanceof Element && (t.tagName === 'BR' || t.classList.contains('pfn') || t.classList.contains('psh') || t.classList.contains('pbm'))) at += 1;
       continue;
     }
     if (t.parentElement?.closest('.pfn')) continue;
@@ -1042,29 +1059,41 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   const box = el('div');
   box.id = 'wpages';
   const opt = (v: string, t: string, cur: string): string => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
-  box.innerHTML = `<div class="wpgbar">
+  const side = of.side ?? null;
+  const lab = (t: string, tip: string, inner: string): string => `<label${side ? ' class="wfld"' : ''}${tip ? ` title="${esc(tip)}"` : ''}>${side ? `<span>${t}</span>` : t}${inner}</label>`;
+  const fields =
+    lab('דף', '', `<select data-k="paper">${Object.entries(PAPERS).map(([k, p]) => opt(k, p.name, conf.paper)).join('')}</select>`) +
+    lab('אותיות', 'גודל האותיות של הטקסט הראשי, בנקודות', `<input type="number" data-k="size" min="7" max="30" step="0.5" value="${conf.size}">`) +
+    lab('הערות', 'גודל האותיות של ההערות והפירוש שמתחת לטקסט, בנקודות', `<input type="number" data-k="nsize" min="6" max="24" step="0.5" value="${conf.nsize}">`) +
+    lab(side ? 'טורי ההערות' : 'טורים', 'ההערות והפירוש שמתחת לטקסט, בטור אחד או בשניים', `<select data-k="cols">${opt('1', 'אחד', String(conf.cols))}${opt('2', 'שניים', String(conf.cols))}</select>`) +
+    lab('שוליים', 'השוליים שבצדי הדף, במילימטרים', `<input type="number" data-k="side" min="5" max="60" value="${conf.side}">`) +
+    lab('כריכה', 'תוספת לשוליים בצד שבו כורכים את הדפים, במילימטרים. היא קיימת רק בעמודים המודפסים, לא בזמן הכתיבה.', `<input type="number" data-k="bind" min="0" max="40" value="${conf.bind}">`) +
+    lab(side ? 'צדי ההדפסה' : '', 'בהדפסה דו־צדדית הצד של הכריכה מתחלף מעמוד לעמוד: בעמוד הראשון מימין, בשני משמאל. בהדפסה על צד אחד הוא תמיד מימין.', `<select data-k="one" aria-label="צדי ההדפסה">${opt('', 'דו־צדדי', conf.one ? '1' : '')}${opt('1', 'צד אחד', conf.one ? '1' : '')}</select>`) +
+    lab('מספרי עמודים', '', `<select data-k="nums">${opt('heb', 'באותיות', conf.nums)}${opt('num', 'בספרות', conf.nums)}${opt('none', 'בלי', conf.nums)}</select>`) +
+    `<label class="wchk" title="שורה בראש כל עמוד: שם ${of.what} ושם הפרק"><input type="checkbox" data-k="head"${conf.head ? ' checked' : ''}>כותרת עמוד</label>`;
+  const outs = `<button type="button" class="wb" data-out="pdf" title="שמירת העמודים כקובץ PDF">${icon('file')}<span>שמירה כ־PDF</span></button>
+      <button type="button" class="wb pri" data-out="print" title="הדפסה">${icon('printer')}<span>הדפסה</span></button>`;
+  const viewHtml = `<div class="wpgview" id="wpgView" tabindex="0"><style id="wpgCss"></style><div class="wpg wpgpages" id="wpgPages"></div></div>
+    <div class="wpg wpgmeasure" id="wpgHost" aria-hidden="true"></div>`;
+  if (side) {
+    side.innerHTML = `<div class="wpgside"><div class="wpgouts">${outs}</div><span class="wpgcount" id="wpgCount"></span><h4>הדף</h4><div class="wpgfields">${fields}</div>${of.more ?? ''}</div>`;
+    box.innerHTML = viewHtml;
+    box.classList.add('inwork');
+  } else
+    box.innerHTML = `<div class="wpgbar">
       <button type="button" class="wb" data-x title="${of.back} (Esc)">${icon('next')}<span>${of.back}</span></button>
       <span class="wsep"></span>
-      <label>דף<select data-k="paper">${Object.entries(PAPERS).map(([k, p]) => opt(k, p.name, conf.paper)).join('')}</select></label>
-      <label title="גודל האותיות של הטקסט הראשי, בנקודות">אותיות<input type="number" data-k="size" min="7" max="30" step="0.5" value="${conf.size}"></label>
-      <label title="גודל האותיות של ההערות והפירוש שמתחת לטקסט, בנקודות">הערות<input type="number" data-k="nsize" min="6" max="24" step="0.5" value="${conf.nsize}"></label>
-      <label title="ההערות והפירוש שמתחת לטקסט, בטור אחד או בשניים">טורים<select data-k="cols">${opt('1', 'אחד', String(conf.cols))}${opt('2', 'שניים', String(conf.cols))}</select></label>
-      <label title="השוליים שבצדי הדף, במילימטרים">שוליים<input type="number" data-k="side" min="5" max="60" value="${conf.side}"></label>
-      <label title="תוספת לשוליים בצד שבו כורכים את הדפים, במילימטרים. היא קיימת רק בעמודים המודפסים, לא בזמן הכתיבה.">כריכה<input type="number" data-k="bind" min="0" max="40" value="${conf.bind}"></label>
-      <label title="בהדפסה דו־צדדית הצד של הכריכה מתחלף מעמוד לעמוד: בעמוד הראשון מימין, בשני משמאל. בהדפסה על צד אחד הוא תמיד מימין."><select data-k="one" aria-label="צדי ההדפסה">${opt('', 'דו־צדדי', conf.one ? '1' : '')}${opt('1', 'צד אחד', conf.one ? '1' : '')}</select></label>
-      <label>מספרי עמודים<select data-k="nums">${opt('heb', 'באותיות', conf.nums)}${opt('num', 'בספרות', conf.nums)}${opt('none', 'בלי', conf.nums)}</select></label>
-      <label class="wchk" title="שורה בראש כל עמוד: שם ${of.what} ושם הפרק"><input type="checkbox" data-k="head"${conf.head ? ' checked' : ''}>כותרת עמוד</label>
+      ${fields}
       <span class="wpgcount" id="wpgCount"></span>
-      <button type="button" class="wb" data-out="pdf" title="שמירת העמודים כקובץ PDF">${icon('file')}<span>שמירה כ־PDF</span></button>
-      <button type="button" class="wb pri" data-out="print" title="הדפסה">${icon('printer')}<span>הדפסה</span></button>
+      ${outs}
     </div>
-    <div class="wpgview" id="wpgView" tabindex="0"><style id="wpgCss"></style><div class="wpg wpgpages" id="wpgPages"></div></div>
-    <div class="wpg wpgmeasure" id="wpgHost" aria-hidden="true"></div>`;
-  document.body.appendChild(box);
+    ${viewHtml}`;
+  (of.host ?? document.body).appendChild(box);
+  const form: HTMLElement = side ?? box;
   const view = $('#wpgView', box);
   const pagesEl = $('#wpgPages', box);
   const host = $('#wpgHost', box);
-  const count = $('#wpgCount', box);
+  const count = $('#wpgCount', form);
   const css = $('#wpgCss', box);
   let made: Made | null = null;
   let run = 0;
@@ -1083,6 +1112,7 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     css.textContent = theCss();
     count.textContent = 'מעמד…';
     box.classList.add('busy');
+    form.classList.add('busy');
     try {
       const m = await makePages(of, conf, host, (k) => {
         if (n === run) count.textContent = `מעמד… עמוד ${k}`;
@@ -1097,17 +1127,23 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
       HOST.toast('העימוד נכשל: ' + errText(e));
       console.error(e);
     } finally {
-      if (n === run) box.classList.remove('busy');
+      if (n === run) {
+        box.classList.remove('busy');
+        form.classList.remove('busy');
+      }
     }
   };
   const close = (): void => {
     run++;
     window.removeEventListener('resize', fit);
+    ro?.disconnect();
     box.remove();
     of.closed();
   };
+  // the pane beside the pages closes them when it goes
+  if (of.handle) of.handle.close = close;
   let timer = 0;
-  box.addEventListener('change', (ev) => {
+  form.addEventListener('change', (ev) => {
     const t = ev.target;
     if (!(t instanceof HTMLInputElement || t instanceof HTMLSelectElement)) return;
     const k = t.dataset['k'];
@@ -1119,11 +1155,12 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     window.clearTimeout(timer);
     timer = window.setTimeout(() => void layout(), 60);
   });
-  box.addEventListener('click', (ev) => {
+  form.addEventListener('click', (ev) => {
     const t = ev.target instanceof Element ? ev.target : null;
     if (t?.closest('[data-x]')) return close();
     const out = t?.closest<HTMLElement>('[data-out]')?.dataset['out'];
     if (!out || !made || box.classList.contains('busy')) return;
+    ev.stopPropagation();
     const p = PAPERS[conf.paper] ?? { w: 210, h: 297, name: 'A4' };
     void HOST.pages(out === 'pdf' ? 'pdf' : 'print', { title: of.title, w: p.w, h: p.h, css: theCss(), html: made.pages.map((x) => x.outerHTML).join('') });
   });
@@ -1135,6 +1172,8 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     }
   });
   window.addEventListener('resize', fit);
+  const ro = side ? new ResizeObserver(fit) : null;
+  ro?.observe(view);
   view.focus();
   void layout();
 }

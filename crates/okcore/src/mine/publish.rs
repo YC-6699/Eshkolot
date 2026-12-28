@@ -94,6 +94,13 @@ impl Pub<'_> {
         }
         match kind(n) {
             "hard_break" => out.push_str("<br>"),
+            // a side heading has no margin in a book of the library: its words stand in the text, bold
+            "sideh" => {
+                let t = attr(n, "text").trim();
+                if !t.is_empty() {
+                    out.push_str(&format!("<b>{}.</b> ", esc(t)));
+                }
+            }
             "fnref" => {
                 let aid = attr(n, "aid");
                 if let (Some(note), Some(l)) = (self.notes.get(aid), self.label.get(aid)) {
@@ -1065,7 +1072,7 @@ mod tests {
                 {"type": "heading", "attrs": {"level": 1, "id": "h1"}, "content": [t("פרק א")]},
                 par("m1", "", vec![t("פסקה מספר אחת "), dh("מילים ראשונות,", "d1"), t(" והמשך"), json!({"type": "fnref", "attrs": {"aid": "a1", "sid": "n1"}}), t(" ועוד "), dh("מילים שניות", "d2"), t(".")]),
                 {"type": "heading", "attrs": {"level": 1, "id": "h2"}, "content": [t("פרק ב")]},
-                par("m2", "", vec![json!({"type": "text", "text": "פסקה <מספר> שתיים", "marks": [{"type": "strong"}]}), json!({"type": "fnref", "attrs": {"aid": "a2", "sid": "n1"}})]),
+                par("m2", "", vec![json!({"type": "sideh", "attrs": {"text": "כותרת צד"}}), json!({"type": "bmark", "attrs": {"name": "סימניה"}}), json!({"type": "text", "text": "פסקה <מספר> שתיים", "marks": [{"type": "strong"}]}), json!({"type": "fnref", "attrs": {"aid": "a2", "sid": "n1"}})]),
                 {"type": "bullet_list", "content": [{"type": "list_item", "content": [par("", "", vec![t("פריט")])]}]},
                 {"type": "table", "content": [{"type": "table_row", "content": [{"type": "table_cell", "content": [par("", "", vec![t("תא")])]}]}]},
             ]},
@@ -1090,7 +1097,8 @@ mod tests {
         assert_eq!(&lines[..2], ["<h1>חיבור: ניסיון</h1>", "<h2>פרק א</h2>"]);
         // a note with a mark is the reader's footnote at its place; the marks begin again at a chapter
         assert_eq!(lines[2], "פסקה מספר אחת מילים ראשונות, והמשך<sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה ראשונה</i> ועוד מילים שניות.");
-        assert_eq!(lines[4], "<b>פסקה &lt;מספר&gt; שתיים</b><sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה שנייה</i>");
+        // a side heading stands in the text, bold; a bookmark is not a part of the book
+        assert_eq!(lines[4], "<b>כותרת צד.</b> <b>פסקה &lt;מספר&gt; שתיים</b><sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה שנייה</i>");
         assert_eq!(&lines[5..], ["• פריט", "<table class=\"wt\"><tr><td>תא </td></tr></table>", "<h2>נספח</h2>", "דברי הנספח"]);
         // the commentary: the main text's headings, and each note a line opened by its words
         assert_eq!(read(&p.texts[0].file).lines().collect::<Vec<_>>(), ["<h1>ביאור על חיבור: ניסיון</h1>", "<h2>פרק א</h2>", "<b>מילים ראשונות.</b> דברי הביאור הראשון", "<b>מילים שניות.</b> דברי הביאור השני", "<h2>פרק ב</h2>"]);

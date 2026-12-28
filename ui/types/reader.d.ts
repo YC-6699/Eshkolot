@@ -505,6 +505,10 @@ declare namespace Reader {
     wrWidth?: number;
     /** seconds between a change and its saving */
     wrSave?: number;
+    /** the editor's quick access strip: the actions pinned to it (ids of ui/src/write/acts.ts), in their order; not set = the usual ones */
+    wrQuick?: string[];
+    /** where the quick access strip stands: above the texts (not set), under them, or both */
+    wrQuickAt?: 'top' | 'bottom' | 'both';
     /** the home page's box: 'b' a book by its name, 't' the words inside the books */
     homeQ?: string;
     /** the search panel: the library's books or the files */

@@ -17,17 +17,20 @@ import { columnResizing, goToNextCell, isInTable, tableEditing } from 'prosemirr
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { stylesCss } from './app.ts';
 import type { App, StyleDef } from './app.ts';
-import { barClick, barHtml, barUpdate, tableRows } from './bar.ts';
-import { addStream, anchorAtSel, attachNote, deleteNote, indentBy, insertBlock, insertDh, insertNote, jump, linkWords, markCmd, moveBlock, noteOfSel, pairOfSel, setMark, setStyle, shiftPar, splitOpen, streamAt, streamOfSel, unlinkWords, wordsOf } from './commands.ts';
-import { detailsDialog, stylesDialog, textsDialog, versionsDialog } from './dialogs.ts';
-import { findClose, findPlugin, findReplace, findSet, findState, findStep } from './find.ts';
-import { $, DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
+import { barClick, barUpdate, tableRows } from './bar.ts';
+import { addStream, anchorAtSel, attachNote, blockAttr, deleteNote, indentBy, insertBlock, insertDh, insertNote, jump, linkWords, markCmd, moveBlock, noteOfSel, pairOfSel, setBlockAttr, setMark, setStyle, shiftPar, splitOpen, streamAt, streamOfSel, styleOf, unlinkWords, wordsOf } from './commands.ts';
+import { textsDialog, versionsDialog } from './dialogs.ts';
+import { findPlugin, findStep } from './find.ts';
+import { $, DOC_ID, HOST, call, errText, esc } from './host.ts';
 import { Layout, viewDefaults } from './layout.ts';
 import type { ViewConf } from './layout.ts';
 import { analysisOf, linksPlugin } from './links.ts';
 import { glyphsReady, openCss, openKey, openPlugin, openStyles } from './opening.ts';
-import { moreRows } from './out.ts';
+import { makePanes } from './panes.ts';
+import type { PaneDef } from './panes.ts';
 import { emptyDoc, schema, streams } from './schema.ts';
+import { makeShell, shellHtml } from './shell.ts';
+import type { Shell } from './shell.ts';
 import { closePop, menu } from './ui.ts';
 import type { MenuRow } from './ui.ts';
 import { nodeViews, redrawAuto } from './views.ts';
@@ -149,11 +152,20 @@ async function boot(): Promise<void> {
     doc = emptyDoc();
   }
 
-  document.body.innerHTML = `<div id="wbar" role="toolbar" aria-label="כלי הכתיבה"></div>
-    <div id="wfind" hidden><input id="wfQ" type="search" placeholder="חיפוש בחיבור" aria-label="חיפוש בחיבור"><span id="wfN"></span><button type="button" id="wfPrev" title="הקודם (Shift+Enter)">${icon('prev')}</button><button type="button" id="wfNext" title="הבא (Enter)">${icon('next')}</button><input id="wfR" placeholder="החלפה ב…" aria-label="החלפה ב"><button type="button" id="wfOne">החלפה</button><button type="button" id="wfAll">החלפת הכול</button><label title="בלי הסימון הזה, מילה נמצאת גם אם היא כתובה בניקוד או בטעמים"><input type="checkbox" id="wfExact"> בדיוק כפי שנכתב</label><button type="button" id="wfX" title="סגירה (Esc)">${icon('close')}</button></div>
-    <div id="wlinkbar" hidden><span>קישור מילים: סמנו מילה או כמה מילים בטקסט הראשי, ואחר כך את המילים שמולן בטקסט המקביל. Alt+לחיצה על מילה מנתקת אותה.</span><button type="button" id="wlAuto" title="מילים שוות או דומות בפסקאות שזו מול זו יקושרו מעצמן; את השאר מקשרים ביד">הצעה אוטומטית</button><button type="button" id="wlDone">סיום</button></div>
-    <div id="wstage"><div id="wscroll"></div></div>`;
-  const bar = $('#wbar');
+  /** the time worked on the document, ms: counted while it is written in, kept with it */
+  let worked = 0;
+  let lastAct = 0;
+  try {
+    const j: unknown = JSON.parse(got.body || '{}');
+    if (isObj(j) && typeof j['work'] === 'number' && j['work'] > 0) worked = j['work'];
+  } catch {
+    worked = 0;
+  }
+  document.body.innerHTML = shellHtml();
+  let shell: Shell | null = null;
+  /** the format painter is on: the next words selected with the mouse get the look that was copied */
+  let armed = false;
+  let panes: PaneDef[] = [];
   const stage = $('#wstage');
   const scroll = $('#wscroll');
   const styleEl = document.createElement('style');
@@ -164,11 +176,12 @@ async function boot(): Promise<void> {
   let timer = 0;
   /** when the first change that is not saved yet was made */
   let since = 0;
+  let statText = '';
   const stat = (t: string): void => {
-    const el = document.querySelector('#wStat');
-    if (el) el.textContent = t;
+    statText = t;
+    shell?.stat(t);
   };
-  const body = (): string => JSON.stringify({ v: 1, doc: app.view.state.doc.toJSON(), styles: app.styles, view: app.conf, page: app.page });
+  const body = (): string => JSON.stringify({ v: 1, doc: app.view.state.doc.toJSON(), styles: app.styles, view: app.conf, page: app.page, work: Math.round(worked) });
   // Every save says which text this window began from (`rev`). When the engine holds another one — the document is
   // open in another window too, which saved meanwhile — it keeps that text among the versions before this save goes
   // over it, and the user is told, once.
@@ -224,6 +237,10 @@ async function boot(): Promise<void> {
     const state = view.state.apply(tr);
     view.updateState(state);
     if (tr.docChanged) {
+      // the time between two changes is time of work, unless the writing rested for more than two minutes
+      const now = Date.now();
+      if (lastAct && !tr.getMeta('load')) worked += Math.min(now - lastAct, 120000);
+      lastAct = now;
       touch();
       app.layout.docChanged();
       app.layout.update();
@@ -239,14 +256,14 @@ async function boot(): Promise<void> {
       const a = analysisOf(state).anchors.get(aid);
       if (a) app.layout.showNote(a.sid, aid);
     }
-    barUpdate(app, bar);
+    app.redraw();
   };
 
   /* the keys */
   const li = schema.nodes['list_item'];
   if (!li) throw new Error('schema');
   const wcmd = (name: string): Command => () => {
-    cmd(name, bar);
+    cmd(name, document.body);
     return true;
   };
   const selectStream: Command = (state, d) => {
@@ -295,8 +312,16 @@ async function boot(): Promise<void> {
     Escape: leaveNote,
     'Mod-Alt-f': wcmd('note'),
     'Mod-Alt-d': wcmd('dh'),
-    'Mod-f': wcmd('find'),
-    'Mod-h': wcmd('find'),
+    'Mod-f': wcmd('find!'),
+    'Mod-h': wcmd('find!'),
+    'Mod-p': wcmd('pages'),
+    'Mod-e': wcmd('al-center'),
+    'Mod-j': wcmd('al-justify'),
+    'Mod-r': wcmd('al-right'),
+    'Mod-l': wcmd('al-left'),
+    'Shift-Mod-c': wcmd('paint-copy'),
+    'Shift-Mod-v': wcmd('paint-put'),
+    F12: wcmd('word'),
     'Mod-k': wcmd('link'),
     'Mod-s': () => {
       dirty = true;
@@ -327,7 +352,7 @@ async function boot(): Promise<void> {
     handleDoubleClickOn(v, _pos, node) {
       if (node.type.name === 'fnref') return jump(v, str(node.attrs['aid']), 'note');
       if (node.type.name === 'divider') {
-        cmd('divider', bar);
+        cmd('divider', document.body);
         return true;
       }
       return false;
@@ -392,12 +417,25 @@ async function boot(): Promise<void> {
         if (any) draw();
       });
     },
-    redraw: () => barUpdate(app, bar),
+    redraw: () => {
+      barUpdate(app);
+      document.querySelectorAll('[data-c="paint"]').forEach((b) => b.classList.toggle('on', armed));
+      shell?.update();
+    },
+    pane: (id, style) => shell?.open(id, style, true),
   };
-  bar.innerHTML = barHtml(app);
+  const sh = (shell = makeShell(app, () => panes));
+  panes = makePanes(app, {
+    cmd: (name, from) => cmd(name, from),
+    close: () => sh.close(),
+    pinned: (id) => sh.pinned(id),
+    worked: () => worked,
+    work: $('#wwork'),
+  });
   look();
+  sh.stat(statText);
   app.layout.update(true);
-  barUpdate(app, bar);
+  app.redraw();
   void HOST.fonts().then((f) => {
     app.fonts = f;
   });
@@ -412,6 +450,7 @@ async function boot(): Promise<void> {
     root.style.setProperty('--wwidth', l.width ? l.width + 'cm' : 'none');
     view.dom.spellcheck = l.spell;
     app.restyle();
+    shell?.strip();
   }
 
   /* pictures */
@@ -487,7 +526,7 @@ async function boot(): Promise<void> {
     $('#wlinkbar').hidden = !on;
     view.dom.classList.toggle('wlinking', on);
     if (!on) view.dispatch(view.state.tr.setMeta(pickKey, null));
-    barUpdate(app, bar);
+    app.redraw();
     app.layout.update(true);
   }
   /** Ties by themselves the words the engine finds alike, in every pair of paragraphs that has no tie yet. */
@@ -567,78 +606,82 @@ async function boot(): Promise<void> {
     HOST.toast(made ? `קושרו ${made} מילים. מה שלא נמצא לו בן זוג מקשרים ביד.` : 'לא נמצאו מילים דומות לקשר');
   }
 
-  /* the find bar */
-  const fq = $<HTMLInputElement>('#wfQ');
-  const fr = $<HTMLInputElement>('#wfR');
-  const fx = $<HTMLInputElement>('#wfExact');
-  const fcount = (): void => {
-    const st = findState(view);
-    $('#wfN').textContent = !st || !st.q ? '' : st.found.length ? `${st.cur + 1} מתוך ${st.found.length}` : 'לא נמצא';
-  };
-  function findOpen(q?: string): void {
-    $('#wfind').hidden = false;
-    const sel = view.state.selection;
-    const picked = q ?? (sel.empty ? '' : view.state.doc.textBetween(sel.from, sel.to, ' '));
-    if (picked && picked.length < 80 && !picked.includes('\n')) fq.value = picked;
-    fq.focus();
-    fq.select();
-    findSet(view, fq.value, fx.checked);
-    fcount();
-    app.layout.update(true);
+  /* the format painter: the look of one place given to another (Ctrl+Shift+C, then Ctrl+Shift+V or a selection) */
+  const LOOKS = ['strong', 'em', 'underline', 'strike', 'sup', 'sub', 'font', 'size', 'color', 'bg'];
+  let paint: { marks: Mark[]; style: string; align: unknown } | null = null;
+  function paintCopy(): void {
+    const st = view.state;
+    const sel = st.selection;
+    const marks = sel.empty ? (st.storedMarks ?? sel.$from.marks()) : st.doc.resolve(Math.min(sel.from + 1, sel.to)).marks();
+    paint = { marks: marks.filter((m) => LOOKS.includes(m.type.name)), style: styleOf(st) || 'normal', align: blockAttr(st, 'align') };
   }
-  function findShut(): void {
-    $('#wfind').hidden = true;
-    findClose(view);
-    view.focus();
-    app.layout.update(true);
-  }
-  fq.addEventListener('input', () => {
-    findSet(view, fq.value, fx.checked);
-    fcount();
-  });
-  fx.addEventListener('change', () => {
-    findSet(view, fq.value, fx.checked);
-    fcount();
-  });
-  $('#wfind').addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') {
-      ev.preventDefault();
-      findShut();
-    } else if (ev.key === 'Enter') {
-      ev.preventDefault();
-      if (ev.target === fr) findReplace(view, fr.value, false);
-      else findStep(view, ev.shiftKey ? -1 : 1);
-      fcount();
-    } else if (ev.key === 'F3') {
-      ev.preventDefault();
-      findStep(view, ev.shiftKey ? -1 : 1);
-      fcount();
+  function paintPut(): void {
+    armed = false;
+    const p = paint;
+    if (!p) return HOST.toast('קודם מעתיקים עיצוב: הציבו את הסמן במקום שהעיצוב שלו רצוי, ולחצו Ctrl+Shift+C');
+    const st = view.state;
+    const sel = st.selection;
+    if (sel.empty) {
+      // with no words selected the paragraph gets the paragraph's look
+      setStyle(p.style)(view.state, view.dispatch);
+      setBlockAttr('align', p.align ?? '')(view.state, view.dispatch);
+    } else {
+      const tr = st.tr;
+      for (const n of LOOKS) {
+        const t = schema.marks[n];
+        if (t) tr.removeMark(sel.from, sel.to, t);
+      }
+      for (const m of p.marks) tr.addMark(sel.from, sel.to, m);
+      view.dispatch(tr);
     }
+    app.redraw();
+    view.focus();
+  }
+  view.dom.addEventListener('mouseup', () => {
+    if (armed) setTimeout(() => (view.state.selection.empty ? null : paintPut()), 0);
   });
-  $('#wfNext').onclick = () => {
-    findStep(view, 1);
-    fcount();
-  };
-  $('#wfPrev').onclick = () => {
-    findStep(view, -1);
-    fcount();
-  };
-  $('#wfOne').onclick = () => {
-    findReplace(view, fr.value, false);
-    fcount();
-  };
-  $('#wfAll').onclick = () => {
-    const n = findReplace(view, fr.value, true);
-    fcount();
-    HOST.toast(n ? `הוחלפו ${n} מקומות` : 'לא נמצא מה להחליף');
-  };
-  $('#wfX').onclick = findShut;
+
+  /* a side heading, a bookmark: both stand at a place of the main text */
+  function inMain(): boolean {
+    const s = streamOfSel(view.state);
+    if (s?.kind === 'main' && !s.node.attrs['lock'] && view.state.selection.$from.parent.isTextblock) return true;
+    HOST.toast('הציבו את הסמן בטקסט הראשי');
+    return false;
+  }
+  function sideHeading(): void {
+    const t = schema.nodes['sideh'];
+    if (!t || !inMain()) return;
+    const pos = view.state.selection.from;
+    view.dispatch(view.state.tr.insert(pos, t.create({ text: '' })));
+    const dom = view.nodeDOM(pos);
+    if (dom instanceof HTMLElement) dom.querySelector('textarea')?.focus();
+  }
+  function bookmark(): void {
+    const t = schema.nodes['bmark'];
+    if (!t || !inMain()) return;
+    const sel = view.state.selection;
+    const words = sel.empty ? sel.$from.parent.textContent : view.state.doc.textBetween(sel.from, sel.to, ' ');
+    void HOST.prompt('שם הסימניה', words.trim().split(/\s+/).slice(0, 5).join(' ') || 'סימניה', { title: 'סימניה', ok: 'הוספה' }).then((name) => {
+      if (name === null) return;
+      view.dispatch(view.state.tr.insert(sel.from, t.create({ name: name.trim() || 'סימניה' })));
+      HOST.toast('הסימניה נוספה. היא ברשימה שבחלונית הניווט.');
+      view.focus();
+    });
+  }
+
   $('#wlDone').onclick = () => linking(false);
   $('#wlAuto').onclick = () => void linkAuto().catch((e: unknown) => HOST.toast(errText(e)));
 
   /* what a button, a key or a menu row asks for */
   function cmd(name: string, from: HTMLElement | { x: number; y: number }): void {
-    const at = from instanceof HTMLElement ? (bar.querySelector<HTMLElement>(`[data-c="${name}"]`) ?? from) : from;
+    // where a list opens: at the button pressed, else at a button of that action on the page, else at the cursor
+    let at: HTMLElement | { x: number; y: number } = from;
+    if (from instanceof HTMLElement && from.dataset['c'] !== name) {
+      const b = [...document.querySelectorAll<HTMLElement>(`[data-c="${name}"]`)].find((e) => e.offsetParent);
+      const c = view.coordsAtPos(view.state.selection.head);
+      at = b ?? { x: c.left, y: c.bottom };
+    }
+    if (name.startsWith('pane-')) return sh.open(name.slice(5));
     switch (name) {
       case 'note':
         return noteInto('notes', at);
@@ -647,22 +690,47 @@ async function boot(): Promise<void> {
       case 'texts':
         return textsDialog(app);
       case 'details':
-        return detailsDialog(app);
+        return sh.open('info', undefined, true);
       case 'styles':
-        return stylesDialog(app);
+        return sh.open('styles', undefined, true);
       case 'find':
-        return findOpen();
+        return sh.open('find');
+      case 'find!':
+        // the key: the pane opens, and when it is open the box takes the words again
+        if (sh.current() === 'find') sh.close();
+        return sh.open('find');
       case 'wlink':
         return linking(!app.linking);
       case 'versions':
         return versionsDialog(app, restore);
       case 'pages':
-        return openPages({ state: view.state, title: info.title, styles: app.styles, font: app.look.font, what: info.kind === 'notebook' ? 'המחברת' : 'החיבור', back: 'חזרה לכתיבה', closed: () => view.focus() }, app.page, (c) => {
-          app.page = c;
-          touch();
-        });
-      case 'more':
-        return menu(at, moreRows(app, cmd));
+        return sh.open('pages');
+      case 'word':
+        void flush().then(() => HOST.word(DOC_ID, info.title));
+        return;
+      case 'publish':
+        void flush().then(() => HOST.publish(DOC_ID));
+        return;
+      case 'pack':
+        void flush().then(() => HOST.pack(DOC_ID, info.title));
+        return;
+      case 'sideh':
+        return sideHeading();
+      case 'bmark':
+        return bookmark();
+      case 'paint':
+        if (armed) armed = false;
+        else {
+          paintCopy();
+          armed = true;
+          HOST.toast('העיצוב הועתק. סמנו עכשיו את המילים שיקבלו אותו.');
+        }
+        return app.redraw();
+      case 'paint-copy':
+        paintCopy();
+        return HOST.toast('העיצוב הועתק. Ctrl+Shift+V נותן אותו למילים המסומנות.');
+      case 'paint-put':
+        return paintPut();
       case 'image':
         void HOST.pickFile('בחירת תמונה', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg']).then(async (path) => {
           if (!path) return;
@@ -708,18 +776,31 @@ async function boot(): Promise<void> {
         void HOST.confirm('מביאים מקור מהספרייה מתוך הספר עצמו: פותחים את הספר, מסמנים את המילים, לוחצים לחיצה ימנית ובוחרים "הוספה למחברת או לחיבור". המילים נכנסות לכאן עם ציון המקור, ולחיצה על המקור פותחת את הספר במקומו.', { ok: 'הבנתי', cancel: 'סגירה', title: 'מקור מהספרייה' });
         return;
       default:
-        barClick(app, name, at instanceof HTMLElement ? at : bar);
+        barClick(app, name, at);
     }
   }
-  bar.addEventListener('mousedown', (ev) => {
-    if (!(ev.target instanceof HTMLInputElement)) ev.preventDefault();
+  // a button never takes the cursor out of the text
+  document.addEventListener('mousedown', (ev) => {
+    const t = ev.target instanceof Element ? ev.target : null;
+    if (t && !t.closest('.ProseMirror') && t.closest('#wrail,.wq,#wpane') && t.closest('button') && !t.closest('[draggable="true"]')) ev.preventDefault();
   });
-  bar.addEventListener('click', (ev) => {
+  document.addEventListener('click', (ev) => {
     const b = ev.target instanceof Element ? ev.target.closest<HTMLElement>('button[data-c]') : null;
-    if (b) cmd(str(b.dataset['c']), b);
+    if (b && !b.closest('.ProseMirror') && b.closest('#wrail,.wq,#wpane')) cmd(str(b.dataset['c']), b);
+  });
+  // the keys of the page that work also while a pane has the keyboard
+  document.addEventListener('keydown', (ev) => {
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || view.hasFocus()) return;
+    const k = ev.code === 'KeyF' || ev.code === 'KeyH' ? 'find!' : ev.code === 'KeyP' ? 'pages' : ev.code === 'KeyS' ? 'save' : '';
+    if (!k) return;
+    ev.preventDefault();
+    if (k === 'save') {
+      dirty = true;
+      void flush();
+    } else cmd(k, document.body);
   });
   view.dom.addEventListener('wcmd', (ev) => {
-    if (ev instanceof CustomEvent && typeof ev.detail === 'string') cmd(ev.detail, bar);
+    if (ev instanceof CustomEvent && typeof ev.detail === 'string') cmd(ev.detail, document.body);
   });
   // a note that lost its place: its two buttons
   view.dom.addEventListener('mousedown', (ev) => {
@@ -783,11 +864,15 @@ async function boot(): Promise<void> {
       const ss = streams(state.doc);
       const notes = ss.filter((x) => x.kind === 'notes');
       const dhs = ss.filter((x) => x.kind === 'dh');
+      if (anchor) rows.push({ t: 'מעבר להערה', ic: 'next', run: () => jump(view, anchor, 'note') }, { t: 'מחיקת ההערה', ic: 'close', run: () => deleteNote(view, anchor) }, '-');
       if (notes.length > 1) for (const n of notes) rows.push({ t: `הערה ב"${str(n.node.attrs['name'])}"`, ic: 'wnote', run: () => (insertNote(view, n.id), view.focus()) });
-      else rows.push({ t: 'הערה', ic: 'wnote', key: 'Ctrl+Alt+F', run: () => noteInto('notes', p) });
-      if (dhs.length > 1) for (const n of dhs) rows.push({ t: `דיבור המתחיל ב"${str(n.node.attrs['name'])}"`, ic: 'wdh', off: sel.empty, run: () => (insertDh(view, n.id), view.focus()) });
-      else rows.push({ t: dhs[0] ? `דיבור המתחיל ב"${str(dhs[0].node.attrs['name'])}"` : 'דיבור המתחיל בטקסט חדש…', ic: 'wdh', key: 'Ctrl+Alt+D', off: sel.empty, run: () => noteInto('dh', p) });
-      if (anchor) rows.push('-', { t: 'מעבר להערה', ic: 'next', run: () => jump(view, anchor, 'note') }, { t: 'מחיקת ההערה', ic: 'close', run: () => deleteNote(view, anchor) });
+      else rows.push({ t: 'הערה כאן', ic: 'wnote', key: 'Ctrl+Alt+F', run: () => noteInto('notes', p) });
+      // a commentary stands on words: it is offered when words are selected
+      if (!sel.empty) {
+        if (dhs.length > 1) for (const n of dhs) rows.push({ t: `פירוש על המילים ב"${str(n.node.attrs['name'])}"`, ic: 'wdh', run: () => (insertDh(view, n.id), view.focus()) });
+        else rows.push({ t: 'פירוש על המילים', ic: 'wdh', key: 'Ctrl+Alt+D', run: () => noteInto('dh', p) });
+      }
+      if (!s.node.attrs['lock']) rows.push({ t: 'כותרת צד כאן', ic: 'wsideh', run: () => sideHeading() }, { t: 'סימניה כאן', ic: 'wbmark', run: () => bookmark() });
     }
     if (note) rows.push({ t: 'מעבר למקום בטקסט', ic: 'prev', key: 'Esc', off: !analysisOf(state).anchors.has(note.aid), run: () => jump(view, note.aid, 'anchor') }, { t: 'מחיקת ההערה', ic: 'close', run: () => deleteNote(view, note.aid) });
     const pair = pairOfSel(state);
@@ -817,7 +902,6 @@ async function boot(): Promise<void> {
           }),
       },
     );
-    if (s && s.kind !== 'notes' && s.kind !== 'dh') rows.push('-', { t: 'העברת הפסקה למעלה', ic: 'wup', key: 'Alt+Shift+↑', off: !moveBlock(-1)(state), run: () => moveBlock(-1)(view.state, view.dispatch) }, { t: 'העברת הפסקה למטה', ic: 'wdown', key: 'Alt+Shift+↓', off: !moveBlock(1)(state), run: () => moveBlock(1)(view.state, view.dispatch) });
     if (isInTable(state)) rows.push('-', ...tableRows(app));
     menu(p, rows);
   });
@@ -832,7 +916,13 @@ async function boot(): Promise<void> {
     title: () => info.title,
     look,
     focus: () => view.focus(),
-    find: (q) => findOpen(q),
+    find: (q) => {
+      sh.open('find', undefined, true);
+      const box = document.querySelector<HTMLInputElement>('#wfQ');
+      if (!box || !q) return;
+      box.value = q;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    },
     quote(q, atEnd) {
       const p = schema.nodes['paragraph'];
       const quote = schema.nodes['quote'];

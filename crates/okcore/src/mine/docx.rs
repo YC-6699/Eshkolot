@@ -250,6 +250,13 @@ impl<'a> Out<'a> {
         }
         match kind(n) {
             "hard_break" => out.push_str("<w:r><w:br/></w:r>"),
+            // a side heading has no margin of its own in a Word file: its words stand in the text, bold
+            "sideh" => {
+                let t = attr(n, "text").trim();
+                if !t.is_empty() {
+                    let _ = write!(out, "<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t xml:space=\"preserve\">{}. </w:t></w:r>", esc(t));
+                }
+            }
             "fnref" => {
                 let aid = attr(n, "aid");
                 let Some(note) = self.notes.get(aid).copied() else { return };

@@ -47,6 +47,15 @@ Object.assign(ICONS, {
   wword: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="m8 13 1.3 5 1.7-4 1.7 4 1.3-5"/>',
   wpages: '<rect x="4" y="3.5" width="11" height="15" rx="1.5"/><path d="M8 21h10.5a1.5 1.5 0 0 0 1.5-1.5V7"/>',
   wpack: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
+  wfont: '<path d="m5 19 6-14h2l6 14"/><path d="M8 14h8"/>',
+  wpar: '<path d="M17 4v16M12.5 4v16"/><path d="M19 4h-8.5a4 4 0 0 0 0 8h2"/>',
+  wstyles: '<path d="M4 6h6M4 12h9M4 18h6"/><path d="m14 8 2-5 2 5M14.8 6.3h2.4" /><path d="M14 13h6v7h-6z"/>',
+  wnav: '<path d="M4 5h16M8 10h12M8 15h12M12 20h8"/><path d="M4 9v6h2"/>',
+  winfo: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.6v.2" stroke-width="2.4"/>',
+  wpin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
+  wpaint: '<rect x="5" y="3.5" width="12" height="5" rx="1.2"/><path d="M17 6h2.5v5H12v3"/><rect x="10.5" y="14" width="3" height="6.5" rx="1"/>',
+  wsideh: '<rect x="15.5" y="6" width="5" height="5" rx="1"/><path d="M3.5 6h9M3.5 10.5h9M3.5 15h17M3.5 19.5h12"/>',
+  wbmark: '<path d="M7 4h10v16l-5-4-5 4z"/>',
 });
 
 /* `nbs` = the notebooks: a notebook is no document of the editor, and a place of an older version that names one
@@ -71,7 +80,7 @@ function wrLook(): WriteLook {
   }
   vars['--hov'] = cs.getPropertyValue('--hov').trim() || vars['--sel'] || '';
   vars['color-scheme'] = cs.colorScheme || 'light';
-  return { vars, font: S.wrFont || WR_FONT, size: wrNum(S.wrSize, 19, 12, 40), nfont: S.wrNFont || '', nsize: wrNum(S.wrNSize, 88, 60, 120), width: wrNum(S.wrWidth, 0, 0, 40), saveEvery: wrNum(S.wrSave, 3, 1, 60), spell: false };
+  return { vars, font: S.wrFont || WR_FONT, size: wrNum(S.wrSize, 19, 12, 40), nfont: S.wrNFont || '', nsize: wrNum(S.wrNSize, 88, 60, 120), width: wrNum(S.wrWidth, 0, 0, 40), saveEvery: wrNum(S.wrSave, 3, 1, 60), spell: false, quick: Array.isArray(S.wrQuick) ? S.wrQuick.filter(x => typeof x === 'string') : null, quickAt: S.wrQuickAt === 'bottom' || S.wrQuickAt === 'both' ? S.wrQuickAt : 'top' };
 }
 /** a setting or the theme changed: every open editor follows */
 function wrLookAll(): void {
@@ -91,6 +100,7 @@ window.WRITEHOST = {
   toast: msg => toast(msg, 3800),
   icon: name => ICON(name),
   look: wrLook,
+  setQuick(ids) { S.wrQuick = ids.slice(0, 60); save(); for (const f of WR.frames.values()) f.contentWindow?.WRITE?.look(); },
   openPlace(path, i) {
     if (!LIB.byPath.get(path)) { toast('הספר אינו בספרייה עכשיו'); return; }
     openInNewTab(i >= 0 ? { p: path, l: i } : { p: path });
@@ -470,14 +480,6 @@ function writeDocRows(d: Engine.MineDocInfo): CtxRow[] {
   }
   return rows;
 }
-function writeNewButtons(): string {
-  return `<button class="pbtn" id="dcOnBook" title="חיבור שנכתב על ספר שבספרייה: ביאור או הערות על הטקסט שלו">${ICON('book')}<span>כתיבה על ספר מהספרייה</span></button>
-    <button class="pbtn" id="dcWord" title="קובץ Word הופך לחיבור חדש, עם הערות השוליים שלו. הקובץ עצמו אינו משתנה.">${ICON('wword')}<span>ייבוא מ־Word</span></button>`;
-}
-function writeNewWire(body: HTMLElement): void {
-  need($('#dcOnBook', body), '#dcOnBook').onclick = () => writeOnBook(null, false);
-  need($('#dcWord', body), '#dcWord').onclick = () => { void writeFromWord('book'); };
-}
 
 /* ---------- the settings (הגדרות ← האשכול שלי ← מחברות וכתיבה) ---------- */
 SET_MORE.push(secs => {
@@ -489,5 +491,7 @@ SET_MORE.push(secs => {
     num('wrNSize', 'גודל הטקסטים שבצד', 'באחוזים מגודל הטקסט הראשי.', 60, 120, { get: () => wrNum(S.wrNSize, 88, 60, 120), after }),
     num('wrWidth', 'רוחב הכתיבה', 'בסנטימטרים. 0 = כל רוחב החלון.', 0, 40, { get: () => wrNum(S.wrWidth, 0, 0, 40), after }),
     num('wrSave', 'שמירה אוטומטית', 'כמה שניות אחרי השינוי האחרון נשמר החיבור מעצמו.', 1, 60, { get: () => wrNum(S.wrSave, 3, 1, 60), after }),
+    Object.assign(seg('wrQuickAt', 'פס הגישה המהירה', 'הפס הדק עם הכפתורים שהצמדתם. לחיצה ימנית על כל פעולה בכתיבה מצמידה אותה אליו.', [['top', 'מעל הטקסט'], ['bottom', 'מתחתיו'], ['both', 'גם וגם']]), { get: () => S.wrQuickAt || 'top', after, kw: 'סרגל כלים כפתורים הצמדה' }),
+    { kind: 'action', t: 'הכפתורים שבגישה המהירה', d: 'מחזיר לפס את הכפתורים הרגילים.', btn: 'חזרה לרגיל', run: () => { delete S.wrQuick; save(); wrLookAll(); toast('פס הגישה המהירה חזר לכפתורים הרגילים'); } },
   );
 });

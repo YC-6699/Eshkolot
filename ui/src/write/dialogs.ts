@@ -1,11 +1,9 @@
-// The editor's windows: the texts of the document, its details, its styles and its earlier versions.
+// The editor's windows: the texts of the document and its earlier versions.
 import { DOMSerializer } from 'prosemirror-model';
-import { BUILTIN, styleIds, styleName, stylesCss } from './app.ts';
-import type { App, StyleDef } from './app.ts';
-import { OPEN_ROWS } from './bar.ts';
-import { addStream, removeStream, setStreamAttrs, styleOf } from './commands.ts';
+import type { App } from './app.ts';
+import { addStream, removeStream, setStreamAttrs } from './commands.ts';
 import { DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
-import { newId, schema, streams } from './schema.ts';
+import { schema, streams } from './schema.ts';
 import type { StreamKind } from './schema.ts';
 import { dialog } from './ui.ts';
 
@@ -101,147 +99,6 @@ export function textsDialog(app: App): void {
 }
 
 /* ---------- the document's details ---------- */
-export function detailsDialog(app: App): void {
-  const i = app.info;
-  dialog(
-    i.kind === 'notebook' ? 'פרטי המחברת' : 'פרטי החיבור',
-    `<label class="wfld"><span>שם</span><input id="wdTitle" value="${esc(i.title)}"></label><label class="wfld"><span>${i.kind === 'notebook' ? 'בעל המחברת' : 'שם המחבר'}</span><input id="wdAuthor" value="${esc(i.author)}"></label><p class="wsay">${i.words.toLocaleString('he-IL')} מילים. החיבור נשמר מעצמו בזמן הכתיבה.</p>`,
-    {
-      ok: 'שמירה',
-      done: async (box) => {
-        const title = box.querySelector<HTMLInputElement>('#wdTitle')?.value.trim() ?? '';
-        const author = box.querySelector<HTMLInputElement>('#wdAuthor')?.value.trim() ?? '';
-        if (!title) return false;
-        try {
-          await call('mine_doc_put', { id: DOC_ID, title, author });
-        } catch (e) {
-          HOST.toast('השמירה נכשלה: ' + errText(e));
-          return false;
-        }
-        i.title = title;
-        i.author = author;
-        HOST.changed(DOC_ID, title);
-        app.redraw();
-        return true;
-      },
-    },
-  );
-}
-
-/* ---------- the styles ---------- */
-export function stylesDialog(app: App): void {
-  // it opens at the style of the paragraph the cursor is in
-  let cur = styleOf(app.view.state) || 'normal';
-  const num = (id: string, t: string, v: number | undefined, min: number, max: number, step: number): string => `<label class="wfld sm"><span>${t}</span><input type="number" data-s="${id}" min="${min}" max="${max}" step="${step}" value="${v ?? ''}" placeholder="רגיל"></label>`;
-  const draw = (box: HTMLElement): void => {
-    const body = box.querySelector<HTMLElement>('.wdlgbody');
-    if (!body) return;
-    const s: StyleDef = app.styles[cur] ?? { name: styleName(app.styles, cur) };
-    const own = !(cur in BUILTIN);
-    // a font the style has from a Word file, which this computer may lack, is still the style's font
-    const fonts = s.font && !app.fonts.includes(s.font) ? [s.font, ...app.fonts] : app.fonts;
-    body.innerHTML = `<div class="wstyles"><div class="wslist">${styleIds(app.styles)
-      .map((id) => `<button type="button" data-id="${esc(id)}" class="${id === cur ? 'on' : ''}">${esc(styleName(app.styles, id))}</button>`)
-      .join('')}<button type="button" class="wsnew" data-new>${icon('plus')}<span>סגנון חדש</span></button></div>
-      <div class="wsedit">
-        <label class="wfld"><span>שם הסגנון</span><input data-s="name" value="${esc(s.name)}"${own ? '' : ' disabled'}></label>
-        <label class="wfld"><span>גופן</span><select data-s="font"><option value="">הגופן הרגיל</option>${fonts.map((f) => `<option${f === s.font ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label>
-        <div class="wsrow">${num('size', 'גודל (נק\')', s.size, 6, 96, 0.5)}${num('line', 'גובה שורה', s.line, 1, 3, 0.05)}${num('before', 'רווח לפני', s.before, 0, 6, 0.1)}${num('after', 'רווח אחרי', s.after, 0, 6, 0.1)}${num('first', 'כניסת שורה ראשונה', s.first, 0, 6, 0.5)}</div>
-        <div class="wsrow"><label class="wchk"><input type="checkbox" data-s="bold"${s.bold ? ' checked' : ''}> מודגש</label><label class="wchk"><input type="checkbox" data-s="italic"${s.italic ? ' checked' : ''}> נטוי</label>
-          <label class="wfld sm"><span>יישור</span><select data-s="align">${[
-            ['', 'רגיל'],
-            ['right', 'לימין'],
-            ['center', 'למרכז'],
-            ['left', 'לשמאל'],
-            ['justify', 'לשני הצדדים'],
-            ['last', 'לשני הצדדים, שורה אחרונה באמצע'],
-          ]
-            .map(([v, t]) => `<option value="${v}"${v === (s.align ?? '') ? ' selected' : ''}>${t}</option>`)
-            .join('')}</select></label>
-          <label class="wfld sm"><span>צבע</span><input type="color" data-s="color" value="${s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#000000'}"></label><button type="button" data-nocolor>צבע רגיל</button></div>
-        ${
-          /^h[1-4]$/.test(cur)
-            ? ''
-            : `<div class="wsrow"><label class="wfld sm"><span>מילת פתיחה גדולה</span><select data-s="open">${OPEN_ROWS.map(([n, t]) => `<option value="${n}"${n === (s.open ?? 0) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-          <label class="wfld sm"><span>באילו פסקאות</span><select data-s="openAt"><option value="">הראשונה אחרי כל כותרת</option><option value="all"${s.openAt === 'all' ? ' selected' : ''}>כל הפסקאות</option></select></label></div>`
-        }
-        <div class="wsprev"><p class="wsp">כך נראית פסקה בסגנון הזה, שורה אחר שורה, כדי שיהיה אפשר לראות את הגופן, הגודל והרווחים.</p></div>
-        <div class="wsrow"><button type="button" data-reset>חזרה לסגנון הרגיל של התוכנה</button>${own ? '<button type="button" data-kill>מחיקת הסגנון</button>' : ''}</div>
-      </div></div>`;
-    const prev = body.querySelector<HTMLElement>('.wsp');
-    if (prev) prev.style.cssText = stylesCss({ normal: s }, 'x').replace(/^x p\{|\}$/g, '');
-  };
-  const box = dialog('סגנונות', '', { wide: true, ready: draw });
-  const change = (ev: Event): void => {
-    const el = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement ? ev.target : null;
-    const f = el?.dataset['s'];
-    if (!el || !f) return;
-    const s: StyleDef = { ...(app.styles[cur] ?? { name: styleName(app.styles, cur) }) };
-    const n = Number(el.value);
-    if (f === 'name') {
-      if (el.value.trim()) s.name = el.value.trim();
-    } else if (f === 'font') {
-      if (el.value) s.font = el.value;
-      else delete s.font;
-    } else if (f === 'align') {
-      if (el.value) s.align = el.value;
-      else delete s.align;
-    } else if (f === 'open') {
-      if (n > 0) s.open = n;
-      else delete s.open;
-    } else if (f === 'openAt') {
-      if (el.value) s.openAt = el.value;
-      else delete s.openAt;
-    } else if (f === 'color') s.color = el.value;
-    else if (f === 'bold' || f === 'italic') s[f] = el instanceof HTMLInputElement && el.checked;
-    else if (f === 'size' || f === 'line' || f === 'before' || f === 'after' || f === 'first') {
-      if (el.value === '' || !Number.isFinite(n)) delete s[f];
-      else s[f] = n;
-    }
-    app.styles[cur] = s;
-    app.restyle();
-    app.touch();
-    const prev = box.querySelector<HTMLElement>('.wsp');
-    if (prev) prev.style.cssText = stylesCss({ normal: s }, 'x').replace(/^x p\{|\}$/g, '');
-    if (f === 'name') box.querySelectorAll<HTMLElement>('.wslist [data-id]').forEach((b) => b.dataset['id'] === cur && (b.textContent = s.name));
-  };
-  box.addEventListener('input', change);
-  box.addEventListener('click', (ev) => {
-    const t = ev.target instanceof Element ? ev.target : null;
-    const pick = t?.closest<HTMLElement>('.wslist [data-id]');
-    if (pick) {
-      cur = str(pick.dataset['id']);
-      draw(box);
-    } else if (t?.closest('[data-new]')) {
-      cur = newId('c-');
-      app.styles[cur] = { name: 'סגנון חדש' };
-      app.touch();
-      draw(box);
-      box.querySelector<HTMLInputElement>('[data-s="name"]')?.select();
-    } else if (t?.closest('[data-reset]')) {
-      const name = app.styles[cur]?.name;
-      if (cur in BUILTIN) delete app.styles[cur];
-      else app.styles[cur] = { name: name ?? 'סגנון' };
-      app.restyle();
-      app.touch();
-      draw(box);
-    } else if (t?.closest('[data-kill]')) {
-      delete app.styles[cur];
-      cur = 'normal';
-      app.restyle();
-      app.touch();
-      draw(box);
-    } else if (t?.closest('[data-nocolor]')) {
-      const s = app.styles[cur];
-      if (s) delete s.color;
-      app.restyle();
-      app.touch();
-      draw(box);
-    }
-  });
-}
-
-/* ---------- earlier versions ---------- */
 const when = (t: number): string => new Date(t).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 export function versionsDialog(app: App, restore: (body: string) => void): void {
   let shown = 0;

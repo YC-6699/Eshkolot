@@ -1,0 +1,186 @@
+// The frame of the editor of האשכול שלי (ui/src/write/shell.ts, panes.ts, acts.ts; the owner's design of Dec 28
+// 2026): a narrow bar at the right whose buttons each open ONE pane, a thin strip of quick access that never moves
+// and to which any action is pinned, panes that act at once — on the place of the cursor or on a whole style —,
+// side headings and bookmarks, and the window of a new book with the four ways it begins.
+import { test, expect, type APIRequestContext, type FrameLocator, type Page } from '@playwright/test';
+
+const lib: { base: string; openPack: string } = JSON.parse(process.env.OK_E2E ?? '');
+const READER = '/index.html?desk=1';
+
+async function api<K extends keyof Engine.Commands>(request: APIRequestContext, cmd: K, args?: Engine.Commands[K]['args']): Promise<Engine.Commands[K]['answer']> {
+  return (await request.post('/api/' + cmd, { data: args ?? {} })).json();
+}
+test.afterEach(async ({ request }) => {
+  for (const d of await api(request, 'mine_docs', {})) await api(request, 'mine_doc_del', { id: d.id });
+});
+
+async function start(page: Page) {
+  await page.goto('/search.html');
+  await page.evaluate(([pack]) => {
+    localStorage.clear();
+    localStorage.setItem('ok-desk-places2', 'true');
+    localStorage.setItem('ok-desk-packs', JSON.stringify([pack]));
+    localStorage.setItem('ok-desk-packsIndex', JSON.stringify(''));
+  }, [lib.openPack]);
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+}
+async function editor(page: Page): Promise<FrameLocator> {
+  const fr = page.frameLocator('iframe.wrFrame >> visible=true');
+  await fr.locator('.ProseMirror').waitFor();
+  return fr;
+}
+const saved = async (request: APIRequestContext, id: number, has: string) => expect(async () => { expect((await api(request, 'mine_doc_get', { id })).body).toContain(has); }).toPass({ timeout: 15000 });
+const t = (s: string) => ({ type: 'text', text: s });
+const p = (s: string) => ({ type: 'paragraph', content: [t(s)] });
+const h = (level: number, s: string) => ({ type: 'heading', attrs: { level }, content: [t(s)] });
+const book = () => ({ v: 1, doc: { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [
+  h(1, 'פרק ראשון'), p('פסקה ראשונה ובה כמה מילים לבדיקה.'), h(2, 'סעיף בפרק הראשון'), p('פסקה שנייה.'),
+  h(1, 'פרק שני'), p('פסקה שלישית.'), h(1, 'פרק שלישי'), p('פסקה רביעית.'),
+] }] } });
+async function open(page: Page, request: APIRequestContext, title: string): Promise<{ fr: FrameLocator; id: number }> {
+  await start(page);
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title, body: JSON.stringify(book()) });
+  await page.evaluate(([id, name]) => writeOpen(id, name), [made.id, title] as const);
+  return { fr: await editor(page), id: made.id };
+}
+const P = '.ProseMirror > section.ws-main > p';
+const rect = (fr: FrameLocator, sel: string) => fr.locator(sel).evaluate(e => { const q = e.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.top), Math.round(q.width), Math.round(q.height)]; });
+
+test('the editor has a narrow bar at the right and a strip that never moves: a pane opens under the strip, acts at once on the cursor\'s place or on a whole style, and every button tells its name and what it does', async ({ page, request }) => {
+  const { fr, id } = await open(page, request, 'ספר לממשק');
+  // eight buttons, and a tip of two lines on each: the name (and the key), and what it does
+  const tips = await fr.locator('#wrail .wrbtns button').evaluateAll(bs => bs.map(b => b.getAttribute('title') ?? b.getAttribute('data-otip') ?? ''));
+  expect(tips.length).toBe(8);
+  for (const tip of tips) expect(tip.split('\n').length).toBe(2);
+  expect(tips[4]).toContain('Ctrl+F');
+  expect((await rect(fr, '#wrail'))[2]).toBeLessThanOrEqual(44);
+  // a pane opens beside the bar: the strip stays where it was, and only the texts get narrower
+  const strip = await rect(fr, '#wquick');
+  const stage = await rect(fr, '#wstage');
+  await fr.locator(P).nth(0).click();
+  await fr.locator('#wrail [data-p="font"]').click();
+  await expect(fr.locator('#wpane')).toBeVisible();
+  expect(await rect(fr, '#wquick')).toEqual(strip);
+  expect((await rect(fr, '#wstage'))[2]).toBeLessThan(stage[2] ?? 0);
+  // on the words chosen
+  await fr.locator(P).nth(0).dblclick();
+  await fr.locator('#wpane [data-c="strong"]').click();
+  await saved(request, id, '"type":"strong"');
+  // on a whole style: every paragraph of it follows, and nothing is written into the paragraphs
+  await fr.locator('#wpane [data-tg="style"]').click();
+  await expect(fr.locator('#wpane [data-tgs]')).toHaveValue('normal');
+  await fr.locator('#wpane [data-s="size"]').fill('22');
+  await fr.locator('#wpane [data-s="size"]').blur();
+  await saved(request, id, '"normal":{"name":"רגיל","size":22}');
+  await expect.poll(() => fr.locator(P).nth(2).evaluate(e => Math.round(parseFloat(getComputedStyle(e).fontSize) * 0.75))).toBe(22);
+  // the same button again closes the pane
+  await fr.locator('#wrail [data-p="font"]').click();
+  await expect(fr.locator('#wpane')).toBeHidden();
+  expect(await rect(fr, '#wstage')).toEqual(stage);
+  // Word's keys: both sides, and the pane of the search, which Esc closes
+  await fr.locator(P).nth(1).click();
+  await page.keyboard.press('Control+j');
+  await saved(request, id, '"align":"justify"');
+  await page.keyboard.press('Control+f');
+  await expect(fr.locator('#wfQ')).toBeFocused();
+  await fr.locator('#wfQ').fill('פסקה');
+  await expect(fr.locator('#wfN')).toHaveText(/מתוך 4/);
+  await page.keyboard.press('Escape');
+  await expect(fr.locator('#wpane')).toBeHidden();
+});
+
+test('any action is pinned to the quick access strip by a right click, and taken off it the same way; the settings keep the list', async ({ page, request }) => {
+  const { fr } = await open(page, request, 'ספר לגישה מהירה');
+  await expect(fr.locator('#wquick [data-c="ins-table"]')).toHaveCount(0);
+  await fr.locator('#wrail [data-p="add"]').click();
+  await fr.locator('#wpane [data-c="ins-table"]').click({ button: 'right' });
+  await fr.locator('.wmenu button', { hasText: 'הצמדה לגישה המהירה' }).click();
+  await expect(fr.locator('#wquick [data-c="ins-table"]')).toBeVisible();
+  await expect(fr.locator('#wpane [data-c="ins-table"] .wpin')).toBeVisible();
+  expect(await page.evaluate(() => S.wrQuick?.includes('ins-table'))).toBe(true);
+  // a pane's button of the bar too
+  await fr.locator('#wrail [data-p="nav"]').click({ button: 'right' });
+  await fr.locator('.wmenu button', { hasText: 'הצמדה לגישה המהירה' }).click();
+  await fr.locator('#wquick [data-c="pane-nav"]').click();
+  await expect(fr.locator('#wpane .wnavlist')).toBeVisible();
+  // and off
+  await fr.locator('#wquick [data-c="ins-table"]').click({ button: 'right' });
+  await fr.locator('.wmenu button', { hasText: 'הסרה מהגישה המהירה' }).click();
+  await expect(fr.locator('#wquick [data-c="ins-table"]')).toHaveCount(0);
+  // under the texts, by the setting
+  const top = (await rect(fr, '#wquick'))[1];
+  await page.evaluate(() => { S.wrQuickAt = 'bottom'; save(); wrLookAll(); });
+  await expect(fr.locator('#wquick')).toBeHidden();
+  expect((await rect(fr, '#wquick2'))[1]).toBeGreaterThan((top ?? 0) + 200);
+  await page.evaluate(() => { delete S.wrQuickAt; delete S.wrQuick; save(); });
+});
+
+test('a side heading is tied to its words and written in the margin; a bookmark and the headings are the ways around the book, and a heading dragged takes its chapter with it', async ({ page, request }) => {
+  const { fr, id } = await open(page, request, 'ספר לניווט');
+  // a short right click: what belongs to the place
+  await fr.locator(P).nth(0).click({ button: 'right' });
+  const rows = await fr.locator('.wmenu button').allTextContents();
+  expect(rows.length).toBeLessThanOrEqual(7);
+  await fr.locator('.wmenu button', { hasText: 'כותרת צד כאן' }).click();
+  await expect(fr.locator('.ProseMirror .wsh textarea')).toBeFocused();
+  await page.keyboard.type('עניין הפסקה');
+  await page.keyboard.press('Enter');
+  await saved(request, id, '{"type":"sideh","attrs":{"text":"עניין הפסקה"}}');
+  // a side heading left empty is no heading
+  await fr.locator(P).nth(1).click({ button: 'right' });
+  await fr.locator('.wmenu button', { hasText: 'כותרת צד כאן' }).click();
+  await page.keyboard.press('Enter');
+  await expect(fr.locator('.ProseMirror .wsh')).toHaveCount(1);
+  // a bookmark, by its name
+  await fr.locator(P).nth(2).click();
+  await fr.locator('#wrail [data-p="nav"]').click();
+  await fr.locator('#wpane [data-nt="b"]').click();
+  await fr.locator('#wpane [data-c="bmark"]').click();
+  await page.locator('.okdlg input').fill('לחזור לכאן');
+  await page.locator('.okdlg button', { hasText: 'הוספה' }).click();
+  await expect(fr.locator('#wpane .wnavlist .wnav')).toHaveText(['לחזור לכאן']);
+  await saved(request, id, '{"type":"bmark","attrs":{"name":"לחזור לכאן"}}');
+  // the headings, the one of the cursor marked
+  await fr.locator('#wpane [data-nt="h"]').click();
+  await expect(fr.locator('#wpane .wnavlist [data-h]')).toHaveText(['פרק ראשון', 'סעיף בפרק הראשון', 'פרק שני', 'פרק שלישי']);
+  await fr.locator('#wpane .wnavlist [data-h]').nth(3).click();
+  await expect(fr.locator('#wpane .wnavlist .cur')).toHaveText('פרק שלישי');
+  // the third chapter dragged onto the first: it goes before it, with its paragraph
+  await fr.locator('#wpane .wnavlist [data-h]').nth(3).dragTo(fr.locator('#wpane .wnavlist [data-h]').nth(0));
+  await expect(fr.locator('#wpane .wnavlist [data-h]')).toHaveText(['פרק שלישי', 'פרק ראשון', 'סעיף בפרק הראשון', 'פרק שני']);
+  await expect(fr.locator(P).nth(0)).toHaveText('פסקה רביעית.');
+  await page.keyboard.press('Control+z');
+  // on the pages the side heading stands in the margin, and the bookmark is not printed
+  await fr.locator('#wrail [data-p="pages"]').click();
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpgPages .psh')).toHaveCount(1);
+  expect(await fr.locator('#wpgPages .psh').evaluate(e => getComputedStyle(e, '::after').content)).toContain('עניין הפסקה');
+  await expect(fr.locator('#wpgPages .pbm').first()).toBeHidden();
+  // the pane of the pages closed: the writing is back
+  await fr.locator('#wpane [data-pclose]').click();
+  await expect(fr.locator('#wpages')).toHaveCount(0);
+  // what is known of the book
+  await fr.locator('#wrail [data-p="info"]').click();
+  await expect(fr.locator('#wpane .winfo')).toContainText('זמן העבודה');
+  await expect(fr.locator('#wpane [data-i="title"]')).toHaveValue('ספר לניווט');
+});
+
+test('a new book begins in one window of four ways; a book with notes opens with its notes beside it', async ({ page, request }) => {
+  await start(page);
+  await page.locator('#tbMine').click();
+  await page.locator('.mnsec[data-sec=write]').click();
+  await page.locator('#dcNew').click();
+  await expect(page.locator('.nwtile')).toHaveCount(4);
+  await page.locator('#nwName').fill('ספר עם הערותיו');
+  await page.locator('#nwNotes').click();
+  const fr = await editor(page);
+  await expect(fr.locator('.ProseMirror > section.ws-notes')).toHaveCount(1);
+  const made = (await api(request, 'mine_docs', { kind: 'book' }))[0];
+  expect(made?.title).toBe('ספר עם הערותיו');
+  await fr.locator('.ProseMirror > section.ws-main > p').first().click();
+  await page.keyboard.type('מילים ראשונות');
+  await page.keyboard.press('Control+Alt+f');
+  await page.keyboard.type('הערה ראשונה');
+  await saved(request, made?.id ?? 0, 'הערה ראשונה');
+});
