@@ -126,7 +126,9 @@ async function boot(): Promise<void> {
   let styles: Record<string, StyleDef> = {};
   let conf: ViewConf = viewDefaults();
   let page: PageConf = pageDefaults();
-  /** work the engine left for the first opening (notes of the user's to be put on their words) */
+  /** the kept text did not read (a form of a newer version, a damaged body): the document opens locked, and nothing is
+   *  ever saved over what the engine keeps */
+  let broken = false;
   try {
     const j: unknown = JSON.parse(got.body || '{}');
     if (isObj(j) && isObj(j['doc'])) {
@@ -138,8 +140,9 @@ async function boot(): Promise<void> {
     }
   } catch (e) {
     console.warn('the document did not read', e);
-    HOST.toast('החיבור לא נקרא כראוי: ' + errText(e));
+    HOST.toast('החיבור לא נקרא, ולכן הוא נפתח נעול ושום דבר לא יישמר עליו: ' + errText(e));
     doc = emptyDoc();
+    broken = true;
   }
 
   /** the time worked on the document, ms: counted while it is written in, kept with it */
@@ -185,7 +188,7 @@ async function boot(): Promise<void> {
   const flush = async (): Promise<void> => {
     clearTimeout(timer);
     if (saving) await saving;
-    if (!dirty) return;
+    if (!dirty || broken) return;
     dirty = false;
     since = 0;
     saving = call('mine_doc_put', { id: DOC_ID, body: body(), rev: info.rev })
@@ -224,6 +227,10 @@ async function boot(): Promise<void> {
 
   const dispatch = (tr: Transaction): void => {
     const view = app.view;
+    if (broken && tr.docChanged) {
+      stat('החיבור לא נקרא: נעול');
+      return;
+    }
     const state = view.state.apply(tr);
     view.updateState(state);
     if (tr.docChanged) {

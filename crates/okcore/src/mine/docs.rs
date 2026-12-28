@@ -871,6 +871,20 @@ fn is_inline(n: &Value) -> bool {
 
 /// Every line of text of the document, a line a block, for the search.
 fn plain_of(body: &Value) -> String {
+    /// The side headings that stand in a block: their words are an attribute, each a line of its own.
+    fn sides(n: &Value, out: &mut String) {
+        if kind(n) == "sideh" {
+            let t = attr(n, "text").trim();
+            if !t.is_empty() {
+                out.push_str(t);
+                out.push('\n');
+            }
+            return;
+        }
+        for k in kids(n) {
+            sides(k, out);
+        }
+    }
     fn walk(n: &Value, out: &mut String) {
         if is_textblock(n) {
             let mut line = String::new();
@@ -880,6 +894,7 @@ fn plain_of(body: &Value) -> String {
                 out.push_str(line);
                 out.push('\n');
             }
+            sides(n, out);
             return;
         }
         if kind(n) == "divider" {
@@ -1056,6 +1071,14 @@ mod tests {
         assert_eq!(there[0].title, "חיבור");
         assert_eq!(file_of(&open(o).unwrap(), there[0].id, "pic.png").unwrap().unwrap().1, b"picture bytes");
         assert_eq!(mine_docs_import(o, args(json!({"rows": kept}))).unwrap(), Imported { added: 0, changed: 0, missing: 0 });
+    }
+
+    #[test]
+    fn the_words_of_a_side_heading_are_searched_and_counted() {
+        let v = json!({"v": 1, "doc": {"type": "doc", "content": [{"type": "stream", "content": [
+            {"type": "paragraph", "content": [{"type": "sideh", "attrs": {"text": "כותרת בשוליים"}}, {"type": "text", "text": "שורה ראשונה"}]}
+        ]}]}});
+        assert_eq!(plain_of(&v), "שורה ראשונה\nכותרת בשוליים\n");
     }
 
     #[test]

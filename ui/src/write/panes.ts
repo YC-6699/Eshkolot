@@ -565,6 +565,8 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
   let navTab: 'h' | 'b' = 'h';
   let navSides = false;
   let navDoc: PMNode | null = null;
+  /** what the list drawn says (the rows' levels and words), so a change that only moves places redraws nothing */
+  let navSays = '';
   interface Entry {
     level: number;
     text: string;
@@ -658,6 +660,8 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
         dragged = -1;
         box.querySelectorAll('.drop').forEach((e) => e.classList.remove('drop'));
       });
+      navDoc = null;
+      navSays = '';
       nav.update?.(box);
     },
     update(box) {
@@ -668,15 +672,29 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
       const doc = view.state.doc;
       if (navDoc !== doc) {
         navDoc = doc;
-        if (navTab === 'h') {
-          const hs: Entry[] = [...headings(doc), ...(navSides ? marksOf('sideh', 'text') : [])].sort((a, b) => a.pos - b.pos);
-          list.innerHTML = hs.length
-            ? hs.map((h) => `<button type="button" class="wnav l${h.level}" data-pos="${h.pos}"${h.level < 5 ? ' data-h draggable="true"' : ''} title="${esc(h.text)}">${esc(h.text || '(כותרת ריקה)')}</button>`).join('') + '<div class="wnavend" title="גרירה לכאן מעבירה את הפרק לסוף הספר"></div>'
+        // The list is written anew only when what it says changed: typing in a paragraph only moves the places, and
+        // those are written into the rows that are there.
+        const rows: Entry[] = navTab === 'h' ? [...headings(doc), ...(navSides ? marksOf('sideh', 'text') : [])].sort((a, b) => a.pos - b.pos) : marksOf('bmark', 'name');
+        const says = navTab + rows.map((r) => r.level + ' ' + r.text).join('\n');
+        if (says === navSays) {
+          const els = list.querySelectorAll<HTMLElement>('[data-pos]');
+          rows.forEach((r, k) => {
+            const el = els[k];
+            if (el) el.dataset['pos'] = String(r.pos);
+          });
+          list.querySelectorAll<HTMLElement>('[data-bdel]').forEach((el, k) => {
+            const r = rows[k];
+            if (r) el.dataset['bdel'] = String(r.pos);
+          });
+        } else if (navTab === 'h') {
+          navSays = says;
+          list.innerHTML = rows.length
+            ? rows.map((h) => `<button type="button" class="wnav l${h.level}" data-pos="${h.pos}"${h.level < 5 ? ' data-h draggable="true"' : ''} title="${esc(h.text)}">${esc(h.text || '(כותרת ריקה)')}</button>`).join('') + '<div class="wnavend" title="גרירה לכאן מעבירה את הפרק לסוף הספר"></div>'
             : '<p class="whint">כאן יופיעו הכותרות של הספר, וכך עוברים ביניהן בלחיצה. כותרת עושים בסגנון "כותרת 1" (Ctrl+Alt+1), "כותרת 2" וכן הלאה.</p>';
         } else {
-          const bs = marksOf('bmark', 'name');
-          list.innerHTML = bs.length
-            ? bs.map((b) => `<div class="wsit"><button type="button" class="wnav" data-pos="${b.pos}">${icon('wbmark')}<span>${esc(b.text || 'סימניה')}</span></button><button type="button" class="wsed" data-bdel="${b.pos}" title="הסרת הסימניה">${icon('close')}</button></div>`).join('')
+          navSays = says;
+          list.innerHTML = rows.length
+            ? rows.map((b) => `<div class="wsit"><button type="button" class="wnav" data-pos="${b.pos}">${icon('wbmark')}<span>${esc(b.text || 'סימניה')}</span></button><button type="button" class="wsed" data-bdel="${b.pos}" title="הסרת הסימניה">${icon('close')}</button></div>`).join('')
             : '<p class="whint">סימניה שומרת מקום בספר כדי לחזור אליו אחר כך. היא לא נדפסת.</p>';
         }
       }

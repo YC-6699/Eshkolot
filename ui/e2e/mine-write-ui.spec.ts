@@ -240,3 +240,17 @@ test('a new book begins in one window of four ways; a book with notes opens with
   await expect(fr.locator('#wpgPages .pn').nth(0).locator('.pfn')).toHaveText('א');
   await expect(fr.locator('#wpgPages .pn').nth(1)).toContainText('הערה על ההערה');
 });
+
+test('a document whose kept text does not read opens locked: nothing typed changes it, and nothing is saved over what the engine keeps', async ({ page, request }) => {
+  await start(page);
+  // a node this version does not know, as a document written by a newer one would hold
+  const body = JSON.stringify({ v: 1, doc: { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [{ type: 'paragraph', content: [{ type: 'מהעתיד' }, t('מילים שאסור לאבד')] }] }] } });
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'מסמך שלא נקרא', body });
+  await page.evaluate(([id, name]) => writeOpen(id, name), [made.id, 'מסמך שלא נקרא'] as const);
+  const fr = await editor(page);
+  await fr.locator('.ProseMirror').click();
+  await page.keyboard.type('הקלדה');
+  await expect(fr.locator('.ProseMirror')).not.toContainText('הקלדה');
+  await page.evaluate((id) => writeFlush(id), made.id);
+  expect((await api(request, 'mine_doc_get', { id: made.id })).body).toBe(body);
+});
