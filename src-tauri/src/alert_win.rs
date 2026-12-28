@@ -39,6 +39,13 @@ pub fn on_again(f: impl Fn(Vec<Note>, i64) + Send + Sync + 'static) {
     let _ = ON_AGAIN.set(Box::new(f));
 }
 
+/// the user read a card with days of his own on it: their keys, never told again
+type Done = Box<dyn Fn(Vec<String>) + Send + Sync>;
+static ON_DONE: OnceLock<Done> = OnceLock::new();
+pub fn on_done(f: impl Fn(Vec<String>) + Send + Sync + 'static) {
+    let _ = ON_DONE.set(Box::new(f));
+}
+
 /// the most reminders one card shows; the ones that wait there longest go first
 const MOST: usize = 4;
 
@@ -173,6 +180,10 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         WM_TIMER => {
             if with_st(|st| now() >= st.until) == Some(true) {
                 close();
+            } else if with_st(|st| st.card.tidy(now())) == Some(true) {
+                // a time of the day beside one of the user's own days is over: the card is smaller
+                place();
+                InvalidateRect(hwnd, null_mut(), 0);
             } else {
                 InvalidateRect(hwnd, null_mut(), 0);
             }
@@ -203,7 +214,12 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             match hit_at(lp) {
                 Hit::None => {}
                 Hit::Done => {
-                    close();
+                    if let Some((card, f)) = close().zip(ON_DONE.get()) {
+                        let keys = card.keys();
+                        if !keys.is_empty() {
+                            f(keys);
+                        }
+                    }
                 }
                 Hit::Again => {
                     if let Some((card, f)) = close().zip(ON_AGAIN.get()) {
