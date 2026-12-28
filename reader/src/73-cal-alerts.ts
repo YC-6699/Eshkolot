@@ -54,8 +54,25 @@ function calAlertsWire(el: HTMLElement): void {
   };
 }
 
+/** days before one of the user's own days it is told, as the settings keep it; none when it is not set */
+function calDayAlert(): number | null {
+  const n = calSet().dayAlert;
+  return typeof n === 'number' && n >= 0 ? Math.min(30, Math.round(n)) : null;
+}
+const CAL_REMIND: [number, string][] = [[0, 'ביום עצמו'], [1, 'יום לפני'], [3, 'שלושה ימים לפני'], [7, 'שבוע לפני']];
+/** the choices of a reminder before a day: of the settings (none first), or of one day (first: as the settings say) */
+function calRemindOpts(cur: unknown, ofDay: boolean): string {
+  const now = typeof cur === 'number' ? (cur < 0 ? -1 : Math.round(cur)) : null;
+  const all: [number | null, string][] = ofDay ? [[null, 'כמו בהגדרות'], [-1, 'בלי תזכורת'], ...CAL_REMIND] : [[null, 'בלי תזכורת'], ...CAL_REMIND];
+  if (now !== null && !all.some(([v]) => v === now)) all.push([now, `${now} ימים לפני`]);
+  return all.map(([v, n]) => `<option value="${v === null ? '' : v}" ${v === now ? 'selected' : ''}>${n}</option>`).join('');
+}
+
 /** the group of the settings */
 function calAlertsGroup(meta: CalTimes | null): Reader.Group {
   return { name: 'תזכורות', rows: [{ kind: 'html', t: 'תזכורות לפני זמני היום', d: 'חלון קטן ליד השעון, גם כשהתוכנה סגורה. מהשקיעה ועד צאת השבת או החג אין תזכורות', wideRow: true, kw: 'התראה התראות צליל קריאת שמע הדלקת נרות',
-    html: () => calAlertsHtml(meta), wire: (el: HTMLElement) => calAlertsWire(el) }] };
+    html: () => calAlertsHtml(meta), wire: (el: HTMLElement) => calAlertsWire(el) },
+  { kind: 'html', t: 'תזכורת לפני יום אישי', d: 'יארצייט, יום הולדת או יום אחר שהוספת. החלון נשאר עד שלוחצים הבנתי. לכל יום אפשר לבחור אחרת בעריכה שלו', kw: 'יארצייט יום הולדת יום פטירה אזכרה התראה',
+    html: () => `<select id="calDayAl" aria-label="תזכורת לפני יום אישי">${calRemindOpts(calDayAlert(), false)}</select>`,
+    wire: (el: HTMLElement) => { const s = el.querySelector('select'); if (s) s.onchange = () => { const c = calSet(); if (s.value === '') delete c.dayAlert; else c.dayAlert = Number(s.value); calAfter(); }; } }] };
 }
