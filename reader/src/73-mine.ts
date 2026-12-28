@@ -3,7 +3,7 @@
    the books he added, his notes and highlights, his notebooks, the books he writes, and his bookmarks.
    A button of the top row (beside שולחנות עבודה) brings it down over the page, as the settings come (72-tool-sheet.ts).
 
-   This file is the frame only: the button, the sheet, the list of sections at its side and the box that searches
+   This file is the frame only: the button, the sheet, the list of sections at its side (72-side-bar.ts) and the box that searches
    all of them. A section is a part of its own that adds itself here (ESHKOL.add), from its own file:
      74-mine-books.ts   ספרים שהוספתי   (a copy in the program, or a file mirrored where it lies)
      75-mine-marks.ts   ההערות שלי      (notes and highlights on the books)
@@ -63,12 +63,6 @@ function mineShow(view: HTMLElement): void {
   const sec = ESHKOL.secs.find(s => s.id === MINEAT.sec) ?? need(ESHKOL.secs[0], 'a section of the Eshkol');
   if (S.mineSec !== sec.id) { S.mineSec = sec.id; save(); }
   view.innerHTML = `<div class="mn">
-      <nav class="mnnav" aria-label="${MINE_NAME}">
-        <div class="mnlogo"><button id="mnFold">${ICON('mine', 'own')}${ICON('sidebar', 'fold')}</button><b>${MINE_NAME}</b></div>
-        ${ESHKOL.secs.map(s => `<button class="mnsec ${s.id === sec.id ? 'sel' : ''}" data-sec="${esc(s.id)}" data-name="${esc(s.name)}">${ICON(s.icon)}<span>${esc(s.name)}</span></button>`).join('')}
-        <div class="mngrow"></div>
-        <button class="mnsec mnset" id="mnSet" data-name="הגדרות האשכול">${ICON('settings')}<span>הגדרות האשכול</span></button>
-      </nav>
       <section class="mnmain">
         <header class="mnhead">
           <div class="mnttl"><h2>${esc(sec.name)}</h2><small>${esc(sec.about)}</small></div>
@@ -76,24 +70,17 @@ function mineShow(view: HTMLElement): void {
         </header>
         <div class="mnbody" id="mnBody"></div>
       </section></div>`;
-  $$('.mnsec[data-sec]', view).forEach(b => b.onclick = () => { ESHKOL.q = ''; mineGo(need(b.dataset['sec'], 'a section')); });
-  need($('#mnSet'), '#mnSet').onclick = () => openSettings(['mine']);
-  need($('#mnFold'), '#mnFold').onclick = () => { S.mineFold = !S.mineFold; save(); mineFoldApply(); };
-  mineFoldApply();
+  sheetBar(need($('.mn', view), '.mn'), {
+    name: MINE_NAME, icon: 'mine', secs: ESHKOL.secs, cur: sec.id,
+    go: id => { ESHKOL.q = ''; mineGo(id); },
+    set: { name: 'הגדרות האשכול', open: () => openSettings(['mine']) },
+    fold: 'mineFold',
+  });
   const q = need($<HTMLInputElement>('#mnQ'), '#mnQ');
   let timer = 0;
   q.oninput = () => { clearTimeout(timer); timer = window.setTimeout(() => { ESHKOL.q = q.value.trim(); mineDrawBody(sec, arg); }, 250); };
   q.onkeydown = e => { if (e.key === 'Escape' && q.value) { e.stopPropagation(); q.value = ''; ESHKOL.q = ''; mineDrawBody(sec, arg); } };
   mineDrawBody(sec, arg);
-}
-/** the bar of sections whole, or folded to its icons (the owner's wish: the logo itself is the button — under the mouse it shows
-    the bar's icon). Folded, a section's name is its tip; nothing of the page is drawn again. */
-function mineFoldApply(): void {
-  const box = $('#toolSheet .mn'); if (!box) return;
-  const fold = !!S.mineFold;
-  box.classList.toggle('fold', fold);
-  const b = $('#mnFold', box); if (b) { b.title = fold ? 'הרחבת סרגל הצד' : 'כיווץ סרגל הצד'; b.setAttribute('aria-expanded', String(!fold)); }
-  $$('.mnsec', box).forEach(s => { if (fold) s.title = s.dataset['name'] ?? ''; else s.removeAttribute('title'); });
 }
 /** A place of the program is opened from the Eshkol: it goes up (also when the place is the one already behind it,
     and so nothing would tell the sheet). */
