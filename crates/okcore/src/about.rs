@@ -13,7 +13,8 @@
 //!
 //! `apply` is `packtool about <pack> <folder>`: the folder (the branch `library` → `about/`) holds
 //! `sources.json`, `authors.json` and `packs/<pack id>.json` (`{pack, all: {...}, books: {work: {...}}}`: `all` for every
-//! book of the pack, then each book's own).
+//! book of the pack, then each book's own). `authors: [name]` of a book there is written into the book's own row: the
+//! author of a book whose source names them only in its text.
 
 use crate::okpack::{has_table, unzip_json, with_pack};
 use anyhow::{anyhow, Result};
@@ -341,6 +342,8 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
 pub struct ApplyReport {
     pub books: usize,
     pub authors: usize,
+    /// books whose authors were written by the list
+    pub named: usize,
     pub sources: usize,
     /// works named in the pack's file that the pack does not hold
     pub missing: Vec<String>,
@@ -362,6 +365,14 @@ pub fn apply(pack: &Path, dir: &Path) -> Result<ApplyReport> {
     let conn = Connection::open(pack)?;
     let id: String = conn.query_row("SELECT value FROM pack WHERE key = 'id'", [], |r| r.get(0)).optional()?.unwrap_or_default();
     let own = read_json(&dir.join("packs").join(format!("{id}.json")))?;
+    let mut rep = ApplyReport::default();
+    // a book whose source gave no author of its own, only in its text: the list names them
+    for (work, v) in own["books"].as_object().into_iter().flatten() {
+        let names = strings(&v["authors"]);
+        if !names.is_empty() && conn.execute("UPDATE book SET authors = ?2 WHERE work = ?1", params![work, json!(names).to_string()])? > 0 {
+            rep.named += 1;
+        }
+    }
     // only what this pack's books use
     let mut used_sources = HashSet::new();
     let mut used_authors = HashSet::new();
@@ -376,7 +387,6 @@ pub fn apply(pack: &Path, dir: &Path) -> Result<ApplyReport> {
             }
         }
     }
-    let mut rep = ApplyReport::default();
     let mut src_out = Map::new();
     for (k, v) in sources.as_object().into_iter().flatten() {
         if used_sources.contains(k) {
@@ -450,6 +460,7 @@ mod tests {
         };
         w.add(bk("p/a", "רש\"י על בראשית", &["רש״י"], json!({"about": "פירושו של רש\"י", "description": "פירושו של רש\"י", "generations": ["ראשונים"], "printDates": ["1476"], "ref": "רש\"י על בראשית"}))).unwrap();
         w.add(bk("p/b", "רש\"י על שמות", &["רש״י"], json!({}))).unwrap();
+        w.add(bk("p/c", "ספר בלי מחבר", &[], json!({}))).unwrap();
         w.flush().unwrap();
         let a_id = w.book_id("p/a").unwrap();
         w.add_extra(a_id, "about", &json!({"text_from": [{"title": "מקראות גדולות", "source": "https://x", "license": "unknown"}]})).unwrap();
@@ -458,9 +469,9 @@ mod tests {
         std::fs::create_dir_all(ab.join("packs")).unwrap();
         std::fs::write(ab.join("sources.json"), r#"{"Sefaria": {"name": "ספריא", "url": "https://www.sefaria.org", "book_url": "https://www.sefaria.org/{ref}"}, "Other": {"name": "x"}}"#).unwrap();
         std::fs::write(ab.join("authors.json"), r#"{"רבי שלמה יצחקי": {"about": "גדול המפרשים", "years": "1040–1105", "aliases": ["רש״י"], "from": {"name": "ספריא"}}}"#).unwrap();
-        std::fs::write(ab.join("packs/p.json"), r#"{"pack": {"about": "ספרייה לבדיקה", "fixes": "תיקנו"}, "books": {"p/b": {"edition": "דפוס ונציה", "license": "CC BY 4.0"}, "p/none": {}}}"#).unwrap();
+        std::fs::write(ab.join("packs/p.json"), r#"{"pack": {"about": "ספרייה לבדיקה", "fixes": "תיקנו"}, "books": {"p/b": {"edition": "דפוס ונציה", "license": "CC BY 4.0"}, "p/c": {"authors": ["רש״י"]}, "p/none": {}}}"#).unwrap();
         let rep = apply(&path, &ab).unwrap();
-        assert_eq!((rep.books, rep.authors, rep.sources), (1, 1, 1));
+        assert_eq!((rep.books, rep.authors, rep.named, rep.sources), (2, 1, 1, 1));
         assert_eq!(rep.missing, vec!["p/none".to_string()]);
         let p = path.to_string_lossy().to_string();
         let a = book_about(&p, a_id, &[]).unwrap();
@@ -471,7 +482,8 @@ mod tests {
         assert_eq!(a.text_from[0].license, None, "an unknown license says nothing");
         assert_eq!(a.authors[0].name, "רש״י");
         assert_eq!(a.authors[0].years.as_deref(), Some("1040–1105"));
-        assert_eq!(a.authors[0].books.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), vec!["רש\"י על שמות"]);
+        assert_eq!(a.authors[0].books.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), vec!["רש\"י על שמות", "ספר בלי מחבר"]);
+        assert_eq!(book_about(&p, w_id(&p, "p/c"), &[]).unwrap().authors[0].years.as_deref(), Some("1040–1105"), "an author the list names is an author like any other");
         assert_eq!(a.category, vec!["תנ״ך", "ראשונים"]);
         assert_eq!(a.words, 6);
         assert_eq!(a.fixes, vec!["תיקנו"]);
