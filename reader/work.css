@@ -1,6 +1,5 @@
 /* ניהול זמן (reader/src/87-work.ts): the tool's page, inside the frame of .mn (mine.css). The themes' variables only;
    a job's own colour comes from the page (--c, inline backgrounds). */
-.wk .wklogo{gap:9px;font-size:15.5px}.wk .wklogo svg.ic{width:22px;height:22px;color:var(--brand2)}
 .wkmain{position:relative}
 .wkheadbtn{display:flex;gap:8px;flex:none}
 .wk .pbtn.danger{color:#b3403a;border-color:color-mix(in srgb,#b3403a 35%,var(--line))}
@@ -251,3 +250,45 @@ button.wktrow.owed{width:100%;gap:12px;padding:0 16px;cursor:pointer;text-align:
 .wkminecard .wktrow{border-color:color-mix(in srgb,var(--line) 70%,transparent)}
 .wkminecard .wklink{align-self:flex-start}.wkminecard .wksds{border:0}.wkminecard .wksd{padding-inline:10px}
 @media (max-width:860px){.wkt{grid-template-columns:1fr}.wktnav{flex-direction:row;flex-wrap:wrap;border:0;padding:0}.wktl{width:auto}.wktnav hr{display:none}}
+
+/* ---------- the additions of Dec 28 2026: a focus session, a budget passed, a report issued, a task's time,
+   planned against actual in the day's order, the sedarim on the month's board ---------- */
+.wkfocus{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:2px;color:var(--brand);font-size:13.5px;font-variant-numeric:tabular-nums}
+.wkfocus svg.ic{width:16px;height:16px}
+.wkgoal.over .wkbar i{background:#b0524f}.wkgoal.over .wkgl span{color:#b0524f}
+.wkwarn{margin:0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--brand2) 45%,transparent);border-radius:9px;background:color-mix(in srgb,var(--brand2) 10%,transparent);color:var(--ink);font-size:13px;line-height:1.45}
+.wkreps .wkpay{cursor:default;align-items:center}.wkreps .wkpay em{color:var(--muted)}
+.wkttime{margin-top:-4px}
+.wkpl{display:block;margin:8px 0 4px;color:var(--muted);font-size:11.5px}.wkpl span{font-variant-numeric:tabular-nums;color:var(--ink)}
+.wksdday .wkpl:first-child{margin-top:0}
+.wkstrip.plan i{opacity:.4}.wkstrip.act i{opacity:.95}
+.wkstrip.act i.mark{opacity:.35;background-image:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--paper) 70%,transparent) 3px 6px)}
+.wkbs{display:flex;gap:3px;margin-top:2px}.wkbs i{width:5px;height:5px;border-radius:50%;border:1px solid color-mix(in srgb,var(--brand) 55%,transparent);box-sizing:border-box}.wkbs i.k{background:var(--brand);border-color:var(--brand)}
+
+/* the pay as it changed, a client's money and rounding, the standing note beside the clock */
+.wkfrom{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 10px;padding:10px 12px;border-radius:10px;background:var(--brandSoft)}
+.wkfrom[hidden]{display:none}
+.wkfrom span{font-weight:600}
+.wkfrom select,.wkfrom input{width:auto;flex:0 1 auto;margin:0}
+.wkfrom input{max-width:120px}
+.wkfrom small{flex:1 1 100%;color:var(--muted)}
+.wksince{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;font-size:13.5px}
+.wksince>span{color:var(--muted)}
+.wksince>div{display:flex;align-items:center;gap:8px}
+.wksince small{color:var(--muted)}
+.wkx{border:0;background:none;color:var(--muted);cursor:pointer;padding:2px;border-radius:6px;display:inline-flex}
+.wkx:hover{color:var(--ink);background:var(--brandSoft)}
+.wkx svg{width:14px;height:14px}
+.wkmemo{display:flex;gap:8px;align-items:flex-start;margin:8px auto 0;padding:8px 12px;max-width:520px;border-radius:10px;background:var(--brandSoft);font-size:14px;text-align:start}
+.wkmemo svg{width:16px;height:16px;flex:none;margin-top:3px;color:var(--brand)}
+
+/* the day's tasks in the calendar's day (88-work-cal.ts) */
+.wkcd{display:flex;align-items:center;gap:2px;font-size:14px}
+.wkcd .wktchk{margin-inline-start:-6px}
+.wkcdt{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;text-align:start;padding:3px 0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wkcdt:hover{color:var(--brand)}
+.wkcd.done .wkcdt{color:var(--muted);text-decoration:line-through}
+.wkcdadd{position:relative;display:flex;align-items:center;margin-top:4px}
+.wkcdadd svg{position:absolute;inset-inline-start:9px;width:14px;height:14px;color:var(--muted);pointer-events:none}
+.wkcdadd input{flex:1;min-width:0;box-sizing:border-box;padding:6px 10px;padding-inline-start:30px;border:1px dashed var(--line);border-radius:8px;background:none;color:var(--ink);font:13px var(--ui)}
+.wkcdadd input:focus{outline:0;border-style:solid;border-color:var(--brand)}

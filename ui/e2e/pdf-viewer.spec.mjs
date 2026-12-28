@@ -129,6 +129,15 @@ test(mode + ': ' + 'moving in the document, and its sizes: percent of the real s
   expect(sharp).toBeGreaterThan(0.95);
 });
 
+test(mode + ': ' + 'F11 is the full screen of the pages, and the way back', async ({ page }) => {
+  await openDoc(page, mode);
+  const full = () => page.evaluate(() => document.fullscreenElement ? document.fullscreenElement.id : '');
+  await page.keyboard.press('F11');
+  await expect.poll(full).toBe('main');
+  await page.keyboard.press('F11');
+  await expect.poll(full).toBe('');
+});
+
 test(mode + ': ' + 'page display: one page or two (right to left, the cover alone, gaps — shown only with two pages); the page box', async ({ page }) => {
   await openDoc(page, mode);
   const lay = id => page.locator('#pLay-' + id);

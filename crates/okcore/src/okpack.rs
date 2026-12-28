@@ -1851,6 +1851,23 @@ pub fn remove_book(path: &Path, work: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// Takes every line link and relation of a book out of the pack, the book itself staying (`fixes.rs`,
+/// `unlink`). False: no such book. The caller refreshes `books_hash`.
+pub fn unlink_book(path: &Path, work: &str) -> Result<bool> {
+    forget(path);
+    let conn = Connection::open(path)?;
+    let Some(id): Option<i64> = conn.query_row("SELECT id FROM book WHERE work = ?1", params![work], |r| r.get(0)).optional()? else {
+        return Ok(false);
+    };
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM link_pair WHERE from_book = ?1 OR to_book = ?1", params![id])?;
+    tx.execute("DELETE FROM relation WHERE book = ?1 OR other = ?1", params![id])?;
+    tx.execute("DELETE FROM book_extra WHERE book = ?1 AND key = 'links_out'", params![id])?;
+    tx.execute("DELETE FROM link WHERE from_work = ?1 OR to_work = ?1", params![work])?;
+    tx.commit()?;
+    Ok(true)
+}
+
 /// Puts a book into a pack that is already written (a book of our own beside the source's, made at every
 /// build: MAM's introduction in the library אשכולות, `mamintro.rs`): its categories are found by their titles
 /// from the top, or made, and its text is compressed with the pack's own dictionary. A book of that work id

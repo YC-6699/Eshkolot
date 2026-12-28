@@ -34,6 +34,10 @@
 //! title (`okpack::split_book`). Splits are applied before every other correction, so a correction, an
 //! order rule or a `replaces` may name the parts by their work ids.
 //!
+//! `{work, note, unlink: true}` takes the book's own line links out of the pack. The links of a pack are served
+//! by the books' titles (`packlinks`), so of two editions of one work that bear one name in one pack (the two of
+//! Rav Saadia's Tafsir in Otzaria) only the one shown first keeps its links: the other's count other lines.
+//!
 //! `links_out: [[title, kind, [line, line there, …], "in"?], …]` (with or without edits) adds line links
 //! from the book to a book of another pack, by that book's title, after the edits (so the lines are the
 //! corrected text's): the book's extra `links_out`, read by `packlinks`. "in" turns them round: the other
@@ -72,6 +76,8 @@ pub struct Fix {
     pub remove: bool,
     #[serde(default)]
     pub always: bool,
+    #[serde(default)]
+    pub unlink: bool,
     #[serde(default)]
     pub replaces: Option<Replaces>,
     #[serde(default)]
@@ -264,7 +270,7 @@ pub fn read_dir(dir: &Path) -> Result<Vec<(String, Fix)>> {
 /// `{applied, moved (the source changed elsewhere in the book), failed: [{file, work, reason}], missing}`.
 pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
     let fixes = read_dir(dir)?;
-    let (mut applied, mut moved, mut failed, mut missing, mut removed, mut replacing, mut linked) = (0, 0, vec![], vec![], 0, 0, 0);
+    let (mut applied, mut moved, mut failed, mut missing, mut removed, mut replacing, mut linked, mut unlinked) = (0, 0, vec![], vec![], 0, 0, 0, 0);
     let mut split = vec![];
     for (file, fix) in &fixes {
         let Some(sp) = &fix.split else { continue };
@@ -276,6 +282,14 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
     }
     for (file, fix) in fixes {
         if fix.split.is_some() && fix.edits.is_empty() && !fix.remove && fix.replaces.is_none() && fix.links_out.is_empty() {
+            continue;
+        }
+        if fix.unlink {
+            if crate::okpack::unlink_book(pack, &fix.work)? {
+                unlinked += 1;
+            } else {
+                missing.push(json!({ "file": file, "work": fix.work }));
+            }
             continue;
         }
         if let Some(r) = &fix.replaces {
@@ -345,10 +359,10 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             }
         }
     }
-    if applied + removed + replacing + linked + split.len() > 0 {
+    if applied + removed + replacing + linked + unlinked + split.len() > 0 {
         crate::okpack::refresh_books_hash(pack)?;
     }
-    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "linked": linked, "split": split, "moved": moved, "failed": failed, "missing": missing }))
+    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "linked": linked, "unlinked": unlinked, "split": split, "moved": moved, "failed": failed, "missing": missing }))
 }
 
 /// Puts a correction's line links into the pack: those to a book of this pack among its own (`own_links`),
@@ -509,6 +523,14 @@ mod trim_tests {
             let mut got: Vec<(i32, i32)> = l1.into_iter().zip(l2).collect();
             got.sort_unstable();
             assert_eq!((got, ty), (vec![(2, 3), (4, 2)], vec![0, 0]), "relations: {relations}");
+            // and its links taken out again, the book itself stays
+            std::fs::write(fx.join("a.json"), json!({ "work": "w/עלה", "unlink": true }).to_string()).unwrap();
+            let r = apply_dir(&path, &fx).unwrap();
+            assert_eq!((&r["unlinked"], &r["missing"]), (&json!(1), &json!([])));
+            assert!(crate::okpack::book_by_work(&p, "w/עלה").unwrap().is_some());
+            assert_eq!(book_extra(&p, id, "links_out").unwrap(), Value::Null);
+            let left: i64 = rusqlite::Connection::open(&path).unwrap().query_row("SELECT count(*) FROM link_pair", [], |r| r.get(0)).unwrap();
+            assert_eq!(left, 0);
         }
     }
 }
