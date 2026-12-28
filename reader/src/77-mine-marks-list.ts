@@ -196,8 +196,3 @@ BK_EXTRA.push({
   count: (v: { rows?: unknown[] } | null) => (v && Array.isArray(v.rows) ? v.rows.length : 0),
   apply: async (v: { rows?: Engine.MineMark[] } | null) => { if (v && Array.isArray(v.rows)) await DESK.call('mine_marks_import', { rows: v.rows, replace: true }); },
 });
-SET_MORE.push(secs => {
-  setAt(secs, 'mine/marks').push(
-    act('ההערות שלי', 'רשימת כל ההערות וההדגשות, עם סינון, חיפוש, ייצוא והדפסה.', 'פתיחה', () => { setClose(); mineOpen('marks'); }),
-  );
-});

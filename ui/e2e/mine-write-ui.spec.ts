@@ -254,3 +254,30 @@ test('a document whose kept text does not read opens locked: nothing typed chang
   await page.evaluate((id) => writeFlush(id), made.id);
   expect((await api(request, 'mine_doc_get', { id: made.id })).body).toBe(body);
 });
+
+test('an earlier version put back in a document that opened locked: what the engine kept stays as a version, the version chosen is the text, and it opens unlocked', async ({ page, request }) => {
+  await start(page);
+  const good = JSON.stringify({ v: 1, doc: { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [{ type: 'paragraph', content: [t('הגרסה הטובה')] }] }] } });
+  const bad = JSON.stringify({ v: 1, doc: { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [{ type: 'paragraph', content: [{ type: 'מהעתיד' }, t('מילים שאסור לאבד')] }] }] } });
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'מסמך להצלה', body: good });
+  await api(request, 'mine_doc_put', { id: made.id, body: good, version: 'טובה' });
+  await api(request, 'mine_doc_put', { id: made.id, body: bad });
+  await page.evaluate(([id, name]) => writeOpen(id, name), [made.id, 'מסמך להצלה'] as const);
+  let fr = await editor(page);
+  await fr.locator('#wrail [data-p="info"]').click();
+  await fr.locator('#wpane [data-c="versions"]').click();
+  await fr.locator('#wvList [data-v]', { hasText: 'טובה' }).click();
+  await fr.locator('#wvPrev [data-back]').click();
+  await page.locator('.okdlg button', { hasText: 'שחזור' }).click();
+  await expect.poll(async () => (await api(request, 'mine_doc_get', { id: made.id })).body).toBe(good);
+  fr = await editor(page);
+  await expect(fr.locator('.ProseMirror')).toContainText('הגרסה הטובה');
+  // what did not read is not lost: it is one of the versions
+  const vers = await api(request, 'mine_doc_vers', { id: made.id });
+  const texts = await Promise.all(vers.map(v => api(request, 'mine_doc_ver', { id: v.id })));
+  expect(texts.some(x => String(x).includes('מילים שאסור לאבד'))).toBe(true);
+  // and the document is no longer locked
+  await fr.locator('.ProseMirror').click();
+  await page.keyboard.type('הקלדה');
+  await expect(fr.locator('.ProseMirror')).toContainText('הקלדה');
+});

@@ -572,9 +572,3 @@ ESHKOL.add({
     return out;
   },
 });
-
-SET_MORE.push(secs => {
-  setAt(secs, 'mine/books').push(
-    act('הספרים שהוספתי', 'ייבוא ושיקוף של ספרים, קבצים ותיקיות משלכם, והרשימה שלהם.', 'פתיחה', () => { setClose(); mineOpen('books'); }),
-  );
-});
