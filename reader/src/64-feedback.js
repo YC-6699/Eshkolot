@@ -33,11 +33,6 @@ const FB_KINDS = [['bug', 'תקלה'], ['idea', 'בקשת פונקציה'], ['ty
 .fbin{width:100%;box-sizing:border-box;font:13.5px/1.6 var(--ui);padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);min-height:32px}
 .fbin:focus{outline:2px solid color-mix(in srgb,var(--accent) 35%,transparent);outline-offset:0;border-color:var(--accent)}
 textarea.fbin{min-height:150px;resize:vertical;padding:8px 10px}
-.fbtw{position:relative;display:flex}
-.fbtw textarea{padding-inline-end:44px}
-.fbmic{position:absolute;bottom:8px;inset-inline-end:8px;width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--brand);cursor:pointer;padding:0}
-.fbmic:hover{background:var(--brandSoft)}
-.fbmic .ic{width:17px;height:17px;pointer-events:none}
 .fblbl{font-size:12.5px;color:var(--muted);margin-bottom:6px}
 .fbshots{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .fbshots .setbtn{display:inline-flex;align-items:center;gap:6px}
@@ -66,7 +61,7 @@ function feedbackPanel(){
       <h2>כתבו לנו</h2>
       <p class="fblead">נשמח לשמוע מכם: תקלה שמצאתם, פונקציה שחסרה לכם, טעות בספר, או כל דבר אחר. כל הודעה נקראת.</p>
       <div class="fbseg" role="radiogroup">${FB_KINDS.map(([k, n]) => `<button data-k="${k}" role="radio">${n}</button>`).join('')}</div>
-      <div class="fbtw"><textarea class="fbin" id="fbText" placeholder="כתבו כאן…"></textarea><button class="fbmic" id="fbMic" title="הכתבה בקול (Win+H): לחצו ודברו, והמילים ייכתבו כאן">${ICON('mic')}</button></div>
+      <textarea class="fbin" id="fbText" placeholder="כתבו כאן…"></textarea>
       <div><div class="fblbl">צילום מסך (מומלץ)</div>
         <div class="fbshots" id="fbShots"></div></div>
       <div><div class="fblbl">מייל, אם נצטרך לברר פרטים (רצוי)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="fbhint" style="margin-top:5px">המייל נשמר, ובפעם הבאה הוא כבר יופיע כאן.</div></div>
@@ -78,8 +73,6 @@ function feedbackPanel(){
   $('#fbX').onclick = $('#fbCancel').onclick = feedbackClose;
   $$('[data-k]', p).forEach(b => b.onclick = () => { FB.kind = b.dataset.k; feedbackKinds(); });
   $('#fbSend').onclick = feedbackSend;
-  $('#fbMic').onmousedown = e => e.preventDefault(); // the box keeps the focus
-  $('#fbMic').onclick = feedbackDictate;
   $('#fbMail').onchange = () => { FB.email = $('#fbMail').value.trim(); feedbackMailKeep(); };
   p.addEventListener('paste', e => {
     const it = [...(e.clipboardData && e.clipboardData.items || [])].find(x => x.type.startsWith('image/'));
@@ -150,14 +143,6 @@ async function feedbackShoot(){
   } catch(e) { toast('לא ניתן לצלם את החלון: ' + (e && e.message || e)); }
   p.classList.remove('shoot');
   feedbackShots();
-}
-
-// Windows' own dictation (Win+H) into the box: Windows types the words, the program records nothing.
-async function feedbackDictate(){
-  const t = $('#fbText'); if (!t) return;
-  t.focus();
-  try { await DESK.call('dictate', {}); }
-  catch(e) { toast('לא ניתן לפתוח את ההכתבה: ' + (e && e.message || e)); }
 }
 
 async function feedbackSend(){

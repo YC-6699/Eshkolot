@@ -16,10 +16,12 @@ function wkBalanceText(b: Engine.WorkBalance): string {
 }
 
 async function wkDrawMoney(body: HTMLElement): Promise<void> {
+  const n = WK.n;
   const rows = await DESK.call('work_money', {});
   const clients = wkClients();
   const year = new Date().getFullYear();
   const [cash, costs] = await Promise.all([DESK.call('work_cash', { from: `${year}-01-01`, to: `${year}-12-31` }), DESK.call('work_pays', { out: true })]);
+  if (n !== WK.n || !body.isConnected) return; // a newer drawing was asked for meanwhile: this one would put old rows over it
   wkHead(`<button class="pbtn" id="wkNewCost">${ICON('plus')}הוצאה</button><button class="pbtn pri" id="wkNewPay" ${clients.length ? '' : 'disabled'}>${ICON('plus')}תשלום שהתקבל</button>`);
   // each kind of money by itself: what the clients owe, and what came in and went out
   const owedIn = (cur: string): number => rows.filter(b => b.cur === cur).reduce((n, b) => n + Math.max(0, b.owed), 0);
@@ -33,7 +35,7 @@ async function wkDrawMoney(body: HTMLElement): Promise<void> {
     <div class="wkjobs wkmoney">${rows.map(b => `<div class="wkjob d0" data-client="${b.job}">
         ${wkDot(b.job)}<span class="wkjn"><b>${esc(wkName(b.job))}</b></span>
         <span class="wkmc"><small>זמן עבודה</small>${wkDur(b.ms)}</span>
-        <span class="wkmc"><small>לתשלום</small>${wkMoney(b.hourly + b.fixed, b.cur)}</span>
+        <span class="wkmc"><small>${b.vat ? 'לתשלום, כולל מע"מ' : 'לתשלום'}</small>${wkMoney(b.hourly + b.fixed + b.vat, b.cur)}</span>
         <span class="wkmc"><small>שולם</small>${wkMoney(b.paid, b.cur)}</span>
         <span class="wkmb">${wkBalanceText(b)}</span>
         <span class="wkja">
@@ -60,8 +62,9 @@ async function wkAccount(b: Engine.WorkBalance): Promise<void> {
       <div class="wkacct">
         <div><span>זמן עבודה (${wkDur(b.ms)})</span><b>${wkMoney(b.hourly, b.cur)}</b></div>
         ${b.fixed ? `<div><span>מחירים קבועים לעבודות</span><b>${wkMoney(b.fixed, b.cur)}</b></div>` : ''}
+        ${b.vat ? `<div class="vat"><span>מע"מ ${b.vatp}%</span><b>${wkExact(b.vat)}</b></div>` : ''}
         <div><span>שולם</span><b>${wkMoney(b.paid, b.cur)}</b></div>
-        <div class="sum"><span>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</span><b>${wkMoney(Math.abs(b.owed), b.cur)}</b></div>
+        <div class="sum"><span>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</span><b>${b.vat ? wkExact(Math.abs(b.owed)) : wkMoney(Math.abs(b.owed), b.cur)}</b></div>
       </div>
       <h4 class="wkh4">תשלומים</h4>
       <div class="wkpays">${pays.map(p => `<button class="wkpay" data-pay="${p.id}"><span>${wkDayText(p.day)}</span><em>${esc([p.note, wkPayMore(p)].filter(Boolean).join(' · '))}</em><b>${wkMoney(p.amount, b.cur)}</b></button>`).join('') || '<p class="wkmuted">עוד לא נרשם תשלום מהלקוח הזה.</p>'}</div>
@@ -121,7 +124,21 @@ function wkEditPay(pay: Engine.WorkPay | null, client: number, out = false): voi
 }
 
 /* ---------- the report for a client ---------- */
-interface WkReportAsk { job: number; from: string; to: string; pay: boolean; balance: boolean }
+interface WkReportAsk { job: number; from: string; to: string; pay: boolean; balance: boolean; vat?: number; sign?: boolean }
+
+/** the VAT the user charges, in percent, as set in the tool's settings (0 = none: nothing of it is shown anywhere) */
+/** the rate was changed in the settings: the clients whose account counts VAT take the new one (none = they keep theirs) */
+async function wkVatSync(): Promise<void> {
+  const rate = wkVatRate(); if (!rate) return;
+  for (const j of WK.jobs) if (!j.gone && j.parent === 0 && j.vat > 0 && j.vat !== rate) {
+    const { gone: _g, ms: _m, n: _n, out: _o, last: _l, ...job } = j;
+    await DESK.call('work_job_put', { ...job, vat: rate });
+  }
+  await wkLoad();
+}
+function wkVatRate(): number { const v = typeof S.workVat === 'number' ? S.workVat : 0; return v > 0 && v <= 100 ? v : 0; }
+/** a sum to the agora, as a sum with VAT is written */
+const wkExact = (n: number): string => n.toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₪';
 
 /** the report's page: the client's records of the days asked for, a row a record, with the sums — and, when
     asked, what each earned and the account's end. One long table; its head and foot repeat on every sheet and
@@ -140,27 +157,37 @@ async function wkReportHtml(a: WkReportAsk): Promise<{ html: string; css: string
       <td>${esc([inside, r.note].filter(Boolean).join(': '))}</td>${kinds ? `<td>${esc(wkKindName(r.kind))}</td>` : ''}
       <td class="n"><span dir="ltr">${wkClockOf(r.start)}${end ? '–' + end : ''}</span></td><td class="n">${wkDur(r.bill)}</td>${a.pay ? `<td class="n">${r.pay ? wkMoney(r.pay, cur) : ''}</td>` : ''}</tr>`;
   }).join('')).join('');
+  // VAT: only on a sum that is all shekels, counted once on the period's sum (after the rounding of the time)
+  const vat = a.pay && a.vat && !cur && !d.other.length && d.pay > 0 ? a.vat : 0;
+  const vatSum = Math.round(d.pay * vat) / 100, span = cols - 1;
+  const vatRows = vat ? `<tr class="vat"><td colspan="${span}">מע"מ ${vat}%</td><td class="n">${wkExact(vatSum)}</td></tr>
+        <tr class="sum tot"><td colspan="${span}">סך הכול כולל מע"מ</td><td class="n">${wkExact(d.pay + vatSum)}</td></tr>` : '';
   let account = '';
   if (a.balance) {
     const b = (await DESK.call('work_money', {})).find(x => x.job === a.job);
+    const note = vat && !b?.vat ? '<p class="small">הסכומים בחלק הזה הם כפי שנרשמו בחשבון הלקוח, בלי תוספת המע"מ שבדוח.</p>' : '';
     const pays = (await DESK.call('work_pays', { job: a.job })).filter(p => p.day >= a.from && p.day <= a.to);
     if (pays.length) account += `<h2>תשלומים שהתקבלו בתקופה</h2><table class="pays"><tbody>${[...pays].reverse().map(p => `<tr><td class="d"><b>${wkDayText(p.day)}</b></td><td>${esc([p.note, wkPayMore(p)].filter(Boolean).join(' · '))}</td><td class="n">${wkMoney(p.amount, cur)}</td></tr>`).join('')}</tbody></table>`;
     if (b) account += `<h2>מצב החשבון היום</h2><table class="acct"><tbody>
         <tr><td>זמן עבודה, מתחילת העבודה (${wkDur(b.ms)})</td><td class="n">${wkMoney(b.hourly, b.cur)}</td></tr>
         ${b.fixed ? `<tr><td>מחירים קבועים לעבודות</td><td class="n">${wkMoney(b.fixed, b.cur)}</td></tr>` : ''}
+        ${b.vat ? `<tr><td>מע"מ ${b.vatp}%</td><td class="n">${wkExact(b.vat)}</td></tr>` : ''}
         <tr><td>שולם עד היום</td><td class="n">${wkMoney(b.paid, b.cur)}</td></tr>
-        <tr class="sum"><td>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</td><td class="n">${wkMoney(Math.abs(b.owed), b.cur)}</td></tr></tbody></table>`;
+        <tr class="sum"><td>${b.owed < -0.004 ? 'שולם מראש' : 'נותר לתשלום'}</td><td class="n">${b.vat ? wkExact(Math.abs(b.owed)) : wkMoney(Math.abs(b.owed), b.cur)}</td></tr></tbody></table>${note}`;
   }
   const biz = typeof S.workBiz === 'string' ? S.workBiz.trim() : '', bizLine = typeof S.workBizLine === 'string' ? S.workBizLine.trim() : '';
+  // the lines for the signatures stand with what is before them (one row that is never cut), so they are never alone on a sheet
+  const sign = a.sign ? `<div class="sign"><span><i></i>${esc(biz || 'נותן השירות')}</span><span><i></i>${esc(wkName(a.job))}</span></div>` : '';
   const html = `<div class="wpg-page wkrep" dir="rtl"><table class="recs">
       <thead><tr class="gap"><td colspan="${cols}"></td></tr>
         <tr class="ttl"><td colspan="${cols}">${biz ? `<div class="biz"><b>${esc(biz)}</b>${bizLine ? `<span>${esc(bizLine)}</span>` : ''}</div>` : ''}<h1>דוח שעות עבודה</h1><p><b>${esc(wkName(a.job))}</b><span>${wkDayText(a.from)} עד ${wkDayText(a.to)}</span></p></td></tr>
         <tr class="h"><th>יום</th><th>מה נעשה</th>${kinds ? '<th>סוג עבודה</th>' : ''}<th>שעות</th><th>משך</th>${a.pay ? '<th>סכום</th>' : ''}</tr></thead>
       <tfoot><tr class="gap"><td colspan="${cols}"></td></tr></tfoot>
       <tbody>${rows || `<tr><td colspan="${cols}" class="none">אין רשומות בימים האלה</td></tr>`}
-        <tr class="sum"><td colspan="${cols - 1 - (a.pay ? 1 : 0)}">סך הכול בתקופה (${d.n} רשומות)</td><td class="n">${wkDur(d.bill)}</td>${a.pay ? `<td class="n">${wkSum(d.pay, d.other)}</td>` : ''}</tr>
+        <tr class="sum"><td colspan="${cols - 1 - (a.pay ? 1 : 0)}">סך הכול בתקופה (${d.n} רשומות)</td><td class="n">${wkDur(d.bill)}</td>${a.pay ? `<td class="n">${vat ? wkExact(d.pay) : wkSum(d.pay, d.other)}</td>` : ''}</tr>
+        ${vatRows}
         ${round ? `<tr class="note"><td colspan="${cols}">משך כל רשומה מעוגל ${round === 60 ? 'לשעה השלמה הקרובה' : `ל־${round} הדקות הקרובות`}.</td></tr>` : ''}
-        ${account ? `<tr class="more"><td colspan="${cols}">${account}</td></tr>` : ''}
+        ${account || sign ? `<tr class="more"><td colspan="${cols}">${account}${sign}</td></tr>` : ''}
       </tbody></table></div>`;
   const css = `#wrPrintBox .wkrep{break-inside:auto}
     .wkrep{box-sizing:border-box;width:210mm;padding:0 16mm;background:#fff;color:#16242b;font:10.5pt 'Noto Sans Hebrew',sans-serif}
@@ -176,7 +203,11 @@ async function wkReportHtml(a: WkReportAsk): Promise<{ html: string; css: string
     .wkrep tr.sum td{border-top:.4mm solid #005873;border-bottom:0;font-weight:600;padding-top:2.4mm}
     .wkrep td.none{padding:8mm 0;text-align:center;color:#6b7a81}
     .wkrep tr.more>td{border:0;padding:6mm 0 0}.wkrep h2{margin:4mm 0 1.5mm;font:600 11pt 'Noto Sans Hebrew',sans-serif;color:#005873}
-    .wkrep table.acct,.wkrep table.pays{width:auto;min-width:95mm}`;
+    .wkrep table.acct,.wkrep table.pays{width:auto;min-width:95mm}
+    .wkrep tr.vat td{border-bottom:0;padding-bottom:0}.wkrep tr.sum.tot td{border-top:.2mm solid #b9c4c9;padding-top:1.6mm}
+    .wkrep p.small{margin:2mm 0 0;font-size:8.5pt;color:#6b7a81}
+    .wkrep div.sign{display:flex;justify-content:space-between;gap:20mm;padding-top:18mm}
+    .wkrep div.sign span{flex:1;max-width:70mm;text-align:center;font-size:9.5pt;color:#44545b}.wkrep div.sign i{display:block;margin-bottom:1.5mm;border-top:.25mm solid #16242b}`;
   return { html, css, n: d.n };
 }
 
@@ -194,6 +225,8 @@ function wkReportAsk(client: number): void {
       <p class="wkwarn" id="wrpWarn" hidden></p>
       <label class="wkchk"><input id="wrpPay" type="checkbox" checked>הסכום של כל רשומה</label>
       <label class="wkchk"><input id="wrpBal" type="checkbox">התשלומים שהתקבלו ומצב החשבון</label>
+      <label class="wkchk" id="wrpVatL" hidden><input id="wrpVat" type="checkbox">תוספת מע"מ <span id="wrpVatP"></span></label>
+      <label class="wkchk"><input id="wrpSign" type="checkbox" ${S.workSign ? 'checked' : ''}>שורות חתימה בסוף הדוח</label>
       <p class="wkmuted">הדוח כולל את הרשומות של הלקוח בימים האלה, לפי הסדר, עם הסיכום שלהן.</p>
       <div class="wkfoot"><button class="pbtn" id="wrpXls">Excel</button><span class="mngrow"></span><button class="pbtn" id="wrpPrint">${ICON('printer')}הדפסה</button><button class="pbtn pri" id="wrpPdf">${ICON('download')}PDF</button></div>`);
   const el = (id: string): HTMLInputElement => need($<HTMLInputElement>('#' + id, side), id);
@@ -222,6 +255,23 @@ function wkReportAsk(client: number): void {
     days(wkIso(from), wkIso(to));
   });
   if (wkHebOn()) DESK.call('work_hmonth', { day: wkIso(now) }).then(h => { if (side.isConnected && el('wrpFrom').value === wkDayText(wkIso(first))) days(h.month.from, wkIso(now)); }).catch((e: unknown) => console.warn('work', e));
+  /** VAT is offered only to one who set its rate, for a client who pays in shekels, in a report with sums; the
+      choice is kept for each client */
+  const vatDraw = (): void => {
+    const job = +need($<HTMLSelectElement>('#wrpJob', side), '#wrpJob').value, rate = wkVatRate();
+    need($('#wrpVatL', side), '#wrpVatL').hidden = !rate || !!wkCur(job) || !el('wrpPay').checked;
+    need($('#wrpVatP', side), '#wrpVatP').textContent = `(${rate}%)`;
+    el('wrpVat').checked = (S.workVatOff ?? {})[String(job)] !== true;
+  };
+  vatDraw();
+  el('wrpPay').addEventListener('change', vatDraw);
+  need($<HTMLSelectElement>('#wrpJob', side), '#wrpJob').addEventListener('change', vatDraw);
+  el('wrpVat').addEventListener('change', () => {
+    const off = { ...(S.workVatOff ?? {}) }, job = need($<HTMLSelectElement>('#wrpJob', side), '#wrpJob').value;
+    if (el('wrpVat').checked) delete off[job]; else off[job] = true;
+    S.workVatOff = off; save();
+  });
+  el('wrpSign').addEventListener('change', () => { S.workSign = el('wrpSign').checked; save(); });
   for (const id of ['wrpFrom', 'wrpTo']) el(id).addEventListener('change', () => { warn().catch((e: unknown) => console.warn('work', e)); });
   need($<HTMLSelectElement>('#wrpJob', side), '#wrpJob').addEventListener('change', () => { warn().catch((e: unknown) => console.warn('work', e)); });
   warn().catch((e: unknown) => console.warn('work', e));
@@ -238,7 +288,8 @@ function wkReportAsk(client: number): void {
   const asked = (): WkReportAsk | null => {
     const from = wkDate(el('wrpFrom').value), to = wkDate(el('wrpTo').value);
     if (!from || !to || from > to) { toast('הימים אינם תקינים. כותבים כך: 24.12.2026'); return null; }
-    return { job: +need($<HTMLSelectElement>('#wrpJob', side), '#wrpJob').value, from, to, pay: el('wrpPay').checked, balance: el('wrpBal').checked };
+    const vat = !need($('#wrpVatL', side), '#wrpVatL').hidden && el('wrpVat').checked ? wkVatRate() : 0;
+    return { job: +need($<HTMLSelectElement>('#wrpJob', side), '#wrpJob').value, from, to, pay: el('wrpPay').checked, balance: el('wrpBal').checked, vat, sign: el('wrpSign').checked };
   };
   const out = async (how: 'print' | 'pdf'): Promise<void> => {
     const a = asked(); if (!a || !await sure(a)) return;
@@ -253,7 +304,7 @@ function wkReportAsk(client: number): void {
     const a = asked(); if (!a || !await sure(a)) return;
     const p: unknown = await DESK.saveAs(`שעות עבודה ${wkName(a.job)}.xlsx`);
     if (typeof p !== 'string' || !p) return;
-    try { const n = await DESK.call('work_export', { from: a.from, to: a.to, job: a.job, path: p }); toast(`נשמרו ${n} רשומות`); await issued(a); } catch (e) { toast(wkErr(e), 6000); }
+    try { const n = await DESK.call('work_export', { from: a.from, to: a.to, job: a.job, path: p, vat: a.vat || null }); toast(`נשמרו ${n} רשומות`); await issued(a); } catch (e) { toast(wkErr(e), 6000); }
   };
 }
 

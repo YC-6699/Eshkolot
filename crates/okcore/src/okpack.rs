@@ -628,6 +628,14 @@ pub fn open(path: &str) -> Result<Value> {
         } else {
             HashMap::new()
         };
+        // the books it is the whole of (`replaces: [..]`, fixes.rs): their work ids
+        let wholes: HashMap<i64, Value> = if has_table(p.conn, "main", "book_extra")? {
+            let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'replaces_all'")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.into_iter().filter_map(|(b, d)| Some((b, unzip_json(&d).ok()?))).collect()
+        } else {
+            HashMap::new()
+        };
         // the book it comments on, when the library's order names it (okorder's `base`): a work id
         let bases: HashMap<i64, String> = if has_table(p.conn, "main", "book_extra")? {
             let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'base'")?;
@@ -664,6 +672,9 @@ pub fn open(path: &str) -> Result<Value> {
             }
             if let Some(w) = replaces.get(&b["id"].as_i64().unwrap_or(0)) {
                 b["replaces"] = json!(w);
+            }
+            if let Some(w) = wholes.get(&b["id"].as_i64().unwrap_or(0)) {
+                b["replaces_all"] = w.clone();
             }
             // one of several editions of the same title in one folder (okorder's "edition"): {name, first}
             if let Some(e) = editions.get(&b["id"].as_i64().unwrap_or(0)) {
@@ -1840,6 +1851,23 @@ pub fn remove_book(path: &Path, work: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// Takes every line link and relation of a book out of the pack, the book itself staying (`fixes.rs`,
+/// `unlink`). False: no such book. The caller refreshes `books_hash`.
+pub fn unlink_book(path: &Path, work: &str) -> Result<bool> {
+    forget(path);
+    let conn = Connection::open(path)?;
+    let Some(id): Option<i64> = conn.query_row("SELECT id FROM book WHERE work = ?1", params![work], |r| r.get(0)).optional()? else {
+        return Ok(false);
+    };
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM link_pair WHERE from_book = ?1 OR to_book = ?1", params![id])?;
+    tx.execute("DELETE FROM relation WHERE book = ?1 OR other = ?1", params![id])?;
+    tx.execute("DELETE FROM book_extra WHERE book = ?1 AND key = 'links_out'", params![id])?;
+    tx.execute("DELETE FROM link WHERE from_work = ?1 OR to_work = ?1", params![work])?;
+    tx.commit()?;
+    Ok(true)
+}
+
 /// Puts a book into a pack that is already written (a book of our own beside the source's, made at every
 /// build: MAM's introduction in the library אשכולות, `mamintro.rs`): its categories are found by their titles
 /// from the top, or made, and its text is compressed with the pack's own dictionary. A book of that work id
@@ -2173,7 +2201,7 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
                     }
                 }
                 // another division of the whole book, or a mark of the whole book: no part takes it
-                "alt_toc" | "replaces" => {}
+                "alt_toc" | "replaces" | "replaces_all" => {}
                 // what counts no lines (a list of names, a source's own data): every part keeps it
                 _ => per = vec![Some(v.clone()); parts.len()],
             }

@@ -45,9 +45,9 @@ async function start(page: Page) {
 }
 /** a client with a job in it, a second client, and records on two days of this month */
 async function seed(request: APIRequestContext) {
-  const client = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'מכון התורה', details: '', color: '', rate: 80, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
-  const book = await api(request, 'work_job_put', { id: 0, parent: client, name: 'שולחן ערוך', details: '', color: '#b2834b', unit: 'עמודים', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
-  const other = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כולל', details: '', color: '', unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
+  const client = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'מכון התורה', details: '', color: '', rate: 80, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '', vat: 0 });
+  const book = await api(request, 'work_job_put', { id: 0, parent: client, name: 'שולחן ערוך', details: '', color: '#b2834b', unit: 'עמודים', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '', vat: 0 });
+  const other = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כולל', details: '', color: '', unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '', vat: 0 });
   const now = new Date();
   const day = (d: number, h: number, m = 0) => new Date(now.getFullYear(), now.getMonth(), d, h, m).getTime();
   const today = now.getDate(), second = today > 1 ? today - 1 : today + 1;
@@ -149,6 +149,36 @@ test('the journal: days with their strips and sums, a filter, a search; a record
   await expect(page.locator('.mnempty')).toBeVisible();
   await page.locator('#wkUndo button').click();
   await expect(page.locator('.wksum span')).toHaveText('1 רשומות');
+});
+
+/** the engine is slow with every search of the journal that has no words in it */
+const slowDays = (page: Page) => page.route('**/api/work_days', async r => { if (!r.request().postDataJSON()?.q) await new Promise(done => setTimeout(done, 700)); await r.continue(); });
+test('the journal: a slow answer to an older filter never replaces the newer one', async ({ page, request }) => {
+  await seed(request);
+  await start(page);
+  await open(page, 'log');
+  await expect(page.locator('.wksum span')).toHaveText('3 רשומות');
+  await slowDays(page);
+  await page.locator('#wkFJob').selectOption('0');
+  await page.locator('#wkFJob').dispatchEvent('change');
+  await page.locator('#wkFQ').fill('סימן קנח');
+  await page.locator('#wkFQ').press('Enter');
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.wksum span')).toHaveText('1 רשומות');
+});
+test('the journal: words being typed while the list is drawn anew stay in the box, with the caret', async ({ page, request }) => {
+  const { other } = await seed(request);
+  await start(page);
+  await open(page, 'log');
+  await expect(page.locator('.wksum span')).toHaveText('3 רשומות');
+  await slowDays(page);
+  await page.locator('#wkFJob').selectOption(String(other));
+  await page.locator('#wkFQ').fill('סימן');
+  await expect(page.locator('.wksum span')).toHaveText('1 רשומות');
+  await expect(page.locator('#wkFQ')).toHaveValue('סימן');
+  await expect(page.locator('#wkFQ')).toBeFocused();
+  await page.locator('#wkFQ').press('Enter');
+  await expect(page.locator('.wksum span')).toHaveText('0 רשומות');
 });
 
 test('the jobs tree, a goal with its bar, the chart, and the settings', async ({ page, request }) => {
@@ -342,6 +372,37 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   await expect(rep.locator('table.recs > tbody > tr.sum')).toContainText('440');
   await expect(rep.locator('table.acct tr.sum')).toContainText('נותר לתשלום');
   await expect(rep.locator('table.pays tr')).toHaveCount(1);
+  // VAT and signature lines: offered only once a rate is set, added under the sum, the choice kept for the client
+  await expect(page.locator('#wrpVatL')).toBeHidden();
+  await page.evaluate(() => { S.workVat = 18; save(); });
+  await page.locator('#wrpJob').dispatchEvent('change');
+  await expect(page.locator('#wrpVatL')).toBeVisible();
+  await expect(page.locator('#wrpVat')).toBeChecked();
+  await page.locator('#wrpSign').check();
+  await page.evaluate(() => { document.querySelector('#repCopy')?.remove(); WRPRINT.last = null; });
+  await page.locator('#wrpPrint').click();
+  await page.locator('.okdlg-ok').click();
+  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.how ?? '')).toBe('print'); }).toPass();
+  await expect(rep.locator('tr.vat')).toContainText('79.20');
+  await expect(rep.locator('tr.sum.tot')).toContainText('519.20');
+  await expect(rep.locator('div.sign span')).toHaveCount(2);
+  await page.locator('#wrpVat').uncheck();
+  expect(await page.evaluate(() => Object.values(S.workVatOff ?? {}))).toEqual([true]);
+  await shot(page, 'work-report-vat');
+  // the client's account with VAT: chosen in the client's own panel, and then what is due and what is left count it
+  await page.evaluate(() => { const j = WK.jobs.find(x => x.name === 'מכון התורה'); if (j) wkEditJob(j); });
+  await expect(page.locator('#wjVat')).not.toBeChecked();
+  await page.locator('#wjVat').check();
+  await page.locator('#wjOk').click();
+  await expect(async () => { expect((await api(request, 'work_money')).find(b => b.job === client)?.vatp).toBe(18); }).toPass();
+  const acct = (await api(request, 'work_money')).find(b => b.job === client);
+  expect(acct && Math.round((acct.owed - (acct.hourly + acct.fixed + acct.vat - acct.paid)) * 100)).toBe(0);
+  expect(acct && Math.round(acct.vat * 100)).toBe(Math.round(((acct?.hourly ?? 0) + (acct?.fixed ?? 0)) * 18));
+  await page.evaluate(() => workOpen('money'));
+  await expect(page.locator(`.wkjob[data-client="${client}"]`)).toContainText('כולל מע"מ');
+  await page.locator(`.wkjob[data-client="${client}"]`).click();
+  await expect(page.locator('#wkSide .wkacct .vat')).toContainText('מע"מ 18%');
+  await shot(page, 'work-account-vat');
   // for the preview: the report itself as a PDF file, long enough to run over several sheets
   if (process.env.OK_SHOTS) {
     const { book } = { book: (await api(request, 'work_jobs')).find(j => j.name === 'שולחן ערוך')?.id ?? 0 };
@@ -352,7 +413,7 @@ test('money: what each client owes and paid, a payment made and taken back, and 
     }
     await page.evaluate(async client => {
       const n = new Date(), iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const r = await wkReportHtml({ job: client, from: iso(new Date(n.getFullYear(), n.getMonth() - 1, 1)), to: iso(n), pay: true, balance: true });
+      const r = await wkReportHtml({ job: client, from: iso(new Date(n.getFullYear(), n.getMonth() - 1, 1)), to: iso(n), pay: true, balance: true, vat: 18, sign: true });
       const box = document.createElement('div');
       box.id = 'wrPrintBox'; box.className = 'wpg';
       box.innerHTML = `<style>${r.css}\n@page{size:210mm 297mm;margin:0}</style>${r.html}`;
@@ -363,7 +424,7 @@ test('money: what each client owes and paid, a payment made and taken back, and 
     await page.evaluate(() => { document.querySelector('#wrPrintBox')?.remove(); document.body.classList.remove('wrprinting'); });
   }
   // a job with an agreed price shows, in its panel, the price against its hours
-  const fixed = await api(request, 'work_job_put', { id: 0, parent: client, name: 'מפתח', details: '', color: '', fixed: 300, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
+  const fixed = await api(request, 'work_job_put', { id: 0, parent: client, name: 'מפתח', details: '', color: '', fixed: 300, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '', vat: 0 });
   const t0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1, 9).getTime();
   await api(request, 'work_rec_put', { id: 0, job: fixed, start: t0, end: t0 + 2 * H, off: -new Date().getTimezoneOffset(), brk: 0, note: '', details: '', out: null, kind: 0, task: 0 });
   await open(page, 'jobs');
@@ -423,7 +484,7 @@ test('the quiet offers: the clock is offered while writing, and a long stretch i
 
 test('a job counted in words: the words written in the program since the clock began are offered as its output', async ({ page, request }) => {
   await seed(request);
-  const job = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כתיבת מאמר', details: '', color: '', unit: 'מילים', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '' });
+  const job = await api(request, 'work_job_put', { id: 0, parent: 0, name: 'כתיבת מאמר', details: '', color: '', unit: 'מילים', hidden: false, ord: 0, t: 0, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '', vat: 0 });
   await start(page);
   await page.evaluate(async id => { await wkLoad(); await wkStart(id); }, job);
   const para = (text: string) => ({ type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main' }, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }] });

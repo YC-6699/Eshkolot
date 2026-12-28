@@ -188,7 +188,11 @@ declare namespace Engine {
   /**
    * our own corrections of the book (shown for the library אשכולות only)
    */
-  fixes: Array<string>, pack: AboutPack, lines: number, words: number,
+  fixes: Array<string>,
+  /**
+   * it is shown in place of another installed library's book, as the more exact text (`replaces`): that library's name
+   */
+  instead_of: string | null, pack: AboutPack, lines: number, words: number,
   /**
    * the book's own file kept in the pack (a PDF)
    */
@@ -327,7 +331,7 @@ declare namespace Engine {
    */
   key: boolean, model: string, models: Array<ChatModel>,
   /**
-   * the user's own books are read too, not only the open libraries
+   * the user's own books are read too, not only the open libraries (on until he turns it off)
    */
   own: boolean, };
   type ChatTurn = { q: string,
@@ -640,7 +644,6 @@ declare namespace Engine {
    * "book" (when not said) or "notebook"
    */
   kind?: string | null, };
-  type Done = { ok: boolean, };
   type Download = { url?: string | null, parts?: Array<DownloadPart> | null, sha256: string, size?: number,
   /**
    * where the file goes (`pack_download`)
@@ -2046,7 +2049,12 @@ declare namespace Engine {
    */
   paid: number,
   /**
-   * what is left to pay: hourly + fixed − paid (below zero = he paid ahead)
+   * the VAT on what is due (hourly + fixed), to the agora, for a client whose account counts it (else 0),
+   * and its rate, percent
+   */
+  vat: number, vatp: number,
+  /**
+   * what is left to pay: hourly + fixed + vat − paid (below zero = he paid ahead)
    */
   owed: number,
   /**
@@ -2138,7 +2146,11 @@ declare namespace Engine {
   /**
    * the file to write
    */
-  path: string, from: string, to: string, job?: number | null, q?: string | null, kind?: number | null, };
+  path: string, from: string, to: string, job?: number | null, q?: string | null, kind?: number | null,
+  /**
+   * the VAT to add under the sum, in percent: only where the whole sum is shekels
+   */
+  vat?: number | null, };
   type WorkGap = { from: number, to: number, };
   type WorkGapArgs = { from: number, to: number, };
   type WorkGapDone = {
@@ -2269,7 +2281,11 @@ declare namespace Engine {
   /**
    * a standing note, shown beside the clock whenever work on the job (or inside it) begins
    */
-  memo: string, };
+  memo: string,
+  /**
+   * a client's who pays in shekels: his account counts what is due with VAT at this rate, percent (0 = without)
+   */
+  vat: number, };
   type WorkJobRow = {
   /**
    * deleted, and listed only because records are still its
@@ -2348,7 +2364,11 @@ declare namespace Engine {
   /**
    * a standing note, shown beside the clock whenever work on the job (or inside it) begins
    */
-  memo: string, };
+  memo: string,
+  /**
+   * a client's who pays in shekels: his account counts what is due with VAT at this rate, percent (0 = without)
+   */
+  vat: number, };
   type WorkJobSum = { job: number, ms: number, pay: number, other: [string, number][], out: number, n: number, };
   type WorkKind = { id: number, name: string,
   /**
@@ -2869,7 +2889,6 @@ declare namespace Engine {
     corpus_scan: { args: CorpusScanArgs; answer: Untyped };
     corpus_status: { args: Nothing; answer: Untyped };
     corpus_sync: { args: CorpusSyncArgs; answer: Untyped };
-    dictate: { args: Nothing; answer: Done };
     export: { args: ExportArgs; answer: number };
     ext_search_line: { args: ExtSearchArgs; answer: ExtSearchLine };
     ext_search_send: { args: ExtSearchArgs; answer: ExtSearchSent };
