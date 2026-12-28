@@ -128,7 +128,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
     let cats: Vec<Option<Value>> = paths.iter().map(|p| crate::okpack::open(p).ok()).collect();
     let replaced: HashSet<&str> = if exact {
         let works: HashSet<&str> = cats.iter().flatten().flat_map(|c| c["books"].as_array().into_iter().flatten()).filter_map(|b| b["work"].as_str()).collect();
-        cats.iter().flatten().flat_map(|c| c["books"].as_array().into_iter().flatten()).filter_map(|b| b["replaces"].as_str()).filter(|w| works.contains(w)).collect()
+        cats.iter().flatten().flat_map(|c| c["books"].as_array().into_iter().flatten()).flat_map(crate::libscan::replaced_by).filter(|w| works.contains(w)).collect()
     } else {
         HashSet::new()
     };

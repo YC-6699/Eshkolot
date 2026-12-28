@@ -65,3 +65,38 @@ test('the book\'s ⋯ opens its about: source as a link, license, pack and versi
   await expect(page.locator('#fbp [data-k="typo"]')).toHaveClass(/on/);
   await expect(page.locator('#fbText')).toHaveValue(/טעות בספר "ברכות" \(מאגר חבילה פתוחה\)/);
 });
+
+test('a more exact text shown in the place of another library\'s book says so; with the setting off the library\'s own text says nothing', async ({ page }) => {
+  // a second library, whose בראשית is a more exact text of the open pack's (the correction "replaces")
+  const dir = mkdtempSync(join(tmpdir(), 'ok-about-x-'));
+  const pack = join(dir, 'מדויקת.okpack'), cwd = fileURLToPath(new URL('../../', import.meta.url));
+  mkdirSync(join(dir, 'books', 'תנך', 'תורה'), { recursive: true });
+  mkdirSync(join(dir, 'fixes'));
+  writeFileSync(join(dir, 'books', 'תנך', 'תורה', 'בראשית.txt'), '<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא, בנוסח המדויק יותר\n');
+  writeFileSync(join(dir, 'metadata.json'), '[]');
+  writeFileSync(join(dir, 'fixes', 'a.json'), JSON.stringify({ work: 'exact:תנך/תורה/בראשית', note: '', replaces: 'test:תנך/תורה/בראשית' }));
+  const tool = (...args: string[]) => execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', ...args], { cwd });
+  tool('build-otzaria', join(dir, 'books'), pack, '--metadata', join(dir, 'metadata.json'), '--prefix', 'exact', '--id', 'exact', '--name', 'חבילה מדויקת', '--priority', '5');
+  tool('fixes', pack, join(dir, 'fixes'));
+
+  const answers = [lib.openPack, pack];
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  for (const n of [1, 2]) {
+    await page.locator('#pkAddFile').click();
+    await expect(page.locator('#pkHave .lbitem')).toHaveCount(n);
+  }
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+  const about = () => page.evaluate(() => { closePanel(); const f = LIB.files.filter(b => b.title === 'בראשית'); if (f.length === 1 && f[0]) bookAboutOpen(f[0]); return f.length; });
+  const w = page.locator('#panel .bka');
+  expect(await about(), 'one book, never two').toBe(1);
+  await expect(w).toContainText('מוצג נוסח מדויק יותר, מתוך חבילה מדויקת');
+
+  await page.evaluate(async () => { closePanel(); S.exactTexts = false; await scanLibrary(); });
+  expect(await about(), 'one book, never two').toBe(1);
+  await expect(w).toContainText('חבילה פתוחה');
+  await expect(w).not.toContainText('נוסח מדויק יותר');
+});
