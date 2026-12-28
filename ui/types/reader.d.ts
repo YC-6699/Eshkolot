@@ -468,6 +468,8 @@ declare namespace Reader {
     sideView?: string;
     /** a book opens in a new tab (off only when false) */
     bookNewTab?: boolean;
+    /** a sideways swipe on the touchpad: the side the fingers go to for going back (89-swipe.ts; not set = right) */
+    swipe?: 'right' | 'left' | 'off';
     /** how many places the history keeps */
     histMax?: number | string;
     /** the program opens where it was, or on the home page */
