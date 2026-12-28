@@ -31,6 +31,14 @@ async function openLibrary(page, dirs) {
 
 test.describe.configure({ mode: 'serial' });
 
+// Most test files leave their folder with the engine (it keeps the library's folders for the search in files), and the
+// first window after them would open that library: this file begins from an engine with none, whatever ran before it.
+test.beforeAll(async ({ request }) => {
+  const st = await (await request.post('/api/settings', { data: {} })).json();
+  st.roots = [];
+  await request.post('/api/save_settings', { data: { settings: st } });
+});
+
 test('a new installation asks for the folders and has no folder of its own', async ({ page }) => {
   await page.goto(READER);
   await expect(page.locator('#welcome')).toBeVisible();

@@ -9,7 +9,7 @@ async function ready(page) {
   const answers = [lib.lib, lib.second];
   page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
   await page.goto(READER);
-  // on its own the file starts from a new installation; after reader.spec the library is already there
+  // the first test starts from a new installation, the ones after it find the library there
   await page.waitForFunction(() => (document.querySelector('#welcome h1') && document.querySelector('#welcome').offsetParent) || (typeof LIB !== 'undefined' && LIB.ready && LIB.files.length > 0), null, { timeout: 30000 });
   if (await page.locator('#welcome h1').isVisible()) {
     for (let i = 0; i < 2; i++) await page.locator('#fxAdd').click();
@@ -28,6 +28,14 @@ async function selectWords(page, words) {
 }
 
 test.describe.configure({ mode: 'serial' });
+
+// Most test files leave their folder with the engine (it keeps the library's folders for the search in files), and the
+// first window after them would open that library: this file begins from an engine with none, whatever ran before it.
+test.beforeAll(async ({ request }) => {
+  const st = await (await request.post('/api/settings', { data: {} })).json();
+  st.roots = [];
+  await request.post('/api/save_settings', { data: { settings: st } });
+});
 
 test('sub-pages: a row goes into its own page, with a path back; the search finds rows inside sub-pages', async ({ page }) => {
   await ready(page);
