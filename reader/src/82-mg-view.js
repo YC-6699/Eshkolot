@@ -36,7 +36,9 @@ const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונ
 // them under חסידות — but not the commentaries on a book that is itself there (ליקוטי מוהר"ן), which stay by their era
 /** @param {Reader.Book} k */
 function mgHasid(k){ const base = k.target != null ? LIB.files[k.target] : null; return k.dirs.includes('חסידות') && !(base && base.dirs.includes('חסידות')); }
-function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; if (mgHasid(k)) return 'חסידות'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
+function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; if (mgHasid(k)) return 'חסידות'; if (MG_ERAS.includes(k.group)) return k.group;
+  // a commentary on several books at once (חזקוני, מזרחי) has no group of one base text: its era is its folder in the library
+  return k.dirs.find(d => d !== 'חסידות' && MG_ERAS.includes(d)) || 'עוד'; }
 
 /* the book's own notes: <sup class="footnote-marker">א</sup><i class="footnote">…</i> */
 function bookHasNotes(b){
