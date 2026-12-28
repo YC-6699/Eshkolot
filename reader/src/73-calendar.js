@@ -6,7 +6,7 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayParts, traySize, traySecs, trayTurn, dayPlain, flyCal, alerts (73-cal-alerts.ts)}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayOver, trayParts, traySize, traySecs, trayTurn, dayPlain, flyCal, alerts (73-cal-alerts.ts)}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
    on and told the place by calTraySync(); ON by default, as an icon (the owner's choice, Dec 16 2026). The date's own
    menu (a right click) hides it, and then the setting is off (false) until the user turns it on again.
@@ -449,7 +449,7 @@ async function calTraySync(){
   const c = calSet(), p = calPlace();
   const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), turn: p ? calTurn() : 'midnight', lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
-    style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true, size: c.traySize || 'normal', secs: c.traySecs === true, ...calTold(),
+    style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true && c.trayOver !== true, over: c.trayOver === true, size: c.traySize || 'normal', secs: c.traySecs === true, ...calTold(),
     // the small calendar that comes up from the date shows what the calendar's own settings say
     minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', ...calWant(),
     fly: c.flyCal || 'both', events: calEvents(), alerts: TOOLS.on('cal') ? calAlerts() : [] } }).then(r => {
@@ -530,7 +530,10 @@ function calSettings(){
         cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון. טקסט: התאריך, ומתחתיו היום והחג או הפרשה', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
         ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
           cv('seg', 'trayPos', 'צד הטקסט', 'בצד של השעון הטקסט עומד לידו, ובצד השני בפינת המסך. רק במקום פנוי: אם אין מקום בצד שנבחר הוא עובר לצד השני', { opts: [['left', 'שמאל'], ['right', 'ימין']], get: () => calTrayPos() }),
-          ...(CAL.clock ? [cv('toggle', 'trayClock', 'במקום השעון של Windows', 'השעון של Windows מוסתר, והשעה והתאריך הלועזי מתווספים לטקסט (אפשר להסירם למטה). בכיבוי הוא חוזר', { get: () => calSet().trayClock === true, after: () => { if (calSet().trayClock) calSet().trayParts = [...new Set([...calParts(), 'hour', 'civil'])]; calAfter(); setRedraw(); } })] : []),
+          ...(CAL.clock ? [cv('select', 'trayClockHow', 'השעון של Windows', 'מוסתר: הטקסט בצד שנבחר. במקומו: הטקסט מכסה את השעון ועומד בדיוק שם, ולפעמים קופץ לרגע. השעה והתאריך הלועזי מתווספים לטקסט', { opts: [['', 'נשאר'], ['hide', 'מוסתר'], ['over', 'הטקסט במקומו (לא יציב)']],
+            get: () => calSet().trayOver === true ? 'over' : calSet().trayClock === true ? 'hide' : '',
+            set: v => { const c = calSet(); c.trayClock = v === 'hide'; c.trayOver = v === 'over'; if (v) c.trayParts = [...new Set([...calParts(), 'hour', 'civil'])]; },
+            after: () => { calAfter(); setRedraw(); } })] : []),
           { kind: 'html', t: 'מה כתוב בו', d: 'התאריך העברי כתוב תמיד. השעה והתאריך הלועזי עומדים בטור משלהם, לצידו', wideRow: true, kw: 'שעה שעון תאריך לועזי יום בשבוע פרשה',
             html: () => checks([{ id: 'weekday', name: 'היום בשבוע' }, { id: 'event', name: 'המועד או הפרשה' }, { id: 'hour', name: 'השעה' }, { id: 'civil', name: 'התאריך הלועזי' }], calParts(), 'trayParts'),
             wire: el => $$('input', el).forEach(i => i.onchange = () => { calSet().trayParts = $$('input', el).filter(x => x.checked).map(x => x.dataset.id); calAfter(); }) },

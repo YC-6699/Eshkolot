@@ -112,6 +112,7 @@ foreach ($f in @(@('text', 'right'), @('both', 'right'), @('text', 'left'))) {
 }
 # the hour and the civil date beside the Hebrew date, the sizes, the seconds and the day without its marks; and in place of Windows' own clock
 # (win_clock.rs), which has to come back when the date is turned off
+$room = Join-Path $dir 'taskbar-room.txt'
 $clk = { (Get-ItemProperty $adv2 -ErrorAction SilentlyContinue).ShowSystrayDateTimeValueName }
 foreach ($f in @(@('hour', 'normal', 'auto', $false), @('gold', 'small', 'gold', $false), @('clock', 'normal', 'auto', $true), @('clock-large', 'large', 'teal', $true))) {
   foreach ($light in 0, 1) {
@@ -130,8 +131,32 @@ $c.on = $false
 Start-Sleep 23
 if ((& $clk) -eq 0) { $bad += "Windows' own clock did not come back" }
 Shot 'clock-back'
+# the text exactly where Windows' clock stands, over it (win_clock.rs `space_reserve`): the clock is made as wide as
+# the text by invisible letters in the long time format, which has to be as it was once the date is turned off
+$intl = { (Get-ItemProperty 'HKCU:\Control Panel\International').sTimeFormat }
+$fmt0 = & $intl
+$sec0 = (Get-ItemProperty $adv2 -ErrorAction SilentlyContinue).ShowSecondsInSystemClock
+foreach ($light in 0, 1) {
+  Theme $light
+  Stop-Helper
+  $c = $base.Clone(); $c.style = 'text'; $c.pos = 'right'; $c.parts = @('weekday', 'event', 'hour', 'civil'); $c.over = $true
+  [IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+  Start-Process $exe -ArgumentList '--tray' | Out-Null
+  # the clock grows in steps, each a few seconds
+  Start-Sleep 20
+  Shot ("over-{0}" -f $(if ($light) { 'light' } else { 'dark' }))
+  $f1 = & $intl
+  Write-Host "  time format: $($f1.Length) letters, $(($f1.ToCharArray() | Where-Object { [int]$_ -eq 0x2800 }).Count) fillers; seconds: $((Get-ItemProperty $adv2).ShowSecondsInSystemClock)"
+  if (Test-Path $room) { Get-Content $room | Where-Object { $_ -match 'clock|Omni' } | ForEach-Object { Write-Host "  ROOM $_" } }
+}
+if ((& $intl) -notmatch [char]0x2800) { $bad += "Windows' clock was not made wider for the text over it" }
+$c.on = $false
+[IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+Start-Sleep 23
+if ((& $intl) -ne $fmt0) { $bad += "the time format did not come back: '$(& $intl)' and not '$fmt0'" }
+if ((Get-ItemProperty $adv2 -ErrorAction SilentlyContinue).ShowSecondsInSystemClock -ne $sec0) { $bad += "the clock's seconds did not come back" }
+Shot 'over-back'
 # what Windows said of the taskbar's parts (taskbar_text.rs notes it): where the notification area was found
-$room = Join-Path $dir 'taskbar-room.txt'
 if (Test-Path $room) { Get-Content $room | ForEach-Object { Write-Host "  ROOM $_" } } else { Write-Host '  ROOM no note' }
 # the small calendar that comes up from the date (cal_flyout.rs): the text clicked, the window photographed; then
 # the next month (PageDown) and a day chosen in it (the arrow keys)
