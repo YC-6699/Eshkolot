@@ -23,8 +23,11 @@ const WK: {
   /** the timers: the second's tick of the page, and the minute's note that the program is open */
   tick: number;
   beat: number;
-  /** the month the journal and the charts show, "2026-12" */
+  /** the month the journal and the charts show, "2026-12"; for a user who counts by Hebrew months (S.workHeb):
+      a day inside the Hebrew month shown, and that month with its year as the engine gave them */
   month: string;
+  hday: string;
+  heb: Engine.WorkHebMonth | null;
   logJob: number;
   logKind: number;
   logQ: string;
@@ -40,7 +43,7 @@ const WK: {
   synced: number;
   /** how many times the page was drawn: an answer that comes for an older drawing is dropped */
   n: number;
-} = { jobs: [], by: new Map(), kinds: [], now: null, got: 0, tick: 0, beat: 0, month: '', logJob: 0, logKind: 0, logQ: '', flip: new Set(), statsPay: false, statsYear: false, asked: 0, away: 0, beatAt: 0, synced: 0, n: 0 };
+} = { jobs: [], by: new Map(), kinds: [], now: null, got: 0, tick: 0, beat: 0, month: '', hday: '', heb: null, logJob: 0, logKind: 0, logQ: '', flip: new Set(), statsPay: false, statsYear: false, asked: 0, away: 0, beatAt: 0, synced: 0, n: 0 };
 const WK_COLORS = ['#1d7a99', '#b2834b', '#5b8c5a', '#a8577e', '#6a6fb5', '#c26d3c', '#3f9c94', '#8a7a3d', '#b0524f', '#5f7f9e'];
 const WK_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 ICONS['work'] = '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6"/><path d="M9.5 3h5"/><path d="M12 3v3"/>';
@@ -104,6 +107,7 @@ async function wkLoad(): Promise<void> {
 }
 function wkSetNow(now: Engine.WorkNow): void {
   WK.now = now; WK.got = Date.now();
+  wkFocusWatch();
   wkTimers(); wkChip();
 }
 /** the time worked in the running record, at this moment */
@@ -129,6 +133,7 @@ async function wkBeat(): Promise<void> {
   const t = Date.now(), last = WK.beatAt;
   WK.beatAt = t;
   wkLongCheck();
+  wkBudgetCheck().catch((e: unknown) => console.warn('work', e));
   const r = wkRunning();
   if (r && r.paused == null && !wkTrayOn()) {
     if (last && t - last > 3 * 60000) await DESK.call('work_gap', { from: last, to: t });   // the computer slept
@@ -212,6 +217,7 @@ function wkTick(): void {
   const el = $('#wkClock');
   if (!el || !wkRunning()) { wkTimers(); return; }
   el.textContent = wkDur(wkElapsed(), true);
+  wkFocusTick();
 }
 /** the tool's button of the top row: while a clock runs it says so, and when the tool is pinned there
     (`toolsPinned`) it is always there, with the tool's name while the clock rests; a click opens the tool */
@@ -234,10 +240,10 @@ function wkChip(): void {
 }
 
 /* ---------- the clock's actions ---------- */
-async function wkStart(job: number, note = '', kind: number | null = null): Promise<void> {
+async function wkStart(job: number, note = '', kind: number | null = null, task = 0): Promise<void> {
   try {
     const t = Date.now();
-    wkSetNow(await DESK.call('work_start', { job, off: wkOff(t), ...(note ? { note } : {}), ...(kind != null ? { kind } : {}) }));
+    wkSetNow(await DESK.call('work_start', { job, off: wkOff(t), ...(note ? { note } : {}), ...(kind != null ? { kind } : {}), ...(task ? { task } : {}) }));
     if (S.workJob !== job) { S.workJob = job; save(); }
     await wkWordsMark();
   } catch (e) { toast(wkErr(e)); }
@@ -280,6 +286,7 @@ async function wkWake(): Promise<void> {
   if (!TOOLS.on('work')) { await wkTraySync(); return; }
   await wkLoad();
   await wkTraySync();
+  wkSederWatch();
   const n = WK.now; if (!n) return;
   const r = n.rec;
   if (r && r.paused == null && n.beat && n.now - n.beat >= 5 * 60000) wkSetNow(await DESK.call('work_gap', { from: Math.max(n.beat, r.start), to: n.now }));
@@ -388,7 +395,7 @@ function wkWireDays(root: HTMLElement, days: Engine.WorkDay[]): void {
 /* ---------- היום ---------- */
 async function wkDrawToday(body: HTMLElement): Promise<void> {
   const today = wkIso(new Date());
-  const [days, goals] = await Promise.all([DESK.call('work_days', { from: today, to: today }), DESK.call('work_goals', wkPeriods())]);
+  const [days, goals] = await Promise.all([DESK.call('work_days', { from: today, to: today }), DESK.call('work_goals', await wkPeriods())]);
   const r = wkRunning();
   const job = r ? r.job : (S.workJob && WK.by.get(S.workJob) && !WK.by.get(S.workJob)?.gone ? S.workJob : (WK.now?.last_job ?? 0));
   const any = wkTree(false).length > 0;
@@ -402,14 +409,15 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
         <input id="wkNote" class="wkin" type="text" placeholder="מה עושים עכשיו? (לא חובה)" value="${esc(r ? r.note : '')}" aria-label="תיאור">
         <div class="wkclock" id="wkClock" role="timer">${wkDur(wkElapsed(), true)}</div>
         <div class="wkstate">${r ? (r.paused != null ? 'בהפסקה' : `פועל מאז ${wkClockOf(r.start)}`) : 'השעון עומד'}</div>
+        ${wkFocusLine()}
         ${WK.now?.gap ? `<button class="wkgapnote" id="wkGapB">${ICON('info')}בין <bdi>${wkClockOf(WK.now.gap.from)}</bdi> ל־<bdi>${wkClockOf(WK.now.gap.to)}</bdi> לא נגעת במחשב. האם העבודה נמשכה?</button>` : ''}
         <div class="wkbtns">${r
-          ? `<button class="pbtn" id="wkPauseB">${ICON(r.paused != null ? 'play' : 'pause')}${r.paused != null ? 'המשך' : 'הפסקה'}</button><button class="pbtn pri" id="wkStopB">${ICON('stop')}סיום ושמירה</button>`
-          : `<button class="pbtn pri big" id="wkStartB">${ICON('play')}התחלת עבודה</button>`}</div>
+          ? `<button class="pbtn" id="wkPauseB">${ICON(r.paused != null ? 'play' : 'pause')}${r.paused != null ? 'המשך' : 'הפסקה'}</button><button class="pbtn pri" id="wkStopB">${ICON('stop')}סיום ושמירה</button>${r.paused == null ? wkFocusButton() : ''}`
+          : `<button class="pbtn pri big" id="wkStartB">${ICON('play')}התחלת עבודה</button>${wkFocusButton()}`}</div>
       </div>
       <div class="wkgoalcard">
         <h3>היעדים שלי</h3>
-        ${goals.filter(g => g.per !== 'total').map(wkGoalBar).join('') || `<p class="wkmuted">עוד לא נקבעו יעדים ליום, לשבוע או לחודש.</p>`}
+        ${[...goals.filter(g => g.per !== 'total'), ...wkBudgetsOf(goals, job)].map(wkGoalBar).join('') || `<p class="wkmuted">עוד לא נקבעו יעדים ליום, לשבוע או לחודש.</p>`}
         <button class="wklink" id="wkToGoals">ליעדים${ICON('next')}</button>
       </div>
     </div>
@@ -433,7 +441,7 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
   if (ksel) ksel.onchange = async () => {
     const cur = wkRunning(); if (!cur) return;
     if (Date.now() - cur.start < 60000) { try { await DESK.call('work_rec_put', { ...cur, kind: +ksel.value }); cur.kind = +ksel.value; } catch (e) { toast(wkErr(e)); } wkRedraw(); return; }
-    await wkStart(cur.job, cur.note, +ksel.value);
+    await wkStart(cur.job, cur.note, +ksel.value, cur.task);
   };
   const note = need($<HTMLInputElement>('#wkNote'), '#wkNote');
   note.onchange = () => { const cur = wkRunning(); if (cur) DESK.call('work_rec_put', { ...cur, note: note.value }).then(() => { cur.note = note.value.trim(); }).catch((e: unknown) => toast(wkErr(e))); };
@@ -441,6 +449,17 @@ async function wkDrawToday(body: HTMLElement): Promise<void> {
   const stop = $('#wkStopB'); if (stop) stop.onclick = () => wkStop();
   const gap = $('#wkGapB'); if (gap) gap.onclick = () => { wkGapAsk(true).catch((e: unknown) => console.warn('work', e)); };
   const pause = $('#wkPauseB'); if (pause) pause.onclick = () => wkPause();
+  // a focus session: on a running clock it only begins the count; on a resting one the clock starts with it
+  const focus = $('#wkFocusB');
+  if (focus) focus.onclick = async () => {
+    if (wkFocusOn()) { wkFocusOff(); wkRedraw(false); return; }
+    if (!wkRunning()) {
+      const id = +sel.value; if (!id) { toast('יש לבחור עבודה'); return; }
+      await wkStart(id, note.value.trim(), ksel ? +ksel.value : null);
+      if (!wkRunning()) return;
+    }
+    wkFocusStart();
+  };
   need($('#wkToGoals'), '#wkToGoals').onclick = () => wkGo('goals');
 }
 /** the jobs offered to the clock: without the hidden ones (but with the one chosen, whatever it is) */
@@ -449,30 +468,54 @@ function wkJobOptionsShown(sel: number): string {
     .map(({ j, depth }) => `<option value="${j.id}" ${j.id === sel ? 'selected' : ''}>${'\u00a0\u00a0\u00a0'.repeat(depth)}${esc(j.name)}</option>`).join('');
 }
 /** today, and the first day of this week and month, as the goals are counted */
-function wkPeriods(): Engine.WorkGoalsArgs {
+async function wkPeriods(): Promise<Engine.WorkGoalsArgs> {
   const d = new Date(), w = new Date(d);
   w.setDate(d.getDate() - (d.getDay() - (S.workWeek === 1 ? 1 : 0) + 7) % 7);
-  return { day: wkIso(d), week: wkIso(w), month: wkIso(d).slice(0, 8) + '01' };
+  const month = wkHebOn() ? (await DESK.call('work_hmonth', { day: wkIso(d) })).month.from : wkIso(d).slice(0, 8) + '01';
+  return { day: wkIso(d), week: wkIso(w), month };
 }
 const WK_PER: Record<string, string> = { day: 'היום', week: 'השבוע', month: 'החודש', total: 'העבודה כולה' };
 function wkGoalBar(g: Engine.WorkGoalRow): string {
   const want = g.mins * 60000, pct = want ? Math.min(100, g.ms / want * 100) : 0;
-  return `<div class="wkgoal ${g.ms >= want ? 'done' : ''}">
-      <div class="wkgl"><b>${WK_PER[g.per] ?? ''}</b>${g.job ? `<small>${wkDot(g.job)}${esc(wkName(g.job))}</small>` : ''}<span><bdi>${wkDur(g.ms)}</bdi> מתוך <bdi>${wkDur(want)}</bdi></span></div>
+  // the hours of a whole job are its budget: past it, the line says by how much
+  const over = g.per === 'total' && g.ms > want;
+  return `<div class="wkgoal ${over ? 'over' : g.ms >= want ? 'done' : ''}">
+      <div class="wkgl"><b>${WK_PER[g.per] ?? ''}</b>${g.job ? `<small>${wkDot(g.job)}${esc(wkName(g.job))}</small>` : ''}<span><bdi>${wkDur(g.ms)}</bdi> מתוך <bdi>${wkDur(want)}</bdi>${over ? ` · חריגה של <bdi>${wkDur(g.ms - want)}</bdi>` : ''}</span></div>
       <div class="wkbar"><i style="width:${pct.toFixed(1)}%"></i></div>
     </div>`;
 }
 
 /* ---------- יומן ---------- */
-function wkMonthRange(): { from: string; to: string; title: string } {
+interface WkRange { from: string; to: string; title: string; heb: Engine.WorkHebMonth | null }
+const wkHebOn = (): boolean => S.workHeb === true;
+/** The month shown, the civil one or — for a user who counts so (S.workHeb) — the Hebrew one, which the engine
+    gives with its year (work_hmonth). */
+async function wkRange(): Promise<WkRange> {
+  if (!WK.month) WK.month = wkIso(new Date()).slice(0, 7);
+  if (wkHebOn()) {
+    if (!WK.hday) WK.hday = WK.month === wkIso(new Date()).slice(0, 7) ? wkIso(new Date()) : WK.month + '-15';
+    const h = WK.heb && WK.hday >= WK.heb.month.from && WK.hday <= WK.heb.month.to ? WK.heb : await DESK.call('work_hmonth', { day: WK.hday });
+    WK.heb = h;
+    return { from: h.month.from, to: h.month.to, title: h.month.name, heb: h };
+  }
   const [y, m] = WK.month.split('-').map(Number);
   const first = new Date(need(y, 'year'), need(m, 'month') - 1, 1), last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
-  return { from: wkIso(first), to: wkIso(last), title: first.toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }) };
+  return { from: wkIso(first), to: wkIso(last), title: first.toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }), heb: null };
 }
-function wkMonthStep(by: number): void {
+/** the month (or, in the year's chart, the year) before or after the one shown */
+function wkMonthStep(by: number, year = false): void {
+  const h = WK.heb;
+  if (wkHebOn() && h) {
+    WK.hday = year ? (by < 0 ? h.prev_year : h.next_year) : (by < 0 ? h.prev : h.next);
+    WK.month = WK.hday.slice(0, 7);
+    return;
+  }
   const [y, m] = WK.month.split('-').map(Number);
-  WK.month = wkIso(new Date(need(y, 'year'), need(m, 'month') - 1 + by, 1)).slice(0, 7);
+  WK.month = wkIso(new Date(need(y, 'year'), need(m, 'month') - 1 + by * (year ? 12 : 1), 1)).slice(0, 7);
+  WK.hday = '';
 }
+/** the days between two days, "2026-12-01" → "2026-12-24" = 23 */
+const wkDaysBetween = (from: string, to: string): number => Math.round((new Date(to + 'T12:00').getTime() - new Date(from + 'T12:00').getTime()) / 86400000);
 const wkMonthNav = (title: string): string =>
   `<div class="wkmonth"><button class="wkib" id="wkPrev" title="החודש הקודם">${ICON('prev')}</button><b>${esc(title)}</b><button class="wkib" id="wkNext" title="החודש הבא">${ICON('next')}</button></div>`;
 function wkWireMonth(): void {
@@ -480,7 +523,7 @@ function wkWireMonth(): void {
   need($('#wkNext'), '#wkNext').onclick = () => { wkMonthStep(1); wkRedraw(false); };
 }
 async function wkDrawLog(body: HTMLElement): Promise<void> {
-  const range = wkMonthRange();
+  const range = await wkRange();
   const args = { from: range.from, to: range.to, ...(WK.logJob ? { job: WK.logJob } : {}), ...(WK.logKind ? { kind: WK.logKind } : {}), ...(WK.logQ ? { q: WK.logQ } : {}) };
   const days = await DESK.call('work_days', args);
   wkHead(`<button class="pbtn" id="wkXls" ${days.n ? '' : 'disabled'}>${ICON('download')}ייצוא ל־Excel</button><button class="pbtn pri" id="wkAdd">${ICON('plus')}הוספת רשומה</button>`);
@@ -577,7 +620,7 @@ function wkEditRec(rec: Engine.WorkRec | null): void {
     }
     const out = parseFloat(el('weOut').value);
     return { id: rec ? rec.id : 0, job: +el<HTMLSelectElement>('weJob').value, start: s, end: e, off: wkOff(s), brk: Math.max(0, Math.round(+el('weBrk').value || 0)) * 60000,
-      paused: rec && e == null ? (rec.paused ?? null) : null, note: el('weNote').value, details: el<HTMLTextAreaElement>('weDet').value, out: Number.isFinite(out) ? out : null, kind: +($<HTMLSelectElement>('#weKind', side)?.value ?? (rec ? rec.kind : 0)) };
+      paused: rec && e == null ? (rec.paused ?? null) : null, note: el('weNote').value, details: el<HTMLTextAreaElement>('weDet').value, out: Number.isFinite(out) ? out : null, kind: +($<HTMLSelectElement>('#weKind', side)?.value ?? (rec ? rec.kind : 0)), task: rec ? rec.task : 0 };
   };
   const sum = (): void => { const r = read(); el<HTMLElement>('weSum').textContent = typeof r === 'string' ? '' : wkDur(Math.max(0, (r.end ?? Date.now()) - r.start - r.brk)); };
   $$<HTMLInputElement>('input', side).forEach(i => i.addEventListener('input', sum));
@@ -700,7 +743,7 @@ const wkUnitOne = (u: string): string => u.replace(/ים$/, '').replace(/ות$/,
 
 /* ---------- יעדים ---------- */
 async function wkDrawGoals(body: HTMLElement): Promise<void> {
-  const goals = await DESK.call('work_goals', wkPeriods());
+  const goals = await DESK.call('work_goals', await wkPeriods());
   wkHead('');
   const today = new Date();
   const pace = (g: Engine.WorkGoalRow): string => {
@@ -736,16 +779,19 @@ async function wkDrawGoals(body: HTMLElement): Promise<void> {
 
 /* ---------- ניתוח ---------- */
 async function wkDrawStats(body: HTMLElement): Promise<void> {
-  const range = wkMonthRange();
-  const year = WK.month.slice(0, 4);
-  const d = await DESK.call('work_days', WK.statsYear ? { from: `${year}-01-01`, to: `${year}-12-31`, lean: true } : { from: range.from, to: range.to, lean: true });
+  const range = await wkRange();
+  // the year: the civil one, or the Hebrew one with its twelve or thirteen months
+  const hy = range.heb;
+  const year = hy ? hy.year.name : WK.month.slice(0, 4);
+  const d = await DESK.call('work_days', WK.statsYear ? (hy ? { from: hy.year.from, to: hy.year.to, lean: true } : { from: `${year}-01-01`, to: `${year}-12-31`, lean: true }) : { from: range.from, to: range.to, lean: true });
   wkHead('');
   const pay = WK.statsPay && wkShowPay();
   // the bars: a day of the month, or a month of the year; each stacked by job, in the colours of the list below
-  const n = WK.statsYear ? 12 : +range.to.slice(8);
+  const n = WK.statsYear ? (hy ? hy.months.length : 12) : wkDaysBetween(range.from, range.to) + 1;
+  const place = (day: string): number => WK.statsYear ? (hy ? hy.months.findIndex(m => day >= m.from && day <= m.to) : +day.slice(5, 7) - 1) : wkDaysBetween(range.from, day);
   const bars: { total: number; parts: Map<number, number>; shabbat: boolean }[] = Array.from({ length: n }, () => ({ total: 0, parts: new Map<number, number>(), shabbat: false }));
   for (const day of d.days) {
-    const b = bars[(WK.statsYear ? +day.day.slice(5, 7) : +day.day.slice(8)) - 1]; if (!b) continue;
+    const b = bars[place(day.day)]; if (!b) continue;
     if (!WK.statsYear) b.shabbat = day.dow === 6;
     if (pay) { b.total += day.pay; continue; }
     b.total += day.ms;
@@ -763,7 +809,7 @@ async function wkDrawStats(body: HTMLElement): Promise<void> {
         if (pay) { const h = H - B - y(b.total); rects = `<rect x="${x.toFixed(1)}" y="${(at - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="2" class="payb"/>`; }
         else for (const [job, ms] of b.parts) { const h = H - B - y(ms); at -= h; rects += `<rect x="${x.toFixed(1)}" y="${at.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${esc(wkColor(job))}"/>`; }
         const tip = b.total ? `<title>${pay ? wkMoney(b.total) : wkDur(b.total)}</title>` : '';
-        return `<g>${tip}<rect x="${(L + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - B}" class="hit"/>${rects}<text x="${(x + w / 2).toFixed(1)}" y="${H - 6}" class="ax ${b.shabbat ? 'dim' : ''}" text-anchor="middle">${i + 1}</text></g>`;
+        return `<g>${tip}<rect x="${(L + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - B}" class="hit"/>${rects}<text x="${(x + w / 2).toFixed(1)}" y="${H - 6}" class="ax ${b.shabbat ? 'dim' : ''}" text-anchor="middle">${WK.statsYear && hy ? esc((hy.months[i]?.name ?? '').replace(/^אדר (.)׳$/, 'אדר $1')) : i + 1}</text></g>`;
       }).join('')}</svg>`;
   // the list under the chart: every job that has time, with its share
   const sumOf = (s: Engine.WorkJobSum): number => pay ? s.pay : s.ms;
@@ -785,8 +831,8 @@ async function wkDrawStats(body: HTMLElement): Promise<void> {
     ${kindRows.length > 1 || kindRows.some(s => s.job) ? `<h3 class="wkh">לפי סוג עבודה</h3><div class="wklegend">${kindRows.map(s => `<div class="wklg"><i class="wkdot kind"></i><span class="wkjn"><b>${esc(s.job ? wkKindName(s.job) || 'סוג שנמחק' : 'בלי סוג')}</b></span>
         <span class="wkshare"><i style="width:${(sumOf(s) / all * 100).toFixed(1)}%"></i></span>
         <span class="wkjt">${pay ? wkMoney(s.pay) : wkDur(s.ms)}</span><small>${Math.round(sumOf(s) / all * 100)}%</small></div>`).join('')}</div>` : ''}`;
-  need($('#wkPrev'), '#wkPrev').onclick = () => { wkMonthStep(WK.statsYear ? -12 : -1); wkRedraw(false); };
-  need($('#wkNext'), '#wkNext').onclick = () => { wkMonthStep(WK.statsYear ? 12 : 1); wkRedraw(false); };
+  need($('#wkPrev'), '#wkPrev').onclick = () => { wkMonthStep(-1, WK.statsYear); wkRedraw(false); };
+  need($('#wkNext'), '#wkNext').onclick = () => { wkMonthStep(1, WK.statsYear); wkRedraw(false); };
   $$('[data-y]', body).forEach(b => b.onclick = () => { WK.statsYear = b.dataset['y'] === '1'; wkRedraw(false); });
   $$('[data-p]', body).forEach(b => b.onclick = () => { WK.statsPay = b.dataset['p'] === '1'; wkRedraw(false); });
 }
@@ -824,8 +870,13 @@ function wkSettings(): Reader.Group[] {
     Object.assign(sw('workChip', 'השעון בשורה העליונה', 'כשהשעון פועל, הזמן מוצג בשורה העליונה של התוכנה בכל לשונית. לחיצה עליו פותחת את הכלי.'), { on: () => S.workChip !== false, after: again }),
     Object.assign(sel('workDays', 'ימי העבודה', 'הימים שנספרים כימי עבודה בלוח החודשי ובצפי. שבתות וימים טובים לעולם אינם נספרים.', [['01234', 'ראשון עד חמישי'], ['012345', 'ראשון עד שישי'], ['12345', 'שני עד שישי']]), { get: () => (typeof S.workDays === 'string' ? S.workDays : '01234'), after: again }),
     Object.assign(sel('workWeek', 'תחילת השבוע', 'היום שממנו נספר היעד השבועי.', [[0, 'יום ראשון'], [1, 'יום שני']]), { after: again }),
+    Object.assign(sw('workHeb', 'סיכום לפי חודשים עבריים', 'היומן, הלוח החודשי, הניתוח והיעד החודשי נספרים מראש חודש עברי עד סופו, ובניתוח השנתי לפי שנה עברית.'), { after: () => { WK.hday = ''; WK.heb = null; again(); } }),
+  ] }, { name: 'דוח ללקוח', rows: [
+    txt('workBiz', 'שם העסק', 'נכתב בראש כל דוח שעות ללקוח. ריק: הדוח יוצא בלי שם.'),
+    txt('workBizLine', 'פרטים מתחת לשם', 'שורה אחת בראש הדוח, ליד שם העסק: טלפון, כתובת או מספר עוסק.'),
   ] }, { name: 'תזכורות', rows: [
     Object.assign(sw('workOffer', 'הצעה להפעיל בזמן כתיבה', 'כשכותבים במסמך של האשכול שלי והשעון לא פועל, מוצעת פעם אחת הפעלה על העבודה האחרונה. השעון לא נעצר כשעוזבים את המסמך.'), { on: () => S.workOffer !== false }),
+    sel('workFocus', 'אורך פרק מיקוד', 'פרק מיקוד מפעילים מדף היום, ליד השעון. בסופו מוצגת הודעה קטנה שמציעה הפסקה או פרק נוסף.', [[15, '15 דקות'], [20, '20 דקות'], [25, '25 דקות'], [30, '30 דקות'], [45, '45 דקות'], [50, '50 דקות'], [60, 'שעה'], [90, 'שעה וחצי']]),
     sel('workLong', 'תזכורת להפסקה', 'אחרי זמן עבודה רצוף בלי הפסקה מוצגת הודעה קטנה אחת, עם אפשרות להפסקה. השעון ממשיך עד שתחליט.', [[0, 'בלי תזכורת'], [45, 'אחרי 45 דקות'], [60, 'אחרי שעה'], [90, 'אחרי שעה וחצי'], [120, 'אחרי שעתיים']]),
   ] }, { name: 'ליד השעון של Windows', rows: DESK.T ? [
     Object.assign(sw('workTray', 'סמל ליד השעון', 'מראה אם השעון פועל, גם כשהתוכנה סגורה. לחיצה מפסיקה או ממשיכה, לחיצה כפולה פותחת את הכלי.'), { on: wkTrayOn, after: tray }),

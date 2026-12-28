@@ -23,12 +23,16 @@ use std::sync::Mutex;
 pub mod clock;
 pub mod money;
 pub mod month;
+pub mod report;
 pub mod tasks;
 
 const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
 const DAY_MS: i64 = 24 * 3600 * 1000;
 /// The levels of the jobs' tree: a client, a job, an item.
 const DEPTH: usize = 3;
+/// the form of the database: 1 = the columns of Dec 28 2026 (a payment's way and receipt, a record's task, a
+/// task's expected time, a seder's days off and reminder)
+const SCHEMA: i64 = 1;
 /// R.D. of January 1 1970.
 const EPOCH_RD: i64 = 719_163;
 
@@ -71,8 +75,32 @@ fn open(data: &Path) -> Result<Connection> {
          CREATE TABLE IF NOT EXISTS seder(
            id INTEGER PRIMARY KEY, name TEXT NOT NULL, from_m INTEGER NOT NULL, to_m INTEGER NOT NULL, days INTEGER NOT NULL, job INTEGER NOT NULL DEFAULT 0,
            ord INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, gone INTEGER);
-         CREATE TABLE IF NOT EXISTS seder_done(seder INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(seder, day));",
+         CREATE TABLE IF NOT EXISTS seder_done(seder INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(seder, day));
+         CREATE TABLE IF NOT EXISTS report(id INTEGER PRIMARY KEY, job INTEGER NOT NULL, from_d TEXT NOT NULL, to_d TEXT NOT NULL, t INTEGER NOT NULL, gone INTEGER);",
     )?;
+    // what a later version added to a table an earlier one made (a database is never made anew: it is the user's)
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < SCHEMA {
+        for (table, col, decl) in [
+            ("pay", "how", "TEXT NOT NULL DEFAULT ''"),
+            ("pay", "receipt", "TEXT NOT NULL DEFAULT ''"),
+            ("rec", "task", "INTEGER NOT NULL DEFAULT 0"),
+            ("task", "est", "INTEGER NOT NULL DEFAULT 0"),
+            ("seder", "skip", "INTEGER NOT NULL DEFAULT 0"),
+            ("seder", "remind", "INTEGER NOT NULL DEFAULT 0"),
+        ] {
+            let there: i64 = db.query_row(&format!("SELECT count(*) FROM pragma_table_info('{table}') WHERE name = ?1"), [col], |r| r.get(0))?;
+            if there == 0 {
+                // another window may have added it a moment ago
+                if let Err(e) = db.execute(&format!("ALTER TABLE {table} ADD COLUMN {col} {decl}"), []) {
+                    if !e.to_string().contains("duplicate column") {
+                        return Err(e.into());
+                    }
+                }
+            }
+        }
+        db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}"))?;
+    }
     Ok(db)
 }
 
@@ -471,11 +499,15 @@ pub struct Rec {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number"))]
     pub kind: i64,
+    /// the task of the tasks' lists it was worked on, 0 = none
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub task: i64,
 }
 
-const REC_COLS: &str = "id, job, start, end, off, brk, paused, note, details, out, kind";
+const REC_COLS: &str = "id, job, start, end, off, brk, paused, note, details, out, kind, task";
 fn rec_row(r: &Row) -> rusqlite::Result<Rec> {
-    Ok(Rec { id: r.get(0)?, job: r.get(1)?, start: r.get(2)?, end: r.get(3)?, off: r.get(4)?, brk: r.get(5)?, paused: r.get(6)?, note: r.get(7)?, details: r.get(8)?, out: r.get(9)?, kind: r.get(10)? })
+    Ok(Rec { id: r.get(0)?, job: r.get(1)?, start: r.get(2)?, end: r.get(3)?, off: r.get(4)?, brk: r.get(5)?, paused: r.get(6)?, note: r.get(7)?, details: r.get(8)?, out: r.get(9)?, kind: r.get(10)?, task: r.get(11)? })
 }
 
 /// The time worked in a record (ms): to its end, or — a running one — to now, or to the start of its break.
@@ -576,6 +608,10 @@ pub(crate) struct StartArgs {
     #[serde(default, deserialize_with = "lenient::int")]
     #[cfg_attr(test, ts(optional = nullable))]
     kind: Option<i64>,
+    /// the task it is worked on (its time is then told beside the task)
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    task: Option<i64>,
 }
 /// The clock starts on a job. A clock that was running ends at that moment: this is how a job is switched.
 pub(crate) fn work_start(data: &Path, a: StartArgs) -> Result<Now> {
@@ -594,7 +630,7 @@ pub(crate) fn work_start(data: &Path, a: StartArgs) -> Result<Now> {
         Some(k) => k,
         None => Tree::of(&db)?.kind(a.job),
     };
-    db.execute("INSERT INTO rec(job, start, off, note, t, mt, kind) VALUES(?1,?2,?3,?4,?5,?5,?6)", params![a.job, at, a.off.unwrap_or(0), a.note.unwrap_or_default().trim(), t, kind])?;
+    db.execute("INSERT INTO rec(job, start, off, note, t, mt, kind, task) VALUES(?1,?2,?3,?4,?5,?5,?6,?7)", params![a.job, at, a.off.unwrap_or(0), a.note.unwrap_or_default().trim(), t, kind, a.task.unwrap_or(0)])?;
     kv_put(&db, "beat", t)?;
     state(&db)
 }
@@ -688,8 +724,8 @@ pub(crate) fn work_rec_put(data: &Path, mut r: Rec) -> Result<i64> {
     let at = now();
     if r.id > 0 {
         let n = db.execute(
-            "UPDATE rec SET job=?2, start=?3, end=?4, off=?5, brk=?6, paused=?7, note=?8, details=?9, out=?10, mt=?11, kind=?12 WHERE id=?1 AND gone IS NULL",
-            params![r.id, r.job, r.start, r.end, r.off, r.brk, r.paused, r.note.trim(), r.details.trim(), r.out, at, r.kind],
+            "UPDATE rec SET job=?2, start=?3, end=?4, off=?5, brk=?6, paused=?7, note=?8, details=?9, out=?10, mt=?11, kind=?12, task=?13 WHERE id=?1 AND gone IS NULL",
+            params![r.id, r.job, r.start, r.end, r.off, r.brk, r.paused, r.note.trim(), r.details.trim(), r.out, at, r.kind, r.task],
         )?;
         if n == 0 {
             bail!("הרשומה לא נמצאה");
@@ -697,8 +733,8 @@ pub(crate) fn work_rec_put(data: &Path, mut r: Rec) -> Result<i64> {
         return Ok(r.id);
     }
     db.execute(
-        "INSERT INTO rec(job, start, end, off, brk, paused, note, details, out, t, mt, kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11)",
-        params![r.job, r.start, r.end, r.off, r.brk, r.paused, r.note.trim(), r.details.trim(), r.out, at, r.kind],
+        "INSERT INTO rec(job, start, end, off, brk, paused, note, details, out, t, mt, kind, task) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11,?12)",
+        params![r.job, r.start, r.end, r.off, r.brk, r.paused, r.note.trim(), r.details.trim(), r.out, at, r.kind, r.task],
     )?;
     Ok(db.last_insert_rowid())
 }
@@ -977,6 +1013,9 @@ pub struct All {
     /// the days a seder was marked kept
     #[serde(default)]
     pub marks: Vec<tasks::Mark>,
+    /// the reports issued to clients
+    #[serde(default)]
+    pub reports: Vec<report::Report>,
 }
 pub(crate) fn work_all(data: &Path, _: Nothing) -> Result<All> {
     let db = open(data)?;
@@ -994,6 +1033,7 @@ pub(crate) fn work_all(data: &Path, _: Nothing) -> Result<All> {
         tasks: tasks::tasks_all(&db)?,
         seders: tasks::seders_all(&db)?,
         marks: tasks::marks_all(&db)?,
+        reports: report::all(&db)?,
     })
 }
 
@@ -1079,7 +1119,15 @@ pub(crate) fn work_import(data: &Path, a: All) -> Result<usize> {
         }
     }
     added += money::import(&tx, &a.pays, &ids, at)?;
-    added += tasks::import(&tx, &a, &ids, at)?;
+    let (n, tasks) = tasks::import(&tx, &a, &ids, at)?;
+    added += n;
+    // a record worked on a task is tied to it here too
+    for r in a.recs.iter().filter(|r| r.task != 0) {
+        if let (Some(&job), Some(&task)) = (ids.get(&r.job), tasks.get(&r.task)) {
+            tx.execute("UPDATE rec SET task=?3 WHERE job=?1 AND start=?2 AND task=0", params![job, r.start, task])?;
+        }
+    }
+    added += report::import(&tx, &a.reports, &ids, at)?;
     tx.commit()?;
     Ok(added)
 }

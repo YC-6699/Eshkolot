@@ -1954,7 +1954,11 @@ declare namespace Engine {
   /**
    * the days a seder was marked kept
    */
-  marks: Array<WorkSederMark>, };
+  marks: Array<WorkSederMark>,
+  /**
+   * the reports issued to clients
+   */
+  reports: Array<WorkReport>, };
   type WorkBalance = {
   /**
    * the client
@@ -2105,6 +2109,23 @@ declare namespace Engine {
    * today, the first day of this week and of this month, by the user's clock and choice ("2026-12-24")
    */
   day: string, week: string, month: string, };
+  type WorkHebMonth = {
+  /**
+   * the month: its days, "טבת תשפ״ז"
+   */
+  month: WorkSpan,
+  /**
+   * the year, Tishrei to Elul: its days, "תשפ״ז"
+   */
+  year: WorkSpan,
+  /**
+   * the year's months in their order, each with its days and its name alone
+   */
+  months: Array<WorkSpan>,
+  /**
+   * the month before and the month after (the arrows), and the same of the year
+   */
+  prev: string, next: string, prev_year: string, next_year: string, };
   type WorkJob = {
   /**
    * its number (0 or absent in a new one)
@@ -2220,9 +2241,17 @@ declare namespace Engine {
   type WorkList = { id: number, name: string, ord: number, t: number, };
   type WorkMonth = {
   /**
-   * the Hebrew months the civil one runs over, "כסלו – טבת תשפ״ז"
+   * the month's first and last day, "2026-12-01", and its name: "דצמבר 2026", or "טבת תשפ״ז" for a Hebrew one
    */
-  heb: string, cells: Array<WorkMonthDay>, ms: number, pay: number,
+  from: string, to: string, title: string,
+  /**
+   * the months of the other calendar it runs over: "כסלו – טבת תשפ״ז" / "דצמבר 2026 – ינואר 2027"
+   */
+  heb: string,
+  /**
+   * the sedarim of the days that passed (today among them): how many held, how many were kept
+   */
+  sd: [number, number], cells: Array<WorkMonthDay>, ms: number, pay: number,
   /**
    * the days that have work in them
    */
@@ -2259,7 +2288,11 @@ declare namespace Engine {
   /**
    * in the land of Israel (so when none is said): the festivals' second days
    */
-  israel?: boolean | null, };
+  israel?: boolean | null,
+  /**
+   * a day, "2026-12-24": the board is of the HEBREW month that day is in (the user's choice), not of `month`
+   */
+  heb?: string | null, };
   type WorkMonthDay = {
   /**
    * "2026-12-24"
@@ -2273,6 +2306,14 @@ declare namespace Engine {
    * the day of the Hebrew month in letters, "י״ד", and the month's name where it begins (and at the first square)
    */
   hd: string, hm: string,
+  /**
+   * the civil month's name where it begins (and at the first square): for a board of a Hebrew month
+   */
+  gm: string,
+  /**
+   * the sedarim of the day's order that hold on the day, and how many of them were kept
+   */
+  sd: [number, number],
   /**
    * 0 = Sunday … 6 = Shabbat
    */
@@ -2319,7 +2360,11 @@ declare namespace Engine {
   /**
    * "2026-12-24"
    */
-  day: string, };
+  day: string,
+  /**
+   * in the land of Israel (so when none is said): the festivals' second days
+   */
+  israel?: boolean | null, };
   type WorkOfId = { id: number,
   /**
    * true = bring a deleted one back; not sent = take it out
@@ -2352,7 +2397,11 @@ declare namespace Engine {
    * true = an expense of the user's own (paper, a program, a sub-editor), not a payment received; its `job`
    * is the client it was spent for, or 0 = for the work at large
    */
-  out: boolean, };
+  out: boolean,
+  /**
+   * how it was paid, in the user's words ("העברה בנקאית", "מזומן"), and the number of the receipt given for it
+   */
+  how: string, receipt: string, };
   type WorkPaysArgs = {
   /**
    * only this client's (not sent = every payment)
@@ -2408,7 +2457,11 @@ declare namespace Engine {
   /**
    * the kind of work (0 = not said)
    */
-  kind: number, };
+  kind: number,
+  /**
+   * the task of the tasks' lists it was worked on, 0 = none
+   */
+  task: number, };
   type WorkRecRow = {
   /**
    * the time worked (ms) and what it earned by the hour
@@ -2445,7 +2498,33 @@ declare namespace Engine {
   /**
    * the kind of work (0 = not said)
    */
-  kind: number, };
+  kind: number,
+  /**
+   * the task of the tasks' lists it was worked on, 0 = none
+   */
+  task: number, };
+  type WorkReport = { id: number,
+  /**
+   * the client
+   */
+  job: number,
+  /**
+   * its days, "2026-12-01" … "2026-12-31", both inside
+   */
+  from: string, to: string,
+  /**
+   * the moment it was issued (ms)
+   */
+  t: number, };
+  type WorkReportsArgs = {
+  /**
+   * only this client's (not sent = every report)
+   */
+  job?: number | null,
+  /**
+   * only those that have a day in common with these days
+   */
+  from?: string | null, to?: string | null, };
   type WorkSeder = { id: number, name: string,
   /**
    * its hours, in minutes from midnight
@@ -2458,7 +2537,16 @@ declare namespace Engine {
   /**
    * the job the clock runs on in it, 0 = none (a seder that is not work)
    */
-  job: number, ord: number, t: number, };
+  job: number, ord: number, t: number,
+  /**
+   * the days it does not hold on though they are its weekdays, as bits: 1 = the eve of Shabbat and of a
+   * festival, 2 = the middle days of a festival (חול המועד)
+   */
+  skip: number,
+  /**
+   * true = the window says so when it begins (only while the program is open; never on Shabbat or a festival)
+   */
+  remind: boolean, };
   type WorkSederMark = {
   /**
    * the seder
@@ -2484,7 +2572,12 @@ declare namespace Engine {
   /**
    * the seven days that end with the day asked for, the oldest first: 0 not its day, 1 not kept, 2 kept
    */
-  week: Array<number>, };
+  week: Array<number>,
+  /**
+   * the day asked for is Shabbat or a festival; it is the eve of one (a reminder keeps quiet then)
+   */
+  quiet: boolean, eve: boolean, };
+  type WorkSpan = { from: string, to: string, name: string, };
   type WorkStart = { job: number, note?: string | null,
   /**
    * the moment (ms; not sent = now)
@@ -2497,7 +2590,11 @@ declare namespace Engine {
   /**
    * the kind of work (not sent = the job's usual one)
    */
-  kind?: number | null, };
+  kind?: number | null,
+  /**
+   * the task it is worked on (its time is then told beside the task)
+   */
+  task?: number | null, };
   type WorkStep = { text: string, done: boolean, };
   type WorkStop = {
   /**
@@ -2536,7 +2633,15 @@ declare namespace Engine {
   /**
    * sent with a save only: the minutes the user's clock is ahead of UTC (a task that repeats needs today's day)
    */
-  off?: number, };
+  off?: number,
+  /**
+   * the time it is expected to take, in minutes (0 = not said)
+   */
+  est: number,
+  /**
+   * the time the clock ran on it so far (ms): counted by the engine, never kept with the task
+   */
+  ms: number, };
   type WorkTaskPut = { id: number,
   /**
    * a task that repeats was done: the number of the task made for its next day
@@ -2792,6 +2897,7 @@ declare namespace Engine {
     work_goal_del: { args: WorkOfId; answer: boolean };
     work_goal_put: { args: WorkGoal; answer: number };
     work_goals: { args: WorkGoalsArgs; answer: Array<WorkGoalRow> };
+    work_hmonth: { args: WorkOfDay; answer: WorkHebMonth };
     work_import: { args: WorkAll; answer: number };
     work_job_del: { args: WorkOfId; answer: boolean };
     work_job_put: { args: WorkJob; answer: number };
@@ -2811,6 +2917,9 @@ declare namespace Engine {
     work_quote: { args: WorkOfId; answer: WorkQuote | null };
     work_rec_del: { args: WorkOfId; answer: boolean };
     work_rec_put: { args: WorkRec; answer: number };
+    work_report_del: { args: WorkOfId; answer: boolean };
+    work_report_put: { args: WorkReport; answer: number };
+    work_reports: { args: WorkReportsArgs; answer: Array<WorkReport> };
     work_seder_del: { args: WorkOfId; answer: boolean };
     work_seder_mark: { args: WorkSederMark; answer: boolean };
     work_seder_put: { args: WorkSeder; answer: number };

@@ -21,6 +21,11 @@ pub struct Pay {
     /// is the client it was spent for, or 0 = for the work at large
     #[serde(default)]
     pub out: bool,
+    /// how it was paid, in the user's words ("העברה בנקאית", "מזומן"), and the number of the receipt given for it
+    #[serde(default)]
+    pub how: String,
+    #[serde(default)]
+    pub receipt: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -89,8 +94,8 @@ pub struct Balance {
 }
 
 fn pays_all(db: &Connection) -> Result<Vec<Pay>> {
-    let mut q = db.prepare("SELECT id, job, day, amount, note, out FROM pay WHERE gone IS NULL ORDER BY day DESC, id DESC")?;
-    let rows = q.query_map([], |r| Ok(Pay { id: r.get(0)?, job: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, note: r.get(4)?, out: r.get(5)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut q = db.prepare("SELECT id, job, day, amount, note, out, how, receipt FROM pay WHERE gone IS NULL ORDER BY day DESC, id DESC")?;
+    let rows = q.query_map([], |r| Ok(Pay { id: r.get(0)?, job: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, note: r.get(4)?, out: r.get(5)?, how: r.get(6)?, receipt: r.get(7)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 /// The client a job is of: the top of its chain (itself when it is one, or when it is not known).
@@ -130,12 +135,12 @@ pub(crate) fn work_pay_put(data: &Path, mut p: Pay) -> Result<i64> {
     }
     let at = now();
     if p.id > 0 {
-        if db.execute("UPDATE pay SET job=?2, day=?3, amount=?4, note=?5, out=?6 WHERE id=?1 AND gone IS NULL", params![p.id, p.job, p.day, p.amount, p.note.trim(), p.out])? == 0 {
+        if db.execute("UPDATE pay SET job=?2, day=?3, amount=?4, note=?5, out=?6, how=?7, receipt=?8 WHERE id=?1 AND gone IS NULL", params![p.id, p.job, p.day, p.amount, p.note.trim(), p.out, p.how.trim(), p.receipt.trim()])? == 0 {
             bail!("התשלום לא נמצא");
         }
         return Ok(p.id);
     }
-    db.execute("INSERT INTO pay(job, day, amount, note, t, out) VALUES(?1,?2,?3,?4,?5,?6)", params![p.job, p.day, p.amount, p.note.trim(), at, p.out])?;
+    db.execute("INSERT INTO pay(job, day, amount, note, t, out, how, receipt) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![p.job, p.day, p.amount, p.note.trim(), at, p.out, p.how.trim(), p.receipt.trim()])?;
     Ok(db.last_insert_rowid())
 }
 
@@ -233,7 +238,7 @@ pub(super) fn import(tx: &Connection, pays: &[Pay], ids: &HashMap<i64, i64>, at:
         };
         let there: i64 = tx.query_row("SELECT count(*) FROM pay WHERE job=?1 AND day=?2 AND amount=?3 AND note=?4 AND out=?5 AND gone IS NULL", params![job, p.day, p.amount, p.note, p.out], |x| x.get(0))?;
         if there == 0 {
-            tx.execute("INSERT INTO pay(job, day, amount, note, t, out) VALUES(?1,?2,?3,?4,?5,?6)", params![job, p.day, p.amount, p.note, at, p.out])?;
+            tx.execute("INSERT INTO pay(job, day, amount, note, t, out, how, receipt) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![job, p.day, p.amount, p.note, at, p.out, p.how, p.receipt])?;
             added += 1;
         }
     }

@@ -26,6 +26,7 @@ async function wipe(request: APIRequestContext) {
   for (const t of tasks.tasks) await api(request, 'work_task_del', { id: t.id });
   for (const l of tasks.lists) await api(request, 'work_list_del', { id: l.id });
   for (const r of await api(request, 'work_seders', { day: '2000-01-02' })) await api(request, 'work_seder_del', { id: r.seder.id });
+  for (const r of await api(request, 'work_reports', {})) await api(request, 'work_report_del', { id: r.id });
 }
 test.beforeEach(async ({ request }) => wipe(request));
 test.afterEach(async ({ request }) => wipe(request));
@@ -52,7 +53,7 @@ async function seed(request: APIRequestContext) {
   const today = now.getDate(), second = today > 1 ? today - 1 : today + 1;
   const off = -now.getTimezoneOffset();
   const rec = (job: number, start: number, end: number, note = '', out: number | null = null) =>
-    api(request, 'work_rec_put', { id: 0, job, start, end, off, brk: 0, note, details: '', out, kind: 0 });
+    api(request, 'work_rec_put', { id: 0, job, start, end, off, brk: 0, note, details: '', out, kind: 0, task: 0 });
   await rec(book, day(today, 6), day(today, 6) + 2 * H, 'הגהת סימן קנ״ח', 12);
   await rec(other, day(today, 0, 5), day(today, 0, 35), 'סדר בוקר');
   await rec(book, day(second, 9), day(second, 9) + 3 * H + H / 2, 'עריכת הערות');
@@ -254,7 +255,7 @@ test('kinds of work: made in the jobs page, chosen beside the clock, with a pay 
   await page.locator('#wkFKind').selectOption({ label: 'עריכה' });
   await expect(page.locator('.wksum span')).toHaveText('1 רשומות');
   const at = new Date(); at.setHours(3, 0, 0, 0);
-  await api(request, 'work_rec_put', { id: 0, job: client, start: at.getTime(), end: at.getTime() + H, off: -at.getTimezoneOffset(), brk: 0, note: '', details: '', out: null, kind: edit });
+  await api(request, 'work_rec_put', { id: 0, job: client, start: at.getTime(), end: at.getTime() + H, off: -at.getTimezoneOffset(), brk: 0, note: '', details: '', out: null, kind: edit, task: 0 });
   await open(page, 'stats');
   await shot(page, 'work-stats-kinds');
   await expect(page.locator('.wklegend').nth(1).locator('.wklg b')).toContainText(['בלי סוג', 'עריכה']);
@@ -291,7 +292,7 @@ test('a gap: away from the computer while the clock ran, the user is asked, and 
 
 test('money: what each client owes and paid, a payment made and taken back, and the report for a client', async ({ page, request }) => {
   const { client } = await seed(request);
-  await api(request, 'work_pay_put', { id: 0, job: client, day: '2026-01-05', amount: 100, note: 'מקדמה', out: false });
+  await api(request, 'work_pay_put', { id: 0, job: client, day: '2026-01-05', amount: 100, note: 'מקדמה', out: false, how: '', receipt: '' });
   await start(page);
   await open(page, 'money');
   // 5.5 hours at 80 = 440, less the 100 paid
@@ -347,7 +348,7 @@ test('money: what each client owes and paid, a payment made and taken back, and 
     const now = new Date(), off = -now.getTimezoneOffset();
     for (let d = 1; d <= 28; d++) for (const h of [8, 14]) {
       const t = new Date(now.getFullYear(), now.getMonth() - 1, d, h).getTime();
-      await api(request, 'work_rec_put', { id: 0, job: book, start: t, end: t + 2 * H + d * 60000, off, brk: 0, note: h === 8 ? 'הגהת סימנים' : 'עריכת הערות ומראי מקומות', details: '', out: null, kind: 0 });
+      await api(request, 'work_rec_put', { id: 0, job: book, start: t, end: t + 2 * H + d * 60000, off, brk: 0, note: h === 8 ? 'הגהת סימנים' : 'עריכת הערות ומראי מקומות', details: '', out: null, kind: 0, task: 0 });
     }
     await page.evaluate(async client => {
       const n = new Date(), iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -364,7 +365,7 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   // a job with an agreed price shows, in its panel, the price against its hours
   const fixed = await api(request, 'work_job_put', { id: 0, parent: client, name: 'מפתח', details: '', color: '', fixed: 300, unit: '', hidden: false, ord: 0, t: 0, kind: 0, rates: [] });
   const t0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1, 9).getTime();
-  await api(request, 'work_rec_put', { id: 0, job: fixed, start: t0, end: t0 + 2 * H, off: -new Date().getTimezoneOffset(), brk: 0, note: '', details: '', out: null, kind: 0 });
+  await api(request, 'work_rec_put', { id: 0, job: fixed, start: t0, end: t0 + 2 * H, off: -new Date().getTimezoneOffset(), brk: 0, note: '', details: '', out: null, kind: 0, task: 0 });
   await open(page, 'jobs');
   await page.locator(`.wkjob[data-job="${fixed}"] [data-a="edit"]`).click();
   await expect(page.locator('.wkquote')).toContainText('150');
@@ -503,7 +504,7 @@ test('a tool pinned to the top row has its button there always, and its sheet co
 
 test('tasks: a line adds one, the circle and the star, a list of my own, היום שלי with its suggestions, and a task beside the list', async ({ page, request }) => {
   const { client, book } = await seed(request);
-  await api(request, 'work_pay_put', { id: 0, job: client, day: '2026-01-05', amount: 100, note: '', out: false });
+  await api(request, 'work_pay_put', { id: 0, job: client, day: '2026-01-05', amount: 100, note: '', out: false, how: '', receipt: '' });
   await start(page);
   await open(page, 'tasks');
   // the ready lists, and the one made by itself from the clients' accounts
@@ -588,7 +589,7 @@ test('tasks: a line adds one, the circle and the star, a list of my own, היו�
   await page.click('#wkUndo button');
   await expect(page.locator('.wktl', { hasText: 'תורה דילי' })).toHaveCount(1);
   // a task that repeats leaves its next one when done
-  const id = (await api(request, 'work_task_put', { id: 0, list: 0, title: 'דוח שבועי', note: '', star: false, done: null, myday: '', due: '2020-01-05', rep: 'week', job: 0, steps: [], ord: 0, t: 0 })).id;
+  const id = (await api(request, 'work_task_put', { id: 0, list: 0, title: 'דוח שבועי', note: '', star: false, done: null, myday: '', due: '2020-01-05', rep: 'week', job: 0, steps: [], ord: 0, t: 0, est: 0, ms: 0 })).id;
   await page.locator('.wktl[data-key="0"]').click();
   await expect(page.locator('.wktl[data-key="0"]')).toHaveClass(/sel/);
   await page.locator('#wktRows .wktrow', { hasText: 'דוח שבועי' }).locator('.wktchk').click();
@@ -628,7 +629,7 @@ test('the day order: a seder with its hours and days, kept by a mark or by the c
   await row.locator('[data-mark]').click();
   await expect(row.locator('.wksds')).toHaveText('עכשיו');
   // a seder of work: kept by the clock that ran on its job today (the seed's two hours)
-  await api(request, 'work_seder_put', { id: 0, name: 'שעות עבודה', from: 14 * 60, to: 18 * 60, days: 127, job: book, ord: 0, t: 0 });
+  await api(request, 'work_seder_put', { id: 0, name: 'שעות עבודה', from: 14 * 60, to: 18 * 60, days: 127, job: book, ord: 0, t: 0, skip: 0, remind: false });
   await open(page, 'seder');
   const work = page.locator('.wksd', { hasText: 'שעות עבודה' });
   await expect(work.locator('.wksds')).toContainText('נרשמו 2:00');
@@ -685,4 +686,184 @@ test('Esc in the tool\'s settings closes only the settings, and the month arrows
   // and the next Esc closes the tool
   await page.keyboard.press('Escape');
   await expect(page.locator('body')).not.toHaveClass(/tool-open/);
+});
+
+test('a report issued is remembered: the same days again are warned of, and the report says whose it is and how a payment came', async ({ page, request }) => {
+  const { client } = await seed(request);
+  await start(page);
+  await page.evaluate(() => { S.workBiz = 'מכון הדוגמה'; S.workBizLine = 'עריכה והגהה'; save(); });
+  await open(page, 'money');
+  const row = page.locator(`.wkmoney .wkjob[data-client="${client}"]`);
+  // a payment with the way it came and its receipt
+  await row.locator('[data-a="pay"]').click();
+  await page.locator('#wpSum').fill('200');
+  await page.selectOption('#wpHow', { label: 'העברה בנקאית' });
+  await page.locator('#wpRec').fill('1042');
+  await page.locator('#wpOk').click();
+  await expect(page.locator('#wkSide')).toBeHidden();
+  const pay = (await api(request, 'work_pays', { job: client }))[0];
+  expect([pay?.how, pay?.receipt]).toEqual(['העברה בנקאית', '1042']);
+  await row.click();
+  await expect(page.locator('#wkSide .wkpay')).toContainText('1042');
+  // the first report: no warning, and the head carries the business's name
+  await page.locator('#wkaRep').click();
+  await expect(page.locator('#wrpWarn')).toBeHidden();
+  await page.evaluate(() => { window.print = () => { const c = document.createElement('div'); c.id = 'repCopy'; c.hidden = true; c.innerHTML = document.querySelector('#wrPrintBox')?.innerHTML ?? ''; document.body.appendChild(c); }; });
+  await page.locator('#wrpPrint').click();
+  await expect(page.locator('#repCopy .wkrep .biz')).toContainText('מכון הדוגמה');
+  await expect(page.locator('#repCopy .wkrep .biz')).toContainText('עריכה והגהה');
+  // it was issued: the line under the days says so, and so does a question before the same days go out again
+  await expect(page.locator('#wrpWarn')).toBeVisible();
+  await expect(page.locator('#wrpWarn')).toContainText('כבר הופק');
+  expect((await api(request, 'work_reports', { job: client })).length).toBe(1);
+  await shot(page, 'report-warn');
+  await page.locator('#wrpPrint').click();
+  await expect(page.locator('.okdlg')).toContainText('להפיק בכל זאת');
+  await shot(page, 'report-sure');
+  await page.locator('.okdlg .okdlg-no').click();
+  await expect(page.locator('.okdlg')).toHaveCount(0);
+  expect((await api(request, 'work_reports', { job: client })).length).toBe(1);
+  // the account lists the reports issued; the note of one is deleted and brought back
+  await open(page, 'money');
+  await row.click();
+  await expect(page.locator('#wkSide .wkreps .wkpay')).toHaveCount(1);
+  await shot(page, 'account-reports');
+  await page.locator('#wkSide .wkreps .wkpay button').click();
+  await expect(page.locator('#wkSide .wkreps')).toHaveCount(0);
+  await page.locator('#wkUndo button').click();
+  await expect.poll(async () => (await api(request, 'work_reports', { job: client })).length).toBe(1);
+});
+
+test('Hebrew months: the journal and the board go by the Hebrew month when the setting says so', async ({ page, request }) => {
+  await seed(request);
+  await start(page);
+  await open(page, 'log');
+  await expect(page.locator('.wkmonth b')).toHaveText(/\d{4}/);
+  await page.evaluate(() => { S.workHeb = true; save(); workOpen('log'); });
+  const now = new Date(), iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const h = await api(request, 'work_hmonth', { day: iso(now) });
+  await expect(page.locator('.wkmonth b')).toHaveText(h.month.name);
+  await expect(page.locator('.wkmonth b')).not.toHaveText(/\d/);
+  await shot(page, 'log-heb');
+  // the month before, and back
+  await page.locator('#wkPrev').click();
+  const before = await api(request, 'work_hmonth', { day: h.prev });
+  await expect(page.locator('.wkmonth b')).toHaveText(before.month.name);
+  await page.locator('#wkNext').click();
+  await expect(page.locator('.wkmonth b')).toHaveText(h.month.name);
+  // the board: a square for every day of the Hebrew month
+  await open(page, 'board');
+  const days = Math.round((Date.parse(h.month.to) - Date.parse(h.month.from)) / 86400000) + 1;
+  await expect(page.locator('.wkboard .wkbc:not(.void)')).toHaveCount(days);
+  await expect(page.locator('.wkboard .wkbc.today')).toHaveCount(1);
+  await shot(page, 'board-heb');
+  // the year of the charts is the Hebrew year, a bar a month
+  expect(h.months.length === 12 || h.months.length === 13).toBe(true);
+});
+
+test('a task with its time: the expected time, the clock that ran on it, and the day order planned against what was done', async ({ page, request }) => {
+  const { book } = await seed(request);
+  const task = (await api(request, 'work_task_put', { id: 0, list: 0, title: 'הגהת הקונטרס', note: '', star: false, done: null, myday: '', due: '', rep: '', job: book, steps: [], ord: 0, t: 0, est: 60, ms: 0 })).id;
+  const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3).getTime();
+  await api(request, 'work_rec_put', { id: 0, job: book, start: t0, end: t0 + 90 * 60000, off: -now.getTimezoneOffset(), brk: 0, note: '', details: '', out: null, kind: 0, task });
+  await start(page);
+  await open(page, 'tasks');
+  await page.locator('.wktl[data-key="0"]').click();
+  const row = page.locator('#wktRows .wktrow', { hasText: 'הגהת הקונטרס' });
+  await expect(row.locator('small .late')).toContainText('1:30 מתוך 1:00');
+  await row.locator('.wktbody').click();
+  await expect(page.locator('#wktEst')).toHaveValue('1:00');
+  await expect(page.locator('.wkttime')).toContainText('מעבר למשוער');
+  await expect(page.locator('.wkttime')).toContainText('0:30');
+  await shot(page, 'task-time');
+  // a length that is no length is refused; a longer one is kept
+  await page.fill('#wktEst', 'הרבה');
+  await page.click('#wktOk');
+  await expect(page.locator('#wkSide')).toBeVisible();
+  await page.fill('#wktEst', '2:00');
+  await page.click('#wktOk');
+  await expect(row.locator('small')).toContainText('1:30 מתוך 2:00');
+  await expect(row.locator('small .late')).toHaveCount(0);
+  // the clock started from the task is tied to it
+  await row.locator('.wktbody').click();
+  await page.click('#wktRun');
+  await expect.poll(async () => (await api(request, 'work_now')).rec?.task).toBe(task);
+  await api(request, 'work_stop', {});
+  // the day order: what was planned and what was done, one under the other; a seder's options are kept
+  await api(request, 'work_seder_put', { id: 0, name: 'שעות עבודה', from: 2 * 60, to: 6 * 60, days: 127, job: book, ord: 0, t: 0, skip: 0, remind: false });
+  await open(page, 'seder');
+  await expect(page.locator('.wkstrip.plan i')).toHaveCount(1);
+  await expect(page.locator('.wkstrip.act i').first()).toBeVisible();
+  await expect(page.locator('#wkPlanSum')).toContainText(':');
+  await shot(page, 'seder-plan');
+  await page.locator('.wksd', { hasText: 'שעות עבודה' }).locator('.wkjn').click();
+  await page.check('#wksEve'); await page.check('#wksMoed'); await page.check('#wksRemind');
+  await shot(page, 'seder-options');
+  await page.click('#wksOk');
+  await expect.poll(async () => { const s = (await api(request, 'work_seders', { day: '2000-01-02' }))[0]?.seder; return [s?.skip, s?.remind]; }).toEqual([3, true]);
+});
+
+test('a focus session, a budget of hours that was passed, and a seder that begins: each a quiet card, once', async ({ page, request }) => {
+  const { client, book } = await seed(request);
+  await start(page);
+  await page.evaluate(job => { S.workJob = job; S.workFocus = 45; save(); }, book);
+  await open(page, 'today');
+  // a session from a resting clock starts the clock with it, and its length is the setting's
+  await expect(page.locator('#wkFocusB')).toHaveAttribute('title', /45 דקות/);
+  await page.locator('#wkFocusB').click();
+  await expect(page.locator('.wkclockcard.on')).toBeVisible();
+  await expect(page.locator('#wkFocusLine')).toContainText('פרק מיקוד');
+  await expect(page.locator('#wkFocusLeft')).toHaveText(/^4[45]:\d\d$/);
+  await shot(page, 'focus');
+  // its end: a card that offers the break
+  await page.evaluate(() => wkFocusEnd());
+  await expect(page.locator('#wkNudge')).toContainText('פרק המיקוד הסתיים: 45 דקות');
+  await expect(page.locator('#wkFocusLine')).toHaveCount(0);
+  await shot(page, 'focus-end');
+  await page.locator('#wkNudge .pbtn.pri').click();
+  await expect.poll(async () => (await api(request, 'work_now')).rec?.paused != null).toBe(true);
+  // a session called off says nothing, and one does not outlive a pause
+  await expect(page.locator('.wkstate')).toHaveText('בהפסקה');
+  await expect(page.locator('#wkFocusB')).toHaveCount(0);
+  await page.locator('#wkPauseB').click();
+  await expect(page.locator('.wkstate')).toContainText('פועל מאז');
+  await page.locator('#wkFocusB').click();
+  await expect(page.locator('#wkFocusLine')).toBeVisible();
+  await page.locator('#wkFocusB').click();
+  await expect(page.locator('#wkFocusLine')).toHaveCount(0);
+  await expect(page.locator('#wkNudge')).toHaveCount(0);
+  // a budget of hours for the whole client, already passed by the seed's 5.5 hours: told once, and shown in היום
+  const goal = await api(request, 'work_goal_put', { id: 0, per: 'total', job: client, mins: 5 * 60 });
+  await page.evaluate(() => wkBudgetCheck());
+  await expect(page.locator('#wkNudge')).toContainText('תקציב השעות של "מכון התורה" מוצה');
+  await shot(page, 'budget');
+  await page.locator('#wkNudge .wkib').click();
+  await page.evaluate(() => wkBudgetCheck());
+  await expect(page.locator('#wkNudge')).toHaveCount(0);
+  expect(await page.evaluate(() => S.workOver)).toEqual([goal]);
+  await open(page, 'today');
+  await expect(page.locator('.wkgoalcard .wkgoal.over')).toContainText('חריגה של');
+  await shot(page, 'budget-today');
+  // raised above the time worked, it may be told again later
+  await api(request, 'work_goal_put', { id: goal, per: 'total', job: client, mins: 100 * 60 });
+  await page.evaluate(() => wkBudgetCheck());
+  await expect.poll(() => page.evaluate(() => S.workOver)).toEqual([]);
+  await api(request, 'work_stop', {});
+  // a seder that begins now: its card offers the clock on its job; Shabbat and a late hour say nothing
+  const sid = await api(request, 'work_seder_put', { id: 0, name: 'סדר ערב', from: 600, to: 660, days: 127, job: book, ord: 0, t: 0, skip: 0, remind: true });
+  const tell = (more: Partial<Engine.WorkSederRow>, late = 0) => page.evaluate(async ([id, m, l]) => {
+    await wkLoad();
+    const r = (await DESK.call('work_seders', wkSederDay())).find(x => x.seder.id === id);
+    if (!r) return;
+    const d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+    wkSederTell({ ...r, quiet: false, eve: false, ...m, seder: { ...r.seder, from: now - l, to: now - l + 60 } });
+  }, [sid, more, late] as const);
+  await tell({ quiet: true });
+  await tell({}, 30);
+  await expect(page.locator('#wkNudge')).toHaveCount(0);
+  await tell({});
+  await expect(page.locator('#wkNudge')).toContainText('סדר ערב מתחיל עכשיו');
+  await shot(page, 'seder-begins');
+  await page.locator('#wkNudge .pbtn.pri').click();
+  await expect.poll(async () => (await api(request, 'work_now')).rec?.job).toBe(book);
 });

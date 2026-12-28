@@ -73,9 +73,17 @@ pub struct Task {
     #[serde(default, skip_serializing)]
     #[cfg_attr(test, ts(type = "number", optional))]
     pub off: i64,
+    /// the time it is expected to take, in minutes (0 = not said)
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub est: i64,
+    /// the time the clock ran on it so far (ms): counted by the engine, never kept with the task
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub ms: i64,
 }
 
-const TASK_COLS: &str = "id, list, title, note, star, done, myday, due, rep, job, steps, ord, t";
+const TASK_COLS: &str = "id, list, title, note, star, done, myday, due, rep, job, steps, ord, t, est";
 fn task_row(r: &Row) -> rusqlite::Result<Task> {
     let steps: String = r.get(10)?;
     Ok(Task {
@@ -93,6 +101,8 @@ fn task_row(r: &Row) -> rusqlite::Result<Task> {
         ord: r.get(11)?,
         t: r.get(12)?,
         off: 0,
+        est: r.get(13)?,
+        ms: 0,
     })
 }
 pub(super) fn lists_all(db: &Connection) -> Result<Vec<List>> {
@@ -103,7 +113,18 @@ pub(super) fn lists_all(db: &Connection) -> Result<Vec<List>> {
 /// Every task that is not deleted and whose list is not: those not done in their order, then the done, the last first.
 pub(super) fn tasks_all(db: &Connection) -> Result<Vec<Task>> {
     let mut q = db.prepare(&format!("SELECT {TASK_COLS} FROM task WHERE gone IS NULL AND (list = 0 OR list IN (SELECT id FROM tlist WHERE gone IS NULL)) ORDER BY done IS NOT NULL, CASE WHEN done IS NULL THEN ord END, done DESC, id"))?;
-    let rows = q.query_map([], task_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut rows = q.query_map([], task_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    // the time the clock ran on each task
+    let at = now();
+    let mut ms: HashMap<i64, i64> = HashMap::new();
+    let mut q = db.prepare("SELECT task, start, end, brk, paused FROM rec WHERE task <> 0 AND gone IS NULL")?;
+    let recs = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, worked(r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, at))))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for (task, w) in recs {
+        *ms.entry(task).or_default() += w;
+    }
+    for k in &mut rows {
+        k.ms = ms.get(&k.id).copied().unwrap_or(0);
+    }
     Ok(rows)
 }
 
@@ -199,14 +220,14 @@ pub(crate) fn work_task_put(data: &Path, mut k: Task) -> Result<TaskPut> {
             bail!("המשימה לא נמצאה");
         }
         db.execute(
-            "UPDATE task SET list=?2, title=?3, note=?4, star=?5, done=?6, myday=?7, due=?8, rep=?9, job=?10, steps=?11, mt=?12 WHERE id=?1",
-            params![k.id, k.list, k.title, k.note, k.star as i64, k.done, k.myday, k.due, k.rep, k.job, steps, at],
+            "UPDATE task SET list=?2, title=?3, note=?4, star=?5, done=?6, myday=?7, due=?8, rep=?9, job=?10, steps=?11, mt=?12, est=?13 WHERE id=?1",
+            params![k.id, k.list, k.title, k.note, k.star as i64, k.done, k.myday, k.due, k.rep, k.job, steps, at, k.est.max(0)],
         )?;
     } else {
         let ord: i64 = db.query_row("SELECT coalesce(min(ord), 0) - 1 FROM task", [], |r| r.get(0))?;
         db.execute(
-            "INSERT INTO task(list, title, note, star, done, myday, due, rep, job, steps, ord, t, mt) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)",
-            params![k.list, k.title, k.note, k.star as i64, k.done, k.myday, k.due, k.rep, k.job, steps, ord, if k.t > 0 { k.t } else { at }],
+            "INSERT INTO task(list, title, note, star, done, myday, due, rep, job, steps, ord, t, mt, est) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13)",
+            params![k.list, k.title, k.note, k.star as i64, k.done, k.myday, k.due, k.rep, k.job, steps, ord, if k.t > 0 { k.t } else { at }, k.est.max(0)],
         )?;
         k.id = db.last_insert_rowid();
     }
@@ -223,8 +244,8 @@ pub(crate) fn work_task_put(data: &Path, mut k: Task) -> Result<TaskPut> {
         }
         let fresh: Vec<Step> = k.steps.iter().map(|s| Step { text: s.text.clone(), done: false }).collect();
         db.execute(
-            "INSERT INTO task(list, title, note, star, due, rep, job, steps, ord, t, mt) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,(SELECT ord FROM task WHERE id=?9),?10,?10)",
-            params![k.list, k.title, k.note, k.star as i64, hcal::iso(rd), k.rep, k.job, serde_json::to_string(&fresh)?, k.id, at],
+            "INSERT INTO task(list, title, note, star, due, rep, job, steps, ord, t, mt, est) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,(SELECT ord FROM task WHERE id=?9),?10,?10,?11)",
+            params![k.list, k.title, k.note, k.star as i64, hcal::iso(rd), k.rep, k.job, serde_json::to_string(&fresh)?, k.id, at, k.est.max(0)],
         )?;
         next = Some(db.last_insert_rowid());
         // the one done repeats no more: its next one does
@@ -341,10 +362,20 @@ pub struct Seder {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number"))]
     pub t: i64,
+    /// the days it does not hold on though they are its weekdays, as bits: 1 = the eve of Shabbat and of a
+    /// festival, 2 = the middle days of a festival (חול המועד)
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub skip: i64,
+    /// true = the window says so when it begins (only while the program is open; never on Shabbat or a festival)
+    #[serde(default)]
+    pub remind: bool,
 }
 pub(super) fn seders_all(db: &Connection) -> Result<Vec<Seder>> {
-    let mut q = db.prepare("SELECT id, name, from_m, to_m, days, job, ord, t FROM seder WHERE gone IS NULL ORDER BY ord, from_m, id")?;
-    let rows = q.query_map([], |r| Ok(Seder { id: r.get(0)?, name: r.get(1)?, from: r.get(2)?, to: r.get(3)?, days: r.get(4)?, job: r.get(5)?, ord: r.get(6)?, t: r.get(7)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut q = db.prepare("SELECT id, name, from_m, to_m, days, job, ord, t, skip, remind FROM seder WHERE gone IS NULL ORDER BY ord, from_m, id")?;
+    let rows = q
+        .query_map([], |r| Ok(Seder { id: r.get(0)?, name: r.get(1)?, from: r.get(2)?, to: r.get(3)?, days: r.get(4)?, job: r.get(5)?, ord: r.get(6)?, t: r.get(7)?, skip: r.get(8)?, remind: r.get::<_, i64>(9)? != 0 }))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 
@@ -361,54 +392,121 @@ pub struct SederRow {
     pub ms: i64,
     /// the seven days that end with the day asked for, the oldest first: 0 not its day, 1 not kept, 2 kept
     pub week: Vec<u8>,
+    /// the day asked for is Shabbat or a festival; it is the eve of one (a reminder keeps quiet then)
+    pub quiet: bool,
+    pub eve: bool,
 }
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WorkOfDay"))]
 pub(crate) struct OfDay {
     /// "2026-12-24"
     day: String,
+    /// in the land of Israel (so when none is said): the festivals' second days
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    israel: Option<bool>,
 }
+impl OfDay {
+    pub(super) fn day(&self) -> &str {
+        &self.day
+    }
+}
+
+/// The sedarim over a stretch of days: which holds on which day, and whether it was kept.
+pub(super) struct Sedarim {
+    pub(super) seders: Vec<Seder>,
+    marks: std::collections::HashSet<(i64, i64)>,
+    recs: Vec<Rec>,
+    tree: Tree,
+    at: i64,
+    /// a day → it is Shabbat or a festival, it is one of a festival's middle days
+    holy: HashMap<i64, (bool, bool)>,
+}
+impl Sedarim {
+    pub(super) fn of(db: &Connection, first: i64, last: i64, israel: bool) -> Result<Self> {
+        let seders = seders_all(db)?;
+        let marks = db
+            .prepare("SELECT seder, day FROM seder_done WHERE day >= ?1 AND day <= ?2")?
+            .query_map([hcal::iso(first), hcal::iso(last)], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .filter_map(|x| x.ok())
+            .filter_map(|(s, d)| Some((s, hcal::parse_iso(&d)?)))
+            .collect();
+        let (lo, hi) = ((first - EPOCH_RD) * DAY_MS - 14 * 3_600_000, (last + 1 - EPOCH_RD) * DAY_MS + 14 * 3_600_000);
+        let recs = if seders.iter().any(|s| s.job != 0) {
+            db.prepare(&format!("SELECT {REC_COLS} FROM rec WHERE gone IS NULL AND start >= ?1 AND start < ?2"))?.query_map([lo, hi], rec_row)?.collect::<rusqlite::Result<Vec<_>>>()?
+        } else {
+            Vec::new()
+        };
+        let opts = hcal::Opts { israel, ashkenaz: false, learn: Vec::new(), events: Vec::new(), hide: Vec::new(), walled: false };
+        let mut yc = hcal::holidays::YearCache::default();
+        let mut holy = HashMap::new();
+        if !seders.is_empty() {
+            for rd in first..=last + 1 {
+                let items = yc.items(rd, &opts);
+                holy.insert(rd, (hcal::dow(rd) == 6 || items.iter().any(|(_, k)| *k == "yt"), items.iter().any(|(_, k)| *k == "chol")));
+            }
+        }
+        Ok(Sedarim { seders, marks, recs, tree: Tree::of(db)?, at: now(), holy })
+    }
+    fn holy(&self, rd: i64) -> (bool, bool) {
+        self.holy.get(&rd).copied().unwrap_or((hcal::dow(rd) == 6, false))
+    }
+    /// The seder holds on this day: Shabbat and a festival are the seder's when Shabbat is one of its days;
+    /// any other day when it is one of its weekdays, and not a day the seder is set to rest on.
+    pub(super) fn its(&self, s: &Seder, rd: i64) -> bool {
+        let (holy, chol) = self.holy(rd);
+        if holy {
+            return s.days & 64 != 0;
+        }
+        s.days & (1 << hcal::dow(rd)) != 0 && !(s.skip & 1 != 0 && self.holy(rd + 1).0) && !(s.skip & 2 != 0 && chol)
+    }
+    pub(super) fn worked(&self, s: &Seder, rd: i64) -> i64 {
+        if s.job == 0 {
+            return 0;
+        }
+        self.recs.iter().filter(|r| day_of(r.start, r.off).0 == rd && self.tree.inside(r.job, s.job)).map(|r| r.worked(self.at)).sum()
+    }
+    pub(super) fn marked(&self, s: &Seder, rd: i64) -> bool {
+        self.marks.contains(&(s.id, rd))
+    }
+    pub(super) fn kept(&self, s: &Seder, rd: i64) -> bool {
+        self.marked(s, rd) || self.worked(s, rd) > 0
+    }
+    /// The sedarim that hold on the day, and how many of them were kept.
+    pub(super) fn day(&self, rd: i64) -> (i64, i64) {
+        let (mut due, mut kept) = (0, 0);
+        for s in self.seders.iter().filter(|s| self.its(s, rd)) {
+            due += 1;
+            if self.kept(s, rd) {
+                kept += 1;
+            }
+        }
+        (due, kept)
+    }
+}
+
 /// The sedarim, each with how it stands on the day asked for and in the week that ends with it.
 pub(crate) fn work_seders(data: &Path, a: OfDay) -> Result<Vec<SederRow>> {
     let db = open(data)?;
     let Some(day) = hcal::parse_iso(&a.day) else { bail!("תאריך לא תקין") };
-    let seders = seders_all(&db)?;
-    if seders.is_empty() {
-        return Ok(Vec::new());
-    }
-    let tree = Tree::of(&db)?;
     let first = day - 6;
-    let marks: std::collections::HashSet<(i64, i64)> = db
-        .prepare("SELECT seder, day FROM seder_done WHERE day >= ?1 AND day <= ?2")?
-        .query_map([hcal::iso(first), hcal::iso(day)], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-        .filter_map(|x| x.ok())
-        .filter_map(|(s, d)| Some((s, hcal::parse_iso(&d)?)))
-        .collect();
-    let (lo, hi) = ((first - EPOCH_RD) * DAY_MS - 14 * 3_600_000, (day + 1 - EPOCH_RD) * DAY_MS + 14 * 3_600_000);
-    let recs = db.prepare(&format!("SELECT {REC_COLS} FROM rec WHERE gone IS NULL AND start >= ?1 AND start < ?2"))?.query_map([lo, hi], rec_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
-    let at = now();
-    let rows = seders
-        .into_iter()
+    let all = Sedarim::of(&db, first, day, a.israel.unwrap_or(true))?;
+    let rows = all
+        .seders
+        .iter()
         .map(|s| {
-            let worked = |rd: i64| -> i64 {
-                if s.job == 0 {
-                    return 0;
-                }
-                recs.iter().filter(|r| day_of(r.start, r.off).0 == rd && tree.inside(r.job, s.job)).map(|r| r.worked(at)).sum()
-            };
-            let its = |rd: i64| s.days & (1 << hcal::dow(rd)) != 0;
             let week = (first..=day)
                 .map(|rd| {
-                    if !its(rd) {
+                    if !all.its(s, rd) {
                         0
-                    } else if marks.contains(&(s.id, rd)) || worked(rd) > 0 {
+                    } else if all.kept(s, rd) {
                         2
                     } else {
                         1
                     }
                 })
                 .collect();
-            SederRow { on: its(day), marked: marks.contains(&(s.id, day)), ms: worked(day), week, seder: s }
+            SederRow { on: all.its(s, day), marked: all.marked(s, day), ms: all.worked(s, day), week, quiet: all.holy(day).0, eve: all.holy(day + 1).0, seder: s.clone() }
         })
         .collect();
     Ok(rows)
@@ -429,11 +527,11 @@ pub(crate) fn work_seder_put(data: &Path, mut s: Seder) -> Result<i64> {
         bail!("לא נבחר אף יום בשבוע");
     }
     if s.id > 0 {
-        db.execute("UPDATE seder SET name=?2, from_m=?3, to_m=?4, days=?5, job=?6 WHERE id=?1 AND gone IS NULL", params![s.id, s.name, s.from, s.to, s.days, s.job])?;
+        db.execute("UPDATE seder SET name=?2, from_m=?3, to_m=?4, days=?5, job=?6, skip=?7, remind=?8 WHERE id=?1 AND gone IS NULL", params![s.id, s.name, s.from, s.to, s.days, s.job, s.skip & 3, s.remind as i64])?;
         return Ok(s.id);
     }
     let ord: i64 = db.query_row("SELECT coalesce(max(ord), 0) + 1 FROM seder", [], |r| r.get(0))?;
-    db.execute("INSERT INTO seder(name, from_m, to_m, days, job, ord, t) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![s.name, s.from, s.to, s.days, s.job, ord, if s.t > 0 { s.t } else { now() }])?;
+    db.execute("INSERT INTO seder(name, from_m, to_m, days, job, ord, t, skip, remind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![s.name, s.from, s.to, s.days, s.job, ord, if s.t > 0 { s.t } else { now() }, s.skip & 3, s.remind as i64])?;
     Ok(db.last_insert_rowid())
 }
 pub(crate) fn work_seder_del(data: &Path, a: OfId) -> Result<bool> {
@@ -480,9 +578,10 @@ pub(super) fn marks_all(db: &Connection) -> Result<Vec<Mark>> {
 /// A backup's lists, tasks and sedarim are added to what is kept, nothing twice: a list is known by its name, a
 /// task by the moment it was made and its title, a seder by its name and hours. `jobs` = the backup's job numbers
 /// → the numbers here.
-pub(super) fn import(tx: &rusqlite::Transaction, a: &All, jobs: &HashMap<i64, i64>, at: i64) -> Result<usize> {
+pub(super) fn import(tx: &rusqlite::Transaction, a: &All, jobs: &HashMap<i64, i64>, at: i64) -> Result<(usize, HashMap<i64, i64>)> {
     let mut added = 0;
     let job_of = |j: i64| jobs.get(&j).copied().unwrap_or(0);
+    let mut tasks: HashMap<i64, i64> = HashMap::new();
     let mut lists: HashMap<i64, i64> = HashMap::from([(0, 0)]);
     for l in &a.lists {
         let here: Option<i64> = tx.query_row("SELECT id FROM tlist WHERE name=?1 AND gone IS NULL", [&l.name], |r| r.get(0)).optional()?;
@@ -498,14 +597,19 @@ pub(super) fn import(tx: &rusqlite::Transaction, a: &All, jobs: &HashMap<i64, i6
     }
     for k in &a.tasks {
         let Some(&list) = lists.get(&k.list) else { continue };
-        let there: i64 = tx.query_row("SELECT count(*) FROM task WHERE t=?1 AND title=?2", params![k.t, k.title], |r| r.get(0))?;
-        if there == 0 {
-            tx.execute(
-                "INSERT INTO task(list, title, note, star, done, myday, due, rep, job, steps, ord, t, mt) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-                params![list, k.title, k.note, k.star as i64, k.done, k.myday, k.due, k.rep, job_of(k.job), serde_json::to_string(&k.steps)?, k.ord, k.t, at],
-            )?;
-            added += 1;
-        }
+        let there: Option<i64> = tx.query_row("SELECT id FROM task WHERE t=?1 AND title=?2", params![k.t, k.title], |r| r.get(0)).optional()?;
+        let id = match there {
+            Some(id) => id,
+            None => {
+                tx.execute(
+                    "INSERT INTO task(list, title, note, star, done, myday, due, rep, job, steps, ord, t, mt, est) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                    params![list, k.title, k.note, k.star as i64, k.done, k.myday, k.due, k.rep, job_of(k.job), serde_json::to_string(&k.steps)?, k.ord, k.t, at, k.est.max(0)],
+                )?;
+                added += 1;
+                tx.last_insert_rowid()
+            }
+        };
+        tasks.insert(k.id, id);
     }
     let mut seders: HashMap<i64, i64> = HashMap::new();
     for s in &a.seders {
@@ -513,7 +617,7 @@ pub(super) fn import(tx: &rusqlite::Transaction, a: &All, jobs: &HashMap<i64, i6
         let id = match here {
             Some(id) => id,
             None => {
-                tx.execute("INSERT INTO seder(name, from_m, to_m, days, job, ord, t) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![s.name, s.from, s.to, s.days, job_of(s.job), s.ord, s.t])?;
+                tx.execute("INSERT INTO seder(name, from_m, to_m, days, job, ord, t, skip, remind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![s.name, s.from, s.to, s.days, job_of(s.job), s.ord, s.t, s.skip & 3, s.remind as i64])?;
                 added += 1;
                 tx.last_insert_rowid()
             }
@@ -525,7 +629,7 @@ pub(super) fn import(tx: &rusqlite::Transaction, a: &All, jobs: &HashMap<i64, i6
             added += tx.execute("INSERT OR IGNORE INTO seder_done(seder, day) VALUES(?1,?2)", params![id, m.day])?;
         }
     }
-    Ok(added)
+    Ok((added, tasks))
 }
 
 #[cfg(test)]
@@ -602,14 +706,14 @@ mod tests {
         let d = t.path();
         let job = work_job_put(d, Job { name: "הגהה".into(), ..serde_json::from_value(serde_json::json!({"name": ""})).unwrap() }).unwrap();
         // 2026-12-24 is a Thursday
-        let a = work_seder_put(d, Seder { id: 0, name: "סדר א".into(), from: 540, to: 780, days: 0b0011111, job: 0, ord: 0, t: 0 }).unwrap();
-        let b = work_seder_put(d, Seder { id: 0, name: "עבודה".into(), from: 840, to: 1080, days: 0b0011111, job, ord: 0, t: 0 }).unwrap();
-        assert!(work_seder_put(d, Seder { id: 0, name: "x".into(), from: 600, to: 600, days: 1, job: 0, ord: 0, t: 0 }).is_err());
+        let a = work_seder_put(d, Seder { id: 0, name: "סדר א".into(), from: 540, to: 780, days: 0b0011111, job: 0, ord: 0, t: 0, skip: 0, remind: false }).unwrap();
+        let b = work_seder_put(d, Seder { id: 0, name: "עבודה".into(), from: 840, to: 1080, days: 0b0011111, job, ord: 0, t: 0, skip: 0, remind: false }).unwrap();
+        assert!(work_seder_put(d, Seder { id: 0, name: "x".into(), from: 600, to: 600, days: 1, job: 0, ord: 0, t: 0, skip: 0, remind: false }).is_err());
         assert!(work_seder_mark(d, Mark { id: a, day: "2026-12-24".into(), on: true }).unwrap());
         // two hours of work on the job that Thursday, 14:00 by a clock two hours ahead of UTC
         let start = (hcal::parse_iso("2026-12-24").unwrap() - EPOCH_RD) * DAY_MS + 12 * 3_600_000;
         open(d).unwrap().execute("INSERT INTO rec(job, start, end, off, t, mt) VALUES(?1,?2,?3,120,1,1)", params![job, start, start + 7_200_000]).unwrap();
-        let rows = work_seders(d, OfDay { day: "2026-12-24".into() }).unwrap();
+        let rows = work_seders(d, OfDay { day: "2026-12-24".into(), israel: None }).unwrap();
         assert_eq!(rows.len(), 2);
         assert!(rows[0].on && rows[0].marked && rows[0].ms == 0);
         assert!(rows[1].on && !rows[1].marked && rows[1].ms == 7_200_000);
@@ -617,7 +721,7 @@ mod tests {
         assert_eq!(rows[0].week, [0, 0, 1, 1, 1, 1, 2]);
         assert_eq!(rows[1].week, [0, 0, 1, 1, 1, 1, 2]);
         assert!(work_seder_mark(d, Mark { id: a, day: "2026-12-24".into(), on: false }).unwrap());
-        assert!(!work_seders(d, OfDay { day: "2026-12-24".into() }).unwrap()[0].marked);
+        assert!(!work_seders(d, OfDay { day: "2026-12-24".into(), israel: None }).unwrap()[0].marked);
         // a backup and back, into an empty place
         work_seder_mark(d, Mark { id: a, day: "2026-12-23".into(), on: true }).unwrap();
         work_task_put(d, Task { job, ..task("משימה") }).unwrap();
@@ -631,5 +735,69 @@ mod tests {
         // again: nothing twice
         assert_eq!(work_import(t2.path(), work_all(d, Nothing {}).unwrap()).unwrap(), 0);
         let _ = b;
+    }
+
+    #[test]
+    fn a_seder_rests_on_the_days_it_is_set_to_and_a_festival_is_as_shabbat() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let seder = |name: &str, days: i64, skip: i64| work_seder_put(d, Seder { id: 0, name: name.into(), from: 540, to: 780, days, job: 0, ord: 0, t: 0, skip, remind: true }).unwrap();
+        // Sunday to Friday: as it is, resting on eves, resting on the festival's middle days; and one of every day
+        seder("רגיל", 0b0111111, 0);
+        seder("בלי ערבים", 0b0111111, 1);
+        seder("בלי חול המועד", 0b0111111, 2);
+        seder("כל יום", 0b1111111, 3);
+        let db = open(d).unwrap();
+        // Pesach of 5787: the 15th of Nisan is Thursday, April 22nd 2027
+        assert_eq!(hcal::hebrew_from_fixed(hcal::parse_iso("2027-04-22").unwrap()), (5787, 1, 15));
+        let (first, last) = (hcal::parse_iso("2027-04-18").unwrap(), hcal::parse_iso("2027-04-30").unwrap());
+        let all = Sedarim::of(&db, first, last, true).unwrap();
+        let on = |day: &str| -> Vec<bool> { all.seders.iter().map(|s| all.its(s, hcal::parse_iso(day).unwrap())).collect() };
+        assert_eq!(on("2027-04-20"), [true, true, true, true], "a plain Tuesday");
+        assert_eq!(on("2027-04-21"), [true, false, true, false], "the eve of Pesach");
+        assert_eq!(on("2027-04-22"), [false, false, false, true], "the festival is the seder's only when Shabbat is");
+        assert_eq!(on("2027-04-23"), [true, false, false, false], "Friday of the middle days: an eve, too");
+        assert_eq!(on("2027-04-25"), [true, true, false, false], "Sunday of the middle days");
+        assert_eq!(on("2027-04-28"), [false, false, false, true], "the seventh day of Pesach");
+        assert_eq!(on("2027-04-29"), [true, true, true, true]);
+        // abroad the 23rd is a festival's second day
+        let abroad = Sedarim::of(&db, first, last, false).unwrap();
+        assert!(!abroad.its(&abroad.seders[0], hcal::parse_iso("2027-04-23").unwrap()));
+        // the day's count, and what is kept of a seder (its reminder and its days of rest)
+        assert_eq!(all.day(hcal::parse_iso("2027-04-20").unwrap()), (4, 0));
+        work_seder_mark(d, Mark { id: all.seders[0].id, day: "2027-04-20".into(), on: true }).unwrap();
+        assert_eq!(Sedarim::of(&db, first, last, true).unwrap().day(hcal::parse_iso("2027-04-20").unwrap()), (4, 1));
+        let kept = seders_all(&db).unwrap();
+        assert!(kept[3].remind && kept[3].skip == 3 && kept[0].skip == 0);
+    }
+
+    #[test]
+    fn a_task_tells_the_time_the_clock_ran_on_it() {
+        use crate::contract::run;
+        use serde_json::json;
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let job = run(work_job_put, d, &json!({ "name": "ספר" })).unwrap().as_i64().unwrap();
+        let a = work_task_put(d, Task { job, est: 90, ..task("הגהת פרק א") }).unwrap().id;
+        let b = work_task_put(d, Task { job, ..task("אחרת") }).unwrap().id;
+        // an hour on the task, half an hour on the job with no task, and a clock that runs on the task since ten minutes
+        let at = now();
+        for (start, end, task) in [(at - 5 * 3_600_000, Some(at - 4 * 3_600_000), a), (at - 3 * 3_600_000, Some(at - 3 * 3_600_000 + 1_800_000), 0)] {
+            run(work_rec_put, d, &json!({ "job": job, "start": start, "end": end, "task": task })).unwrap();
+        }
+        run(work_start, d, &json!({ "job": job, "task": a, "at": at - 600_000 })).unwrap();
+        let tasks = work_tasks(d, Nothing {}).unwrap().tasks;
+        let of = |id: i64| tasks.iter().find(|k| k.id == id).unwrap();
+        assert_eq!((of(a).est, of(b).est, of(b).ms), (90, 0, 0));
+        assert!((of(a).ms - 4_200_000).abs() < 5_000, "{}", of(a).ms);
+        assert_eq!(work_now(d, Nothing {}).unwrap().rec.unwrap().task, a);
+        // a backup and back: the record is still the task's
+        run(work_stop, d, &json!({})).unwrap();
+        let t2 = tempfile::tempdir().unwrap();
+        work_import(t2.path(), work_all(d, Nothing {}).unwrap()).unwrap();
+        let there = work_tasks(t2.path(), Nothing {}).unwrap().tasks;
+        let same = there.iter().find(|k| k.title == "הגהת פרק א").unwrap();
+        assert_eq!(same.est, 90);
+        assert!((same.ms - 4_200_000).abs() < 5_000, "{}", same.ms);
     }
 }

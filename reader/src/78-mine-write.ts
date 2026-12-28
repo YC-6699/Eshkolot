@@ -110,7 +110,7 @@ window.WRITEHOST = {
   pack: (id, title) => writePack(id, title),
   publish: id => writePublish(id),
   shown: id => WRPUB.has(id),
-  pages: (how, o) => writePagesOut(how, o),
+  pages: async (how, o) => { await writePagesOut(how, o); },
   print: html => minePrint(html),
   clip: text => { void navigator.clipboard.writeText(text); },
   async bookFind(q) {
@@ -241,18 +241,19 @@ void writeTitles();
 const WRPRINT: { last: { how: string; pages: number; w: number; h: number } | null } = { last: null };
 /** The editor's pages are printed from this window: they are put into a box that only printing shows, and the
     window's page is printed by the program's own printing (src-tauri/src/print.rs), with no dialog of Windows. */
-async function writePagesOut(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }): Promise<void> {
+/** → true when the pages went out (to the printer or into the file), false when the user gave up or it failed */
+async function writePagesOut(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }): Promise<boolean> {
   const T = DESK.T;
   let path = '';
   let printer = '', copies = 1;
   if (T && how === 'pdf') {
     const p: unknown = await DESK.saveAs(wrFileName(o.title) + '.pdf');
-    if (typeof p !== 'string' || !p) return;
+    if (typeof p !== 'string' || !p) return false;
     path = /\.pdf$/i.test(p) ? p : p + '.pdf';
   }
   if (T && how === 'print') {
     const chosen = await writePrinter();
-    if (!chosen) return;
+    if (!chosen) return false;
     printer = chosen.printer; copies = chosen.copies;
   }
   const old = $('#wrPrintBox');
@@ -266,7 +267,7 @@ async function writePagesOut(how: 'print' | 'pdf', o: { title: string; w: number
   WRPRINT.last = { how, pages, w: o.w, h: o.h };
   try {
     await Promise.all($$<HTMLImageElement>('img', box).map(i => i.decode().catch(() => undefined)));
-    if (!T) { window.print(); return; }
+    if (!T) { window.print(); return true; }
     if (how === 'pdf') {
       await T.invoke('print_pdf', { path, paper: [o.w, o.h] });
       toast('קובץ ה־PDF נשמר: ' + path, 5000);
@@ -274,8 +275,10 @@ async function writePagesOut(how: 'print' | 'pdf', o: { title: string; w: number
       await T.invoke('print_now', { opts: { printer, copies, paper: [o.w, o.h], color: true } });
       toast(pages === 1 ? 'העמוד נשלח למדפסת' : `${pages} עמודים נשלחו למדפסת`, 4000);
     }
+    return true;
   } catch (e) {
     toast((how === 'pdf' ? 'שמירת ה־PDF נכשלה: ' : 'ההדפסה נכשלה: ') + mineErr(e), 7000);
+    return false;
   } finally {
     box.parentNode?.removeChild(box);
     document.body.classList.remove('wrprinting');

@@ -8,9 +8,10 @@
 const wkWorkDays = (): number[] => [...(typeof S.workDays === 'string' && /^[0-5]+$/.test(S.workDays) ? S.workDays : '01234')].map(Number);
 
 async function wkDrawBoard(body: HTMLElement): Promise<void> {
-  const range = wkMonthRange();
+  const range = await wkRange();
   const today = wkIso(new Date());
-  const m = await DESK.call('work_month', { month: WK.month, today, days: wkWorkDays(), israel: S.cal?.israel !== false });
+  const heb = !!range.heb;
+  const m = await DESK.call('work_month', { month: WK.month, today, days: wkWorkDays(), israel: S.cal?.israel !== false, ...(heb ? { heb: range.from } : {}) });
   wkHead('');
   const week0 = S.workWeek === 1 ? 1 : 0;
   const first = need(m.cells[0], 'a day');
@@ -18,16 +19,18 @@ async function wkDrawBoard(body: HTMLElement): Promise<void> {
   const most = Math.max(1, ...m.cells.map(c => c.ms));
   const cell = (c: Engine.WorkMonthDay): string => {
     const bar = c.by.map(([job, ms]) => `<i style="flex:${ms};background:${esc(wkColor(job))}"></i>`).join('');
-    const tip = [`יום ${WK_DAYS[c.dow] ?? ''}, ${c.hd} ${m.cells.findLast(x => x.hm && x.d <= c.d)?.hm ?? ''}`, c.note, c.ms ? wkDur(c.ms) : ''].filter(Boolean).join(' · ');
+    const tip = [`יום ${WK_DAYS[c.dow] ?? ''}, ${c.hd} ${m.cells.findLast(x => x.hm && x.day <= c.day)?.hm ?? ''}, ${wkDayText(c.day)}`, c.note, c.ms ? wkDur(c.ms) : '',
+      c.sd[0] ? `סדר היום: ${c.sd[1]} מתוך ${c.sd[0]}` : ''].filter(Boolean).join(' · ');
+    // the sedarim of the day's order: a dot each, full when it was kept (only for a day that has come)
+    const dots = c.sd[0] && c.day <= today ? `<span class="wkbs" aria-hidden="true">${'<i class="k"></i>'.repeat(c.sd[1])}${'<i></i>'.repeat(c.sd[0] - c.sd[1])}</span>` : '';
     return `<button class="wkbc ${c.kind} ${c.day === today ? 'today' : ''} ${c.ms ? 'has' : ''}" data-day="${c.day}" title="${esc(tip)}" ${c.ms ? '' : 'tabindex="-1"'}>
-        <span class="wkbd"><b>${esc(c.hd)}</b>${c.hm ? `<em>${esc(c.hm)}</em>` : ''}<small>${c.d}</small></span>
+        <span class="wkbd"><b>${esc(c.hd)}</b>${heb ? '' : c.hm ? `<em>${esc(c.hm)}</em>` : ''}<small>${c.d}${heb && c.gm ? ' ' + esc(c.gm) : ''}</small></span>${dots}
         ${c.note ? `<span class="wkbn">${esc(c.note)}</span>` : ''}
         ${c.ms ? `<span class="wkbt">${wkDur(c.ms)}</span><span class="wkbb" style="width:${Math.max(12, c.ms / most * 100).toFixed(0)}%">${bar}</span>` : ''}
       </button>`;
   };
   const fact = (name: string, value: string, more = ''): string => `<div class="wkbf"><small>${name}</small><b>${value}</b>${more ? `<span>${more}</span>` : ''}</div>`;
-  const isNow = WK.month === today.slice(0, 7);
-  const ended = !isNow && range.to < today;
+  const ended = m.to < today;
   body.innerHTML = `
     <div class="wkbarrow">
       ${wkMonthNav(range.title)}
@@ -39,6 +42,7 @@ async function wkDrawBoard(body: HTMLElement): Promise<void> {
       ${fact('ימי עבודה בחודש', String(m.all), ended ? '' : `עברו ${m.passed}, נשארו ${m.left}`)}
       ${fact('ממוצע ליום עבודה', m.passed ? wkDur(m.pace) : '–')}
       ${ended || !m.passed ? '' : fact('צפי לסוף החודש', wkDur(m.forecast), 'אם הקצב יישאר כמו עד עכשיו')}
+      ${m.sd[0] ? fact('סדר היום', `${m.sd[1]} מתוך ${m.sd[0]}`, `${Math.round(m.sd[1] / m.sd[0] * 100)}% מהסדרים התקיימו`) : ''}
       ${m.goal == null ? '' : fact('היעד החודשי', wkDur(m.goal), m.ms >= m.goal ? 'הושג' : m.need != null ? `נדרש ${wkDur(m.need)} בכל יום עבודה שנשאר` : ended ? `חסרו ${wkDur(m.goal - m.ms)}` : '')}
     </div>
     <div class="wkboard" role="grid" aria-label="${esc(range.title)}">

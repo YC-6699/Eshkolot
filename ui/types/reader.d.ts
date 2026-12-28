@@ -656,6 +656,17 @@ declare namespace Reader {
     workHotkey?: string;
     /** the journal's days are shown open, with their records */
     workOpen?: boolean;
+    /** the journal, the month's board, the charts and the month's goal go by HEBREW months (87-work.ts `wkRange`) */
+    workHeb?: boolean;
+    /** the user's business as written at the head of a client's report: its name, and a line under it (a
+        phone, an address, a number of the business; 88-work-money.ts) */
+    workBiz?: string;
+    workBizLine?: string;
+    /** the minutes of a focus session of the work clock (not set = 25; 88-work-more.ts) */
+    workFocus?: number;
+    /** the goals of a whole job (its budget of hours) whose overrun was already told, by their numbers, so
+        each is told once (88-work-more.ts) */
+    workOver?: number[];
     /** הכי גרסינן (76-garsinan.js): a corpus → the base witness / the last unit / the witnesses' order */
     grBase?: Record<string, string>;
     grLast?: Record<string, any>;

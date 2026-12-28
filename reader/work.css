@@ -251,3 +251,17 @@ button.wktrow.owed{width:100%;gap:12px;padding:0 16px;cursor:pointer;text-align:
 .wkminecard .wktrow{border-color:color-mix(in srgb,var(--line) 70%,transparent)}
 .wkminecard .wklink{align-self:flex-start}.wkminecard .wksds{border:0}.wkminecard .wksd{padding-inline:10px}
 @media (max-width:860px){.wkt{grid-template-columns:1fr}.wktnav{flex-direction:row;flex-wrap:wrap;border:0;padding:0}.wktl{width:auto}.wktnav hr{display:none}}
+
+/* ---------- the additions of Dec 28 2026: a focus session, a budget passed, a report issued, a task's time,
+   planned against actual in the day's order, the sedarim on the month's board ---------- */
+.wkfocus{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:2px;color:var(--brand);font-size:13.5px;font-variant-numeric:tabular-nums}
+.wkfocus svg.ic{width:16px;height:16px}
+.wkgoal.over .wkbar i{background:#b0524f}.wkgoal.over .wkgl span{color:#b0524f}
+.wkwarn{margin:0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--brand2) 45%,transparent);border-radius:9px;background:color-mix(in srgb,var(--brand2) 10%,transparent);color:var(--ink);font-size:13px;line-height:1.45}
+.wkreps .wkpay{cursor:default;align-items:center}.wkreps .wkpay em{color:var(--muted)}
+.wkttime{margin-top:-4px}
+.wkpl{display:block;margin:8px 0 4px;color:var(--muted);font-size:11.5px}.wkpl span{font-variant-numeric:tabular-nums;color:var(--ink)}
+.wksdday .wkpl:first-child{margin-top:0}
+.wkstrip.plan i{opacity:.4}.wkstrip.act i{opacity:.95}
+.wkstrip.act i.mark{opacity:.35;background-image:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--paper) 70%,transparent) 3px 6px)}
+.wkbs{display:flex;gap:3px;margin-top:2px}.wkbs i{width:5px;height:5px;border-radius:50%;border:1px solid color-mix(in srgb,var(--brand) 55%,transparent);box-sizing:border-box}.wkbs i.k{background:var(--brand);border-color:var(--brand)}
