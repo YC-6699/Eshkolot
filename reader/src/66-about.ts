@@ -1,6 +1,7 @@
 /* the About card (settings ← אודות, the last category): "תוכנת אשכולות מבית מכון אהלי קדם" with the institute's
    logo, and the credit of a library whose makers asked for one (the Otzaria library: shown only when
-   such a pack is installed; its full credits, the pack meta `credits`, open in the central window). */
+   such a pack is installed; its full credits, the pack meta `credits`, open in the central window). The dictionary of
+   abbreviations is the program's own (the engine's abbr.tsv), so its line always shows. */
 // in one row, as the owner drew it: "תוכנת" the program's full logo "מבית" the institute's logo (the words in
 // EFT Pnina, as in the opening screen: fonts/eft-pnina-mibeit.woff2 holds only their letters); then
 // one line that says what the program is, the version, and the way to the institute's site
@@ -17,6 +18,7 @@ function aboutCard() {
     <div class="abver">גרסה @@APP_VERSION@@</div>
     <button class="setbtn" data-absite>למעבר לאתר "@@APP_MAKER@@"</button>
     <div id="aboutCredits"></div>
+    <p class="aboutcredit">מילון ראשי התיבות נבנה בעזרת נתונים של ספריא.</p>
   </div>`;
 }
 document.addEventListener('click', e => { if (e.target instanceof Element && e.target.closest('[data-absite]')) okOpenUrl(SITE); });

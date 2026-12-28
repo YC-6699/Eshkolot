@@ -201,7 +201,7 @@ SET_MORE.push(secs => {
   const part = secs.find(s => s.id === 'search')?.subs.find(p => p.id === 'ai'), g = part?.groups.find(x => x.rows === rows);
   if (g) g.lead = 'השאלות והקטעים שנקראו נשלחים ל־Google. במפתח חינמי היא רשאית להשתמש בהם ולקרוא אותם. לפי תנאיה, מגיל 18.';
   rows.push(
-    { kind: 'html', t: 'מפתח API של Google', kw: "AI צאט שיחה Gemini ג'מיני גוגל AI Studio מפתח בינה מלאכותית שאל את הספרים", d: 'עם מפתח תופיע הלשונית AI בחלונית החיפוש. הוא נשמר רק במחשב הזה, ונשלח רק ל־Google.', html: aiKeyHtml,
+    { kind: 'html', t: 'מפתח API של Google', kw: 'AI צאט שיחה Gemini ג\'מיני גוגל AI Studio מפתח בינה מלאכותית שאל את הספרים', d: 'עם מפתח תופיע הלשונית AI בחלונית החיפוש. הוא נשמר רק במחשב הזה, ונשלח רק ל־Google.', html: aiKeyHtml,
       wire: (box: HTMLElement) => {
         const i = box.querySelector<HTMLInputElement>('#aiKeyIn'), b = box.querySelector<HTMLElement>('[data-aikey]');
         if (b) b.onclick = () => { if (b.dataset.aikey === 'off') void aiKeySet(''); else if (i?.value.trim()) void aiKeySet(i.value); };
