@@ -840,8 +840,9 @@ async function boot(): Promise<void> {
         // chosen takes its place, and the page loads again and opens it unlocked
         void call('mine_doc_get', { id: DOC_ID })
           .then((d) => call('mine_doc_put', { id: DOC_ID, body: d.body, version: 'לפני השחזור' }))
-          .then(() => call('mine_doc_put', { id: DOC_ID, body: text }))
-          .then(() => location.reload());
+          .then(() => call('mine_doc_put', { id: DOC_ID, body: isObj(j) && isObj(j['doc']) ? text : JSON.stringify({ v: 1, doc: d }) }))
+          .then(() => location.reload())
+          .catch((e: unknown) => HOST.toast('השחזור לא הצליח, והחיבור נשאר כפי שהיה: ' + errText(e)));
         return;
       }
       void flush()
