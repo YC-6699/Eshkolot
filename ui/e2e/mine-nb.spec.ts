@@ -322,3 +322,62 @@ test('a place of the editor that names a notebook opens its cards and never an e
   await expect.poll(() => page.evaluate(() => location.hash)).toContain('write=');
   expect((await api(request, 'mine_docs', { kind: 'book' })).length).toBe(1);
 });
+
+test('a notebook is printed: all of it or the items chosen, as it stands or as a numbered sheet of sources with lines to write on', async ({ page, request }) => {
+  await start(page);
+  const nb = (await api(request, 'mine_doc_put', { kind: 'notebook', title: 'שיעור לדוגמה' })).id;
+  const put = (a: Omit<Engine.Commands['mine_nb_put']['args'], 'nb'>) => api(request, 'mine_nb_put', { nb, ...a });
+  await put({ kind: 'note', text: 'פתק פתיחה' });
+  await put({ kind: 'div', text: 'חלק ראשון' });
+  await put({ kind: 'note', text: 'מילות המקור הראשון\nושורה שנייה בו', path: 'ספר/דוגמה.txt', label: 'ספר לדוגמה, פרק א', i: 3 });
+  await put({ kind: 'task', text: 'משימה לבדיקה', done: true });
+  await put({ kind: 'div', text: 'חלק שני' });
+  await put({ kind: 'note', text: 'מילות המקור השני', path: 'ספר/דוגמה.txt', label: 'ספר לדוגמה, פרק ב', i: 9 });
+  await put({ kind: 'note', text: '' });
+  await page.evaluate(id => nbOpen(id), nb);
+  await page.locator('#nbPrt').click();
+  // everything is ticked, and an empty note is not offered
+  await expect(page.locator('.nbplist [data-id]')).toHaveCount(6);
+  await expect(page.locator('#nbpN')).toHaveText('נבחרו 4 פריטים');
+  await page.locator('#nbpOk').click();
+  const fr = page.frameLocator('#nbSheet');
+  const pages = fr.locator('#wpgPages .wpg-page');
+  await expect(pages).toHaveCount(1, { timeout: 30000 });
+  const all = (await pages.first().innerText()).replace(/\s+/g, ' ');
+  for (const s of ['שיעור לדוגמה', 'פתק פתיחה', 'חלק ראשון', 'מילות המקור הראשון', 'ושורה שנייה בו', 'ספר לדוגמה, פרק א', 'משימה לבדיקה', 'חלק שני', 'ספר לדוגמה, פרק ב']) expect(all).toContain(s);
+  await page.evaluate(() => { window.print = () => undefined; });
+  await fr.locator('[data-out="print"]').click();
+  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.pages)).toBe(1); }).toPass();
+  // Esc goes back to the notebook, which is as it was
+  await fr.locator('#wpgView').press('Escape');
+  await expect(page.locator('#nbSheet')).toHaveCount(0);
+  await expect(page.locator('#nbGrid > [data-id]')).toHaveCount(7);
+  // only the second part, as a numbered sheet, with three lines after each source
+  await page.locator('#nbPrt').click();
+  await page.locator('.nbpq [data-q="none"]').click();
+  await expect(page.locator('#nbpOk')).toBeDisabled();
+  await page.locator('.nbprow.div', { hasText: 'חלק שני' }).click();
+  await expect(page.locator('#nbpN')).toHaveText('נבחר פריט אחד');
+  await page.locator('.nbprow', { hasText: 'מילות המקור הראשון' }).click();
+  await page.locator('#nbpF').selectOption('sheet');
+  await page.locator('#nbpL').fill('3');
+  await page.locator('#nbpOk').click();
+  await expect(pages).toHaveCount(1, { timeout: 30000 });
+  const some = (await pages.first().innerText()).replace(/\s+/g, ' ');
+  expect(some).toContain('א. ספר לדוגמה, פרק א');
+  expect(some).toContain('ב. ספר לדוגמה, פרק ב');
+  expect(some).not.toContain('פתק פתיחה');
+  expect(some).not.toContain('משימה לבדיקה');
+  await expect(pages.first().locator('p.st-line')).toHaveCount(6);
+  await fr.locator('[data-x]').click();
+  await expect(page.locator('#nbSheet')).toHaveCount(0);
+  // what a search shows now is what is ticked; and it can be opened as a book that is being written
+  await page.locator('#nbQ').fill('הראשון');
+  await page.locator('#nbPrt').click();
+  await expect(page.locator('#nbpN')).toHaveText('נבחר פריט אחד');
+  expect(await page.locator('#nbpF').inputValue()).toBe('sheet');
+  await page.locator('#nbpDoc').click();
+  await expect(page.frameLocator('iframe.wrFrame').locator('.ProseMirror')).toContainText('מילות המקור הראשון');
+  expect((await api(request, 'mine_docs', { kind: 'book' })).map(d => d.title)).toEqual(['שיעור לדוגמה']);
+  expect((await items(request, nb)).length).toBe(7);
+});

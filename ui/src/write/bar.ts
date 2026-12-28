@@ -4,9 +4,10 @@ import { redo, undo } from 'prosemirror-history';
 import type { Command } from 'prosemirror-state';
 import { addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, deleteTable, isInTable, mergeCells, setCellAttr, splitCell, toggleHeaderRow } from 'prosemirror-tables';
 import { styleIds, styleName } from './app.ts';
-import type { App } from './app.ts';
-import { blockAttr, clearMarks, indentBy, insertBlock, listCmd, markCmd, markOn, markValue, setBlockAttr, setMark, setStyle, styleOf } from './commands.ts';
+import type { App, StyleDef } from './app.ts';
+import { blockAttr, canOpen, clearMarks, indentBy, insertBlock, listCmd, markCmd, markOn, markValue, setBlockAttr, setMark, setStyle, styleOf } from './commands.ts';
 import { $, esc, icon } from './host.ts';
+import { openOf } from './opening.ts';
 import { schema } from './schema.ts';
 import { menu, popBox } from './ui.ts';
 import type { MenuRow } from './ui.ts';
@@ -25,7 +26,7 @@ export function barHtml(app: App): string {
   <div class="wg">${btn('undo', 'wundo', 'ביטול (Ctrl+Z)')}${btn('redo', 'wredo', 'ביצוע שוב (Ctrl+Y)')}</div>
   <div class="wg">${drop('style', 'סגנון הפסקה', 'wstyle')}${drop('font', 'גופן', 'wfontb')}${drop('size', 'גודל האותיות', 'wsize')}</div>
   <div class="wg">${btn('strong', 'wbold', 'מודגש (Ctrl+B)')}${btn('em', 'witalic', 'נטוי (Ctrl+I)')}${btn('underline', 'wunder', 'קו תחתון (Ctrl+U)')}${btn('strike', 'wstrike', 'קו חוצה')}${btn('sup', 'wsup', 'כתב עילי')}${btn('sub', 'wsub', 'כתב תחתי')}${btn('color', 'wcolor', 'צבע האותיות')}${btn('bg', 'whilite', 'צבע רקע (הדגשה)')}${btn('clear', 'wclear', 'ניקוי העיצוב מהמילים המסומנות')}</div>
-  <div class="wg">${btn('al-right', 'walignr', 'יישור לימין')}${btn('al-center', 'walignc', 'מרכוז')}${btn('al-left', 'walignl', 'יישור לשמאל')}${btn('al-justify', 'walignj', 'יישור לשני הצדדים')}</div>
+  <div class="wg">${btn('al-right', 'walignr', 'יישור לימין')}${btn('al-center', 'walignc', 'מרכוז')}${btn('al-left', 'walignl', 'יישור לשמאל')}${btn('al-justify', 'walignj', 'יישור לשני הצדדים')}${btn('al-last', 'walignjc', 'יישור לשני הצדדים, והשורה האחרונה באמצע (בקובץ Word השורה האחרונה אינה ממורכזת: אין שם אפשרות כזאת)')}${btn('open', 'wopen', 'מילת פתיחה גדולה')}</div>
   <div class="wg">${btn('ul', 'wul', 'רשימת תבליטים')}${btn('ol', 'wol', 'רשימה ממוספרת')}${btn('olheb', 'wolheb', 'רשימה באותיות')}${btn('outdent', 'woutdent', 'הקטנת הכניסה')}${btn('indent', 'windent', 'הגדלת הכניסה')}</div>
   <div class="wg"><button type="button" class="wtxt" data-c="insert" title="טבלה, תמונה, קישור, קו, ${nb ? 'חוצץ, ' : ''}תוכן עניינים ומפתח מקורות">${icon('plus')}<span>הוספה</span>${icon('chev')}</button><button type="button" class="wtxt" data-c="table" title="שורות, עמודות ותאים של הטבלה שהסמן בה">${icon('wtable')}<span>טבלה</span>${icon('chev')}</button></div>
   <div class="wg"><button type="button" class="wtxt" data-c="note" title="הערה עם סימן במקום הסמן (Ctrl+Alt+F)">${icon('wnote')}<span>הערה</span></button><button type="button" class="wtxt" data-c="dh" title="פירוש על המילים המסומנות, בלי סימן: המילים עצמן פותחות אותו (Ctrl+Alt+D)">${icon('wdh')}<span>דיבור המתחיל</span></button><button type="button" class="wtxt" data-c="texts" title="הטקסטים של החיבור: הוספת טקסט, שמות, סימון ומקום על המסך">${icon('wtexts')}<span>טקסטים</span></button><button type="button" class="wtxt" data-c="wlink" title="קישור מילים בין הטקסט הראשי לטקסט המקביל">${icon('wwlink')}<span>קישור מילים</span></button></div>
@@ -53,6 +54,45 @@ function sizeMenu(app: App, at: HTMLElement): void {
   const cur = markValue(app.view.state, 'size', 's');
   const rows: (MenuRow | '-')[] = [{ t: 'גודל הסגנון', on: cur === '' || cur === '0', run: () => exec(app, setMark('size', null)) }, '-'];
   for (const s of SIZES) rows.push({ t: String(s), on: cur === String(s), run: () => exec(app, setMark('size', { s })) });
+  menu(at, rows);
+}
+/** how high the opening word of the cursor's paragraph is (0 = it has none) */
+function openHere(app: App): number {
+  const { $from } = app.view.state.selection;
+  if (!canOpen(app.view.state)) return 0;
+  const i = $from.index(1);
+  return openOf($from.parent, i > 0 ? $from.node(1).child(i - 1) : null, app.styles);
+}
+export const OPEN_ROWS: [number, string][] = [
+  [0, 'בלי'],
+  [1, 'גדולה בתוך השורה'],
+  [2, 'בגובה שתי שורות'],
+  [3, 'בגובה שלוש שורות'],
+  [4, 'בגובה ארבע שורות'],
+];
+function openMenu(app: App, at: HTMLElement): void {
+  const now = openHere(app);
+  // of itself it is a style's own: that of the paragraph the cursor is in
+  const id = (canOpen(app.view.state) && styleOf(app.view.state)) || 'normal';
+  const s = app.styles[id];
+  const rows: (MenuRow | '-')[] = OPEN_ROWS.map(([n, t]) => ({ t, on: n === now, run: () => exec(app, setBlockAttr('open', n)) }));
+  rows.push('-', {
+    t: `בתחילת כל פרק, מעצמה (בסגנון "${styleName(app.styles, id)}")`,
+    on: !!s?.open && s.openAt !== 'all',
+    run: () => {
+      const n: StyleDef = { ...(s ?? { name: styleName(app.styles, id) }) };
+      if (n.open && n.openAt !== 'all') delete n.open;
+      else n.open = now || 3;
+      delete n.openAt;
+      app.styles[id] = n;
+      // the paragraph the height was chosen in follows its style from now on
+      exec(app, setBlockAttr('open', null));
+      app.restyle();
+      app.touch();
+      app.redraw();
+    },
+  });
+  rows.push({ t: 'קביעה לכל סגנון…', ic: 'settings', run: () => app.view.dom.dispatchEvent(new CustomEvent('wcmd', { detail: 'styles' })) });
   menu(at, rows);
 }
 function colorBox(app: App, at: HTMLElement, mark: 'color' | 'bg'): void {
@@ -162,10 +202,13 @@ export function barClick(app: App, c: string, el: HTMLElement): void {
     case 'al-right':
     case 'al-center':
     case 'al-left':
-    case 'al-justify': {
+    case 'al-justify':
+    case 'al-last': {
       const a = c.slice(3);
       return exec(app, setBlockAttr('align', blockAttr(view.state, 'align') === a || a === 'right' ? '' : a));
     }
+    case 'open':
+      return openMenu(app, el);
     case 'ul':
       return exec(app, listCmd('bullet'));
     case 'ol':
@@ -209,7 +252,10 @@ export function barUpdate(app: App, bar: HTMLElement): void {
   const state = app.view.state;
   for (const m of ['strong', 'em', 'underline', 'strike', 'sup', 'sub']) $(`[data-c="${m}"]`, bar).classList.toggle('on', markOn(state, m));
   const align = String(blockAttr(state, 'align') || 'right');
-  for (const a of ['right', 'center', 'left', 'justify']) $(`[data-c="al-${a}"]`, bar).classList.toggle('on', align === a);
+  for (const a of ['right', 'center', 'left', 'justify', 'last']) $(`[data-c="al-${a}"]`, bar).classList.toggle('on', align === a);
+  const op = $<HTMLButtonElement>('[data-c="open"]', bar);
+  op.disabled = !canOpen(state);
+  op.classList.toggle('on', openHere(app) > 0);
   $('.wstyle span', bar).textContent = styleName(app.styles, styleOf(state));
   const f = markValue(state, 'font', 'f');
   $('.wfontb span', bar).textContent = f === null ? '' : f || 'גופן';

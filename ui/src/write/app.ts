@@ -1,7 +1,9 @@
 // What the parts of the editor share: the open document and what is kept with it beside its text.
 import type { EditorView } from 'prosemirror-view';
 import type { Layout, ViewConf } from './layout.ts';
+import { glyph } from './opening.ts';
 import type { PageConf } from './pages.ts';
+import { alignCss } from './schema.ts';
 
 /** how a kind of paragraph looks (a style, as a word processor calls it); what is not said is the usual */
 export interface StyleDef {
@@ -20,6 +22,9 @@ export interface StyleDef {
   first?: number;
   /** the height of a line (1.2 … 2.5) */
   line?: number;
+  /** a large opening word: how many lines high (opening.ts); and which paragraphs have it: the first after a heading, or all */
+  open?: number;
+  openAt?: string;
 }
 /** the styles every document has; a document may change them and add its own (`c-…`) */
 export const BUILTIN: Record<string, StyleDef> = {
@@ -43,17 +48,19 @@ export function stylesCss(styles: Record<string, StyleDef>, root: string): strin
   for (const [id, s] of Object.entries(styles)) {
     const sel = id === 'normal' ? `${root} p` : /^h[1-4]$/.test(id) ? `${root} ${id}` : `${root} p.st-${safe(id)}`;
     const d: string[] = [];
-    if (s.font) d.push(`font-family:"${safe(s.font)}",var(--wfont)`);
+    if (s.font) d.push(`font-family:"${safe(s.font)}",var(--wfont)`, glyph(s.font));
     if (s.size) d.push(`font-size:${Math.max(6, Math.min(96, s.size))}pt`);
     if (s.bold !== undefined) d.push(`font-weight:${s.bold ? 700 : 400}`);
     if (s.italic !== undefined) d.push(`font-style:${s.italic ? 'italic' : 'normal'}`);
     if (s.color && /^#[0-9a-f]{3,8}$/i.test(s.color)) d.push(`color:${s.color}`);
-    if (s.align) d.push(`text-align:${safe(s.align)}`);
+    if (s.align) d.push(alignCss(s.align));
     if (s.before !== undefined) d.push(`margin-top:${Math.max(0, Math.min(6, s.before))}em`);
     if (s.after !== undefined) d.push(`margin-bottom:${Math.max(0, Math.min(6, s.after))}em`);
     if (s.first !== undefined) d.push(`text-indent:${Math.max(0, Math.min(6, s.first))}em`);
     if (s.line) d.push(`line-height:${Math.max(1, Math.min(3, s.line))}`);
     if (d.length) css += `${sel}{${d.join(';')}}`;
+    // an item of a list and a cell are no paragraphs whose last line is set in the middle
+    if (id === 'normal' && s.align === 'last') css += `${root} li p,${root} td p,${root} th p{text-align-last:auto}`;
   }
   return css;
 }

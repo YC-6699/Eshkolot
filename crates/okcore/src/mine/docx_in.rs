@@ -292,13 +292,26 @@ impl In<'_> {
         let mut out: Vec<Value> = Vec::new();
         // the list the last block belongs to: its number in the file
         let mut cur: Option<String> = None;
+        // a large opening word, which Word keeps as a paragraph of its own before the one it opens, and its lines
+        let mut drop: Option<(Value, u64)> = None;
         for c in els(t, parent).collect::<Vec<_>>() {
             if !t.nodes[c].w {
                 continue;
             }
             match t.nodes[c].local.as_str() {
                 "p" => {
-                    let (list, node, after) = self.para(t, c);
+                    let (list, mut node, after) = self.para(t, c);
+                    if let Some(n) = drop_lines(t, c).filter(|_| list.is_none() && after.is_empty() && kids_len(&node) > 0) {
+                        out.extend(drop.replace((node, n)).map(|d| d.0));
+                        continue;
+                    }
+                    if let Some((word, n)) = drop.take() {
+                        if list.is_none() && kids_len(&node) > 0 && node["type"] == "paragraph" {
+                            open_with(&mut node, word, n);
+                        } else {
+                            out.push(word);
+                        }
+                    }
                     match list {
                         Some((id, kind, depth)) => {
                             let item = json!({"type": "list_item", "content": [node]});
@@ -329,17 +342,44 @@ impl In<'_> {
                 }
                 "tbl" => {
                     cur = None;
+                    out.extend(drop.take().map(|d| d.0));
                     out.extend(self.table(t, c));
                 }
                 "sdt" | "sdtContent" | "customXml" | "ins" => {
                     cur = None;
+                    out.extend(drop.take().map(|d| d.0));
                     out.extend(self.blocks(t, c));
                 }
                 _ => {}
             }
         }
+        out.extend(drop.map(|d| d.0));
         out
     }
+}
+
+/// The lines a paragraph of the file takes as the large opening word of the next one (Word's "drop cap").
+fn drop_lines(t: &Tree, p: usize) -> Option<u64> {
+    let f = child(t, p, "pPr").and_then(|x| child(t, x, "framePr"))?;
+    t.attr(f, "w:dropCap").filter(|d| *d != "none")?;
+    Some(t.attr(f, "w:lines").and_then(|l| l.parse::<u64>().ok()).unwrap_or(3).clamp(2, 6))
+}
+fn kids_len(n: &Value) -> usize {
+    n.get("content").and_then(|c| c.as_array()).map(|c| c.len()).unwrap_or(0)
+}
+/// The opening word goes back to the head of its paragraph; its size is no longer its own, but its lines' height.
+fn open_with(node: &mut Value, mut word: Value, lines: u64) {
+    let Some(mut all) = word.get_mut("content").and_then(|c| c.as_array_mut()).map(std::mem::take) else { return };
+    for x in &mut all {
+        if let Some(marks) = x.get_mut("marks").and_then(|m| m.as_array_mut()) {
+            marks.retain(|m| m["type"] != "size");
+        }
+    }
+    if let Some(c) = node.get_mut("content").and_then(|c| c.as_array_mut()) {
+        all.append(c);
+        *c = all;
+    }
+    node["attrs"]["open"] = json!(lines);
 }
 
 fn new_list(kind: &str, item: Value) -> Value {

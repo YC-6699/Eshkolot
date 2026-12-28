@@ -18,13 +18,14 @@ import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { stylesCss } from './app.ts';
 import type { App, StyleDef } from './app.ts';
 import { barClick, barHtml, barUpdate, tableRows } from './bar.ts';
-import { addStream, anchorAtSel, attachNote, deleteNote, indentBy, insertBlock, insertDh, insertNote, jump, linkWords, markCmd, moveBlock, noteOfSel, pairOfSel, setMark, setStyle, shiftPar, streamAt, streamOfSel, unlinkWords, wordsOf } from './commands.ts';
+import { addStream, anchorAtSel, attachNote, deleteNote, indentBy, insertBlock, insertDh, insertNote, jump, linkWords, markCmd, moveBlock, noteOfSel, pairOfSel, setMark, setStyle, shiftPar, splitOpen, streamAt, streamOfSel, unlinkWords, wordsOf } from './commands.ts';
 import { detailsDialog, stylesDialog, textsDialog, versionsDialog } from './dialogs.ts';
 import { findClose, findPlugin, findReplace, findSet, findState, findStep } from './find.ts';
 import { $, DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { Layout, viewDefaults } from './layout.ts';
 import type { ViewConf } from './layout.ts';
 import { analysisOf, linksPlugin } from './links.ts';
+import { glyphsReady, openCss, openKey, openPlugin, openStyles } from './opening.ts';
 import { moreRows } from './out.ts';
 import { emptyDoc, schema, streams } from './schema.ts';
 import { closePop, menu } from './ui.ts';
@@ -108,7 +109,24 @@ function untie(slice: Slice, view: EditorView): Slice {
   return new Slice(clean(slice.content), slice.openStart, slice.openEnd);
 }
 
+/** the reader's theme on this page */
+function theme(): WriteLook {
+  const l = HOST.look();
+  for (const [k, v] of Object.entries(l.vars)) document.documentElement.style.setProperty(k, v);
+  return l;
+}
+
+/** `write.html?id=<a notebook>&sheet=1`: no editor, only the pages of what the reader made to be printed of it. */
+function bootSheet(): void {
+  const s = HOST.sheet();
+  if (!s) return;
+  const doc = schema.nodeFromJSON(s.doc);
+  doc.check();
+  openPages({ state: EditorState.create({ doc }), title: s.title, styles: {}, font: theme().font, what: 'המחברת', back: 'חזרה למחברת', closed: () => HOST.sheetClosed() }, pageConf(s.page), (c) => HOST.sheetPage(c));
+}
+
 async function boot(): Promise<void> {
+  if (new URLSearchParams(location.search).get('sheet')) return bootSheet();
   const got = await call('mine_doc_get', { id: DOC_ID });
   const info: Engine.MineDocInfo = { id: got.id, kind: got.kind, title: got.title, author: got.author, base: got.base, t: got.t, mt: got.mt, words: got.words, head: got.head, rev: got.rev };
   let doc: PMNode = emptyDoc();
@@ -261,7 +279,7 @@ async function boot(): Promise<void> {
     'Mod-b': markCmd('strong'),
     'Mod-i': markCmd('em'),
     'Mod-u': markCmd('underline'),
-    Enter: splitListItem(li),
+    Enter: chainCommands(splitListItem(li), splitOpen),
     'Shift-Enter': hardBreak,
     'Mod-Enter': pageBreak,
     Tab: chainCommands(goToNextCell(1), sinkListItem(li), indentBy(1)),
@@ -295,9 +313,10 @@ async function boot(): Promise<void> {
     },
   };
 
+  openStyles(styles);
   const state = EditorState.create({
     doc,
-    plugins: [linksPlugin(), findPlugin(), pickPlugin, oneStream, history(), keymap(keys), keymap(baseKeymap), dropCursor({ color: 'var(--wbrand)', width: 2 }), gapCursor(), columnResizing(), tableEditing()],
+    plugins: [linksPlugin(), openPlugin, findPlugin(), pickPlugin, oneStream, history(), keymap(keys), keymap(baseKeymap), dropCursor({ color: 'var(--wbrand)', width: 2 }), gapCursor(), columnResizing(), tableEditing()],
   });
   const view = new EditorView(scroll, {
     state,
@@ -362,12 +381,20 @@ async function boot(): Promise<void> {
     touch,
     flush,
     restyle: () => {
-      styleEl.textContent = stylesCss(app.styles, '.ProseMirror');
+      const draw = (): void => {
+        styleEl.textContent = openCss('.ProseMirror', app.look.font) + stylesCss(app.styles, '.ProseMirror');
+        view.dispatch(view.state.tr.setMeta(openKey, true));
+      };
+      openStyles(app.styles);
+      draw();
+      // the letters of a font that was still on its way are measured when it is here
+      void glyphsReady([app.look.font, ...Object.values(app.styles).map((s) => s.font ?? '')]).then((any) => {
+        if (any) draw();
+      });
     },
     redraw: () => barUpdate(app, bar),
   };
   bar.innerHTML = barHtml(app);
-  app.restyle();
   look();
   app.layout.update(true);
   barUpdate(app, bar);
@@ -376,15 +403,15 @@ async function boot(): Promise<void> {
   });
 
   function look(): void {
-    const l = (app.look = HOST.look());
+    const l = (app.look = theme());
     const root = document.documentElement;
-    for (const [k, v] of Object.entries(l.vars)) root.style.setProperty(k, v);
     root.style.setProperty('--wfont', l.font ? `"${l.font.replace(/["\\;]/g, '')}"` : 'inherit');
     root.style.setProperty('--wsize', (l.size || 18) + 'px');
     root.style.setProperty('--wnfont', l.nfont ? `"${l.nfont.replace(/["\\;]/g, '')}"` : 'var(--wfont)');
     root.style.setProperty('--wnsize', (l.nsize || 88) + '%');
     root.style.setProperty('--wwidth', l.width ? l.width + 'cm' : 'none');
     view.dom.spellcheck = l.spell;
+    app.restyle();
   }
 
   /* pictures */
@@ -630,7 +657,7 @@ async function boot(): Promise<void> {
       case 'versions':
         return versionsDialog(app, restore);
       case 'pages':
-        return openPages(app, app.page, (c) => {
+        return openPages({ state: view.state, title: info.title, styles: app.styles, font: app.look.font, what: info.kind === 'notebook' ? 'המחברת' : 'החיבור', back: 'חזרה לכתיבה', closed: () => view.focus() }, app.page, (c) => {
           app.page = c;
           touch();
         });

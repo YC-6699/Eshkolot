@@ -11,10 +11,12 @@
 // place is found by trying (a binary search over its words, measuring the page as the browser laid it out), so
 // what is measured is exactly what is printed.
 import type { Mark, Node as PMNode } from 'prosemirror-model';
-import { type App, stylesCss } from './app.ts';
+import type { EditorState } from 'prosemirror-state';
+import { type StyleDef, stylesCss } from './app.ts';
 import { $, DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { type Analysis, analysisOf } from './links.ts';
-import { fmtCss, hebMark } from './schema.ts';
+import { glyphsReady, openAttrs, openCss, openDeep, openOf, openWord } from './opening.ts';
+import { alignCss, fmtCss, hebMark } from './schema.ts';
 
 /** how the pages are set; kept with the document */
 export interface PageConf {
@@ -23,6 +25,9 @@ export interface PageConf {
   top: number;
   bottom: number;
   side: number;
+  /** more margin at the side the pages are bound at, mm; printed on one side of the paper it is always the right one */
+  bind: number;
+  one: boolean;
   /** the letters of the main text and of what is under it, points */
   size: number;
   nsize: number;
@@ -33,7 +38,7 @@ export interface PageConf {
   /** a line at the head of the page: the document's name and the chapter */
   head: boolean;
 }
-export const pageDefaults = (): PageConf => ({ paper: 'a4', top: 22, bottom: 20, side: 24, size: 13, nsize: 10.5, cols: 1, nums: 'heb', head: true });
+export const pageDefaults = (): PageConf => ({ paper: 'a4', top: 22, bottom: 20, side: 24, bind: 0, one: false, size: 13, nsize: 10.5, cols: 1, nums: 'heb', head: true });
 const PAPERS: Record<string, { w: number; h: number; name: string }> = {
   a4: { w: 210, h: 297, name: 'A4' },
   b5: { w: 176, h: 250, name: 'B5' },
@@ -49,7 +54,20 @@ export function pageConf(v: unknown): PageConf {
   const o = v as Record<string, unknown>;
   const paper = typeof o['paper'] === 'string' && o['paper'] in PAPERS ? o['paper'] : d.paper;
   const nums = o['nums'] === 'num' || o['nums'] === 'none' ? o['nums'] : 'heb';
-  return { paper, top: num(o['top'], d.top, 5, 60), bottom: num(o['bottom'], d.bottom, 5, 60), side: num(o['side'], d.side, 5, 60), size: num(o['size'], d.size, 7, 30), nsize: num(o['nsize'], d.nsize, 6, 24), cols: o['cols'] === 2 ? 2 : 1, nums, head: o['head'] !== false };
+  return { paper, top: num(o['top'], d.top, 5, 60), bottom: num(o['bottom'], d.bottom, 5, 60), side: num(o['side'], d.side, 5, 60), bind: num(o['bind'], d.bind, 0, 40), one: o['one'] === true, size: num(o['size'], d.size, 7, 30), nsize: num(o['nsize'], d.nsize, 6, 24), cols: o['cols'] === 2 ? 2 : 1, nums, head: o['head'] !== false };
+}
+
+/** what is laid out on pages: a document of the editor, or what was gathered of a notebook to be printed */
+export interface PagesOf {
+  state: EditorState;
+  title: string;
+  styles: Record<string, StyleDef>;
+  /** the font of the text where the styles name none */
+  font: string;
+  /** "החיבור" / "המחברת", and the words of the way back */
+  what: string;
+  back: string;
+  closed(): void;
 }
 
 /** The styles of the pages, the same on the screen and in print. Everything is under `.wpg`. */
@@ -102,7 +120,9 @@ export function pagesCss(conf: PageConf, font: string, docStyles: string): strin
 .wpg .pnl{font-weight:700;padding-inline-end:.35em}
 .wpg .pdl{font-weight:700}
 .wpg .pcont{text-indent:0!important}
-.wpg p.psplit{text-align-last:justify}
+.wpg p.psplit{text-align-last:justify!important}
+.wpg p.st-center,.wpg .psrc,.wpg .pdiv,.wpg .ptoc p,.wpg .psix p{text-align-last:auto}
+.wpg p.st-line{height:2.1em;margin:0;border-bottom:.4pt solid #888}
 .wpg .prow{display:flex;gap:7mm;align-items:flex-start}
 .wpg .prow>.pc{flex:1 1 0;min-width:0}
 .wpg .ptoc p,.wpg .psix p{display:flex;gap:.6em;align-items:baseline;margin:0 0 .18em;text-align:start}
@@ -112,6 +132,7 @@ export function pagesCss(conf: PageConf, font: string, docStyles: string): strin
 .wpg .ptoc .l3{padding-inline-start:2.8em}
 .wpg .ptoc .l4{padding-inline-start:4.2em}
 .wpg a{color:inherit;text-decoration:none}
+${openCss('.wpg', f)}
 ${docStyles}
 .wpg .wpg-area p,.wpg .wpg-area li{font-size:1em}
 `;
@@ -247,7 +268,7 @@ class Drawer {
         const style = str(n.attrs['style']);
         if (style && !head) p.classList.add('st-' + style.replace(/[^\w-]/g, ''));
         const align = str(n.attrs['align']);
-        if (align) p.style.textAlign = align === 'justify' ? 'justify' : align;
+        if (align) p.style.cssText += ';' + alignCss(align);
         const indent = Number(n.attrs['indent']) || 0;
         if (indent > 0) p.style.marginInlineStart = indent * 1.6 + 'em';
         const own = fmtCss(n.attrs['fmt']);
@@ -361,10 +382,45 @@ class Drawer {
   }
 }
 
+/** The large opening word of a paragraph that was drawn (opening.ts). */
+function opened(e: HTMLElement | null, n: PMNode, prev: PMNode | null, styles: Record<string, StyleDef>): void {
+  const lines = e ? openOf(n, prev, styles) : 0;
+  if (!e || !lines) return;
+  let left = openWord(n);
+  if (!left.length) return;
+  const deep = openDeep(lines, n.textBetween(left[0]?.from ?? 0, left[left.length - 1]?.to ?? 0));
+  let at = 0;
+  // the paragraph's own letters; a note's mark and a break of the line are one place each, as the document counts
+  const parts: Node[] = [];
+  const all = document.createTreeWalker(e, NodeFilter.SHOW_ALL);
+  for (let x = all.nextNode(); x; x = all.nextNode()) parts.push(x);
+  for (const t of parts) {
+    if (!(t instanceof Text)) {
+      if (t instanceof Element && (t.tagName === 'BR' || t.classList.contains('pfn'))) at += 1;
+      continue;
+    }
+    if (t.parentElement?.closest('.pfn')) continue;
+    const from = at;
+    at += t.length;
+    const w = left[0];
+    if (!w || w.from >= at) continue;
+    const word = t.splitText(w.from - from);
+    word.splitText(w.to - w.from);
+    const a = openAttrs(lines, w.font, left.length === 1, deep);
+    const s = el('span', a.class);
+    s.style.cssText = a.style;
+    word.replaceWith(s);
+    s.appendChild(word);
+    left = left.slice(1);
+    if (!left.length) break;
+  }
+  e.classList.add('wop');
+}
+
 /** The whole document as the atoms of its main flow and the notes that go under them. */
-function draw(app: App, pics: Map<string, string>): Source {
-  const doc = app.view.state.doc;
-  const an = analysisOf(app.view.state);
+function draw(of: PagesOf, pics: Map<string, string>): Source {
+  const doc = of.state.doc;
+  const an = analysisOf(of.state);
   const streams: PMNode[] = [];
   doc.forEach((s) => streams.push(s));
   const main = streams[0];
@@ -424,7 +480,10 @@ function draw(app: App, pics: Map<string, string>): Source {
     });
   };
   let seen = false;
+  let before: PMNode | null = null;
   main?.forEach((b) => {
+    const prev = before;
+    before = b;
     if (b.type.name === 'page_break') {
       fresh = true;
       return;
@@ -434,6 +493,7 @@ function draw(app: App, pics: Map<string, string>): Source {
     collect(b);
     const e = d.block(b);
     if (!e) return;
+    opened(e, b, prev, of.styles);
     if (!pars.length) {
       push(e, b);
       return;
@@ -446,9 +506,10 @@ function draw(app: App, pics: Map<string, string>): Source {
     const id = str(b.attrs['id']);
     for (const p of pars) {
       const cell = el('div', 'pc');
-      p.forEach((pb) => {
+      p.forEach((pb, _off, i) => {
         if (id && str(pb.attrs['of']) === id) {
           const x = d.block(pb);
+          opened(x, pb, i > 0 ? p.child(i - 1) : null, of.styles);
           if (x) cell.appendChild(x);
         }
       });
@@ -468,7 +529,11 @@ function draw(app: App, pics: Map<string, string>): Source {
     h.dataset['hx'] = String(d.heads++);
     h.dataset['lv'] = '1';
     atoms.push({ el: h, fresh: true, heading: true, whole: true });
-    s.forEach((b) => push(d.block(b), b));
+    s.forEach((b, _off, i) => {
+      const x = d.block(b);
+      opened(x, b, i > 0 ? s.child(i - 1) : null, of.styles);
+      push(x, b);
+    });
   }
   // the contents and the index of the sources hold a line for each of their items; the numbers come when the pages are made
   const heads = atoms.map((a) => a.el.querySelector<HTMLElement>('[data-hx]') ?? (a.el.dataset['hx'] ? a.el : null)).filter((x): x is HTMLElement => !!x);
@@ -509,7 +574,7 @@ function draw(app: App, pics: Map<string, string>): Source {
     }
   }
   const areas: Area[] = under.map((s) => ({ sid: str(s.attrs['id']), name: str(s.attrs['name']), kind: kindOf(s) === 'dh' ? 'dh' : 'notes' }));
-  return { title: app.info.title, atoms, areas, notes };
+  return { title: of.title, atoms, areas, notes };
 }
 
 // ---------------------------------------------------------------- cutting an element in two
@@ -586,6 +651,8 @@ function tidy(head: HTMLElement, tail: HTMLElement): void {
   if (inside && lastHead) {
     lastHead.classList.add('psplit');
     firstText.classList.add('pcont');
+    // what goes on a paragraph has no opening word: it stayed where the paragraph began
+    firstText.classList.remove('wop');
     const li = firstText.closest('li');
     if (li) li.classList.add('pcont');
   }
@@ -675,7 +742,10 @@ class Setter {
   private newPage(): void {
     const p = PAPERS[this.conf.paper] ?? { w: 210, h: 297, name: 'A4' };
     const page = el('div', 'wpg-page');
-    page.style.cssText = `width:${p.w}mm;height:${p.h}mm;padding:${this.conf.top}mm ${this.conf.side}mm ${this.conf.bottom}mm`;
+    // a Hebrew book opens at its right side: its first page, and every odd one, is bound at the right, the even ones at the left
+    const right = this.conf.one || this.pages.length % 2 === 0;
+    const { top, bottom, side, bind } = this.conf;
+    page.style.cssText = `width:${p.w}mm;height:${p.h}mm;padding:${top}mm ${side + (right ? bind : 0)}mm ${bottom}mm ${side + (right ? 0 : bind)}mm`;
     page.innerHTML = `<div class="wpg-head${this.conf.head ? '' : ' off'}"><span class="wpg-ht"></span><span class="wpg-hc"></span></div><div class="wpg-body"><div class="wpg-main"><div class="wpg-in"></div></div></div><div class="wpg-foot"></div>`;
     this.host.replaceChildren(page);
     this.page = page;
@@ -793,6 +863,8 @@ class Setter {
 
   private finish(): void {
     this.dropEmptyAreas();
+    // a paragraph cut in two fills its last line here only when it fills its lines at all
+    for (const p of this.page.querySelectorAll<HTMLElement>('p.psplit')) if (getComputedStyle(p).textAlign !== 'justify') p.classList.remove('psplit');
     const n = this.pages.length + 1;
     const foot = $('.wpg-foot', this.page);
     foot.textContent = this.conf.nums === 'none' ? '' : this.conf.nums === 'num' ? String(n) : hebMark(n);
@@ -907,11 +979,11 @@ class Setter {
 }
 
 /** Lays the document out on pages. */
-async function makePages(app: App, conf: PageConf, host: HTMLElement, say: (n: number) => void): Promise<Made> {
+async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n: number) => void): Promise<Made> {
   // the pictures, as addresses that hold the picture itself (the pages are printed from another window too)
   const pics = new Map<string, string>();
   const names = new Set<string>();
-  app.view.state.doc.descendants((n) => {
+  of.state.doc.descendants((n) => {
     if (n.type.name === 'image') names.add(str(n.attrs['src']));
     return true;
   });
@@ -923,7 +995,7 @@ async function makePages(app: App, conf: PageConf, host: HTMLElement, say: (n: n
       console.warn('picture', name, e);
     }
   }
-  const src = draw(app, pics);
+  const src = draw(of, pics);
   await document.fonts.ready;
   // a picture's height is known only when it has loaded
   const holder = el('div', 'wpg-page');
@@ -965,23 +1037,23 @@ async function makePages(app: App, conf: PageConf, host: HTMLElement, say: (n: n
 // ---------------------------------------------------------------- the window of the pages
 
 /** Opens the pages over the editor: the document as it is printed, with what sets the pages, printing and PDF. */
-export function openPages(app: App, conf: PageConf, changed: (c: PageConf) => void): void {
+export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) => void): void {
   document.querySelector('#wpages')?.remove();
   const box = el('div');
   box.id = 'wpages';
-  const nb = app.info.kind === 'notebook';
   const opt = (v: string, t: string, cur: string): string => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
   box.innerHTML = `<div class="wpgbar">
-      <button type="button" class="wb" data-x title="חזרה לכתיבה (Esc)">${icon('next')}<span>חזרה לכתיבה</span></button>
+      <button type="button" class="wb" data-x title="${of.back} (Esc)">${icon('next')}<span>${of.back}</span></button>
       <span class="wsep"></span>
       <label>דף<select data-k="paper">${Object.entries(PAPERS).map(([k, p]) => opt(k, p.name, conf.paper)).join('')}</select></label>
       <label title="גודל האותיות של הטקסט הראשי, בנקודות">אותיות<input type="number" data-k="size" min="7" max="30" step="0.5" value="${conf.size}"></label>
       <label title="גודל האותיות של ההערות והפירוש שמתחת לטקסט, בנקודות">הערות<input type="number" data-k="nsize" min="6" max="24" step="0.5" value="${conf.nsize}"></label>
       <label title="ההערות והפירוש שמתחת לטקסט, בטור אחד או בשניים">טורים<select data-k="cols">${opt('1', 'אחד', String(conf.cols))}${opt('2', 'שניים', String(conf.cols))}</select></label>
       <label title="השוליים שבצדי הדף, במילימטרים">שוליים<input type="number" data-k="side" min="5" max="60" value="${conf.side}"></label>
+      <label title="תוספת לשוליים בצד שבו כורכים את הדפים, במילימטרים. היא קיימת רק בעמודים המודפסים, לא בזמן הכתיבה.">כריכה<input type="number" data-k="bind" min="0" max="40" value="${conf.bind}"></label>
+      <label title="בהדפסה דו־צדדית הצד של הכריכה מתחלף מעמוד לעמוד: בעמוד הראשון מימין, בשני משמאל. בהדפסה על צד אחד הוא תמיד מימין."><select data-k="one" aria-label="צדי ההדפסה">${opt('', 'דו־צדדי', conf.one ? '1' : '')}${opt('1', 'צד אחד', conf.one ? '1' : '')}</select></label>
       <label>מספרי עמודים<select data-k="nums">${opt('heb', 'באותיות', conf.nums)}${opt('num', 'בספרות', conf.nums)}${opt('none', 'בלי', conf.nums)}</select></label>
-      <label class="wchk" title="שורה בראש כל עמוד: שם ${nb ? 'המחברת' : 'החיבור'} ושם הפרק"><input type="checkbox" data-k="head"${conf.head ? ' checked' : ''}>כותרת עמוד</label>
-      <span class="wgrow"></span>
+      <label class="wchk" title="שורה בראש כל עמוד: שם ${of.what} ושם הפרק"><input type="checkbox" data-k="head"${conf.head ? ' checked' : ''}>כותרת עמוד</label>
       <span class="wpgcount" id="wpgCount"></span>
       <button type="button" class="wb" data-out="pdf" title="שמירת העמודים כקובץ PDF">${icon('file')}<span>שמירה כ־PDF</span></button>
       <button type="button" class="wb pri" data-out="print" title="הדפסה">${icon('printer')}<span>הדפסה</span></button>
@@ -996,8 +1068,8 @@ export function openPages(app: App, conf: PageConf, changed: (c: PageConf) => vo
   const css = $('#wpgCss', box);
   let made: Made | null = null;
   let run = 0;
-  const font = (): string => app.styles['normal']?.font || app.look.font;
-  const theCss = (): string => pagesCss(conf, font(), stylesCss(app.styles, '.wpg'));
+  const font = (): string => of.styles['normal']?.font || of.font;
+  const theCss = (): string => pagesCss(conf, font(), stylesCss(of.styles, '.wpg'));
   const fit = (): void => {
     const p = PAPERS[conf.paper] ?? { w: 210, h: 297, name: 'A4' };
     const px = (p.w / 25.4) * 96;
@@ -1006,11 +1078,13 @@ export function openPages(app: App, conf: PageConf, changed: (c: PageConf) => vo
   };
   const layout = async (): Promise<void> => {
     const n = ++run;
+    await glyphsReady([font(), ...Object.values(of.styles).map((s) => s.font ?? '')]);
+    if (n !== run) return;
     css.textContent = theCss();
     count.textContent = 'מעמד…';
     box.classList.add('busy');
     try {
-      const m = await makePages(app, conf, host, (k) => {
+      const m = await makePages(of, conf, host, (k) => {
         if (n === run) count.textContent = `מעמד… עמוד ${k}`;
       });
       if (n !== run) return;
@@ -1030,7 +1104,7 @@ export function openPages(app: App, conf: PageConf, changed: (c: PageConf) => vo
     run++;
     window.removeEventListener('resize', fit);
     box.remove();
-    app.view.focus();
+    of.closed();
   };
   let timer = 0;
   box.addEventListener('change', (ev) => {
@@ -1039,7 +1113,7 @@ export function openPages(app: App, conf: PageConf, changed: (c: PageConf) => vo
     const k = t.dataset['k'];
     if (!k) return;
     const next: Record<string, unknown> = { ...conf };
-    next[k] = t instanceof HTMLInputElement && t.type === 'checkbox' ? t.checked : k === 'paper' || k === 'nums' ? t.value : Number(t.value);
+    next[k] = t instanceof HTMLInputElement && t.type === 'checkbox' ? t.checked : k === 'one' ? t.value === '1' : k === 'paper' || k === 'nums' ? t.value : Number(t.value);
     Object.assign(conf, pageConf(next));
     changed(conf);
     window.clearTimeout(timer);
@@ -1051,7 +1125,7 @@ export function openPages(app: App, conf: PageConf, changed: (c: PageConf) => vo
     const out = t?.closest<HTMLElement>('[data-out]')?.dataset['out'];
     if (!out || !made || box.classList.contains('busy')) return;
     const p = PAPERS[conf.paper] ?? { w: 210, h: 297, name: 'A4' };
-    void HOST.pages(out === 'pdf' ? 'pdf' : 'print', { title: app.info.title, w: p.w, h: p.h, css: theCss(), html: made.pages.map((x) => x.outerHTML).join('') });
+    void HOST.pages(out === 'pdf' ? 'pdf' : 'print', { title: of.title, w: p.w, h: p.h, css: theCss(), html: made.pages.map((x) => x.outerHTML).join('') });
   });
   box.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
