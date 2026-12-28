@@ -44,32 +44,3 @@ function otzAugment(){
   }
   OTZ.added = added;
 }
-/* the duplicates tool: the engine reads the books and compares them (crates/okcore/src/dups.rs);
-   which copies are checked for hiding is decided here (it depends on the Otzaria links) */
-async function dupFind(onProg){
-  const all = (LIB.allFiles || LIB.files).filter(f => f.supported);
-  const byPath = new Map(all.map(f => [f.path, f]));
-  const books = all.map(f => ({ k: f.path, title: f.title || '', name: f.name, size: f.size || 0, mine: !!f.mine, db: !!f.db, ext: f.ext, role: f.role || null,
-    target: f.target != null && LIB.files[f.target] ? LIB.files[f.target].path : null, src: BOOKENG.src(f) || {} }));
-  await DESK.call('dup_start', { books });
-  let r;
-  for (;;) {
-    await sleep(400);
-    if (DUP.stop) await DESK.call('dup_stop', {});
-    r = await DESK.call('dup_status', {});
-    if (r.msg) onProg(r.msg);
-    if (r.done) break;
-  }
-  // books that Otzaria's commentaries are linked to line by line, or that other books comment on
-  const targeted = new Set(); for (const x of LIB.files) if (x.target != null && !x.mine && (x.role === 'comm' || x.role === 'trans')) targeted.add(x.target);
-  const linked = f => !f.mine && ((OTZ.ready && (OTZ.byTgt.has(norm(f.name)) || OTZ.bySrc.has(norm(f.name)))) || targeted.has(f.id));
-  const out = [];
-  for (const g of r.groups || []) {
-    const items = g.items.map(p => byPath.get(p)).filter(Boolean); if (items.length < 2) continue;
-    const keep = items[0], kind = g.kind, sim = g.sim;
-    const hide = items.slice(1).filter(f => kind === 'same' || (kind === 'text' && !f.mine && !linked(f)));
-    out.push({ items, keep, kind, sim, hide: new Set(hide.map(f => f.path)), linked: new Set(items.filter(linked).map(f => f.path)) });
-  }
-  out.sort((a, b) => (a.kind === 'title') - (b.kind === 'title') || b.items.length - a.items.length);
-  return out;
-}

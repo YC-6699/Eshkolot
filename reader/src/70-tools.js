@@ -32,7 +32,6 @@ if (!Array.isArray(S.toolsOff)) S.toolsOff = [];
 
 // the tools the program has had until now. What has a place of its own is not a tool besides (the owner's decision,
 // Dec 28 2026): the notebooks are in האשכול שלי, the links between books in the settings of the library
-TOOLS.add({ id: 'dups', icon: 'dups', name: 'ספרים כפולים', about: 'אותו ספר ביותר ממקום אחד', open: () => go({ dups: 1 }) });
 TOOLS.add({ id: 'gloss', icon: 'abc', name: 'המילון האישי', about: 'מילים ופירושים שהוספתם', open: () => openGlossary() });
 TOOLS.add({ id: 'calc', icon: 'calc', name: 'חשבון ושיעורים', about: 'המרת תאריכים ושנים, גימטריה, מידות ושיעורים', open: () => calcOpen() }); // its tab and settings: 73-calc.js
 

@@ -650,26 +650,6 @@ declare namespace Engine {
    */
   id?: string | null, };
   type DownloadPart = { url: string, size?: number, };
-  type DupBook = {
-  /**
-   * the book's path in the library
-   */
-  k: string, title: string, name: string, size: number, mine: boolean, db: boolean, ext: string, role: string | null,
-  /**
-   * the library path of the book this one comments on
-   */
-  target: string | null,
-  /**
-   * where its text is: { path } on the disk, { pack, id } or { db, id, lines }
-   */
-  src?: any, };
-  type DupGroup = { items: Array<string>,
-  /**
-   * "same" (the same text), "title" (the same name), "text" (nearly the same text)
-   */
-  kind: string, sim: number, };
-  type DupStartArgs = { books: Array<DupBook>, };
-  type DupStatus = { done: boolean, groups?: Array<DupGroup>, stopped?: boolean, msg?: string, };
   type ExportArgs = { opts: SearchOpts, file: string, };
   type ExtSearchArgs = { prog: ExtSearchProg, q: SearchQuery, };
   type ExtSearchLine = {
@@ -2711,9 +2691,6 @@ declare namespace Engine {
     corpus_status: { args: Nothing; answer: Untyped };
     corpus_sync: { args: CorpusSyncArgs; answer: Untyped };
     dictate: { args: Nothing; answer: Done };
-    dup_start: { args: DupStartArgs; answer: boolean };
-    dup_status: { args: Nothing; answer: DupStatus };
-    dup_stop: { args: Nothing; answer: boolean };
     export: { args: ExportArgs; answer: number };
     ext_search_line: { args: ExtSearchArgs; answer: ExtSearchLine };
     ext_search_send: { args: ExtSearchArgs; answer: ExtSearchSent };
