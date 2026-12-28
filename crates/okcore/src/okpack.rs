@@ -628,6 +628,14 @@ pub fn open(path: &str) -> Result<Value> {
         } else {
             HashMap::new()
         };
+        // the books it is the whole of (`replaces: [..]`, fixes.rs): their work ids
+        let wholes: HashMap<i64, Value> = if has_table(p.conn, "main", "book_extra")? {
+            let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'replaces_all'")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.into_iter().filter_map(|(b, d)| Some((b, unzip_json(&d).ok()?))).collect()
+        } else {
+            HashMap::new()
+        };
         // the book it comments on, when the library's order names it (okorder's `base`): a work id
         let bases: HashMap<i64, String> = if has_table(p.conn, "main", "book_extra")? {
             let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'base'")?;
@@ -664,6 +672,9 @@ pub fn open(path: &str) -> Result<Value> {
             }
             if let Some(w) = replaces.get(&b["id"].as_i64().unwrap_or(0)) {
                 b["replaces"] = json!(w);
+            }
+            if let Some(w) = wholes.get(&b["id"].as_i64().unwrap_or(0)) {
+                b["replaces_all"] = w.clone();
             }
             // one of several editions of the same title in one folder (okorder's "edition"): {name, first}
             if let Some(e) = editions.get(&b["id"].as_i64().unwrap_or(0)) {
@@ -2173,7 +2184,7 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
                     }
                 }
                 // another division of the whole book, or a mark of the whole book: no part takes it
-                "alt_toc" | "replaces" => {}
+                "alt_toc" | "replaces" | "replaces_all" => {}
                 // what counts no lines (a list of names, a source's own data): every part keeps it
                 _ => per = vec![Some(v.clone()); parts.len()],
             }

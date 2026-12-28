@@ -23,7 +23,10 @@
 //! `{work, note, replaces: "<another pack's work id>"}` says that this book is a more exact text of that
 //! book (the owner's setting "שימוש בטקסטים מדוייקים יותר היכן שקיים", `libscan`): the book is never
 //! listed itself, and with the setting on the program serves its text under the other book's name and
-//! place. Kept as the book's extra `replaces`.
+//! place. Kept as the book's extra `replaces`. A list, `replaces: ["<work id>", …]`, says that this book is
+//! the whole of what the other pack holds in part, or under another name: a book of its own then, with its own
+//! name and place, listed instead of all of those with the setting on, and not listed with it off (the extra
+//! `replaces_all`; two keys, as a program older than this one reads `replaces` as one work id).
 //!
 //! `{work, note, split: {level?: 2, titles?: {heading: title}}}` says that the book is several works one
 //! after another (the extra books' "מרדכי על תלמוד בבלי": all the tractates in one book): each heading of
@@ -70,13 +73,21 @@ pub struct Fix {
     #[serde(default)]
     pub always: bool,
     #[serde(default)]
-    pub replaces: Option<String>,
+    pub replaces: Option<Replaces>,
     #[serde(default)]
     pub split: Option<Split>,
     /// links to a book of another pack, `[[title, kind, [line, line there, …], "in"?], …]`, lines from 0
     /// in the corrected text: kept as the book's extra `links_out`, in place of its links to that title
     #[serde(default)]
     pub links_out: Vec<Value>,
+}
+
+/// `replaces`: the one book this one is a more exact text of, or the books it is the whole of.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(untagged)]
+pub enum Replaces {
+    Book(String),
+    Parts(Vec<String>),
 }
 
 /// `split: {level?: 2, titles?: {heading: title}}`: the book is several works one after another, one
@@ -268,7 +279,11 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             continue;
         }
         if let Some(r) = &fix.replaces {
-            if crate::okpack::set_extra(pack, &fix.work, "replaces", &json!(r))? {
+            let (key, of) = match r {
+                Replaces::Book(w) => ("replaces", json!(w)),
+                Replaces::Parts(ws) => ("replaces_all", json!(ws)),
+            };
+            if crate::okpack::set_extra(pack, &fix.work, key, &of)? {
                 replacing += 1;
             } else {
                 missing.push(json!({ "file": file, "work": fix.work }));

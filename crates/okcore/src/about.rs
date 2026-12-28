@@ -223,7 +223,8 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
         };
         let ba = extra("about")?;
         let versions = extra("versions")?;
-        let replaces = text(&extra("replaces")?);
+        let mut replaces = strings(&extra("replaces_all")?);
+        replaces.extend(text(&extra("replaces")?));
         // the category's path
         let mut category = vec![];
         let mut at = cat;
@@ -308,8 +309,11 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
         };
         Ok((a, replaces))
     })?;
-    // the book whose place it takes, only where that book is installed
-    if let Some(w) = replaces {
+    // the book whose place it takes (or one of those it is the whole of), only where that book is installed
+    for w in replaces {
+        if a.instead_of.is_some() {
+            break;
+        }
         a.instead_of = packs.iter().filter(|p| *p != path).find_map(|p| {
             with_pack(p, |p| {
                 let there = p.conn.query_row("SELECT 1 FROM book WHERE work = ?1", params![w], |_| Ok(())).optional()?.is_some();
