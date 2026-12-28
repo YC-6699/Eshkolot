@@ -150,13 +150,15 @@ function umOf(book: string): Promise<UMark[]> {
   return p;
 }
 function umBump(book: string): void { UM.ver.set(book, (UM.ver.get(book) || 0) + 1); umLater(); }
+/** the book as it was read, whole; null while it is not */
+const umParsed = (f: Reader.Book) => { const b = f.id == null ? null : CACHE.get(f.id); return b && !b.light ? b : null; };
 /** A book's marks against the book's own text: each is looked for in its passage, then around it, then in the whole
     book; what was found elsewhere gets its new place, what is nowhere is `lost` (and never deleted). */
 /** the marks whose words were looked for through the whole of a parsed book and are not in it: this text is not walked for them again */
 const UM_NOWHERE = new WeakMap<object, Set<number>>();
 async function umVerify(f: Reader.Book, marks: UMark[]): Promise<void> {
-  if (f.id == null || !marks.length) return;
-  const b = CACHE.get(f.id); if (!b || b.light) return;
+  if (!marks.length) return;
+  const b = umParsed(f); if (!b) return;
   let nowhere = UM_NOWHERE.get(b); if (!nowhere) { nowhere = new Set(); UM_NOWHERE.set(b, nowhere); }
   const E: { html?: string; h?: number }[] = b.E;
   const lines = new Map<number, string>();
@@ -209,8 +211,10 @@ function umScan(): void {
 const umTmpOf = (book: string): boolean => (UM.by.get(book) || []).some(m => m.id < 0);
 function umDrawBook(f: Reader.Book, els: HTMLElement[], key: 'i' | 'ci'): void {
   const marks = UM.by.get(f.path);
-  if (!marks) { void umOf(f.path).then(list => umVerify(f, list)).then(umLater); return; }
-  if (UM.stale.delete(f.path)) { void umVerify(f, marks).then(() => umBump(f.path)); return; }
+  if (!marks) { void umOf(f.path).then(() => { UM.stale.add(f.path); umLater(); }); return; }
+  // against the text of now, and only once that text is here: after a scan the book is read again (09-renumber.ts), and
+  // until then its marks still wait to be looked for (drawn meanwhile where they were)
+  if (UM.stale.has(f.path) && umParsed(f)) { UM.stale.delete(f.path); void umVerify(f, marks).then(() => umBump(f.path)); return; }
   const stamp = f.path + '\n' + (UM.ver.get(f.path) || 0);
   let byLine: Map<number, UMark[]> | null = null;
   for (const el of els) {
