@@ -103,7 +103,7 @@ function navHashAt(key: string | null): void {
   // the line of a search result stays in the address while its chapter is read: a tab come back to marks its words again
   const b: PathBook | null = NAV.b, u = b ? b.units[ST.unit] : null, at = b && ST.hl && ST.line != null ? rawToEntry(b, ST.line) : -1;
   const l = u && at >= u.start && at < u.end ? ST.line : null;
-  history.replaceState(null, '', '#' + Object.entries(place({ k: key, l })).filter(([, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(String(x))).join('&'));
+  placeWrite({ k: key, l });
 }
 
 /* only the unit being read is printed, not the ones around it that the run has drawn */

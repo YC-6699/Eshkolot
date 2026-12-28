@@ -466,10 +466,22 @@ function go(params, push = true){
   }
   tabGoTo(tab, params);             // a tab come back to is put at its spot, once the view is drawn
 }
+/** the address that the view shown was opened by, or has written itself (placeWrite) */
+let ADDR = '';
+/** The address says where the reading is in the view shown, with nothing opened. Not while the address already names
+    another place that is about to be shown (a tab was closed or chosen, and `route` has not run yet): the tab come to
+    would get the place of the one that was left.
+    @param {object} extra */
+function placeWrite(extra){
+  if (location.hash !== ADDR) return;
+  history.replaceState(null, '', '#' + Object.entries(place(extra)).filter(([, v]) => v != null && v !== '').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
+  ADDR = location.hash;
+}
 /** the place the address names
     @returns {Reader.Place} */
 function parseHash(){ const o = {}; location.hash.slice(1).split('&').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }); return o; }
 async function route(){
+  ADDR = location.hash;
   const p = parseHash();
   for (let i = TABVIEWS.length - 1; i >= 0; i--) { const v = TABVIEWS[i]; if (v.leave && !p[v.key]) v.leave(); }   // a tool's own page is left (10-navigation.js)
   if (p.p && LIB.byPath) { const f = LIB.byPath.get(p.p); if (f) ST.lastBook = f.id; }   // the last book a place named (the gematria can search it)

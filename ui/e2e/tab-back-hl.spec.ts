@@ -65,3 +65,15 @@ test('a search result\'s tab shown again marks its words, paints no paragraph an
   await expect(page.locator('#content .hitw mark.fbm')).toHaveCount(1);
   expect((await state(page))[1]).toBe(0);
 });
+
+test('a tab closed while the reading in it still writes its place: the tab come to keeps its own book', async ({ page }) => {
+  await openLibrary(page);
+  for (const b of BOOKS) {
+    await page.evaluate(`openInNewTab({ p: LIB.files.find(f => f.title === ${JSON.stringify(b)}).path, l: 61 })`);
+    await expect(page.locator('#content')).toContainText(b + ' שורה 60');
+  }
+  // the line at hand is told to the address right after the tab was closed, before the other tab is drawn
+  await page.evaluate('(() => { tabClose(3); navHashAt(null); })()');
+  await expect(page.locator('#content')).toContainText('ספר שני שורה 60');
+  expect(await page.evaluate('S.tabs.map(t => t.params.p ? t.params.p.split("/").pop() : "")')).toEqual(['', 'ספר ראשון.txt', 'ספר שני.txt']);
+});
