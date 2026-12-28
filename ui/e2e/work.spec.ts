@@ -151,6 +151,36 @@ test('the journal: days with their strips and sums, a filter, a search; a record
   await expect(page.locator('.wksum span')).toHaveText('1 רשומות');
 });
 
+/** the engine is slow with every search of the journal that has no words in it */
+const slowDays = (page: Page) => page.route('**/api/work_days', async r => { if (!r.request().postDataJSON()?.q) await new Promise(done => setTimeout(done, 700)); await r.continue(); });
+test('the journal: a slow answer to an older filter never replaces the newer one', async ({ page, request }) => {
+  await seed(request);
+  await start(page);
+  await open(page, 'log');
+  await expect(page.locator('.wksum span')).toHaveText('3 רשומות');
+  await slowDays(page);
+  await page.locator('#wkFJob').selectOption('0');
+  await page.locator('#wkFJob').dispatchEvent('change');
+  await page.locator('#wkFQ').fill('סימן קנח');
+  await page.locator('#wkFQ').press('Enter');
+  await page.waitForTimeout(1200);
+  await expect(page.locator('.wksum span')).toHaveText('1 רשומות');
+});
+test('the journal: words being typed while the list is drawn anew stay in the box, with the caret', async ({ page, request }) => {
+  const { other } = await seed(request);
+  await start(page);
+  await open(page, 'log');
+  await expect(page.locator('.wksum span')).toHaveText('3 רשומות');
+  await slowDays(page);
+  await page.locator('#wkFJob').selectOption(String(other));
+  await page.locator('#wkFQ').fill('סימן');
+  await expect(page.locator('.wksum span')).toHaveText('1 רשומות');
+  await expect(page.locator('#wkFQ')).toHaveValue('סימן');
+  await expect(page.locator('#wkFQ')).toBeFocused();
+  await page.locator('#wkFQ').press('Enter');
+  await expect(page.locator('.wksum span')).toHaveText('0 רשומות');
+});
+
 test('the jobs tree, a goal with its bar, the chart, and the settings', async ({ page, request }) => {
   const { book } = await seed(request);
   await start(page);

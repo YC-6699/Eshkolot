@@ -536,9 +536,14 @@ function wkWireMonth(): void {
   need($('#wkNext'), '#wkNext').onclick = () => { wkMonthStep(1); wkRedraw(false); };
 }
 async function wkDrawLog(body: HTMLElement): Promise<void> {
-  const range = await wkRange();
+  const n = WK.n, range = await wkRange();
   const args = { from: range.from, to: range.to, ...(WK.logJob ? { job: WK.logJob } : {}), ...(WK.logKind ? { kind: WK.logKind } : {}), ...(WK.logQ ? { q: WK.logQ } : {}) };
   const days = await DESK.call('work_days', args);
+  // the filter changed again while the engine read: the newer drawing shows it, whichever answer comes last
+  if (n !== WK.n) return;
+  // words being typed in the search box while the list is drawn anew stay in it, with the caret
+  const was = $<HTMLInputElement>('#wkFQ', body), typed = was ? was.value : WK.logQ, at = was && document.activeElement === was ? was.selectionStart : null;
+  if (was) was.onblur = was.onchange = null; // taken off the page, a box says it changed
   wkHead(`<button class="pbtn" id="wkXls" ${days.n ? '' : 'disabled'}>${ICON('download')}ייצוא ל־Excel</button><button class="pbtn pri" id="wkAdd">${ICON('plus')}הוספת רשומה</button>`);
   const openAll = !!S.workOpen;
   body.innerHTML = `
@@ -546,7 +551,7 @@ async function wkDrawLog(body: HTMLElement): Promise<void> {
       ${wkMonthNav(range.title)}
       <select id="wkFJob" class="wksel" aria-label="סינון לפי עבודה">${wkJobOptions(WK.logJob, 'כל העבודות')}</select>
       ${WK.kinds.length ? `<select id="wkFKind" class="wksel" aria-label="סינון לפי סוג עבודה">${wkKindOptions(WK.logKind, 'כל הסוגים')}</select>` : ''}
-      <div class="wkfind"><input id="wkFQ" type="search" placeholder="חיפוש ברשומות" value="${esc(WK.logQ)}" aria-label="חיפוש ברשומות">${ICON('search')}</div>
+      <div class="wkfind"><input id="wkFQ" type="search" placeholder="חיפוש ברשומות" value="${esc(typed)}" aria-label="חיפוש ברשומות">${ICON('search')}</div>
       <div class="mngrow"></div>
       <div class="wksum"><span>${days.n} רשומות</span><b>${wkDur(days.ms)}</b>${wkShowPay() && wkAnyPay(days) ? `<b class="pay">${wkSum(days.pay, days.other)}</b>` : ''}</div>
     </div>
@@ -557,8 +562,10 @@ async function wkDrawLog(body: HTMLElement): Promise<void> {
   fj.onchange = () => { WK.logJob = +fj.value; wkRedraw(false); };
   const fk = $<HTMLSelectElement>('#wkFKind'); if (fk) fk.onchange = () => { WK.logKind = +fk.value; wkRedraw(false); };
   const fq = need($<HTMLInputElement>('#wkFQ'), '#wkFQ');
-  fq.onchange = () => { WK.logQ = fq.value.trim(); wkRedraw(false); };
-  fq.onkeydown = e => { if (e.key === 'Escape' && fq.value) { e.stopPropagation(); fq.value = ''; WK.logQ = ''; wkRedraw(false); } };
+  const find = (): void => { const q = fq.value.trim(); if (q !== WK.logQ) { WK.logQ = q; wkRedraw(false); } };
+  fq.onchange = fq.onblur = find;
+  if (at !== null) { fq.focus(); fq.setSelectionRange(at, at); }
+  fq.onkeydown = e => { if (e.key === 'Enter') find(); else if (e.key === 'Escape' && fq.value) { e.stopPropagation(); fq.value = ''; WK.logQ = ''; wkRedraw(false); } };
   need($('#wkAdd'), '#wkAdd').onclick = () => wkEditRec(null);
   need($('#wkXls'), '#wkXls').onclick = async () => {
     const p: unknown = await DESK.saveAs(`שעות עבודה ${range.title}.xlsx`);
