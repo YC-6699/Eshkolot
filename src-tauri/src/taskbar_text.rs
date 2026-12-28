@@ -76,13 +76,18 @@ pub fn on_act(f: impl Fn(Act) + Send + Sync + 'static) {
     let _ = ON_ACT.set(Box::new(f));
 }
 
-/// (x, y, w, h, dpi, dark, text, halo, align)
-type Drawn = (i32, i32, i32, i32, u32, bool, Text, bool, Align);
+/// (x, y, w, h, dpi, dark, text, halo, align, the text's own width, the colour under it when it covers Windows' clock)
+type Drawn = (i32, i32, i32, i32, u32, bool, Text, bool, Align, i32, Option<(u8, u8, u8)>);
 
 struct State {
     hwnd: HWND,
     text: Text,
     pos: Pos,
+    /// the text stands exactly where Windows' clock is, over it (`win_clock::space_reserve`)
+    over: bool,
+    /// the taskbar's colour beside the clock: the one in use, and the last one seen (taken only when seen twice)
+    back: Option<(u8, u8, u8)>,
+    back_seen: Option<(u8, u8, u8)>,
     /// what the window was last drawn for: (x, y, w, h, dpi, dark, lines, pos); drawn again only when it changes
     drawn: Option<Drawn>,
     hidden: bool,
@@ -114,6 +119,12 @@ static RIGHT_END: AtomicI32 = AtomicI32::new(0);
 static TRAY_ON: AtomicBool = AtomicBool::new(false);
 static TRAY_L: AtomicI32 = AtomicI32::new(0);
 static TRAY_R: AtomicI32 = AtomicI32::new(0);
+/// the button of Windows' clock, looked for only while the text stands over it (`OVER_WANT`): known by the invisible
+/// letters our format gives its name
+static OVER_WANT: AtomicBool = AtomicBool::new(false);
+static CLOCK_ON: AtomicBool = AtomicBool::new(false);
+static CLOCK_L: AtomicI32 = AtomicI32::new(0);
+static CLOCK_R: AtomicI32 = AtomicI32::new(0);
 /// where what Windows said of the taskbar is noted (`<data>/calendar/taskbar-room.txt`), to see why the text stands where it does
 static NOTE: OnceLock<std::path::PathBuf> = OnceLock::new();
 
@@ -135,7 +146,8 @@ fn room_thread() {
             loop {
                 if ROOM_WANT.load(Ordering::Relaxed) {
                     match ua.as_ref().and_then(|u| u.ends()) {
-                        Some((room, note)) => {
+                        Some((found, note)) => {
+                            let room = &found.room;
                             LEFT_END.store(room.left_end, Ordering::Relaxed);
                             RIGHT_END.store(room.right_end, Ordering::Relaxed);
                             if let Some(t) = room.tray {
@@ -143,6 +155,11 @@ fn room_thread() {
                                 TRAY_R.store(t.1, Ordering::Relaxed);
                             }
                             TRAY_ON.store(room.tray.is_some(), Ordering::Relaxed);
+                            if let Some(c) = found.clock {
+                                CLOCK_L.store(c.0, Ordering::Relaxed);
+                                CLOCK_R.store(c.1, Ordering::Relaxed);
+                            }
+                            CLOCK_ON.store(found.clock.is_some(), Ordering::Relaxed);
                             ROOM.store(1, Ordering::Relaxed);
                             // written only when something changed
                             if last != note {
@@ -171,6 +188,12 @@ mod room {
 
     pub struct Ua(IUIAutomation);
 
+    /// What was found: the room, and the button of Windows' clock (its left and right ends) when it is looked for
+    pub struct Found {
+        pub room: BarRoom,
+        pub clock: Option<(i32, i32)>,
+    }
+
     impl Ua {
         pub fn new() -> Option<Ua> {
             unsafe {
@@ -180,13 +203,16 @@ mod room {
         }
         /// Where the notification area is and where the taskbar's other buttons end (`barline::bar_room`), and a
         /// note of all that Windows said: every button's ends, class and id (never its name)
-        pub fn ends(&self) -> Option<(BarRoom, String)> {
+        pub fn ends(&self) -> Option<(Found, String)> {
             let (bar, t, n) = super::bar_rects()?;
             unsafe {
                 let el = self.0.ElementFromHandle(HWND(bar as _)).ok()?;
                 let cond = self.0.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ButtonControlTypeId.0)).ok()?;
                 let all = el.FindAll(TreeScope_Descendants, &cond).ok()?;
                 let mut buttons = vec![];
+                let want_clock = super::OVER_WANT.load(std::sync::atomic::Ordering::Relaxed);
+                // the clock's button: one whose name has our invisible letters, of the clock's class when Windows still calls it so
+                let mut clock: Option<((i32, i32), bool)> = None;
                 let mut note = format!("taskbar {} {} {} {}\nold notification window {} {} {} {}\n", t.left, t.top, t.right, t.bottom, n.left, n.top, n.right, n.bottom);
                 for i in 0..all.Length().ok()? {
                     let Ok(e) = all.GetElement(i) else { continue };
@@ -197,11 +223,15 @@ mod room {
                     let class = e.CurrentClassName().map(|s| s.to_string()).unwrap_or_default();
                     let id = e.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default();
                     note.push_str(&format!("button {} {} | {class} | {id}\n", b.left, b.right));
+                    if want_clock && clock.is_none_or(|c| !c.1) && e.CurrentName().is_ok_and(|n| n.to_string().contains(crate::win_clock::FILLER)) {
+                        clock = Some(((b.left, b.right), class.starts_with("SystemTray.OmniButton")));
+                        note.push_str("  (Windows' clock)\n");
+                    }
                     buttons.push(BarButton { left: b.left, right: b.right, tray: class.contains("SystemTray") || id.contains("SystemTray"), start: id == "StartButton" });
                 }
                 let room = bar_room(&buttons, (t.left, t.right), Some((n.left, n.right)), t.bottom - t.top);
                 note.push_str(&format!("{room:?}\n"));
-                Some((room, note))
+                Some((Found { room, clock: clock.map(|c| c.0) }, note))
             }
         }
     }
@@ -233,12 +263,12 @@ pub fn lines(l: Lines) {
 }
 
 /// Show (or change) the text
-pub fn show(text: Text, pos: Pos) {
+pub fn show(text: Text, pos: Pos, over: bool) {
     let exists = ST.with(|s| s.borrow().is_some());
     if !exists {
         let Some(hwnd) = create() else { return };
         let hook = unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(front), 0, 0, WINEVENT_OUTOFCONTEXT) };
-        ST.with(|s| *s.borrow_mut() = Some(State { hwnd, text, pos, drawn: None, hidden: true, moves: (null_mut(), null_mut()), side: None, hook }));
+        ST.with(|s| *s.borrow_mut() = Some(State { hwnd, text, pos, over, back: None, back_seen: None, drawn: None, hidden: true, moves: (null_mut(), null_mut()), side: None, hook }));
         unsafe {
             SetTimer(hwnd, TIMER, 1500, None);
         }
@@ -246,6 +276,7 @@ pub fn show(text: Text, pos: Pos) {
         ST.with(|s| {
             if let Some(st) = s.borrow_mut().as_mut() {
                 st.text = text;
+                st.over = over;
                 // another side chosen: there at once
                 if st.pos != pos {
                     st.pos = pos;
@@ -260,6 +291,7 @@ pub fn show(text: Text, pos: Pos) {
 /// Take the text away
 pub fn hide() {
     let st = ST.with(|s| s.borrow_mut().take());
+    OVER_WANT.store(false, Ordering::Relaxed);
     if let Some(st) = st {
         unsafe {
             for h in [st.hook, st.moves.1] {
@@ -344,7 +376,7 @@ fn fullscreen_app(taskbar: HWND) -> bool {
 
 /// Where and how large: measured with the font at the taskbar's scale
 fn refresh() {
-    let Some((hwnd, text, pos, drawn, hidden)) = ST.with(|s| s.borrow().as_ref().map(|st| (st.hwnd, st.text.clone(), st.pos, st.drawn.clone(), st.hidden))) else { return };
+    let Some((hwnd, text, pos, drawn, hidden, over)) = ST.with(|s| s.borrow().as_ref().map(|st| (st.hwnd, st.text.clone(), st.pos, st.drawn.clone(), st.hidden, st.over))) else { return };
     unsafe {
         let Some((bar, t, mut n)) = bar_rects() else {
             set_hidden(hwnd, true, hidden);
@@ -409,9 +441,18 @@ fn refresh() {
         // inside the taskbar, on the chosen side and only where it is free of buttons; else the other side; else above
         let mut halo = true;
         let mut at: Option<(i32, bool)> = None;
+        // over Windows' clock: (its left end, its width), once it is as wide as the text
+        let mut cover: Option<(i32, i32)> = None;
+        OVER_WANT.store(over && horizontal, Ordering::Relaxed);
         if horizontal {
             room_thread();
             ROOM_WANT.store(true, Ordering::Relaxed);
+            if over {
+                let clock = (CLOCK_ON.load(Ordering::Relaxed) && ROOM.load(Ordering::Relaxed) == 1).then(|| (CLOCK_L.load(Ordering::Relaxed), CLOCK_R.load(Ordering::Relaxed)));
+                let cw = clock.map_or(0, |c| c.1 - c.0);
+                crate::win_clock::space_reserve(wdt, cw, dpi);
+                cover = clock.filter(|_| cw >= wdt).map(|c| (c.0, cw));
+            }
             match ROOM.load(Ordering::Relaxed) {
                 0 => {
                     // the first look takes a moment: nothing is drawn over a button meanwhile
@@ -446,7 +487,17 @@ fn refresh() {
         }
         // the lines centred one over the other, on either side (the owner's wish, Dec 28 2026)
         let align = Align::Mid;
-        if let Some((ax, _)) = at {
+        let inner = wdt;
+        let mut back = None;
+        if let Some((cl, cw)) = cover {
+            // the whole of the clock's button is covered, the text in its middle, on the taskbar's own colour
+            back = Some(back_colour(bar, &t, cl, cl + cw, dark));
+            wdt = cw;
+            hgt = t.bottom - t.top;
+            x = cl;
+            y = t.top;
+            halo = false;
+        } else if let Some((ax, _)) = at {
             hgt = t.bottom - t.top;
             LAST_X.store(ax, Ordering::Relaxed);
             x = ax;
@@ -465,8 +516,8 @@ fn refresh() {
         // never past the screen's edge
         x = x.clamp(m.left, (m.right - wdt).max(m.left));
         y = y.clamp(m.top, (m.bottom - hgt).max(m.top));
-        let key = (x, y, wdt, hgt, dpi, dark, text.clone(), halo, align);
-        if drawn.as_ref() != Some(&key) && paint(hwnd, x, y, wdt, hgt, look, dark, halo, align, !at.map_or(notify_right, |a| a.1), &text) {
+        let key = (x, y, wdt, hgt, dpi, dark, text.clone(), halo, align, inner, back);
+        if drawn.as_ref() != Some(&key) && paint(hwnd, (x, y, wdt, hgt), inner, back, look, dark, halo, align, !at.map_or(notify_right, |a| a.1), &text) {
             ST.with(|s| {
                 if let Some(st) = s.borrow_mut().as_mut() {
                     st.drawn = Some(key);
@@ -477,6 +528,67 @@ fn refresh() {
         // the taskbar is always on top too: keep in front of it
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
+}
+
+/// The taskbar's colour as it is seen beside Windows' clock (transparency and the desktop's picture change it, so it
+/// cannot be known ahead): a few pixels just outside the clock's two ends, near the taskbar's top and bottom, only
+/// where the taskbar itself is what is seen there; the middle value of each channel, so a lit icon does not count.
+/// A new colour is taken only when it was seen twice (the mouse passing over the icon beside the clock lights it).
+fn back_colour(bar: HWND, t: &RECT, cl: i32, cr: i32, dark: bool) -> (u8, u8, u8) {
+    let seen = unsafe { sample(bar, t, cl, cr) };
+    ST.with(|s| {
+        let mut b = s.borrow_mut();
+        let usual = if dark { (0x1c, 0x1c, 0x1c) } else { (0xee, 0xee, 0xee) };
+        let Some(st) = b.as_mut() else { return usual };
+        if let Some(c) = seen {
+            if st.back.is_none() || st.back_seen == Some(c) {
+                st.back = Some(c);
+            }
+            st.back_seen = Some(c);
+        }
+        st.back.unwrap_or(usual)
+    })
+}
+
+unsafe fn sample(bar: HWND, t: &RECT, cl: i32, cr: i32) -> Option<(u8, u8, u8)> {
+    let h = t.bottom - t.top;
+    if h < 12 {
+        return None;
+    }
+    let screen = GetDC(null_mut());
+    let dc = CreateCompatibleDC(screen);
+    let bmp = CreateCompatibleBitmap(screen, 1, h);
+    let old = SelectObject(dc, bmp as HGDIOBJ);
+    let mut got: Vec<u32> = vec![];
+    for x in [cl - 3, cr + 3] {
+        if x < t.left || x >= t.right || BitBlt(dc, 0, 0, 1, h, screen, x, t.top, SRCCOPY) == 0 {
+            continue;
+        }
+        for y in [t.top + 3, t.top + 5, t.bottom - 5, t.bottom - 3] {
+            // a pixel of the taskbar itself, not of a window over it
+            if GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) != bar {
+                continue;
+            }
+            let p = GetPixel(dc, 0, y - t.top);
+            if p != CLR_INVALID {
+                got.push(p);
+            }
+        }
+    }
+    SelectObject(dc, old);
+    DeleteObject(bmp as HGDIOBJ);
+    DeleteDC(dc);
+    ReleaseDC(null_mut(), screen);
+    if got.len() < 3 {
+        return None;
+    }
+    let mid = |shift: u32| {
+        let mut v: Vec<u8> = got.iter().map(|p| (p >> shift) as u8).collect();
+        v.sort_unstable();
+        v[v.len() / 2]
+    };
+    // a COLORREF: red lowest
+    Some((mid(0), mid(8), mid(16)))
 }
 
 /// The text stays on its side while the room for it comes and goes (a program opened and closed, a remote connection
@@ -575,11 +687,14 @@ fn measure(l: &Lines, k: Look) -> (i32, i32) {
 /// Draw the lines into the window: the engine gives each pixel's cover by the letters, which becomes the alpha of
 /// the theme's colour (grey smoothing, which keeps its edges right on any background)
 #[allow(clippy::too_many_arguments)]
-fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, k: Look, dark: bool, halo: bool, align: Align, clock_left: bool, text: &Text) -> bool {
+fn paint(hwnd: HWND, (x, y, wdt, hgt): (i32, i32, i32, i32), inner: i32, back: Option<(u8, u8, u8)>, k: Look, dark: bool, halo: bool, align: Align, clock_left: bool, text: &Text) -> bool {
     if wdt <= 0 || hgt <= 0 {
         return false;
     }
-    let pic = barline::bar_picture(&text.lines, k.pt(), k.k(), wdt as usize, hgt as usize, align, clock_left);
+    // the text in a box of its own width, in the middle of the window (wider only when it covers Windows' clock)
+    let inner = inner.clamp(1, wdt);
+    let off = ((wdt - inner) / 2) as usize;
+    let pic = barline::bar_picture(&text.lines, k.pt(), k.k(), inner as usize, hgt as usize, align, clock_left);
     unsafe {
         let screen = GetDC(null_mut());
         let dc = CreateCompatibleDC(screen);
@@ -603,11 +718,23 @@ fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, k: Look, dark: bool, ha
         let (cr, cg, cb) = if dark { (255u32, 255u32, 255u32) } else { (28u32, 28u32, 28u32) };
         let (hr, hg, hb) = if dark { (0u32, 0u32, 0u32) } else { (255u32, 255u32, 255u32) };
         let px = std::slice::from_raw_parts_mut(bits as *mut u32, (wdt * hgt) as usize);
-        let cov: Vec<u32> = pic.cov.iter().map(|c| *c as u32).collect();
+        let mut cov = vec![0u32; (wdt * hgt) as usize];
+        for (row, line) in pic.cov.chunks(inner as usize).enumerate() {
+            let at = row * wdt as usize + off;
+            for (d, c) in cov[at..at + inner as usize].iter_mut().zip(line) {
+                *d = *c as u32;
+            }
+        }
         // the halo: the letters' cover spread by about two pixels (at the screen's scale) and softened
         let hal = if halo { spread(&cov, wdt as usize, hgt as usize, (k.k() * 2.0).round().max(2.0) as usize) } else { vec![] };
         for (i, p) in px.iter_mut().enumerate() {
             let c = cov[i];
+            if let Some((br, bg, bb)) = back {
+                // over Windows' clock: opaque, the letters on the taskbar's colour
+                let mix = |f: u32, b: u8| (f * c + b as u32 * (255 - c)) / 255;
+                *p = (255 << 24) | (mix(cr, br) << 16) | (mix(cg, bg) << 8) | mix(cb, bb);
+                continue;
+            }
             // letters over the halo, premultiplied: the halo nearly opaque close to the letters (88%), fading out, and only where the letters are not
             let h = if halo { (hal[i] * 2).min(255) * 88 / 100 * (255 - c) / 255 } else { 0 };
             let a = (c + h).clamp(1, 255);
