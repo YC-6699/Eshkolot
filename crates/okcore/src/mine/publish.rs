@@ -107,6 +107,14 @@ impl Pub<'_> {
                     let mut text = String::new();
                     self.joined(kids(note), &mut text);
                     out.push_str(&format!("<sup class=\"footnote-marker\">{}</sup><i class=\"footnote\">{}</i>", esc(l), text));
+                } else if let Some(note) = self.notes.get(aid) {
+                    // a note on a note (its mark stands inside a note, so it has no mark of the main text): the
+                    // reader's footnote holds no footnote, and its words stand in the note itself, in brackets
+                    let mut text = String::new();
+                    self.joined(kids(note), &mut text);
+                    if !text.trim().is_empty() {
+                        out.push_str(&format!(" [{}]", text.trim()));
+                    }
                 }
             }
             _ => {}
@@ -1076,7 +1084,8 @@ mod tests {
                 {"type": "bullet_list", "content": [{"type": "list_item", "content": [par("", "", vec![t("פריט")])]}]},
                 {"type": "table", "content": [{"type": "table_row", "content": [{"type": "table_cell", "content": [par("", "", vec![t("תא")])]}]}]},
             ]},
-            {"type": "stream", "attrs": {"id": "n1", "kind": "notes", "name": "הערות", "mark": "let", "restart": "chapter"}, "content": [note("a1", "הערה ראשונה"), note("a2", "הערה שנייה")]},
+            {"type": "stream", "attrs": {"id": "n1", "kind": "notes", "name": "הערות", "mark": "let", "restart": "chapter"}, "content": [json!({"type": "note", "attrs": {"aid": "a1"}, "content": [{"type": "paragraph", "content": [t("הערה ראשונה"), {"type": "fnref", "attrs": {"aid": "b1", "sid": "n2"}}]}]}), note("a2", "הערה שנייה")]},
+            {"type": "stream", "attrs": {"id": "n2", "kind": "notes", "name": "הערות על ההערות", "mark": "num"}, "content": [note("b1", "הערה על ההערה")]},
             {"type": "stream", "attrs": {"id": "c1", "kind": "dh", "name": "ביאור"}, "content": [note("d1", "דברי הביאור הראשון"), note("d2", "דברי הביאור השני")]},
             {"type": "stream", "attrs": {"id": "p1", "kind": "par", "name": "תרגום"}, "content": [par("q1", "m1", vec![t("מקבילה אחת")]), par("q2", "m2", vec![t("מקבילה שתיים")])]},
             {"type": "stream", "attrs": {"id": "f1", "kind": "free", "name": "נספח"}, "content": [par("", "", vec![t("דברי הנספח")])]},
@@ -1096,7 +1105,7 @@ mod tests {
         let lines: Vec<&str> = main.lines().collect();
         assert_eq!(&lines[..2], ["<h1>חיבור: ניסיון</h1>", "<h2>פרק א</h2>"]);
         // a note with a mark is the reader's footnote at its place; the marks begin again at a chapter
-        assert_eq!(lines[2], "פסקה מספר אחת מילים ראשונות, והמשך<sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה ראשונה</i> ועוד מילים שניות.");
+        assert_eq!(lines[2], "פסקה מספר אחת מילים ראשונות, והמשך<sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה ראשונה [הערה על ההערה]</i> ועוד מילים שניות.");
         // a side heading stands in the text, bold; a bookmark is not a part of the book
         assert_eq!(lines[4], "<b>כותרת צד.</b> <b>פסקה &lt;מספר&gt; שתיים</b><sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה שנייה</i>");
         assert_eq!(&lines[5..], ["• פריט", "<table class=\"wt\"><tr><td>תא </td></tr></table>", "<h2>נספח</h2>", "דברי הנספח"]);

@@ -873,9 +873,23 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
     // which text goes where
     let mut streams: Vec<StreamInfo> = Vec::new();
     let (mut foot_taken, mut end_taken) = (false, false);
+    // Word has no note on a note: a text of notes that a note of another text leads to is listed after the text,
+    // its marks written as they are
+    let mut on_notes: Vec<&str> = Vec::new();
+    fn refs_in<'a>(n: &'a Value, out: &mut Vec<&'a str>) {
+        if kind(n) == "fnref" {
+            out.push(attr(n, "sid"));
+        }
+        for k in kids(n) {
+            refs_in(k, out);
+        }
+    }
+    for s in kids(pm).iter().skip(1).filter(|s| attr(s, "kind") == "notes") {
+        refs_in(s, &mut on_notes);
+    }
     for s in kids(pm) {
         let k = attr(s, "kind");
-        let slot = if k != "notes" {
+        let slot = if k != "notes" || on_notes.contains(&attr(s, "id")) {
             Slot::Listed
         } else {
             let want_end = matches!(attr(s, "place"), "end" | "endbook");
@@ -907,7 +921,7 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
     let mut lemma: HashMap<&str, String> = HashMap::new();
     let mut label: HashMap<&str, String> = HashMap::new();
     let mut count: HashMap<&str, usize> = HashMap::new();
-    fn walk<'a>(n: &'a Value, streams: &[StreamInfo<'a>], lemma: &mut HashMap<&'a str, String>, label: &mut HashMap<&'a str, String>, count: &mut HashMap<&'a str, usize>) {
+    fn walk<'a>(n: &'a Value, streams: &[StreamInfo<'a>], notes: &HashMap<&'a str, &'a Value>, lemma: &mut HashMap<&'a str, String>, label: &mut HashMap<&'a str, String>, count: &mut HashMap<&'a str, usize>, seen: &mut Vec<&'a str>) {
         if kind(n) == "heading" && n.get("attrs").and_then(|a| a.get("level")).and_then(|l| l.as_i64()) == Some(1) {
             for s in streams.iter().filter(|s| s.slot == Slot::Listed && attr(s.node, "restart") == "chapter") {
                 count.insert(attr(s.node, "id"), 0);
@@ -920,6 +934,13 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
                 *c += 1;
                 label.insert(attr(n, "aid"), if attr(s.node, "mark") == "let" { heb_mark(*c) } else { c.to_string() });
             }
+            // the notes written on this note are counted here, where it stands in the main text
+            if let Some(note) = notes.get(attr(n, "aid")).filter(|_| !seen.contains(&attr(n, "aid"))) {
+                seen.push(attr(n, "aid"));
+                for k in kids(note) {
+                    walk(k, streams, notes, lemma, label, count, seen);
+                }
+            }
         }
         if let Some(t) = n.get("text").and_then(|t| t.as_str()) {
             for m in n.get("marks").and_then(|m| m.as_array()).map(|v| v.as_slice()).unwrap_or(&[]) {
@@ -929,10 +950,10 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
             }
         }
         for k in kids(n) {
-            walk(k, streams, lemma, label, count);
+            walk(k, streams, notes, lemma, label, count, seen);
         }
     }
-    walk(main, &streams, &mut lemma, &mut label, &mut count);
+    walk(main, &streams, &notes, &mut lemma, &mut label, &mut count, &mut Vec::new());
     for l in lemma.values_mut() {
         *l = l.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches([',', '.', ';', ':', '!', '?', '-', '–']).to_string();
     }
@@ -1251,6 +1272,31 @@ mod tests {
         text_of(&main[1], &mut s);
         assert!(s.starts_with("פתיחה של שורות"), "{s}");
         assert!(main[2]["attrs"].get("open").is_none());
+    }
+
+    /// Word has no note on a note: the text of notes that a note leads to is listed after the text, and its mark
+    /// stands in the footnote as it is written.
+    #[test]
+    fn a_note_on_a_note_is_listed_after_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let body = json!({"v": 1, "doc": {"type": "doc", "content": [
+            {"type": "stream", "attrs": {"id": "main", "kind": "main"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "מילים"}, {"type": "fnref", "attrs": {"aid": "a1", "sid": "n1"}}]}]},
+            {"type": "stream", "attrs": {"id": "n1", "kind": "notes", "name": "הערות", "mark": "num"}, "content": [{"type": "note", "attrs": {"aid": "a1"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "הערה ראשונה"}, {"type": "fnref", "attrs": {"aid": "b1", "sid": "n2"}}]}]}]},
+            {"type": "stream", "attrs": {"id": "n2", "kind": "notes", "name": "הערות על ההערות", "mark": "let"}, "content": [{"type": "note", "attrs": {"aid": "b1"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "הערה על ההערה"}]}]}]},
+        ]}});
+        let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "ספר", "body": body.to_string()})).unwrap()["id"].as_i64().unwrap();
+        let out = d.join("ספר.docx");
+        mine_doc_docx(d, args(json!({"id": id, "path": out.to_string_lossy(), "font": "David", "size": 14}))).unwrap();
+        let buf = std::fs::read(&out).unwrap();
+        let doc = entry(&buf, "word/document.xml");
+        let foot = entry(&buf, "word/footnotes.xml");
+        assert_eq!(doc.matches("<w:footnoteReference ").count(), 1);
+        assert!(!doc.contains("<w:endnoteReference ") && !foot.contains("Reference w:id"), "{foot}");
+        // its mark in the footnote, raised, and the note itself after the text under its text's name
+        assert!(foot.contains("<w:vertAlign w:val=\"superscript\"/><w:rtl/></w:rPr><w:t xml:space=\"preserve\">א</w:t>"), "{foot}");
+        let at = doc.find("הערות על ההערות").expect("the text of the notes on notes is listed");
+        assert!(doc[at..].contains("הערה על ההערה"), "{doc}");
     }
 
     #[test]

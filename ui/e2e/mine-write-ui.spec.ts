@@ -218,4 +218,25 @@ test('a new book begins in one window of four ways; a book with notes opens with
   await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
   await expect(fr.locator('#wpages .pfn').first()).toHaveText('(1)');
   await expect(fr.locator('#wpages .pnl').first()).toHaveText('1.');
+  // a note on a note: with the cursor in the note, the same key adds a note to a text of notes after it, made when there is none
+  await fr.locator('#wrail [data-p="pages"]').click();
+  await expect(fr.locator('#wpages')).toHaveCount(0);
+  await fr.locator('.ProseMirror .wnote p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Control+Alt+f');
+  await expect(fr.locator('.ProseMirror > section.ws-notes')).toHaveCount(2);
+  await page.keyboard.type('הערה על ההערה');
+  await expect(fr.locator('.ProseMirror > section.ws-notes').nth(0).locator('sup.wfn')).toHaveCount(1);
+  await expect(fr.locator('.ProseMirror > section.ws-notes').nth(1).locator('.wnote')).toHaveText('הערה על ההערה');
+  await expect(fr.locator('.ProseMirror > section.ws-notes').nth(1).locator('.wnote')).toHaveAttribute('data-n', 'א');
+  await saved(request, made?.id ?? 0, 'הערה על ההערה');
+  // the mark of the note on the note stays through a save and a change (it is no mark that leads nowhere)
+  await page.keyboard.type(' ועוד');
+  await expect(fr.locator('.ProseMirror > section.ws-notes').nth(0).locator('sup.wfn')).toHaveCount(1);
+  // on the pages both notes stand under the text, the note and the note on it
+  await fr.locator('#wrail [data-p="pages"]').click();
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpgPages .pn')).toHaveCount(2);
+  await expect(fr.locator('#wpgPages .pn').nth(0).locator('.pfn')).toHaveText('א');
+  await expect(fr.locator('#wpgPages .pn').nth(1)).toContainText('הערה על ההערה');
 });

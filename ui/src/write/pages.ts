@@ -514,6 +514,11 @@ function draw(of: PagesOf, pics: Map<string, string>): Source {
         const sid = str(k.attrs['sid']);
         pending.set(sid, [...(pending.get(sid) ?? []), str(k.attrs['aid'])]);
       }
+      // the notes written on this note, in their place among the others
+      if (k.type.name === 'fnref' && an.anchors.get(str(k.attrs['aid']))?.sid === str(k.attrs['sid'])) {
+        const on = an.notes.get(str(k.attrs['aid']));
+        if (on) collect(on.node);
+      }
       return true;
     });
   };
@@ -844,12 +849,14 @@ class Setter {
     this.inMain.appendChild(e);
     const aids = this.notesOf(e);
     const els: HTMLElement[] = [e];
-    for (const aid of aids) {
-      const n = this.src.notes.get(aid);
+    // a note brings the notes written on it: the list grows while it is gone over
+    for (let k = 0; k < aids.length; k++) {
+      const n = this.src.notes.get(aids[k] ?? '');
       if (!n) continue;
       const c = n.el.cloneNode(true) as HTMLElement;
       this.area(n.sid).appendChild(c);
       els.push(c);
+      for (const more of this.notesOf(c)) if (!aids.includes(more)) aids.push(more);
     }
     return { els, aids };
   }

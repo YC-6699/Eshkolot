@@ -325,8 +325,12 @@ function mainRange(state: EditorState): { from: number; to: number } | null {
 /** A note with a mark, at the end of the selection in the main text; the cursor goes into the note. */
 export function insertNote(view: EditorView, sid: string): boolean {
   const state = view.state;
-  const r = mainRange(state);
-  const s = streams(state.doc).find((x) => x.id === sid && x.kind === 'notes');
+  const all = streams(state.doc);
+  const s = all.find((x) => x.id === sid && x.kind === 'notes');
+  // a note on a note: the cursor stands in a note of a text of notes that comes before this one
+  const on = noteOfSel(state);
+  const inNote = on && all.findIndex((x) => x.id === on.sid && x.kind === 'notes') >= 0 && all.findIndex((x) => x.id === on.sid) < all.findIndex((x) => x.id === sid);
+  const r = inNote ? { from: state.selection.from, to: state.selection.to } : mainRange(state);
   if (!r || !s) return false;
   const $at = state.doc.resolve(r.to);
   if (!$at.parent.isTextblock) return false;

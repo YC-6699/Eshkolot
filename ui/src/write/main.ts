@@ -473,7 +473,21 @@ async function boot(): Promise<void> {
   let lastNotes = '';
   let lastDh = '';
   function noteInto(kind: 'notes' | 'dh', at: HTMLElement | { x: number; y: number }): void {
-    const ss = streams(view.state.doc).filter((s) => s.kind === kind);
+    // a note on a note: with the cursor in a note, the new note goes to a text of notes after that note's own, and
+    // when there is none such a text is made
+    const all = streams(view.state.doc);
+    const on = kind === 'notes' ? noteOfSel(view.state) : null;
+    const from = on ? all.findIndex((s) => s.id === on.sid && s.kind === 'notes') : -1;
+    if (on && from >= 0) {
+      const next = all.filter((s, n) => s.kind === 'notes' && n > from);
+      const first = next[0];
+      const sid = first ? first.id : addStream(view, { kind: 'notes', name: 'הערות על ' + (str(all[from]?.node.attrs['name']) || 'ההערות'), mark: str(all[from]?.node.attrs['mark']) === 'let' ? 'num' : 'let' });
+      if (!insertNote(view, sid)) HOST.toast('ההערה לא נוספה');
+      if (!first) app.layout.update(true);
+      view.focus();
+      return;
+    }
+    const ss = all.filter((s) => s.kind === kind);
     const put = (sid: string): void => {
       const ok = kind === 'notes' ? insertNote(view, sid) : insertDh(view, sid);
       if (!ok) HOST.toast(kind === 'notes' ? 'הציבו את הסמן בטקסט הראשי, במקום שההערה שייכת אליו' : 'סמנו בטקסט הראשי את המילים שהפירוש עומד עליהן');
