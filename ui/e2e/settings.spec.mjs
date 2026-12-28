@@ -383,14 +383,14 @@ test('כלים: every tool has a switch in the settings (off = not in the menu) 
   await ready(page);
   await page.evaluate(() => { S.toolsOff = []; save(); });
   await page.locator('#tbTools').click();
-  expect(await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t))).toEqual(['dups', 'gloss', 'calc', 'yk', 'cal', 'mikdash', 'garsinan', 'work']);
+  expect(await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t))).toEqual(['gloss', 'calc', 'yk', 'cal', 'mikdash', 'garsinan', 'work']);
   // the menu's last row opens the list in the settings
   await page.locator('#tlSet').click();
   await expect(page.locator('.setbody h2')).toHaveText('כלים');
   const row = t => page.locator('.setgrp', { has: page.locator('.setrow', { hasText: t }) }).first();
   // turned off: gone from the menu, and its settings fold away
-  await page.locator('.setrow', { hasText: 'ספרים כפולים' }).locator('.setsw').click();
-  expect(await page.evaluate(() => S.toolsOff)).toEqual(['dups']);
+  await page.locator('.setrow', { hasText: 'המילון האישי' }).locator('.setsw').click();
+  expect(await page.evaluate(() => S.toolsOff)).toEqual(['gloss']);
   // a tool another part of the program registers, with its own settings: a sub-page here
   await page.evaluate(() => TOOLS.add({ id: 'test', icon: 'tools', name: 'כלי ניסיון', about: 'לבדיקה', open: () => { window.__opened = 1; }, settings: () => [{ kind: 'toggle', k: '', t: 'מתג ניסיון', d: '', get: () => false, set: () => {} }] }));
   await expect(page.locator('.setrow .sett b', { hasText: /^כלי ניסיון$/ })).toHaveCount(1);
@@ -399,7 +399,7 @@ test('כלים: every tool has a switch in the settings (off = not in the menu) 
   await page.evaluate(() => setClose());
   await page.locator('#tbTools').click();
   const ids = await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t));
-  expect(ids).not.toContain('dups');
+  expect(ids).not.toContain('gloss');
   expect(ids).toContain('test');
   await page.locator('#toolsPop [data-t=test]').click();
   expect(await page.evaluate(() => window.__opened)).toBe(1);
@@ -448,7 +448,7 @@ test('קיצורי מקשים: every action has keys the user may choose, one ke
   await expect(row('הגדלת הכתב').locator('kbd')).toHaveText(['=', '+']);
   await expect(row('תוכן העניינים').locator('.keynone')).toBeVisible();
   // every tool has an action of its own
-  await expect(row('ספרים כפולים').locator('.keybtn')).toBeVisible();
+  await expect(row('המילון האישי').locator('.keybtn')).toBeVisible();
   // one key alone for the table of contents
   await row('תוכן העניינים').locator('.keybtn').click();
   await expect(row('תוכן העניינים').locator('.keybtn')).toHaveClass(/rec/);

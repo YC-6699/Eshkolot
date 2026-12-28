@@ -16,8 +16,8 @@ const BK_PARTS = [
     keys: ['bookmarks', 'notes', 'nb', 'favs', 'gl', 'paths', 'plans'] },
   { id: 'desks', name: 'שולחנות עבודה, לשוניות והיסטוריה', d: 'הספרים הפתוחים והמקום בכל אחד', def: true,
     keys: ['desks', 'deskCur', 'tabs', 'tabIdx', 'history', 'lastPlace', 'lastSearch', 'baseLast', 'sel', 'mode', 'curPath', 'findQ'] },
-  { id: 'lib', name: 'סידור הספרייה והקישורים', d: 'קטגוריות, שמות, קישורים בין ספרים, ספרים כפולים שהוסתרו', def: true,
-    keys: ['cats', 'catMap', 'catsV', 'topSec', 'libUser', 'libSets', 'libShow', 'overrides', 'pairs', 'dupHidden', 'otzOff', 'synHide', 'watch'] },
+  { id: 'lib', name: 'סידור הספרייה והקישורים', d: 'קטגוריות, שמות, קישורים בין ספרים', def: true,
+    keys: ['cats', 'catMap', 'catsV', 'topSec', 'libUser', 'libSets', 'libShow', 'overrides', 'pairs', 'otzOff', 'synHide', 'watch'] },
   { id: 'places', name: 'מקומות הספרייה', d: 'התיקיות שבמחשב ומקום אוצריא. במחשב אחר ייתכן שהן לא קיימות', def: true, desk: ['extra', 'fixed', 'mineFiles'] },
 ];
 // parts that are not settings but files the engine keeps (a tool's own data). A tool adds its own:

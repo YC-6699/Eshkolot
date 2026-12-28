@@ -16,8 +16,8 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // so that a request that closes the program is known (and refused) after the restart
     const LIGHT: &[&str] = &[
         "fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_find", "qk_find",
-        "who_cites", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close", "mine_marks", "mine_mark_put",
-        "mine_mark_del", "mine_marks_placed", "mine_marks_find", "mine_marks_books", "mine_counts", "mine_docs", "mine_doc_get", "mine_doc_put", "mine_doc_vers", "mine_doc_file", "mine_docs_find",
+        "who_cites", "pack_download_status", "pack_dir", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close", "mine_marks", "mine_mark_put", "mine_mark_del",
+        "mine_marks_placed", "mine_marks_find", "mine_marks_books", "mine_counts", "mine_docs", "mine_doc_get", "mine_doc_put", "mine_doc_vers", "mine_doc_file", "mine_docs_find",
     ];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
@@ -413,26 +413,6 @@ pub(crate) struct MarkRangesArgs {
 pub(crate) fn mark_ranges(_: &Arc<Engine>, a: MarkRangesArgs) -> Result<Vec<Vec<u64>>> {
     let h = crate::query::Highlight { words: a.highlight.words, wild: a.highlight.wild, raw: vec![] };
     Ok(crate::snippet::mark_ranges(&a.texts, &h, a.prefixes.unwrap_or(true)))
-}
-
-// the duplicates tool, in the background (crate::dups)
-
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct DupStartArgs {
-    books: Vec<crate::dups::Book>,
-}
-
-pub(crate) fn dup_start(e: &Arc<Engine>, a: DupStartArgs) -> Result<bool> {
-    crate::dups::start(&e.data_dir, a.books)
-}
-
-pub(crate) fn dup_status(_: &Arc<Engine>, _: Nothing) -> Result<crate::dups::Status> {
-    Ok(crate::dups::status())
-}
-
-pub(crate) fn dup_stop(_: &Arc<Engine>, _: Nothing) -> Result<bool> {
-    Ok(crate::dups::stop())
 }
 
 // מידות ושיעורים (crate::measures)

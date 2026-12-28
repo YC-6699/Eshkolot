@@ -312,7 +312,6 @@ new MutationObserver(() => $('#tbSet').classList.toggle('on', document.body.clas
 
 /* כלים: a short menu under the button (the notebook is here now) */
 Object.assign(ICONS, {
-  dups: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>',
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2M16 11v4"/>',
   abc: '<path d="M4 19 8 5l4 14M5.5 14h5M14 12h3.5a2.5 2.5 0 0 1 0 5H14V7h3a2.5 2.5 0 0 1 0 5"/>',
 });
