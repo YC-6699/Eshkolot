@@ -77,8 +77,10 @@ test('the tab AI: only with a key, an answer from the library, its warning, a st
     await dlg.locator('.okdlg-ok').click();
     await expect(body).toContainText('המפתח שמור');
     await expect(body.locator('select[aria-label="מודל"]')).toHaveValue('gemini-9-flash');
-    // the user's own books are read only when he says so
+    // the user's own books are read until he turns it off
     const own = body.getByRole('switch', { name: 'גם מהספרים הפרטיים שלי' });
+    await expect(own).toBeChecked();
+    await own.click();
     await expect(own).not.toBeChecked();
     await own.click();
     await expect(own).toBeChecked();
