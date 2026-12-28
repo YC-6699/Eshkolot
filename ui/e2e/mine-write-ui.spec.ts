@@ -281,3 +281,20 @@ test('an earlier version put back in a document that opened locked: what the eng
   await page.keyboard.type('הקלדה');
   await expect(fr.locator('.ProseMirror')).toContainText('הקלדה');
 });
+
+test('the text is a sheet with a thin strip of the ground around it, in every theme, and an open book follows a change of the theme at once', async ({ page, request }) => {
+  const { fr } = await open(page, request, 'ספר על דף');
+  const color = (sel: string) => fr.locator(sel).evaluate(e => getComputedStyle(e).backgroundColor);
+  const [left = 0, top = 0, width = 0] = await rect(fr, '.ProseMirror');
+  const [sLeft = 0, sTop = 0, sWidth = 0] = await rect(fr, '#wstage');
+  for (const strip of [left - sLeft, top - sTop, sLeft + sWidth - left - width]) {
+    expect(strip).toBeGreaterThanOrEqual(10);
+    expect(strip).toBeLessThanOrEqual(34);   // with the room kept for the scroll bar
+  }
+  const paper = await color('.ProseMirror');
+  expect(paper).not.toBe(await color('body'));
+  await page.evaluate(() => { S.theme = 'dark'; applySettings(); });
+  await expect.poll(() => color('.ProseMirror')).not.toBe(paper);
+  expect(await color('.ProseMirror')).toBe(await page.evaluate(() => { const d = document.body.appendChild(document.createElement('div')); d.style.background = 'var(--paper)'; const c = getComputedStyle(d).backgroundColor; d.remove(); return c; }));
+  expect(await color('.ProseMirror')).not.toBe(await color('body'));
+});
