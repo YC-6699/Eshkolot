@@ -86,6 +86,8 @@ jobs:
           fi
           # the library's own order is part of the version: a change to order.json alone makes a new version too
           if [ -f books/order/order.json ]; then v="$v+order-$(sha256sum books/order/order.json | cut -c1-8)"; fi
+          # and so is the list of the commentaries, which book comments on which (order/commentaries.json)
+          if [ -f books/order/commentaries.json ]; then v="$v+bases-$(sha256sum books/order/commentaries.json | cut -c1-8)"; fi
           # and so are our own corrections of its books (fixes/<id>/*.json)
           if [ -d books/fixes/$ID ] && [ -n "$(ls -A books/fixes/$ID)" ]; then v="$v+fixes-$(find books/fixes/$ID -type f -name '*.json' -print0 | sort -z | xargs -0 cat | sha256sum | cut -c1-8)"; fi
           # and so is what is known of the books, their authors and sources (about/, the book's "אודות")
@@ -227,6 +229,12 @@ jobs:
             # the library's own order (order/order.json, made from the order editor): applied again at every build,
             # so an update from the source never undoes it; one file serves every pack
             if [ -f books/order/order.json ]; then $RUNNER_TEMP/packtool order $P.okpack books/order/order.json > /dev/null; fi
+            # which book comments on which (order/commentaries.json, okcore bases.rs): only what the list says is a
+            # commentary; new books of the source that look like one wait in <id>/undecided.json until they are checked
+            if [ -f books/order/commentaries.json ]; then
+              $RUNNER_TEMP/packtool bases $P.okpack books/order/commentaries.json > bases-$P.json
+              jq 'del(.undecided) + {undecided: (.undecided | length)}' bases-$P.json
+            fi
             # what is known of each book, its authors and its source (about/: sources.json, authors.json, packs/<id>.json;
             # okcore about.rs), shown in the book's ⋯ ← אודות הספר; after the order, before the index (it changes books_hash)
             if [ -d books/about ]; then $RUNNER_TEMP/packtool about $P.okpack books/about | tee about-$P.json; fi
@@ -309,6 +317,8 @@ jobs:
             git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             # Vercel builds every branch from site/; this data branch has no site, so tell it not to
             mkdir -p site && printf '{ "git": { "deploymentEnabled": false } }\n' > site/vercel.json
+            # the new books that look like commentaries and are not in the list yet (order/commentaries.json)
+            if [ -f ../bases-$P.json ]; then jq '.undecided' ../bases-$P.json > $P/undecided.json && git add $P/undecided.json; fi
             git add $P/manifest.json index.json site/vercel.json && git commit -m "$P $VER"
             for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep $((i*5)); done
             # keep the releases page tidy: only this pack's two newest versions stay (the newest, and the one the

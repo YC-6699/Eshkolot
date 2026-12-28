@@ -25,6 +25,10 @@ test.beforeAll(() => {
     com.push(`<h2>פרק ${LET[c]}</h2>`);
     for (const i of c === 1 ? [0, 3] : [1]) com.push(`<h3>פסוק ${LET[i]}</h3>`, `<b>פסוק.</b> דברי הפרשן בפרק ${c + 1} על פסוק ${i + 1}, כמו שנאמר (ויקרא ג, ה) ועוד`);
   }
+  // a book whose verses stand under headings, "פסוק א", as the translations do, and a commentary on it
+  const heads = (h1: string, says: string) => [`<h1>${h1}</h1>`, ...[0, 1].flatMap(c => [`<h2>פרק ${LET[c]}</h2>`, ...[0, 1, 2].flatMap(v => [`<h3>פסוק ${LET[v]}</h3>`, `${says} ${c + 1} פסוק ${v + 1}`])])].join('\n') + '\n';
+  writeFileSync(join(dir, 'תורה', 'במדבר.txt'), heads('במדבר', 'דברי הספר בפרק'));
+  writeFileSync(join(dir, 'תורה', 'פרשן על במדבר.txt'), heads('פרשן על במדבר', 'דברי הפרשן בפרק'));
   writeFileSync(join(dir, 'תורה', 'ויקרא.txt'), text.join('\n') + '\n');
   writeFileSync(join(dir, 'תורה', 'פרשן על ויקרא.txt'), com.join('\n') + '\n');
 });
@@ -160,4 +164,27 @@ test('one commentary between the passages: every chapter comes with its own word
     await page.waitForTimeout(60);
     return page.locator('#crVs').textContent();
   }, { intervals: [100] }).toContain('פסוק ד');
+});
+
+// a heading that is only a verse's number is drawn as the number at the head of the verse (86-verse-heads.ts)
+test('"פסוק א" stands as a number at the head of its verse, in a commentary too, and still leads to its place', async ({ page }) => {
+  await open(page, 'plain', 1, 'פרשן על ויקרא');
+  const second = page.locator('.plain > p', { hasText: 'בפרק 2 על פסוק 4' });
+  await expect(second.locator('.vnh')).toHaveAttribute('data-n', 'ד');
+  // the number is drawn, and is no word of the book
+  await expect(second).toHaveText(/^פסוק\. דברי הפרשן/);
+  expect(await second.locator('.vnh').evaluate(x => getComputedStyle(x, '::before').content)).toBe('"ד"');
+  await expect(page.locator('.plain > .ph3')).toHaveCount(0);
+  await expect(page.locator('.plain > .ph2').first()).toBeVisible();
+  // the path keeps the verse's step, and going to it finds the number
+  await expect(page.locator('#crSub')).toHaveText('פסוק א');
+  await page.locator('#crSubStep [data-ss="1"]').click();
+  await expect(page.locator('#crSub')).toHaveText('פסוק ד');
+  // the same in the view of many texts, whole or between the passages
+  for (const how of ['side', 'one']) {
+    await page.evaluate(`{ S.oneHow = '${how}'; const f = LIB.files.find(f => f.title === 'במדבר'); S.sel[corpusOf(f)] = childMetas(f).map(k => norm(mgLab(k))); go({ p: f.path, u: 1, m: 'mg' }); }`);
+    await expect(page.locator('#baseText .v', { hasText: 'דברי הספר בפרק 2 פסוק 3' }).locator('.vnh')).toHaveAttribute('data-n', 'ג');
+    await expect(page.locator('#mg2')).toContainText('דברי הפרשן בפרק 2 פסוק 1');
+    await expect(page.locator('#baseText .unit-h', { hasText: /^פסוק/ })).toHaveCount(0);
+  }
 });

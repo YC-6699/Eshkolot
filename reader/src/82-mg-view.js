@@ -93,7 +93,7 @@ function mgOne(f, b){
 function mgSelKids(f, b){
   const out = selectedKids(f).slice();
   const want = new Set(S.sel[corpusOf(f)] || []);
-  for (const k of mgLinked(f, b)) if (want.has(norm(mgLab(k)))) out.push(k);
+  for (const k of mgLinked(f, b)) if (want.has(comKey(mgLab(k)))) out.push(k);
   if (S.sortChrono !== false) out.sort((a, c) => chronoKey(a) - chronoKey(c));
   return out;
 }
@@ -111,8 +111,8 @@ function mgBiling(c){
   if (c.biling == null) { let n = 0, t = 0; for (const e of c.E) { if (e.h) continue; if (++n > 400) break; if (MG_TR_RE.test(e.html)) t++; } c.biling = n > 0 && t >= n * 0.2; }
   return c.biling;
 }
-const mgSrcOn = k => (S.mgSrc || {})[norm(mgLab(k))] !== false;
-function mgSrcToggle(k){ S.mgSrc = S.mgSrc || {}; const n = norm(mgLab(k)); if (S.mgSrc[n] === false) delete S.mgSrc[n]; else S.mgSrc[n] = false; save(); }
+const mgSrcOn = k => (S.mgSrc || {})[comKey(mgLab(k))] !== false;
+function mgSrcToggle(k){ S.mgSrc = S.mgSrc || {}; const n = comKey(mgLab(k)); if (S.mgSrc[n] === false) delete S.mgSrc[n]; else S.mgSrc[n] = false; save(); }
 // a passage's lines: [source html, translation html] (a book of both, or a book and its translation apart)
 function mgTwo(r, bls, tbls){
   const take = (c, list) => list.map(bl => bl.idx.filter(i => !c.E[i].h).map(i => c.E[i].html)).flat();
@@ -418,7 +418,7 @@ function mgInline(u, maps){
   if (ok) { const sec = r.m.filter(bl => !bl.key.includes('#')); if (sec.length) { sec.forEach(x => used.add(x)); rows.push(mgCard(k, r, sec, { inline: true })); } }
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
-    if (e.h) { if (i !== u.start) rows.push(`<div class="unit-h">${render(e.html)}</div>`); continue; }
+    if (e.h) { if (i !== u.start && !verseHeadNum(b, i)) rows.push(`<div class="unit-h">${render(e.html)}</div>`); continue; }
     rows.push(renderBaseUnit(b, { start: i, end: i + 1 }));
     const key = lineKey(b, e);
     if (ok && key) { const cov = covers5(key); const mine = r.m.filter(bl => !used.has(bl) && bl.key.includes('#') && cov(bl)); mine.forEach(x => used.add(x)); if (mine.length) rows.push(mgCard(k, r, mine, { inline: true })); }
@@ -476,7 +476,7 @@ window.addEventListener('pointerdown', e => {
 // a commentary's window: its name (opens the book there) and, at the other end of the title, its few tools, its words on the place, its own notes under them
 function mgCard(k, r, mine, o = {}){
   const two = mgIsTwo(r), src = two && mgSrcOn(k);
-  const key = norm(mgLab(k)), wide = !o.inline && MG.wide.has(key);
+  const key = comKey(mgLab(k)), wide = !o.inline && MG.wide.has(key);
   let body;
   if (two) { const tm = r.tc ? (r.tm || []).filter(bl => mine.some(x => x.key === bl.key)) : null; const [s, t] = mgTwo(r, mine, tm); body = src ? `<div class="mgbi"><div class="src">${s}</div><div>${t}</div></div>` : t; }
   else { const multi = mine.length > 1 && !o.inline; const room = wide ? null : { left: 3000 }; body = mine.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${multi && bl.label ? `<span class="mgbl">${esc(bl.label)}</span>` : ''}${mgChunks(r.c, bl, room)}</div>`).join(''); }
@@ -617,7 +617,7 @@ function mgCommsSoon(){
   if (MG.soon) return;
   MG.soon = requestAnimationFrame(() => { MG.soon = 0; mgComms(); });
 }
-const mgWhere = k => (S.mgWhere || {})[norm(mgLab(k))] || '';
+const mgWhere = k => (S.mgWhere || {})[comKey(mgLab(k))] || '';
 // where a window goes: where the user put it; a translation, until he moves it, beside the text (the setting)
 const mgWhereOf = k => mgWhere(k) || (mgIsTr(k) && S.mgTr !== false ? 'side' : '');
 function mgComms(){
@@ -641,7 +641,7 @@ function mgComms(){
       if (!r) { wait.push(k); continue; }
       const mine = r.m.filter(cov);
       if (!mine.length) { none.push(k); continue; }
-      parts.push({ key: norm(mgLab(k)), where: around ? mgWhereOf(k) : '', html: mgCard(k, r, mine, { around }) });
+      parts.push({ key: comKey(mgLab(k)), where: around ? mgWhereOf(k) : '', html: mgCard(k, r, mine, { around }) });
     }
   } else wait.length = 0;
   let foot = '';
@@ -684,7 +684,7 @@ function mgComms(){
 function mgWherePick(anchor, k){
   const w = mgWhere(k);
   const p = popAt(anchor, `<div class="mglook">${[['', 'אוטומטי', 'היכן שיש מקום'], ['side', 'לצד הטקסט', ''], ['below', 'מתחת לטקסט', '']].map(([v, t, d]) => `<label class="mglk"><input type="radio" name="mgw" value="${v}" ${w === v ? 'checked' : ''}> ${t}${d ? ` <small>${d}</small>` : ''}</label>`).join('')}</div>`, 'mglookpop');
-  $$('input', p).forEach(c => c.onchange = () => { S.mgWhere = S.mgWhere || {}; const n = norm(mgLab(k)); if (c.value) S.mgWhere[n] = c.value; else delete S.mgWhere[n]; save(); closePops(); mgComms(); });
+  $$('input', p).forEach(c => c.onchange = () => { S.mgWhere = S.mgWhere || {}; const n = comKey(mgLab(k)); if (c.value) S.mgWhere[n] = c.value; else delete S.mgWhere[n]; save(); closePops(); mgComms(); });
 }
 // a commentary's own heading of the place ("פסוק ד") is the place already named above
 function mgBlockHtml(c, bl){ const idx = bl.idx.filter(i => !c.E[i].h); return blockHtml(c, idx.length ? Object.assign({}, bl, { idx }) : bl); }
@@ -828,8 +828,8 @@ function mgFlash(n){
 
 /* ---------- choosing the commentaries ---------- */
 function mgToggle(k, on, f = MG.f, b = MG.b){
-  const corp = corpusOf(f); const nl = norm(mgLab(k));
-  const cur = S.sel[corp] || mgSelKids(f, b).map(x => norm(mgLab(x)));
+  const corp = corpusOf(f); const nl = comKey(mgLab(k));
+  const cur = S.sel[corp] || mgSelKids(f, b).map(x => comKey(mgLab(x)));
   S.sel[corp] = on ? (cur.includes(nl) ? cur : cur.concat([nl])) : cur.filter(x => x !== nl);
   save(); mgAfterPick();
 }
@@ -915,15 +915,15 @@ function mgPicker(anchor){
     if (q === 'back') { S.sel[corp] = (S.mgBack || {})[corp] || []; delete S.mgBack[corp]; bt.hidden = true; if ((S.mgNoNotes || {})[corp] === 'solo') { delete S.mgNoNotes[corp]; const n = $('.mgpr.notes input', p); if (n) n.checked = mgNotesOn(f, b); rerender(); } }
     else if (q === 'def') S.sel[corp] = defaultSel(f);
     else if (q === 'none') S.sel[corp] = [];
-    else if (q === 'here') S.sel[corp] = list.filter(k => cnt.get(k.id)).map(k => norm(mgLab(k)));
+    else if (q === 'here') S.sel[corp] = list.filter(k => cnt.get(k.id)).map(k => comKey(mgLab(k)));
     save(); sync(); mgAfterPick();
   });
   // only this one: the choice of now is kept, to come back to
   $$('[data-solo]', p).forEach(bt => bt.onclick = ev => {
     ev.preventDefault(); ev.stopPropagation();
-    const cur = S.sel[corp] || mgSelKids(f, b).map(x => norm(mgLab(x)));
+    const cur = S.sel[corp] || mgSelKids(f, b).map(x => comKey(mgLab(x)));
     S.mgBack = S.mgBack || {}; if (cur.length > 1) S.mgBack[corp] = cur;
-    S.sel[corp] = [norm(mgLab(LIB.files[+bt.dataset.solo]))];
+    S.sel[corp] = [comKey(mgLab(LIB.files[+bt.dataset.solo]))];
     // (the book's own notes too: they come back with "חזרה לבחירה שלי")
     S.mgNoNotes = S.mgNoNotes || {}; if (!S.mgNoNotes[corp] && cur.length > 1) S.mgNoNotes[corp] = 'solo';
     save(); closePops(); mgAfterPick();

@@ -342,10 +342,8 @@ impl Writer {
     /// `s` `[from_mask, to_mask]` sides the source marks as not to show, `p` how the direction was known).
     pub fn add_links(&mut self, from: i64, to: i64, kind: &str, rows: &Value) -> Result<()> {
         let k = self.kind_id(kind)?;
-        let text = rows.to_string();
-        let data = zstd::bulk::compress(text.as_bytes(), LINK_LEVEL)?;
-        let n = rows.as_array().map(|a| a.len()).unwrap_or(0) as i64;
-        self.conn.execute("INSERT OR REPLACE INTO link_pair (from_book, to_book, kind, n, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![from, to, k, n, fingerprint(&[text]), data])?;
+        let (n, hash, data) = zip_links(rows)?;
+        self.conn.execute("INSERT OR REPLACE INTO link_pair (from_book, to_book, kind, n, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![from, to, k, n, hash, data])?;
         Ok(())
     }
 
@@ -927,6 +925,13 @@ pub(crate) fn unzip_json(data: &[u8]) -> Result<Value> {
     let size = zstd::zstd_safe::get_frame_content_size(data).ok().flatten().unwrap_or((data.len() * 16) as u64).min(1 << 30) as usize;
     let raw = zstd::bulk::decompress(data, size.max(16))?;
     Ok(serde_json::from_slice(&raw)?)
+}
+
+/// A pair's links as the pack keeps them: (how many, their fingerprint, the data).
+pub(crate) fn zip_links(rows: &Value) -> Result<(i64, String, Vec<u8>)> {
+    let text = rows.to_string();
+    let data = zstd::bulk::compress(text.as_bytes(), LINK_LEVEL)?;
+    Ok((rows.as_array().map_or(0, |a| a.len()) as i64, fingerprint(&[text]), data))
 }
 
 /// The link pairs of a pack: `[[from_book, to_book, kind, n]…]` (a small table, read once).

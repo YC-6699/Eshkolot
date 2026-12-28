@@ -604,6 +604,14 @@ function barBuild(f, b){
 function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(pdfStepPage(d)); return; } const b = CACHE.get(ST.bookId); if (!b) return; const u = ST.unit + d; if (u < 0 || u >= b.units.length) return; go(place({ u, k: null, l: null })); $('#main').scrollTop = 0; }
 
 /* commentators selection */
+/* The name a commentary is kept by in the user's choices (which are shown, their order and places): one name in every
+   part of a work, also where a library without a list of its commentaries (okcore bases.rs) names it by its folders —
+   "כסף משנה (ספר מדע)", "תרגום תורה (אונקלוס)", "פשיטתא (נביאים)". */
+/** @param {string} label */
+function comKey(label){
+  return norm(label).replace(/ ספר (?:המדע|מדע|אהבה|זמנימ|נשימ|קדושה|הפלאה|זרעימ|עבודה|קרבנות|טהרה|נזיקינ|נזקימ|קניינ|קנינ|משפטימ|שופטימ)$/, '')
+    .replace(/^תרגומ (?:תורה|נביאימ|כתובימ) (אונקלוס|יונתנ)$/, 'תרגומ $1').replace(/^פשיטתא (?:תורה|נביאימ|כתובימ)$/, 'פשיטתא');
+}
 /** @param {Reader.Book} f */
 function childMetas(f){ return f.versions.concat(f.children).map(id => LIB.files[id]); }
 /** @param {Reader.Book} f */
@@ -614,8 +622,8 @@ function defaultSel(f){
     : corp === 'בבלי' ? ['רש"י','תוספות','ביאור שטיינזלץ'] : [];
   const out = [];
   // the very name first (תוספות, not תוספות רבינו יהודה החסיד), then the largest book of that name
-  for (const p of pref) { const np = norm(p); const c = kids.filter(k => norm(k.label).includes(np) && !out.includes(norm(k.label))).sort((a, b) => (norm(b.label) === np) - (norm(a.label) === np) || (b.size || 0) - (a.size || 0))[0]; if (c) out.push(norm(c.label)); if (out.length >= 4) break; }
-  if (!out.length) kids.slice(0, 3).forEach(k => out.push(norm(k.label)));
+  for (const p of pref) { const np = norm(p); const c = kids.filter(k => norm(k.label).includes(np) && !out.includes(comKey(k.label))).sort((a, b) => (norm(b.label) === np) - (norm(a.label) === np) || (b.size || 0) - (a.size || 0))[0]; if (c) out.push(comKey(c.label)); if (out.length >= 4) break; }
+  if (!out.length) kids.slice(0, 3).forEach(k => out.push(comKey(k.label)));
   return out;
 }
 /** @param {Reader.Book} f */
@@ -624,7 +632,7 @@ function selectedKids(f){
   if (!S.sel[corp]) S.sel[corp] = defaultSel(f);
   const want = S.sel[corp]; const kids = childMetas(f);
   const out = [];
-  for (const w of want) { const k = kids.find(c => norm(c.label) === w); if (k && !out.includes(k)) out.push(k); }
+  for (const w of want) { const k = kids.find(c => comKey(c.label) === w); if (k && !out.includes(k)) out.push(k); }
   if (S.sortChrono !== false) out.sort((a, c) => chronoKey(a) - chronoKey(c));
   return out;
 }
@@ -653,9 +661,9 @@ function renderBaseUnit(b, u){
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
     const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? ' hitw' : ' hit') : '';
-    if (e.h) { if (i !== u.start) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(e.html)}</div>`); continue; }
+    if (e.h) { if (i !== u.start && !verseHeadNum(b, i)) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(e.html)}</div>`); continue; }
     const key = lineKey(b, e);
-    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${vs ? verseNo(render(e.html, { hl: ST.hl })) : render(e.html, { hl: ST.hl })} </span>`);
+    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${verseHeadHtml(b, i) || (S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : '')}${vs ? verseNo(render(e.html, { hl: ST.hl })) : render(e.html, { hl: ST.hl })} </span>`);
   }
   return out.join('');
 }
@@ -697,10 +705,10 @@ function plainUnitHtml(f, b, n){
   const vs = verseBook(b);
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
-    if (e.h) { if (e.h === 1) continue; out.push(`<div class="ph${e.h}" id="e${i}">${render(e.html)}</div>`); continue; }
+    if (e.h) { if (e.h === 1 || verseHeadNum(b, i)) continue; out.push(`<div class="ph${e.h}" id="e${i}">${render(e.html)}</div>`); continue; }
     const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? 'hitw' : 'hit') : '';
     const h = render(e.html, { hl: ST.hl });
-    out.push(`<p id="e${i}" class="${hit}" data-i="${i}">${vs ? verseNo(h) : h}</p>`);
+    out.push(`<p id="e${i}" class="${hit}" data-i="${i}">${verseHeadHtml(b, i)}${vs ? verseNo(h) : h}</p>`);
   }
   return out.join('');
 }
@@ -728,7 +736,7 @@ async function openParentAtEntry(f, b, i){
   let k = null;
   if (pb.depth > 0) { const m = (await mapOntoReady(b, pb)).get(uk) || []; const bl = m.find(x => x.idx.includes(i)); if (bl) k = bl.key.includes('#') ? bl.key : null; }
   if (!S.sel[corpusOf(p)]) S.sel[corpusOf(p)] = defaultSel(p);
-  const nl = norm(f.label); if (!S.sel[corpusOf(p)].includes(nl)) { S.sel[corpusOf(p)].unshift(nl); save(); }
+  const nl = comKey(f.label); if (!S.sel[corpusOf(p)].includes(nl)) { S.sel[corpusOf(p)].unshift(nl); save(); }
   go({ p: p.path, u, k });
 }
 /** @param {Reader.Book} f */

@@ -153,5 +153,22 @@
       ${EndIf}
       DeleteRegValue HKCU "Software\org.aholeikedem.search" "WindowsClockBefore"
     ${EndIf}
+    ; the clock made wider for the text over it (win_clock.rs space_reserve): the long time format and the seconds as they were
+    ClearErrors
+    ReadRegStr $R7 HKCU "Software\org.aholeikedem.search" "ClockFormatBefore"
+    ${IfNot} ${Errors}
+      WriteRegStr HKCU "Control Panel\International" "sTimeFormat" "$R7"
+      DeleteRegValue HKCU "Software\org.aholeikedem.search" "ClockFormatBefore"
+    ${EndIf}
+    ClearErrors
+    ReadRegDWORD $R7 HKCU "Software\org.aholeikedem.search" "ClockSecondsBefore"
+    ${IfNot} ${Errors}
+      ${If} $R7 = 2
+        DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "ShowSecondsInSystemClock"
+      ${Else}
+        WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" "ShowSecondsInSystemClock" $R7
+      ${EndIf}
+      DeleteRegValue HKCU "Software\org.aholeikedem.search" "ClockSecondsBefore"
+    ${EndIf}
   ${EndIf}
 !macroend
