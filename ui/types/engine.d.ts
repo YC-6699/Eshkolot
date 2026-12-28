@@ -248,6 +248,11 @@ declare namespace Engine {
    * the book's text, in the reader's format (it stays in the request)
    */
   text: string, title?: string | null, };
+  type BookPic = {
+  /**
+   * the picture's `data-pic`
+   */
+  pic: string, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type BookRef = { title?: string | null, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type BookSrc = { pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type CalAddArgs = { date: CalDay,
@@ -2608,6 +2613,7 @@ declare namespace Engine {
     book_map: { args: BookMapArgs; answer: Untyped };
     book_open: { args: BookRef; answer: Untyped };
     book_parse: { args: BookParseArgs; answer: Untyped };
+    book_pic: { args: BookPic; answer: string | null };
     book_refs: { args: BookSrc; answer: Untyped };
     book_text: { args: BookSrc; answer: Untyped };
     cal_add: { args: CalAddArgs; answer: Untyped };
