@@ -21,6 +21,11 @@ pub struct Pay {
     /// is the client it was spent for, or 0 = for the work at large
     #[serde(default)]
     pub out: bool,
+    /// how it was paid, in the user's words ("העברה בנקאית", "מזומן"), and the number of the receipt given for it
+    #[serde(default)]
+    pub how: String,
+    #[serde(default)]
+    pub receipt: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -51,19 +56,35 @@ pub struct Cash {
     pub paid: f64,
     pub costs: f64,
     pub left: f64,
+    /// the same in every other money: [sign, received, spent]
+    #[cfg_attr(test, ts(type = "[string, number, number][]"))]
+    pub other: Vec<(String, f64, f64)>,
 }
 /// What was received and spent in the days asked for.
 pub(crate) fn work_cash(data: &Path, a: CashArgs) -> Result<Cash> {
     let db = open(data)?;
+    let tree = Tree::of(&db)?;
     let (mut paid, mut costs) = (0.0, 0.0);
+    let mut other: Vec<(String, f64, f64)> = Vec::new();
     for p in pays_all(&db)?.iter().filter(|p| p.day >= a.from && p.day <= a.to) {
-        if p.out {
-            costs += p.amount;
+        let cur = tree.cur(p.job);
+        let (got, spent) = if cur.is_empty() {
+            (&mut paid, &mut costs)
         } else {
-            paid += p.amount;
+            let at = other.iter().position(|o| o.0 == cur).unwrap_or_else(|| {
+                other.push((cur.to_string(), 0.0, 0.0));
+                other.len() - 1
+            });
+            let o = &mut other[at];
+            (&mut o.1, &mut o.2)
+        };
+        if p.out {
+            *spent += p.amount;
+        } else {
+            *got += p.amount;
         }
     }
-    Ok(Cash { paid, costs, left: paid - costs })
+    Ok(Cash { paid, costs, left: paid - costs, other })
 }
 
 /// The account of one client.
@@ -86,11 +107,13 @@ pub struct Balance {
     pub owed: f64,
     /// the day of his last payment ("" = none)
     pub last: String,
+    /// the money all of it is in ("" = the shekel)
+    pub cur: String,
 }
 
 fn pays_all(db: &Connection) -> Result<Vec<Pay>> {
-    let mut q = db.prepare("SELECT id, job, day, amount, note, out FROM pay WHERE gone IS NULL ORDER BY day DESC, id DESC")?;
-    let rows = q.query_map([], |r| Ok(Pay { id: r.get(0)?, job: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, note: r.get(4)?, out: r.get(5)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut q = db.prepare("SELECT id, job, day, amount, note, out, how, receipt FROM pay WHERE gone IS NULL ORDER BY day DESC, id DESC")?;
+    let rows = q.query_map([], |r| Ok(Pay { id: r.get(0)?, job: r.get(1)?, day: r.get(2)?, amount: r.get(3)?, note: r.get(4)?, out: r.get(5)?, how: r.get(6)?, receipt: r.get(7)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 /// The client a job is of: the top of its chain (itself when it is one, or when it is not known).
@@ -130,12 +153,12 @@ pub(crate) fn work_pay_put(data: &Path, mut p: Pay) -> Result<i64> {
     }
     let at = now();
     if p.id > 0 {
-        if db.execute("UPDATE pay SET job=?2, day=?3, amount=?4, note=?5, out=?6 WHERE id=?1 AND gone IS NULL", params![p.id, p.job, p.day, p.amount, p.note.trim(), p.out])? == 0 {
+        if db.execute("UPDATE pay SET job=?2, day=?3, amount=?4, note=?5, out=?6, how=?7, receipt=?8 WHERE id=?1 AND gone IS NULL", params![p.id, p.job, p.day, p.amount, p.note.trim(), p.out, p.how.trim(), p.receipt.trim()])? == 0 {
             bail!("התשלום לא נמצא");
         }
         return Ok(p.id);
     }
-    db.execute("INSERT INTO pay(job, day, amount, note, t, out) VALUES(?1,?2,?3,?4,?5,?6)", params![p.job, p.day, p.amount, p.note.trim(), at, p.out])?;
+    db.execute("INSERT INTO pay(job, day, amount, note, t, out, how, receipt) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![p.job, p.day, p.amount, p.note.trim(), at, p.out, p.how.trim(), p.receipt.trim()])?;
     Ok(db.last_insert_rowid())
 }
 
@@ -155,7 +178,7 @@ pub(crate) fn work_money(data: &Path, _: Nothing) -> Result<Vec<Balance>> {
     balances(&db, now())
 }
 fn slot(by: &mut BTreeMap<i64, Balance>, job: i64) -> &mut Balance {
-    by.entry(job).or_insert(Balance { job, ms: 0, hourly: 0.0, fixed: 0.0, paid: 0.0, owed: 0.0, last: String::new() })
+    by.entry(job).or_insert(Balance { job, ms: 0, hourly: 0.0, fixed: 0.0, paid: 0.0, owed: 0.0, last: String::new(), cur: String::new() })
 }
 fn balances(db: &Connection, at: i64) -> Result<Vec<Balance>> {
     let tree = Tree::of(db)?;
@@ -165,7 +188,7 @@ fn balances(db: &Connection, at: i64) -> Result<Vec<Balance>> {
         let ms = rec.worked(at);
         let b = slot(&mut by, client(&tree, rec.job));
         b.ms += ms;
-        b.hourly += ms as f64 / 3_600_000.0 * tree.rate(rec.job, rec.kind);
+        b.hourly += tree.bill(rec.job, ms) as f64 / 3_600_000.0 * tree.rate(rec.job, rec.kind, &hcal::iso(day_of(rec.start, rec.off).0));
     }
     for (j, gone) in jobs_all(db)? {
         if let (false, Some(f)) = (gone, j.fixed) {
@@ -180,6 +203,7 @@ fn balances(db: &Connection, at: i64) -> Result<Vec<Balance>> {
     }
     let mut out: Vec<Balance> = by.into_values().filter(|b| b.ms > 0 || b.fixed != 0.0 || b.paid != 0.0).collect();
     for b in &mut out {
+        b.cur = tree.cur(b.job).to_string();
         b.owed = b.hourly + b.fixed - b.paid;
     }
     out.sort_by(|a, b| b.owed.total_cmp(&a.owed));
@@ -201,6 +225,8 @@ pub struct Quote {
     /// price — and the pay for an hour that this comes to (0 = no pay by the hour is set anywhere above the job)
     pub by_hour: f64,
     pub rate: f64,
+    /// the money all of it is in ("" = the shekel)
+    pub cur: String,
 }
 /// The account of a job with an agreed price → none when it has no such price.
 pub(crate) fn work_quote(data: &Path, a: OfId) -> Result<Option<Quote>> {
@@ -216,10 +242,10 @@ pub(crate) fn work_quote(data: &Path, a: OfId) -> Result<Option<Quote>> {
         }
         let worked = rec.worked(at);
         ms += worked;
-        by_hour += worked as f64 / 3_600_000.0 * tree.rate_free(rec.job, rec.kind);
+        by_hour += tree.bill(rec.job, worked) as f64 / 3_600_000.0 * tree.rate_free(rec.job, rec.kind, &hcal::iso(day_of(rec.start, rec.off).0));
     }
     let hours = ms as f64 / 3_600_000.0;
-    Ok(Some(Quote { fixed, ms, hour: if ms > 0 { fixed / hours } else { 0.0 }, by_hour, rate: if ms > 0 { by_hour / hours } else { 0.0 } }))
+    Ok(Some(Quote { fixed, ms, hour: if ms > 0 { fixed / hours } else { 0.0 }, by_hour, rate: if ms > 0 { by_hour / hours } else { 0.0 }, cur: tree.cur(a.id).to_string() }))
 }
 
 /// The payments of a backup are added, none twice: a payment is known by its client, day, sum and line.
@@ -233,7 +259,7 @@ pub(super) fn import(tx: &Connection, pays: &[Pay], ids: &HashMap<i64, i64>, at:
         };
         let there: i64 = tx.query_row("SELECT count(*) FROM pay WHERE job=?1 AND day=?2 AND amount=?3 AND note=?4 AND out=?5 AND gone IS NULL", params![job, p.day, p.amount, p.note, p.out], |x| x.get(0))?;
         if there == 0 {
-            tx.execute("INSERT INTO pay(job, day, amount, note, t, out) VALUES(?1,?2,?3,?4,?5,?6)", params![job, p.day, p.amount, p.note, at, p.out])?;
+            tx.execute("INSERT INTO pay(job, day, amount, note, t, out, how, receipt) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", params![job, p.day, p.amount, p.note, at, p.out, p.how, p.receipt])?;
             added += 1;
         }
     }

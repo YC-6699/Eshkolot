@@ -56,9 +56,14 @@ function toolSheetClose(): void {
 function toolSheetKey(action: string): boolean {
   return !toolSheetOn() || action === 'settings' || action.startsWith('tool:') || action.startsWith(TSHEET.id + '-');
 }
-// Esc, heard last (as the settings hear it): a dialog or a window above the sheet takes the key first
+// Esc, heard last (as the settings hear it): a dialog or a window above the sheet takes the key first. The
+// settings come down OVER the sheet (a tool's "הגדרות הכלי") and hear the same key a moment before, on the same
+// node: the key that closed them must not close the sheet under them too, so whether they were open is noted
+// when the key begins its way down.
+let tsheetSetWas = false;
+window.addEventListener('keydown', e => { if (e.key === 'Escape') tsheetSetWas = document.body.classList.contains('set-open'); }, true);
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !toolSheetOn() || document.body.classList.contains('set-open')) return;
+  if (e.key !== 'Escape' || !toolSheetOn() || tsheetSetWas || document.body.classList.contains('set-open')) return;
   if ($('#panel')?.classList.contains('open') || $('.okdlg-bg')) return;
   e.stopPropagation();
   toolSheetClose();
