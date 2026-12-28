@@ -34,12 +34,14 @@ export interface PageConf {
   nsize: number;
   /** columns of the texts under the main one */
   cols: number;
+  /** columns of the main text itself, on the pages alone (while writing it is always one); 1 where a text stands side by side with it */
+  mcols: number;
   /** the pages' numbers: Hebrew letters, digits, or none */
   nums: string;
   /** a line at the head of the page: the document's name and the chapter */
   head: boolean;
 }
-export const pageDefaults = (): PageConf => ({ paper: 'a4', top: 22, bottom: 20, side: 24, bind: 0, one: false, size: 13, nsize: 10.5, cols: 1, nums: 'heb', head: true });
+export const pageDefaults = (): PageConf => ({ paper: 'a4', top: 22, bottom: 20, side: 24, bind: 0, one: false, size: 13, nsize: 10.5, cols: 1, mcols: 1, nums: 'heb', head: true });
 const PAPERS: Record<string, { w: number; h: number; name: string }> = {
   a4: { w: 210, h: 297, name: 'A4' },
   b5: { w: 176, h: 250, name: 'B5' },
@@ -55,7 +57,7 @@ export function pageConf(v: unknown): PageConf {
   const o = v as Record<string, unknown>;
   const paper = typeof o['paper'] === 'string' && o['paper'] in PAPERS ? o['paper'] : d.paper;
   const nums = o['nums'] === 'num' || o['nums'] === 'none' ? o['nums'] : 'heb';
-  return { paper, top: num(o['top'], d.top, 5, 60), bottom: num(o['bottom'], d.bottom, 5, 60), side: num(o['side'], d.side, 5, 60), bind: num(o['bind'], d.bind, 0, 40), one: o['one'] === true, size: num(o['size'], d.size, 7, 30), nsize: num(o['nsize'], d.nsize, 6, 24), cols: o['cols'] === 2 ? 2 : 1, nums, head: o['head'] !== false };
+  return { paper, top: num(o['top'], d.top, 5, 60), bottom: num(o['bottom'], d.bottom, 5, 60), side: num(o['side'], d.side, 5, 60), bind: num(o['bind'], d.bind, 0, 40), one: o['one'] === true, size: num(o['size'], d.size, 7, 30), nsize: num(o['nsize'], d.nsize, 6, 24), cols: o['cols'] === 2 ? 2 : 1, mcols: o['mcols'] === 2 ? 2 : 1, nums, head: o['head'] !== false };
 }
 
 /** what is laid out on pages: a document of the editor, or what was gathered of a notebook to be printed */
@@ -94,6 +96,11 @@ export function pagesCss(conf: PageConf, font: string, docStyles: string): strin
 .wpg-area.dh::before{width:100%}
 .wpg-an{text-align:center;font-weight:700;font-size:.9em;margin-bottom:.8mm}
 .wpg-area.c2 .wpg-ain{column-count:2;column-gap:6mm;column-fill:balance}
+.wpg-in.m2{column-count:2;column-gap:7mm;column-fill:balance}
+.wpg-in.m2>h1,.wpg-in.m2>.ptoc,.wpg-in.m2>.psix,.wpg-in.m2>table,.wpg-in.m2>.pimg,.wpg-in.m2>.pdiv{column-span:all}
+.wpg-in.m2>h2,.wpg-in.m2>h3,.wpg-in.m2>h4{break-after:avoid-column}
+.wpg-in.m2 .psh{position:static;display:inline;width:auto;margin:0;font:inherit;font-weight:700;color:inherit}
+.wpg-in.m2 .psh::after{content:attr(data-t) ". "}
 .wpg-foot{flex:none;height:9mm;display:flex;align-items:flex-end;justify-content:center;font-size:.86em;color:#222}
 .wpg p{margin:0 0 .42em;text-align:justify;orphans:1;widows:1}
 .wpg h1,.wpg h2,.wpg h3,.wpg h4{margin:.9em 0 .4em;line-height:1.25;text-align:start;font-weight:700}
@@ -232,6 +239,8 @@ interface Source {
   /** the texts under the main one, in their order, and each note's own text and element */
   areas: Area[];
   notes: Map<string, { sid: string; el: HTMLElement }>;
+  /** a text stands side by side with the main one */
+  pars: boolean;
 }
 
 class Drawer {
@@ -603,7 +612,7 @@ function draw(of: PagesOf, pics: Map<string, string>): Source {
     }
   }
   const areas: Area[] = under.map((s) => ({ sid: str(s.attrs['id']), name: str(s.attrs['name']), kind: kindOf(s) === 'dh' ? 'dh' : 'notes' }));
-  return { title: of.title, atoms, areas, notes };
+  return { title: of.title, atoms, areas, notes, pars: pars.length > 0 };
 }
 
 // ---------------------------------------------------------------- cutting an element in two
@@ -780,6 +789,8 @@ class Setter {
     this.page = page;
     this.body = $('.wpg-body', page);
     this.inMain = $('.wpg-in', page);
+    // the main text in two columns: only where no text stands side by side with it, which has columns of its own
+    if (this.conf.mcols === 2 && !this.src.pars) this.inMain.classList.add('m2');
     this.areaEls.clear();
     this.pageChapter = this.chapter;
   }
@@ -1077,6 +1088,7 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     lab('דף', '', `<select data-k="paper">${Object.entries(PAPERS).map(([k, p]) => opt(k, p.name, conf.paper)).join('')}</select>`) +
     lab('אותיות', 'גודל האותיות של הטקסט הראשי, בנקודות', `<input type="number" data-k="size" min="7" max="30" step="0.5" value="${conf.size}">`) +
     lab('הערות', 'גודל האותיות של ההערות והפירוש שמתחת לטקסט, בנקודות', `<input type="number" data-k="nsize" min="6" max="24" step="0.5" value="${conf.nsize}">`) +
+    lab(side ? 'טורי הטקסט' : 'טורי טקסט', 'הטקסט הראשי בטור אחד או בשני טורים. רק בעמודים: בזמן הכתיבה הוא תמיד טור אחד.', `<select data-k="mcols">${opt('1', 'אחד', String(conf.mcols))}${opt('2', 'שניים', String(conf.mcols))}</select>`) +
     lab(side ? 'טורי ההערות' : 'טורים', 'ההערות והפירוש שמתחת לטקסט, בטור אחד או בשניים', `<select data-k="cols">${opt('1', 'אחד', String(conf.cols))}${opt('2', 'שניים', String(conf.cols))}</select>`) +
     lab('שוליים', 'השוליים שבצדי הדף, במילימטרים', `<input type="number" data-k="side" min="5" max="60" value="${conf.side}">`) +
     lab('כריכה', 'תוספת לשוליים בצד שבו כורכים את הדפים, במילימטרים. היא קיימת רק בעמודים המודפסים, לא בזמן הכתיבה.', `<input type="number" data-k="bind" min="0" max="40" value="${conf.bind}">`) +

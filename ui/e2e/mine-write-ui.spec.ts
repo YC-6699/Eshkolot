@@ -157,6 +157,21 @@ test('a side heading is tied to its words and written in the margin; a bookmark 
   await expect(fr.locator('#wpgPages .psh')).toHaveCount(1);
   expect(await fr.locator('#wpgPages .psh').evaluate(e => getComputedStyle(e, '::after').content)).toContain('עניין הפסקה');
   await expect(fr.locator('#wpgPages .pbm').first()).toBeHidden();
+  // the main text in two columns, on the pages alone: a chapter's heading crosses both, and its text stands in two
+  await fr.locator('#wpane [data-k="mcols"]').selectOption('2');
+  await expect(fr.locator('#wpgPages .wpg-in.m2').first()).toBeVisible({ timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  const two = await fr.locator('#wpgPages .wpg-page').first().evaluate((pg) => {
+    const box = pg.querySelector('.wpg-in')?.getBoundingClientRect();
+    const h1 = pg.querySelector('.wpg-in > h1')?.getBoundingClientRect();
+    const ps = [...pg.querySelectorAll('.wpg-in > p')].map((e) => e.getBoundingClientRect());
+    return { w: box?.width ?? 0, h1: h1?.width ?? 0, narrow: ps.every((r) => r.width < (box?.width ?? 0) * 0.55), sides: new Set(ps.map((r) => Math.round(r.right))).size };
+  });
+  expect(two.h1).toBeGreaterThan(two.w * 0.9);
+  expect(two.narrow).toBe(true);
+  expect(two.sides).toBeGreaterThan(1);
+  await saved(request, id, '"mcols":2');
+  await expect(fr.locator('.ProseMirror')).not.toHaveClass(/m2/);
   // the pane of the pages closed: the writing is back
   await fr.locator('#wpane [data-pclose]').click();
   await expect(fr.locator('#wpages')).toHaveCount(0);
