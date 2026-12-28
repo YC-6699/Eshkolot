@@ -31,6 +31,9 @@ interface WriteLook {
   /** seconds between a change and its saving */
   saveEvery: number;
   spell: boolean;
+  /** the actions pinned to the quick access strip, in their order (null = the usual ones), and where the strip stands */
+  quick: string[] | null;
+  quickAt: 'top' | 'bottom' | 'both';
 }
 
 interface WriteHost {
@@ -41,6 +44,8 @@ interface WriteHost {
   /** an icon of the reader's set, as SVG */
   icon(name: string): string;
   look(): WriteLook;
+  /** the user pinned an action to the quick access strip, or took one off: the settings keep the list */
+  setQuick(ids: string[]): void;
   /** opens a place of a book of the library, in another tab */
   openPlace(path: string, i: number, k: string): void;
   /** a file of the computer to read: its path, or null */

@@ -171,6 +171,12 @@ impl In<'_> {
                     for x in els(t, c).filter(|x| is(t, *x, "t")) {
                         t.text_content(x, &mut words);
                     }
+                    // what stands around a note's mark — a bracket, a dot, written in the mark's own style — is the
+                    // mark's look and no word of the text (our own Word files write it so, mine/docx.rs)
+                    let of_mark = els(t, c).filter(|x| is(t, *x, "rPr")).flat_map(|p| els(t, p).collect::<Vec<_>>()).any(|x| is(t, x, "rStyle") && matches!(t.attr(x, "w:val"), Some("FootnoteReference" | "EndnoteReference")));
+                    if of_mark && !words.is_empty() && words.chars().all(|ch| "()[].".contains(ch)) {
+                        continue;
+                    }
                     let marks = self.marks(&self.looks.run(base, t, c, &words), link);
                     for x in els(t, c).collect::<Vec<_>>() {
                         let name = t.nodes[x].local.as_str();

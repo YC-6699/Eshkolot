@@ -22,34 +22,159 @@ button{font:inherit;color:inherit}
 svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .wfail{margin:40px;font-size:15px}
 
-/* ---------- the bar ---------- */
-#wbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px 0;padding:4px 8px;border-bottom:1px solid var(--line);background:var(--top);flex:none;user-select:none}
-#wbar .wg{display:flex;align-items:center;gap:1px;padding:0 6px;border-inline-start:1px solid var(--line)}
-#wbar .wg:first-child{border:0;padding-inline-start:0}
-#wbar .wgend{margin-inline-start:auto;border:0}
-#wbar button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;min-width:28px;padding:0 5px;border:0;border-radius:6px;background:none;cursor:pointer;white-space:nowrap}
-#wbar button:hover:not(:disabled){background:var(--hov)}
-#wbar button.on{background:var(--brandSoft);color:var(--brand)}
-#wbar button:disabled{opacity:.35;cursor:default}
-#wbar .wdrop{justify-content:space-between;border:1px solid var(--line);background:var(--bg);padding:0 8px}
-#wbar .wdrop span{overflow:hidden;text-overflow:ellipsis;text-align:right}
-#wbar .wdrop svg,#wbar .wtxt svg:last-child:not(:first-child){width:11px;height:11px;opacity:.6}
-#wbar .wstyle{width:104px}#wbar .wfontb{width:128px}#wbar .wsize{width:62px}
-#wbar .wtxt{padding:0 8px}
-#wbar .wname{max-width:210px;padding:0 8px}
-#wbar .wname b{overflow:hidden;text-overflow:ellipsis;font-weight:600;color:var(--brand)}
-#wbar .wstat{color:var(--muted);font-size:12px;padding:0 8px;min-width:52px;text-align:left}
-#wfind,#wlinkbar{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--bg);flex:none}
-#wfind[hidden],#wlinkbar[hidden]{display:none}
-#wfind input:not([type=checkbox]){height:28px;width:200px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
-#wfind input:focus{outline:2px solid var(--brandSoft);border-color:var(--brand)}
-#wfind button,#wlinkbar button{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;display:inline-flex;align-items:center}
-#wfind button:hover,#wlinkbar button:hover{background:var(--hov)}
-#wfN{min-width:76px;color:var(--muted);font-size:12px}
-#wfind label{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}
-#wfX{margin-inline-start:auto;border:0!important}
-#wlinkbar{background:var(--brandSoft)}
+/* ---------- the frame (shell.ts): a narrow bar at the right, a pane beside it, a thin strip of quick access ---------- */
+body{flex-direction:row}
+/* the lines between the parts of the frame must be seen in every theme: stronger than the lines inside a part */
+body{--wedge:color-mix(in srgb,var(--ink) 30%,var(--bg))}
+#wrail{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none;width:40px;padding:5px 0;border-inline-end:1px solid var(--wedge);background:var(--top);user-select:none}
+#wrail .wrtop{display:flex;flex-direction:column;gap:1px;padding-bottom:5px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+#wrail .wrbtns{display:flex;flex-direction:column;gap:3px}
+#wrail button,.wq button,.wpbtns button{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;min-width:28px;padding:0 5px;border:0;border-radius:6px;background:none;cursor:pointer;white-space:nowrap}
+#wrail .wrbtns button{height:32px;width:32px}
+#wrail .wrbtns button svg{width:19px;height:19px}
+#wrail button:hover:not(:disabled),.wq button:hover:not(:disabled),.wpbtns button:hover:not(:disabled){background:var(--hov)}
+#wrail button.on,.wq button.on,.wpbtns button.on{background:var(--brandSoft);color:var(--brand)}
+#wrail .wrbtns button.on{box-shadow:inset -3px 0 0 var(--brand)}
+#wrail button:disabled,.wq button:disabled,.wpbtns button:disabled{opacity:.35;cursor:default}
+#wcol{display:flex;flex-direction:column;flex:1;min-width:0}
+.wq{display:flex;align-items:center;gap:1px;flex:none;height:35px;padding:0 8px;background:var(--top);overflow:hidden;user-select:none}
+#wquick{border-bottom:1px solid var(--wedge)}
+#wquick2{border-top:1px solid var(--wedge)}
+.wq[hidden]{display:none}
+.wq .wsep{flex:none;width:1px;height:18px;margin:0 5px;background:var(--line)}
+.wq .wqhint{color:var(--muted);font-size:12px}
+.wq .wstat{margin-inline-start:auto;padding:0 6px;color:var(--muted);font-size:12px;white-space:nowrap}
+.wdrop{justify-content:space-between!important;border:1px solid var(--line)!important;background:var(--bg)!important;padding:0 8px!important}
+.wdrop span{overflow:hidden;text-overflow:ellipsis;text-align:right}
+.wdrop svg{width:11px;height:11px;opacity:.6}
+.wstyle{width:104px}.wfontb{width:128px}.wsize{width:62px}
+#wmid{display:flex;flex:1;min-height:0}
+#wwork{position:relative;display:flex;flex-direction:column;flex:1;min-width:0}
+#wpane{display:flex;flex-direction:column;flex:none;width:262px;border-inline-end:1px solid var(--wedge);background:color-mix(in srgb,var(--top) 55%,var(--bg));box-shadow:-3px 0 8px -4px rgba(0,0,0,.22);position:relative;z-index:4}
+#wpane[hidden]{display:none}
+#wpane>header{display:flex;align-items:center;justify-content:space-between;flex:none;height:34px;padding:0 12px 0 6px;border-bottom:1px solid var(--line)}
+#wpane>header b{font-size:14px;color:var(--brand)}
+#wpane>header button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:6px;background:none;cursor:pointer}
+#wpane>header button:hover{background:var(--hov)}
+#wpbody{flex:1;min-height:0;overflow-y:auto;scrollbar-gutter:stable}
+.wpbox{padding:10px 12px 22px}
+.wpbox h5,.wpbox h4,.wplab{margin:12px 0 5px;font:600 12px var(--ui);color:var(--brand)}
+.wpbox h5:first-child,.wpbox h4:first-child{margin-top:0}
+.wplab{color:var(--muted);font-weight:400}
+.wpbtns{display:flex;flex-wrap:wrap;gap:1px}
+.wprow{display:flex;align-items:flex-end;gap:8px;margin-bottom:6px}
+.wprow .wfld{margin-bottom:0}
+.wprow .wfld.sm{flex:none;width:92px}
+.wprow #wfN{flex:1;align-self:center;color:var(--muted);font-size:12px}
+.wpgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.wpbox .wfld.sm{width:auto;min-width:0}
+.wpbox .wfld input,.wpbox .wfld select{width:100%;min-width:0}
+.wpbox .wfld input:focus,.wpbox .wfld select:focus{outline:2px solid var(--brandSoft);border-color:var(--brand)}
+.wpbox [hidden]{display:none!important}
+.wpbox .wb{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--line);border-radius:7px;background:var(--bg);cursor:pointer;white-space:nowrap}
+.wpbox .wb:hover{background:var(--hov)}
+.wpbox .wb.pri{background:var(--pri);color:var(--priInk);border-color:var(--pri)}
+.wpbox .wlink{border:0;background:none;padding:0;color:var(--brand);cursor:pointer;font-size:12px}
+.wpbox .wlink:disabled{color:var(--muted);cursor:default;opacity:.6}
+.wpbox .wlink:hover:not(:disabled){text-decoration:underline}
+.wpbox .wchk{display:flex;align-items:center;gap:6px;height:26px;margin:2px 0 8px;align-self:auto;cursor:pointer}
+.wpbox .wchk input{accent-color:var(--brand)}
+.whint{margin:12px 0 0;color:var(--muted);font-size:12px;line-height:1.55}
+/* on what a pane acts: the place of the cursor, or a whole style */
+.wtgt{display:flex;margin-bottom:10px;padding:2px;border-radius:8px;background:var(--hov)}
+.wtgt button{flex:1;height:26px;border:0;border-radius:6px;background:none;cursor:pointer;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wtgt button.on{background:var(--bg);color:var(--brand);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.wpbox.onstyle .wtgs select{border-color:var(--brand2);background:color-mix(in srgb,var(--brand2) 9%,var(--bg))}
+.wsw{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+.wsw button{aspect-ratio:1;border:1px solid var(--line);border-radius:5px;cursor:pointer;padding:0}
+.wsw button.on{outline:2px solid var(--brand);outline-offset:1px}
+.wsw button.none{grid-column:1/-1;aspect-ratio:auto;height:24px;background:none;font-size:12px}
+.wsw button:disabled{opacity:.35;cursor:default}
+.wmore{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+.wmore summary{cursor:pointer;color:var(--muted);font-size:12px;margin-bottom:6px}
+/* a row of a pane: an action by its name */
+.wrow{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 8px;border:0;border-radius:6px;background:none;text-align:right;cursor:pointer}
+.wrow:hover:not(:disabled){background:var(--hov)}
+.wrow:disabled{opacity:.4;cursor:default}
+.wrow.on{background:var(--brandSoft);color:var(--brand)}
+.wrow>span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrow svg{width:16px;height:16px;opacity:.8}
+.wrow kbd{font:11px var(--ui);color:var(--muted);direction:ltr}
+.wrow .wpin{display:inline-flex;color:var(--brand2)}
+.wrow .wpin svg{width:12px;height:12px}
+/* the styles */
+.winsp{margin-bottom:10px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--brandSoft) 45%,transparent)}
+.winsp h4{margin:0 0 5px}
+.wirow{display:flex;gap:8px;margin-bottom:3px;font-size:12px;line-height:1.5}
+.wirow span{flex:none;width:78px;color:var(--muted)}
+.wirow em{font-style:normal}
+.wp-styles .wslist{gap:1px}
+.wsit{display:flex;align-items:center;gap:2px}
+.wsit>button:first-child{flex:1;min-width:0;height:auto;min-height:30px;padding:2px 8px;border:0;border-radius:6px;background:none;cursor:pointer;text-align:right;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsit>button:first-child:hover{background:var(--hov)}
+.wsit>button.on{background:var(--brandSoft)!important;box-shadow:inset -3px 0 0 var(--brand)}
+.wsed{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;border:0;border-radius:6px;background:none;cursor:pointer;opacity:.35}
+.wsed svg{width:14px;height:14px}
+.wsit:hover .wsed,.wsit.ed .wsed{opacity:1}
+.wsed:hover{background:var(--hov)}
+.wsit.ed .wsed{color:var(--brand)}
+.wsedit{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:9px}
+.wsedit .wprow .wb{flex:1}
+.wsedit .wprow:last-child{justify-content:space-between;margin:8px 0 0}
+/* the way around */
+.wmarks{display:flex;flex-direction:column;gap:2px;margin-top:10px}
+.wmarks:empty{display:none}
+.wmk{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;column-gap:8px;align-items:center;padding:5px 8px;border:1px solid transparent;border-radius:7px;background:none;text-align:right;cursor:pointer}
+.wmk:hover{background:var(--hov)}
+.wmk.on{border-color:var(--brand);background:var(--brandSoft)}
+.wmkn{font-weight:600;font-size:12.5px}
+.wmkn small{font-weight:400;color:var(--muted);margin-inline-start:6px}
+.wmks{grid-row:1/3;grid-column:2;min-width:34px;height:30px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:6px;background:var(--bg);font:17px var(--font,serif)}
+.wmks i{font-style:normal}
+.wmks[data-up="1"] i{font-size:.68em;vertical-align:super;transform:translateY(-.35em)}
+.wmk em{font-style:normal;font-size:11.5px;color:var(--muted)}
+.wmedit{margin-top:8px;padding:9px 10px 8px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.wmedit h5{margin:0 0 7px;font:600 12.5px var(--ui);color:var(--brand)}
+.wnavlist{display:flex;flex-direction:column;gap:1px}
+.wnav{display:flex;align-items:center;gap:7px;flex:1;min-width:0;min-height:27px;padding:2px 8px;border:0;border-radius:6px;background:none;text-align:right;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wnav>span{overflow:hidden;text-overflow:ellipsis}
+.wnav svg{width:14px;height:14px;color:var(--brand2)}
+.wnav:hover{background:var(--hov)}
+.wnav.cur{color:var(--brand);font-weight:600;box-shadow:inset -3px 0 0 var(--brand)}
+.wnav.l1{font-weight:600}.wnav.l2{padding-inline-start:20px}.wnav.l3{padding-inline-start:32px}.wnav.l4{padding-inline-start:44px}
+.wnav.l5{padding-inline-start:44px;color:var(--muted);font-size:12px}
+.wnav.drop{box-shadow:inset 0 2px 0 var(--brand)}
+.wnavend{height:18px;border-radius:6px}
+.wnavend.drop{box-shadow:inset 0 2px 0 var(--brand)}
+.winfo{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;margin:4px 0 12px;font-size:12px}
+.winfo dt{color:var(--muted)}
+.winfo dd{margin:0}
+/* the pages, in the place of the texts, and their settings in the pane */
+#wpages.inwork{position:absolute;z-index:20}
+.wpgside .wpgouts{display:flex;gap:6px;margin-bottom:6px}
+.wpgside .wpgouts .wb{flex:1;padding:0 6px}
+.wpgside .wpgcount{display:block;min-width:0;margin:0 0 6px;text-align:start;font-size:12px}
+.wpgside .wpgfields{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.wpgside .wpgfields .wfld{min-width:0}
+.wpgside .wpgfields .wchk{grid-column:1/-1}
+.wp-pages.busy [data-out],.busy>.wpgside [data-out]{opacity:.45;pointer-events:none}
+#wlinkbar{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--brandSoft);flex:none}
+#wlinkbar[hidden]{display:none}
 #wlinkbar span{flex:1}
+#wlinkbar button{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;display:inline-flex;align-items:center}
+#wlinkbar button:hover{background:var(--hov)}
+/* a side heading: a small box in the margin, at the height of its line; a bookmark: a small flag that takes no room */
+.ProseMirror{position:relative}
+.ProseMirror:has(.wsh){padding-inline-start:190px}
+.ProseMirror .wsh{position:absolute;inset-inline-start:14px;width:158px;margin-top:.1em;user-select:none}
+.ProseMirror .wsh textarea{display:block;width:100%;padding:2px 6px;border:1px solid transparent;border-radius:6px;background:none;color:var(--brand);font:700 .78em/1.3 var(--ui);resize:none;overflow:hidden;text-align:start}
+.ProseMirror .wsh textarea:hover{border-color:var(--line)}
+.ProseMirror .wsh textarea:focus{outline:0;border-color:var(--brand);background:var(--bg)}
+.ProseMirror .wsh.sel textarea{border-color:var(--brand)}
+.ProseMirror .wbm{display:inline-block;position:relative;width:0;height:1em;vertical-align:baseline;user-select:none}
+.ProseMirror .wbm::before{content:"";position:absolute;top:-.55em;inset-inline-start:-3px;border:4px solid var(--brand2);border-bottom-color:transparent;height:11px}
+.ProseMirror .wbm.ProseMirror-selectednode{outline:0}
+.ProseMirror .wbm.ProseMirror-selectednode::before{border-color:var(--brand);border-bottom-color:transparent}
 
 /* ---------- the texts ---------- */
 #wstage{position:relative;flex:1;min-height:0}
@@ -62,7 +187,7 @@ svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:
 .ProseMirror>section.ws[data-at="side"]::before,.ProseMirror>section.ws[data-at="below"]::before{content:attr(data-name);position:sticky;top:0;display:block;margin:0 -16px 8px;padding:5px 16px 4px;background:var(--top);border-bottom:1px solid var(--line);font:600 12px var(--ui);color:var(--brand);z-index:1}
 .ProseMirror>section.ws-free{font-size:var(--wsize)}
 .ProseMirror section.ws.locked>*{caret-color:var(--muted)}
-.wgut{position:absolute;z-index:3;background:var(--line)}
+.wgut{position:absolute;z-index:3;background:var(--wedge)}
 .wgut:hover,.wgut.on{background:var(--brand)}
 .wgut-side{top:0;bottom:0;width:5px;cursor:col-resize;border-inline:2px solid var(--bg)}
 .wgut-low{right:0;height:5px;cursor:row-resize;border-block:2px solid var(--bg)}
@@ -135,15 +260,15 @@ svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:
 .ProseMirror span.wdh{border-bottom:1.5px solid color-mix(in srgb,var(--brand2) 75%,transparent)}
 .ProseMirror .wnote{position:relative;margin:0 -6px .5em;padding:2px 6px;border-radius:6px}
 .ProseMirror .wnote>p:last-child{margin-bottom:0}
-.ProseMirror .wnote.num::before{content:attr(data-n);float:right;margin-inline-end:.45em;font:600 .82em var(--ui);line-height:1.85;color:var(--brand)}
+.ProseMirror .wnote.num::before{content:attr(data-n);float:right;position:relative;top:var(--nmt,0);margin-inline-end:.45em;font:var(--nmw,600) var(--nms,.82em) var(--ui);line-height:1.85;color:var(--nmc,var(--brand))}
 .ProseMirror .wnote.dh::before{content:attr(data-lemma) ".";float:right;margin-inline-end:.4em;font-weight:700}
 .ProseMirror .wnote.orphan::before{display:none}
 .ProseMirror .wnote.orphan{background:color-mix(in srgb,#c0392b 7%,transparent);box-shadow:inset 3px 0 0 #c0392b55}
 .ProseMirror .worph{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:3px;font:12px var(--ui);color:#a23b2d;user-select:none}
 .ProseMirror .worph span{flex:1;min-width:120px}
 .ProseMirror .worph button{height:22px;padding:0 8px;border:1px solid currentColor;border-radius:5px;background:var(--bg);color:inherit;cursor:pointer}
-.ProseMirror section.ws-notes>p:only-child:has(>br:only-child)::before{content:"הערה נוספת כך: מציבים את הסמן בטקסט הראשי ולוחצים על \"הערה\".";color:var(--muted);font:12px var(--ui)}
-.ProseMirror section.ws-dh>p:only-child:has(>br:only-child)::before{content:"פירוש נוסף כך: מסמנים מילים בטקסט הראשי ולוחצים על \"דיבור המתחיל\".";color:var(--muted);font:12px var(--ui)}
+.ProseMirror section.ws-notes>p:only-child:has(>br:only-child)::before{content:"הערה נוספת כך: מציבים את הסמן בטקסט הראשי ולוחצים Ctrl+Alt+F, או לחיצה ימנית ו\"הערה כאן\".";color:var(--muted);font:12px var(--ui)}
+.ProseMirror section.ws-dh>p:only-child:has(>br:only-child)::before{content:"פירוש נוסף כך: מסמנים מילים בטקסט הראשי, לוחצים לחיצה ימנית ובוחרים \"פירוש על המילים\".";color:var(--muted);font:12px var(--ui)}
 /* tied words */
 .ProseMirror.wlinking span.wwl{border-bottom:1.5px dotted var(--brand)}
 .ProseMirror .wpick{background:var(--whot);border-radius:3px}

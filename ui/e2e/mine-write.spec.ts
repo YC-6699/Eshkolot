@@ -86,8 +86,8 @@ test('a book is written in a tab of its own: saved by itself, with a numbered no
   await page.locator('#tbMine').click();
   await page.locator('.mnsec[data-sec=write]').click();
   await page.locator('#dcNew').click();
-  await page.locator('.okdlg input').fill('חיבור לבדיקה');
-  await page.locator('.okdlg button', { hasText: 'יצירה' }).click();
+  await page.locator('#nwName').fill('חיבור לבדיקה');
+  await page.locator('#nwBlank').click();
   const fr = await editor(page);
   const id = (await api(request, 'mine_docs', { kind: 'book' }))[0]?.id ?? 0;
   expect(id).toBeGreaterThan(0);
@@ -228,8 +228,7 @@ test('a document is laid out on pages: each note and each commentary at the foot
   const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור לעימוד', body: JSON.stringify(longBook()) });
   await page.evaluate(id => writeOpen(id, 'חיבור לעימוד'), made.id);
   const fr = await editor(page);
-  await fr.locator('#wbar [data-c="more"]').click();
-  await fr.getByText('תצוגת עמודים', { exact: false }).first().click();
+  await fr.locator('#wrail [data-p="pages"]').click();
   await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
   const pages = await fr.locator('body').evaluate(() => [...document.querySelectorAll('#wpgPages .wpg-page')].map(pg => {
     const body = pg.querySelector('.wpg-body');
@@ -259,12 +258,12 @@ test('a document is laid out on pages: each note and each commentary at the foot
   expect(toc).toHaveLength(3);
   expect(toc.every(x => x.trim().length > 0)).toBe(true);
   // another paper: the pages are set again
-  await fr.locator('#wpages select').first().selectOption('a5');
+  await fr.locator('#wpane [data-k="paper"]').selectOption('a5');
   await expect(async () => { expect(await fr.locator('#wpgPages .wpg-page').count()).toBeGreaterThan(pages.length); }).toPass({ timeout: 60000 });
   await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
   // to the printer: the pages are handed to the window, which prints them from a box only printing shows
   await page.evaluate(() => { window.print = () => undefined; });
-  await fr.locator('#wpages [data-out="print"]').click();
+  await fr.locator('#wpane [data-out="print"]').click();
   await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.pages ?? 0)).toBeGreaterThan(pages.length); }).toPass();
   expect(await page.evaluate(() => WRPRINT.last)).toMatchObject({ how: 'print', w: 148, h: 210 });
   await expect(page.locator('#wrPrintBox')).toHaveCount(0);
@@ -294,6 +293,7 @@ test('a document goes out as a Word file and a Word file comes in as a document,
   await page.evaluate(() => { delete S.wrFont; });
   // the file read back: a new document, the file itself untouched
   const size = statSync(out).size;
+  await page.locator('#dcNew').click();
   await page.locator('#dcWord').click();
   const fr = await editor(page);
   // it looks as the file does: the file's font and size are the document's usual style, whatever the editor's are
@@ -385,6 +385,7 @@ test('writing on a book of the library: its text stays as it is, and the note th
   await api(request, 'mine_mark_put', { id: 0, book: book.path, title: book.title, k: '', i: book.raw, place: book.title, quote, pre: ws.slice(0, 2).join(' ') + ' ', post: '', note: 'הערה אישית על המילים האלה.', lost: false, t: Date.now(), mt: Date.now() });
   await page.locator('#tbMine').click();
   await page.locator('.mnsec[data-sec=write]').click();
+  await page.locator('#dcNew').click();
   await page.locator('#dcOnBook').click();
   await page.locator('#wbB').fill(book.title);
   await page.locator('#wbL button').first().waitFor();
@@ -463,8 +464,8 @@ test('a large opening word and a last line in the middle are seen while writing,
   await expect(fr.locator('.wopen')).toHaveCount(0);
   // three lines high, for the paragraph the cursor is in: the text stands beside it, and the fourth line is full again
   await fr.locator(P).nth(0).click();
-  await fr.locator('#wbar [data-c="open"]').click();
-  await fr.getByText('בגובה שלוש שורות').click();
+  await fr.locator('#wrail [data-p="par"]').click();
+  await fr.locator('#wpane [data-s="open"]').selectOption('3');
   await expect(fr.locator('.wopen')).toHaveText(['פתיחה']);
   const one = await lines(fr, `${P} >> nth=0`);
   expect(one.word?.height).toBeGreaterThan(one.lh * 2.8);
@@ -482,39 +483,46 @@ test('a large opening word and a last line in the middle are seen while writing,
   await expect(fr.locator(P)).toHaveCount(3);
   // the last line in the middle: the others keep both sides
   await fr.locator(P).nth(0).click();
-  await fr.locator('#wbar [data-c="al-last"]').click();
+  await fr.locator('#wpane [data-c="al-last"]').click();
   const mid = await lines(fr, `${P} >> nth=0`);
   const last = mid.rows[mid.rows.length - 1];
   expect(Math.abs((last?.left ?? 0) - mid.box.left - (mid.box.right - (last?.right ?? 0)))).toBeLessThan(4);
   expect(mid.rows[4]?.left).toBeLessThan(mid.box.left + 3);
+  // the third kind: the last line too reaches both sides; then back to the middle
+  await fr.locator('#wpane [data-c="al-full"]').click();
+  const full = await lines(fr, `${P} >> nth=0`);
+  const fl = full.rows[full.rows.length - 1];
+  expect((fl?.left ?? 99999) - full.box.left).toBeLessThan(4);
+  expect(full.box.right - (fl?.right ?? 0)).toBeLessThan(4);
+  await expect(fr.locator('#wpane [data-c="al-full"]')).toHaveClass(/on/);
+  await fr.locator('#wpane [data-c="al-last"]').click();
   // of itself at the head of every chapter: the style's, so the second chapter has it too and the paragraph between has not
-  await fr.locator('#wbar [data-c="open"]').click();
-  await fr.getByText('בתחילת כל פרק, מעצמה').click();
+  await fr.locator('#wpane [data-tg="style"]').click();
+  await fr.locator('#wpane [data-s="open"]').selectOption('3');
   await expect(fr.locator('.wopen')).toHaveText(['פתיחה', 'ועוד']);
   // one paragraph without it
   await fr.locator(P).nth(2).click();
-  await fr.locator('#wbar [data-c="open"]').click();
-  await fr.getByText('בלי', { exact: true }).click();
+  await fr.locator('#wpane [data-tg=""]').click();
+  await fr.locator('#wpane [data-s="open"]').selectOption('0');
   await expect(fr.locator('.wopen')).toHaveText(['פתיחה']);
   await saved(request, made.id, '"align":"last"');
   // on the pages the same, and there the binding's side: the right on the first page
-  await fr.locator('#wbar [data-c="more"]').click();
-  await fr.getByText('תצוגת עמודים', { exact: false }).first().click();
+  await fr.locator('#wrail [data-p="pages"]').click();
   await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
   await expect(fr.locator('#wpgPages .wopen')).toHaveText(['פתיחה']);
   const pads = () => fr.locator('#wpgPages .wpg-page').evaluateAll(els => els.map(e => { const c = getComputedStyle(e); return [Math.round(parseFloat(c.paddingRight) / 96 * 25.4), Math.round(parseFloat(c.paddingLeft) / 96 * 25.4)]; }));
   expect((await pads())[0]).toEqual([24, 24]);
-  await fr.locator('#wpages [data-k="paper"]').selectOption('a5');
-  await fr.locator('#wpages [data-k="size"]').fill('20');
-  await fr.locator('#wpages [data-k="bind"]').fill('10');
-  await fr.locator('#wpages [data-k="bind"]').blur();
+  await fr.locator('#wpane [data-k="paper"]').selectOption('a5');
+  await fr.locator('#wpane [data-k="size"]').fill('20');
+  await fr.locator('#wpane [data-k="bind"]').fill('10');
+  await fr.locator('#wpane [data-k="bind"]').blur();
   await expect(async () => { const all = await pads(); expect(all.length).toBeGreaterThan(1); expect(all.slice(0, 2)).toEqual([[34, 24], [24, 34]]); }).toPass({ timeout: 30000 });
-  await fr.locator('#wpages [data-k="one"]').selectOption('1');
+  await fr.locator('#wpane [data-k="one"]').selectOption('1');
   await expect(async () => { expect((await pads()).slice(0, 2)).toEqual([[34, 24], [34, 24]]); }).toPass({ timeout: 30000 });
   await saved(request, made.id, '"bind":10');
 });
 
-test('a large opening word is a setting of each style by itself: from the button it is the style of the paragraph with the cursor, and the styles window sets its height and where', async ({ page, request }) => {
+test('a large opening word is a setting of each style by itself: the paragraph pane, set to a whole style, sets its height and where', async ({ page, request }) => {
   await start(page);
   const h = (s: string) => ({ type: 'heading', attrs: { level: 1 }, content: [t(s)] });
   const q = (s: string, style: string) => ({ type: 'paragraph', attrs: { style }, content: [t(s)] });
@@ -523,19 +531,18 @@ test('a large opening word is a setting of each style by itself: from the button
   await page.evaluate(id => writeOpen(id, 'חיבור בשני סגנונות'), made.id);
   const fr = await editor(page);
   await fr.locator('.ProseMirror > section.ws-main > p').nth(1).click();
-  await fr.locator('#wbar [data-c="open"]').click();
-  await fr.getByText('מעצמה (בסגנון "סגנון שני")').click();
+  // the paragraph pane, set to act on a whole style: the style of the paragraph with the cursor
+  await fr.locator('#wrail [data-p="par"]').click();
+  await fr.locator('#wpane [data-tg="style"]').click();
+  await expect(fr.locator('#wpane [data-tgs]')).toHaveValue('c-a');
+  await fr.locator('#wpane [data-s="open"]').selectOption('3');
   await expect(fr.locator('.wopen')).toHaveText(['שתיים']);
-  await fr.locator('#wbar [data-c="open"]').click();
-  await fr.getByText('קביעה לכל סגנון').click();
-  // the window opens at that very style
-  await expect(fr.locator('.wslist .on')).toHaveText('סגנון שני');
   await fr.locator('[data-s="openAt"]').selectOption('all');
   await expect(fr.locator('.wopen')).toHaveText(['שתיים', 'שלוש']);
-  await fr.locator('.wslist [data-id="normal"]').click();
+  await fr.locator('#wpane [data-tgs]').selectOption('normal');
   await fr.locator('[data-s="open"]').selectOption('2');
   await expect(fr.locator('.wopen')).toHaveText(['אחת', 'שתיים', 'שלוש']);
-  await fr.locator('.wslist [data-id="c-a"]').click();
+  await fr.locator('#wpane [data-tgs]').selectOption('c-a');
   await expect(fr.locator('[data-s="open"]')).toHaveValue('3');
   await saved(request, made.id, '"openAt":"all"');
 });

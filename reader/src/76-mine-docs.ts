@@ -17,6 +17,8 @@ async function docsOf(kind: string): Promise<MineDocInfo[]> {
 }
 /** a new document of this kind, opened in its tab */
 async function docNew(kind: 'notebook' | 'book'): Promise<void> {
+  // a book begins in a window of its own, which shows the ways it may begin (76-mine-new.ts)
+  if (kind === 'book') { docNewBook(); return; }
   const title = await okPrompt(kind === 'notebook' ? 'שם המחברת (הנושא שלה)' : 'שם החיבור', '', { title: kind === 'notebook' ? 'מחברת חדשה' : 'חיבור חדש', ok: 'יצירה' });
   if (title == null) return;
   try {
@@ -96,8 +98,7 @@ async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', arg: strin
   const nb = kind === 'notebook';
   const q = DOCS.q[kind] || '';
   body.innerHTML = `<div class="mdbar">
-      <button class="pbtn pri" id="dcNew">${ICON('plus')}<span>${nb ? 'מחברת חדשה' : 'חיבור חדש'}</span></button>
-      ${nb ? '' : writeNewButtons()}
+      <button class="pbtn pri" id="dcNew">${ICON('plus')}<span>${nb ? 'מחברת חדשה' : 'ספר חדש'}</span></button>
       <div class="mngrow"></div>
       <div class="mnfind mdfind"><input id="dcQ" type="search" placeholder="${nb ? 'חיפוש בתוך המחברות' : 'חיפוש בתוך החיבורים'}" value="${esc(q)}" aria-label="חיפוש">${ICON('search')}</div>
     </div>
@@ -106,7 +107,6 @@ async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', arg: strin
       ? 'מחברת היא אוסף לנושא אחד: פתקים, קישורים לספרים, מסמכים, הערות, חיפושים, משימות, תמונות וקבצים. מתוך כל ספר: מסמנים מילים, לחיצה ימנית, "הוספה למחברת", והמילים נכנסות כפתק חדש עם קישור למקומן. בין המקורות כותבים בחופשיות.'
       : 'חיבור נשמר מעצמו בזמן הכתיבה, וגרסאות קודמות שלו נשמרות. אפשר להוסיף לו טקסטים מקושרים: הערות, פירוש על דיבור המתחיל וטקסט מקביל.'}</span></div>`;
   need($('#dcNew', body), '#dcNew').onclick = () => docNew(kind);
-  if (!nb) writeNewWire(body);
   const box = need($('#dcList', body), '#dcList');
   const drawList = (): void => {
     if (!list.length) { box.innerHTML = nb ? mineEmpty('notebook', 'עוד אין מחברות', 'מחברת היא מקום אחד לנושא: כל מה שאספתם בשבילו, פתקים, קישורים, מסמכים ועוד.') : mineEmpty('pen', 'עוד לא התחלתם חיבור', 'כאן כותבים ספר: טקסט ראשי, ואיתו הערות, פירוש וטקסט מקביל, כולם מקושרים זה לזה.'); return; }

@@ -25,6 +25,8 @@ export interface StyleDef {
   /** a large opening word: how many lines high (opening.ts); and which paragraphs have it: the first after a heading, or all */
   open?: number;
   openAt?: string;
+  /** the group it is listed in, in the styles pane (not set: by its kind) */
+  group?: string;
 }
 /** the styles every document has; a document may change them and add its own (`c-…`) */
 export const BUILTIN: Record<string, StyleDef> = {
@@ -60,7 +62,7 @@ export function stylesCss(styles: Record<string, StyleDef>, root: string): strin
     if (s.line) d.push(`line-height:${Math.max(1, Math.min(3, s.line))}`);
     if (d.length) css += `${sel}{${d.join(';')}}`;
     // an item of a list and a cell are no paragraphs whose last line is set in the middle
-    if (id === 'normal' && s.align === 'last') css += `${root} li p,${root} td p,${root} th p{text-align-last:auto}`;
+    if (id === 'normal' && (s.align === 'last' || s.align === 'full')) css += `${root} li p,${root} td p,${root} th p{text-align-last:auto}`;
   }
   return css;
 }
@@ -84,4 +86,6 @@ export interface App {
   restyle(): void;
   /** the bar follows the cursor */
   redraw(): void;
+  /** opens a pane of the right-hand bar (`style` = the font and paragraph panes act on that style) */
+  pane(id: string, style?: string): void;
 }

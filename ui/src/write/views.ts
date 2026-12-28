@@ -1,7 +1,7 @@
 // The blocks of a document that are drawn by the program and not typed: a picture (its file is kept with the
 // document, by the engine), the contents and the index of the sources (made from the document as it is now).
 import type { Node as PMNode } from 'prosemirror-model';
-import { NodeSelection } from 'prosemirror-state';
+import { NodeSelection, TextSelection } from 'prosemirror-state';
 import type { EditorView, NodeView } from 'prosemirror-view';
 import { DOC_ID, call, esc } from './host.ts';
 
@@ -211,7 +211,69 @@ export function redrawAuto(): void {
   for (const v of made) v.draw();
 }
 
+/** A side heading: a small box in the margin, at the height of its line, written in where it stands. */
+class SideView implements NodeView {
+  dom: HTMLElement;
+  private box: HTMLTextAreaElement;
+  constructor(
+    private node: PMNode,
+    private view: EditorView,
+    private getPos: () => number | undefined,
+  ) {
+    this.dom = document.createElement('span');
+    this.dom.className = 'wsh';
+    this.dom.contentEditable = 'false';
+    this.box = document.createElement('textarea');
+    this.box.rows = 1;
+    this.box.value = String(node.attrs['text'] ?? '');
+    this.box.setAttribute('aria-label', 'כותרת צד');
+    this.box.placeholder = 'כותרת צד';
+    this.dom.appendChild(this.box);
+    const fit = (): void => {
+      this.box.style.height = 'auto';
+      this.box.style.height = this.box.scrollHeight + 'px';
+    };
+    this.box.addEventListener('input', fit);
+    this.box.addEventListener('blur', () => this.keep());
+    this.box.addEventListener('keydown', (ev) => {
+      if ((ev.key !== 'Enter' || ev.shiftKey) && ev.key !== 'Escape') return;
+      ev.preventDefault();
+      const pos = this.getPos();
+      this.view.focus();
+      if (pos !== undefined && pos + 1 <= this.view.state.doc.content.size) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(pos + 1))));
+    });
+    requestAnimationFrame(fit);
+  }
+  /** what was typed becomes the heading; a heading left empty is no heading */
+  private keep(): void {
+    const pos = this.getPos();
+    if (pos === undefined || this.view.state.doc.nodeAt(pos)?.type !== this.node.type) return;
+    const text = this.box.value.replace(/\s+/g, ' ').trim();
+    if (!text) this.view.dispatch(this.view.state.tr.delete(pos, pos + 1));
+    else if (text !== this.node.attrs['text']) this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, null, { text }));
+  }
+  update(node: PMNode): boolean {
+    if (node.type !== this.node.type) return false;
+    this.node = node;
+    if (document.activeElement !== this.box) this.box.value = String(node.attrs['text'] ?? '');
+    return true;
+  }
+  selectNode(): void {
+    this.dom.classList.add('sel');
+  }
+  deselectNode(): void {
+    this.dom.classList.remove('sel');
+  }
+  stopEvent(): boolean {
+    return true;
+  }
+  ignoreMutation(): boolean {
+    return true;
+  }
+}
+
 export const nodeViews = {
+  sideh: (node: PMNode, view: EditorView, getPos: () => number | undefined): NodeView => new SideView(node, view, getPos),
   image: (node: PMNode, view: EditorView, getPos: () => number | undefined): NodeView => new ImageView(node, view, getPos),
   toc: (_node: PMNode, view: EditorView, getPos: () => number | undefined): NodeView => new AutoView('toc', view, getPos),
   srcindex: (_node: PMNode, view: EditorView, getPos: () => number | undefined): NodeView => new AutoView('src', view, getPos),

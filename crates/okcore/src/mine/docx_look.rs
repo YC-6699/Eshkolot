@@ -378,7 +378,8 @@ impl ParOf {
         let bidi = self.par.bidi == Some(true);
         match (self.par.jc.as_deref(), bidi) {
             (Some("center"), _) => "center",
-            (Some("both" | "distribute" | "lowKashida" | "mediumKashida" | "highKashida" | "thaiDistribute"), _) => "justify",
+            (Some("distribute"), _) => "full",
+            (Some("both" | "lowKashida" | "mediumKashida" | "highKashida" | "thaiDistribute"), _) => "justify",
             (Some("right" | "end"), true) => "left",
             (_, true) => "right",
             (Some("right" | "end"), false) => "right",
