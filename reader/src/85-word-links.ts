@@ -145,7 +145,7 @@ function wlShow(): void {
       const p = art.querySelector(sel);
       if (!p) continue;
       if (m.own == null || !m.words) { const w = wlMarkPassage(p, m.part); first = first || w; }
-      else first = first || wlPaint(p, m.words, [[m.own, m.own]]);
+      else { const w = wlPaint(p, m.words, [[m.own, m.own]]); first = first || w; }
     }
     // only the window's own words are scrolled: with many windows the page itself must stay where it is
     const tb = art.querySelector('.mgtb');

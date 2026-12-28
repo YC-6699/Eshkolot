@@ -18,6 +18,8 @@ test.beforeAll(() => {
   put('רש"י על בראשית', [['א', ['<b>בראשית.</b> ראשון']], ['ב', [`<b>והארץ.</b> תחילה ${long}`, '<b>תהו ובהו.</b> לשון תמה', '<b>על פני תהום.</b> על פני המים']]]);
   put('רמבן על בראשית', [['ב', ['<b>והארץ</b> <b>היתה</b> - ראשון בקטע. <b>תהו</b> - שני בקטע. <b>ובהו</b> - שלישי בקטע']]]);
   put('תרגום אונקלוס על בראשית', [['א', ['בְּקַדְמִין בְּרָא יְיָ יָת שְׁמַיָּא וְיָת אַרְעָא:']], ['ב', ['וְאַרְעָא הֲוַת צָדְיָא וְרֵיקַנְיָא וַחֲשׁוֹכָא עַל אַפֵּי תְהוֹמָא']], ['ג', ['וַאֲמַר יְיָ יְהֵי נְהוֹרָא וַהֲוָה נְהוֹרָא:']]]);
+  // Rav Saadia's own words, and under each a line of their translation (a window of two columns)
+  put('תרגום ותפסיר רסג על בראשית', [['א', ['אֻוַּלֻ מַא כַ\'לַקַ אַללַּהֻ אַלסַּמַאוַאתִ וַאלּאַרץַ\'', '<small>תרגום:</small> תְּחִלַּת מַה שֶּׁבָּרָא אֱלֹהִים, הַשָּׁמַיִם וְהָאָרֶץ.']], ['ב', ['וַאלּאַרץֻ\' כַּאנַת', '<small>תרגום:</small> וְהָאָרֶץ הָיְתָה']]]);
 });
 
 async function open(page: Page) {
@@ -29,7 +31,7 @@ async function open(page: Page) {
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
   await page.locator('#fxAdd').click();
   await page.locator('#fxGo').click();
-  await page.waitForFunction(`LIB.ready && LIB.files.some(f => f.title === 'בראשית' && f.children.length === 3)`);
+  await page.waitForFunction(`LIB.ready && LIB.files.some(f => f.title === 'בראשית' && f.children.length === 4)`);
 }
 async function show(page: Page, kids = 3) {
   await page.evaluate(`{ const f = LIB.files.find(f => f.title === 'בראשית'); S.sel[corpusOf(f)] = childMetas(f).filter(k => ${kids} > 1 || /רש"י/.test(k.title)).map(k => norm(mgLab(k))); go({ p: f.path, u: 0, m: 'mg' }); }`);
@@ -97,4 +99,13 @@ test('one commentary between the verses', async ({ page }) => {
   await expect(page.locator('.mgl.es-anc')).toHaveText(['תהו ובהו. לשון תמה']);
   await page.locator('.mgl', { hasText: 'על פני המים' }).click();
   await expect.poll(() => marked(page, 'es-an')).toEqual(['על', 'פני', 'תהום']);
+});
+
+test('Rav Saadia\'s translation, his own words and the Hebrew under them', async ({ page }) => {
+  await open(page);
+  await show(page);
+  await word(page, page.locator('#baseText .v[data-i="2"]'), 'השמים');
+  await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['אלסמאואת', 'השמים', 'שמיא']);
+  await word(page, page.locator('.mgl', { hasText: 'אַללַּהֻ' }), 'אללה');
+  await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['אללה', 'אלהים']);
 });

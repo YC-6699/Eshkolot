@@ -18,17 +18,22 @@ struct Dict {
     forms: Table,
 }
 
+fn table(t: &'static str) -> Table {
+    let line = |l: &'static str| {
+        let (w, all) = l.split_once('\t')?;
+        let pair = |x: &'static str| Some((x.get(..x.len() - 1)?, x.as_bytes().last()?.wrapping_sub(b'0')));
+        Some((w, all.split(' ').filter_map(pair).collect()))
+    };
+    t.lines().filter_map(line).collect()
+}
+/// The dictionary of Rav Saadia Gaon's Arabic, made from his own translation of the Torah (5,846 verses).
+fn arabic() -> &'static Table {
+    static D: OnceLock<Table> = OnceLock::new();
+    D.get_or_init(|| table(include_str!("rasag.tsv")))
+}
 fn dict() -> &'static Dict {
     static D: OnceLock<Dict> = OnceLock::new();
     D.get_or_init(|| {
-        let table = |t: &'static str| -> Table {
-            let line = |l: &'static str| {
-                let (w, all) = l.split_once('\t')?;
-                let pair = |x: &'static str| Some((x.get(..x.len() - 1)?, x.as_bytes().last()?.wrapping_sub(b'0')));
-                Some((w, all.split(' ').filter_map(pair).collect()))
-            };
-            t.lines().filter_map(line).collect()
-        };
         let (a, b) = include_str!("targum.tsv").split_once("\n\n").unwrap_or_default();
         Dict { stems: table(a), forms: table(b) }
     })
@@ -42,14 +47,34 @@ const PROPHETS: [&str; 21] = [
     "הושע", "יואל", "עמוס", "עובדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה", "מלאכי",
 ];
 
-/// Is a book such a targum, by its name: Onkelos, or Yonatan on the Prophets (the owner's choice, Dec 28 2026: all
-/// of them alike, also where he often expounds — there `align` links only the words it surely finds)?
-pub(crate) fn is_word_for_word(title: &str) -> bool {
-    if ["על אונקלוס", "על תרגום", "ביאור", "פירוש", "הערות"].iter().any(|w| title.contains(w)) {
-        return false;
+/// A translation that goes word for word.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Targum {
+    Onkelos,
+    /// on the Prophets
+    Yonatan,
+    /// Rav Saadia Gaon's Arabic; some editions have a line of it and a line that translates it into Hebrew
+    Rasag,
+    /// the Yerushalmi on the Torah and Neofiti: they translate and expound by turns
+    Yerushalmi,
+}
+/// Is a book such a targum, by its name: Onkelos, Rav Saadia Gaon, or Yonatan on the Prophets (the owner's choice, Dec
+/// 28 2026: all of them alike, also where he often expounds — there `align` links only the words it surely finds)?
+pub(crate) fn word_for_word(title: &str) -> Option<Targum> {
+    if ["על אונקלוס", "על תרגום", "ביאור", "פירוש", "הערות", "ליקוטים"].iter().any(|w| title.contains(w)) {
+        return None;
     }
     let on = title.split_once("יונתן").map(|(_, on)| on.trim().trim_start_matches("על ").trim());
-    title.contains("אונקלוס") || on.is_some_and(|on| PROPHETS.contains(&on))
+    let rasag = title.contains("תפסיר") && ["רס", "סעדיה"].iter().any(|w| title.contains(w));
+    // (the Paris manuscript quotes the verse in Hebrew and expounds it: it translates nothing word for word)
+    let yerushalmi = title.contains("תרגום") && (title.contains("ירושלמי") || title.contains("ניאופיטי")) && !title.contains("פאריס");
+    match () {
+        _ if title.contains("אונקלוס") => Some(Targum::Onkelos),
+        _ if rasag => Some(Targum::Rasag),
+        _ if yerushalmi => Some(Targum::Yerushalmi),
+        _ if on.is_some_and(|on| PROPHETS.contains(&on)) => Some(Targum::Yonatan),
+        _ => None,
+    }
 }
 
 /// A word as the dictionary keeps it: no final letters, and no ו or י inside it.
@@ -106,9 +131,40 @@ fn word(w: &str, prefixes: &str) -> Word {
     Word { key, stem }
 }
 
+/// A word of the Arabic: `stem` without the letters joined before it and the article (the dictionary's own form),
+/// `key` the same without its long vowels, by which it is alike to a Hebrew word (סלאם / שלום).
+fn arabic_word(w: &str) -> Word {
+    let c: Vec<char> = w.chars().map(crate::wordlinks::fin).collect();
+    let s: String = c.iter().collect();
+    let long = |s: &str, n: usize| s.chars().count() > n;
+    if s.ends_with("אללה") || s == "ללה" {
+        return Word { key: "אללה".into(), stem: "אללה".into() };
+    }
+    let s = if long(&s, 3) { s.strip_prefix(['ו', 'פ']).unwrap_or(&s) } else { &s };
+    let article = ["באל", "כאל", "אל", "לל"].iter().find_map(|p| s.strip_prefix(p).filter(|r| long(r, 1)));
+    let s = article.unwrap_or(if long(s, 3) { s.strip_prefix(['ב', 'ל', 'כ']).unwrap_or(s) } else { s });
+    let last = s.chars().count().saturating_sub(1);
+    let key = s.chars().enumerate().filter(|&(i, c)| i == 0 || i == last || !matches!(c, 'א' | 'ו' | 'י')).map(|(_, c)| c).collect();
+    Word { key, stem: s.to_string() }
+}
+
+/// The language a line is written in.
+#[derive(Clone, Copy, PartialEq)]
+enum Tongue {
+    Aramaic,
+    Arabic,
+    Hebrew,
+}
+
 /// How surely one word translates the other: 0–1.
-fn score(d: &Dict, h: &Word, a: &Word) -> f32 {
+fn score(t: Tongue, h: &Word, a: &Word) -> f32 {
     let of = |t: &Table, x: &str, y: &str| t.get(x).and_then(|v| v.iter().find(|p| p.0 == y)).map_or(0.0, |p| p.1 as f32 / 9.0);
+    if t == Tongue::Arabic {
+        let letters = alike(&h.stem, &a.key);
+        let letters = if letters < 0.7 { 0.0 } else { (letters - 0.45) / 0.55 * 0.8 };
+        return 1.0 - (1.0 - of(arabic(), &h.stem, &a.stem)) * (1.0 - letters);
+    }
+    let d = dict();
     let letters = alike(&h.stem, &a.stem).max(alike(&h.key, &a.key));
     let letters = if letters < 0.6 { 0.0 } else { (letters - 0.45) / 0.55 * 0.9 };
     // the Name (and אלהים, which the targum gives by it), however either of them writes it
@@ -127,14 +183,28 @@ const LEAST: f32 = 0.08;
 const SURE: f32 = 0.35;
 const FAIR: f32 = 0.15;
 const CLOSE: f32 = 0.75;
+/// What a word beside a pair must be worth where the targum expounds by turns.
+const SURER: f32 = 0.5;
 
 /// The words of a targum that translate the words of its verse: (word of the verse, word of the targum), in the
-/// targum's order. `faithful`: a targum known to go word for word all along (Onkelos), whose every verse is `CLOSE`.
-pub(crate) fn align(verse: &[String], targum: &[String], faithful: bool) -> Vec<(usize, usize)> {
-    let d = dict();
+/// targum's order. (Onkelos is known to go word for word all along: every verse of his is `CLOSE`.)
+pub(crate) fn align(verse: &[String], targum: &[String], of: Targum) -> Vec<(usize, usize)> {
+    // a line of Hebrew beside Rav Saadia's own: תרגום: …
+    let hebrew = of == Targum::Rasag && targum.first().is_some_and(|w| w == "תרגום");
+    let tongue = match of {
+        _ if hebrew => Tongue::Hebrew,
+        Targum::Rasag => Tongue::Arabic,
+        _ => Tongue::Aramaic,
+    };
+    let expounds = of == Targum::Yerushalmi;
+    let faithful = of == Targum::Onkelos;
     let h: Vec<Word> = verse.iter().map(|w| word(w, "הבכלמש")).collect();
-    let a: Vec<Word> = targum.iter().map(|w| word(w, "דבכלמ")).collect();
+    let a: Vec<Word> = targum.iter().map(|w| if tongue == Tongue::Arabic { arabic_word(w) } else { word(w, "דבכלמ") }).collect();
     let (n, k) = (h.len(), a.len());
+    let worth_of = |i: usize, j: usize| match tongue {
+        Tongue::Hebrew => crate::wordlinks::hebrew_of(&targum[j], &verse[i]),
+        t => score(t, &h[i], &a[j]),
+    };
     // the best way through both, from their ends: its worth, and its first step (a word of the verse passed over,
     // a word of the targum, or a pair)
     let mut best = vec![vec![0f32; k + 1]; n + 1];
@@ -152,7 +222,7 @@ pub(crate) fn align(verse: &[String], targum: &[String], faithful: bool) -> Vec<
                 b = (best[i][j + 1] - ALONE, 2);
             }
             if i < n && j < k {
-                let s = score(d, &h[i], &a[j]);
+                let s = worth_of(i, j);
                 if s > LEAST && best[i + 1][j + 1] + s > b.0 {
                     b = (best[i + 1][j + 1] + s, 3);
                 }
@@ -173,7 +243,7 @@ pub(crate) fn align(verse: &[String], targum: &[String], faithful: bool) -> Vec<
             }
         }
     }
-    let worth: Vec<f32> = of.iter().enumerate().map(|(j, i)| i.map_or(0.0, |i| score(d, &h[i], &a[j]))).collect();
+    let worth: Vec<f32> = of.iter().enumerate().map(|(j, i)| i.map_or(0.0, |i| worth_of(i, j))).collect();
     let close = faithful || worth.iter().filter(|&&s| s >= SURE).count() as f32 >= CLOSE * k as f32;
     if !close {
         // the pair right before it, or right after it
@@ -183,6 +253,14 @@ pub(crate) fn align(verse: &[String], targum: &[String], faithful: bool) -> Vec<
         };
         let keep = |j: usize, i: usize| worth[j] >= SURE || worth[j] >= FAIR && beside(j, i);
         of = of.iter().enumerate().map(|(j, i)| i.filter(|&i| keep(j, i))).collect();
+        if expounds {
+            // a word of a long exposition may meet a word of the verse by chance: it is believed only among others
+            let near = |j: usize, i: usize| {
+                let sure = |x: usize| worth[x] >= SURER && of[x].is_some_and(|y| y != i && y.abs_diff(i) <= 2);
+                (j.saturating_sub(2)..k.min(j + 3)).any(|x| x != j && sure(x))
+            };
+            of = of.iter().enumerate().map(|(j, i)| i.filter(|&i| worth[j] >= SURER && near(j, i))).collect();
+        }
     }
     let mut out = joined(&h, &a, &mut of, close);
     out.sort_unstable_by_key(|p| (p.1, p.0));
@@ -259,16 +337,29 @@ mod tests {
 
     #[test]
     fn which_targumim_go_word_for_word() {
-        assert!(is_word_for_word("תרגום אונקלוס על בראשית") && is_word_for_word("אונקלוס בראשית"));
-        assert!(is_word_for_word("תרגום יונתן על ישעיהו") && is_word_for_word("תרגום יונתן על שמואל א"));
-        assert!(!is_word_for_word("תרגום יונתן על בראשית") && !is_word_for_word("נתינה לגר על אונקלוס"));
+        let of = ["תרגום אונקלוס על בראשית", "אונקלוס בראשית", "תרגום יונתן על ישעיהו", "תרגום יונתן על שמואל א", "תרגום ותפסיר רס\"ג"].map(word_for_word);
+        assert_eq!(of, [Targum::Onkelos, Targum::Onkelos, Targum::Yonatan, Targum::Yonatan, Targum::Rasag].map(Some));
+        assert_eq!(["תרגום יונתן על בראשית", "נתינה לגר על אונקלוס", "שרח - ליקוטים מפי רס\"ג והוספות"].map(word_for_word), [None; 3]);
     }
     #[test]
     fn words_added_by_the_targum_are_linked_to_nothing() {
         let w = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
         let (v, t) = (w("ויעל אלהים מעל אברהם"), w("ואסתלק יקרא דיי מעלוהי דאברהם"));
-        let pairs: Vec<String> = align(&v, &t, false).into_iter().map(|(i, j)| format!("{}={}", v[i], t[j])).collect();
+        let pairs: Vec<String> = align(&v, &t, Targum::Yonatan).into_iter().map(|(i, j)| format!("{}={}", v[i], t[j])).collect();
         // (יקרא is the targum's own; and a pair the dictionary does not know, ויעל / ואסתלק, is not guessed)
         assert_eq!(pairs, ["אלהים=דיי", "מעל=מעלוהי", "אברהם=דאברהם"]);
+    }
+    #[test]
+    fn the_translation_of_rav_saadia() {
+        let w = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let pairs = |v: &str, t: &str| -> Vec<String> {
+            let (v, t) = (w(v), w(t));
+            align(&v, &t, Targum::Rasag).into_iter().map(|(i, j)| format!("{}={}", v[i], t[j])).collect()
+        };
+        let v = "ואלה שמות בני ישראל הבאים";
+        // both editions, each in its spelling, and the Hebrew line under his words
+        assert_eq!(pairs(v, "הדה אסמא בני אסראיל אלדאכלין"), ["ואלה=הדה", "שמות=אסמא", "בני=בני", "ישראל=אסראיל", "הבאים=אלדאכלין"]);
+        assert_eq!(pairs(v, "והדה אסמאא בני יסראאיל אלדאכלין"), ["ואלה=והדה", "שמות=אסמאא", "בני=בני", "ישראל=יסראאיל", "הבאים=אלדאכלין"]);
+        assert_eq!(pairs(v, "תרגום ואלה שמות בני ישראל הנכנסים"), ["ואלה=ואלה", "שמות=שמות", "בני=בני", "ישראל=ישראל"]);
     }
 }

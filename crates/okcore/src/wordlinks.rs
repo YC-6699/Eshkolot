@@ -176,6 +176,16 @@ fn same(d: &str, b: &str) -> i32 {
     }
     0
 }
+/// How surely a word of a Hebrew translation is the word of the verse itself: 0–1.
+pub(crate) fn hebrew_of(d: &str, b: &str) -> f32 {
+    match same(d, b) {
+        _ if d == "ה" && b.contains("אלהי") => 0.9,
+        4 => 1.0,
+        3 => 0.9,
+        2 => 0.4,
+        _ => 0.0,
+    }
+}
 /// Is `y` the word `x` without the letters before it (one, or two like וב, שה)?
 fn tail_of(x: &[char], y: &[char]) -> bool {
     let ok = |n: usize| {
@@ -602,7 +612,8 @@ fn elsewhere(o: &Opening, lines: &[Vec<String>], own: usize) -> Vec<Run> {
     }
     let words = parts[0].len();
     let long: usize = parts[0].iter().map(|t| t.t.chars().count()).sum();
-    if o.kind == Kind::Plain || (words == 1 && long < 4) {
+    // (words that nothing marks as the verse's are believed only when there are enough of them)
+    if (o.kind == Kind::Plain && (words < 2 || long < 8)) || (words == 1 && long < 4) {
         return vec![];
     }
     let mut hit: Vec<(usize, Place)> = vec![];
@@ -810,12 +821,16 @@ pub(crate) fn word_links(_: &Path, a: Args) -> Result<WordLinks> {
     let mut books = vec![];
     for b in &a.books {
         let mut out = BookWords { links: vec![], words: vec![] };
-        if crate::wordtargum::is_word_for_word(&b.title) {
+        if let Some(of) = crate::wordtargum::word_for_word(&b.title) {
             let words: Vec<Vec<String>> = b.rows.iter().map(|r| base_words(&r.html)).collect();
-            let places: Vec<(usize, usize)> = words.iter().enumerate().flat_map(|(r, w)| (0..w.len()).map(move |n| (r, n))).collect();
-            for (x, y) in crate::wordtargum::align(&lines[own], &words.concat(), b.title.contains("אונקלוס")) {
-                let (r, n) = places[y];
-                out.links.push(WordLink { c: b.rows[r].i, i: a.at, s: x, e: x, own: Some(n), part: None });
+            // (Rav Saadia's lines each stand against the whole verse: his own words, and a translation of them)
+            let each = if of == crate::wordtargum::Targum::Rasag { 1 } else { words.len().max(1) };
+            for (n, some) in words.chunks(each).enumerate() {
+                let places: Vec<(usize, usize)> = some.iter().enumerate().flat_map(|(r, w)| (0..w.len()).map(move |x| (n * each + r, x))).collect();
+                for (x, y) in crate::wordtargum::align(&lines[own], &some.concat(), of) {
+                    let (r, w) = places[y];
+                    out.links.push(WordLink { c: b.rows[r].i, i: a.at, s: x, e: x, own: Some(w), part: None });
+                }
             }
             out.words = b.rows.iter().zip(words).map(|(r, words)| LineWords { i: r.i, words }).collect();
         } else {

@@ -115,11 +115,13 @@ const mgSrcOn = k => (S.mgSrc || {})[comKey(mgLab(k))] !== false;
 function mgSrcToggle(k){ S.mgSrc = S.mgSrc || {}; const n = comKey(mgLab(k)); if (S.mgSrc[n] === false) delete S.mgSrc[n]; else S.mgSrc[n] = false; save(); }
 // a passage's lines: [source html, translation html] (a book of both, or a book and its translation apart)
 function mgTwo(r, bls, tbls){
-  const take = (c, list) => list.map(bl => bl.idx.filter(i => !c.E[i].h).map(i => c.E[i].html)).flat();
+  const take = (c, list) => list.map(bl => bl.idx.filter(i => !c.E[i].h).map(i => [i, c.E[i].html])).flat();
   const line = h => verseNo(render(h));
-  if (r.tc) return [take(r.c, bls).map(line).join('<br>'), take(r.tc, tbls || []).map(line).join('<br>')];
+  // (each line of the window's own book knows its number, as in every window: the word links stand on it)
+  const own = (i, h) => `<span class="mgl" data-ci="${i}">${line(h)}</span>`;
+  if (r.tc) return [take(r.c, bls).map(x => own(x[0], x[1])).join('<br>'), take(r.tc, tbls || []).map(x => line(x[1])).join('<br>')];
   const s = [], t = [];
-  for (const h of take(r.c, bls)) (MG_TR_RE.test(h) ? t : s).push(line(h.replace(MG_TR_RE, '')));
+  for (const [i, h] of take(r.c, bls)) (MG_TR_RE.test(h) ? t : s).push(own(i, h.replace(MG_TR_RE, '')));
   return [s.join('<br>'), t.join('<br>')];
 }
 const mgIsTwo = r => !!r && !!r.c && (!!r.tc || mgBiling(r.c));
