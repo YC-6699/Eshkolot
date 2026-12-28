@@ -1,0 +1,506 @@
+//! צ'אט עם AI inside the program (the owner's decision, Dec 28 2026): a conversation in the search's panel with a
+//! model of Google's, by the user's OWN key (entered in the settings; the program carries none), which answers from
+//! the library through the very tools of the connector (`tools.rs`: reading only).
+//!
+//! The parts: `gemini.rs` the service, `key.rs` where the key is kept, `said.rs` the links and quotations of an
+//! answer, `chat.md` the guidance; here the conversations (`<data>/ai/chats/<id>.json`, on this computer only) and
+//! the turn: the model asks for tools, gets their texts, and so on until it answers in words. A turn runs in the
+//! background; the window asks how it stands (`chat_live`) only while one runs.
+//!
+//! Every link of an answer is one a tool gave (the model knows them by signs), and every quotation of four words
+//! and more is looked for in what the tools gave: one that is not there is told to the user beside the answer.
+
+mod gemini;
+mod key;
+mod said;
+
+use crate::contract::Nothing;
+use anyhow::{anyhow, Result};
+use gemini::{Fail, Model};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+/// How many times in one turn the model may ask for tools; then it must answer from what it read.
+const ROUNDS: usize = 16;
+/// The letters of earlier turns' tool texts sent again with a new question (a free key is counted by the minute):
+/// an older turn goes as its question and answer alone.
+const KEEP: usize = 80_000;
+/// How often an overloaded or rationed service is asked again before the user is told.
+const TRIES: usize = 4;
+
+/// The library's list is needed for the conversation too, whether or not an AI program is connected (`ai::note`).
+pub fn ready(data_dir: &Path) -> bool {
+    key::has(data_dir)
+}
+
+fn tools() -> Value {
+    // the guidance is already in the conversation
+    super::mcp::tools().as_array().into_iter().flatten().filter(|t| t["name"] != "eshkolot_guide").cloned().collect()
+}
+fn system() -> String {
+    include_str!("chat.md").replace("@APP@", super::app_name())
+}
+
+// ---------------------------------------------------------------- what is kept
+
+#[derive(Serialize, Deserialize, Default)]
+struct Conf {
+    model: String,
+    models: Vec<Model>,
+}
+fn conf_file(data_dir: &Path) -> PathBuf {
+    super::dir(data_dir).join("chat.json")
+}
+fn conf(data_dir: &Path) -> Conf {
+    std::fs::read(conf_file(data_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+fn put(file: &Path, v: &impl Serialize) -> Result<()> {
+    if let Some(d) = file.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let part = file.with_extension("part");
+    std::fs::write(&part, serde_json::to_vec(v)?)?;
+    std::fs::rename(part, file)?;
+    Ok(())
+}
+
+/// A question and its answer.
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct Turn {
+    q: String,
+    /// the answer, its links as signs
+    a: String,
+    steps: Vec<String>,
+    /// why there is no answer
+    err: String,
+    unread: Vec<String>,
+    /// what passed between the model and the tools, as the service wants it back; empty = only `q` and `a` are sent
+    raw: Vec<Value>,
+}
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct Chat {
+    id: String,
+    title: String,
+    /// milliseconds since 1970: the last question
+    at: u64,
+    turns: Vec<Turn>,
+    links: Vec<String>,
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+fn chats_dir(data_dir: &Path) -> PathBuf {
+    super::dir(data_dir).join("chats")
+}
+/// A conversation's file; its id is digits alone, so never a path.
+fn chat_file(data_dir: &Path, id: &str) -> Result<PathBuf> {
+    if id.is_empty() || id.len() > 20 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(anyhow!("השיחה לא נמצאה"));
+    }
+    Ok(chats_dir(data_dir).join(format!("{id}.json")))
+}
+fn load(data_dir: &Path, id: &str) -> Result<Chat> {
+    let b = std::fs::read(chat_file(data_dir, id)?).map_err(|_| anyhow!("השיחה לא נמצאה"))?;
+    serde_json::from_slice(&b).map_err(|_| anyhow!("השיחה לא נקראה"))
+}
+
+/// Everything said so far, as the service takes it. The turn being asked is the last one.
+fn contents(turns: &[Turn]) -> Vec<Value> {
+    let mut out = vec![];
+    for (i, t) in turns.iter().enumerate() {
+        out.push(json!({ "role": "user", "parts": [{ "text": t.q }] }));
+        if !t.raw.is_empty() {
+            out.extend(t.raw.iter().cloned());
+        } else if i + 1 < turns.len() {
+            out.push(json!({ "role": "model", "parts": [{ "text": if t.a.is_empty() { "(לא ניתנה תשובה)" } else { &t.a } }] }));
+        }
+    }
+    out
+}
+/// The oldest turns are kept as their words alone once the texts of the tools are too many.
+fn slim(turns: &mut [Turn]) {
+    let mut left = KEEP;
+    for t in turns.iter_mut().rev() {
+        let n: usize = t.raw.iter().map(|v| v.to_string().chars().count()).sum();
+        if n > left || t.a.is_empty() {
+            t.raw.clear();
+            // once a turn is left out, so is all before it
+            if n > left {
+                left = 0;
+            }
+        } else {
+            left -= n;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- a turn
+
+#[derive(Default)]
+struct Live {
+    steps: Vec<String>,
+    text: String,
+    /// waiting for the service's ration: when it is asked again (ms since 1970)
+    until: u64,
+    links: Vec<String>,
+}
+/// A turn that runs.
+#[derive(Default)]
+struct Run {
+    stop: AtomicBool,
+    live: Mutex<Live>,
+}
+impl Run {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+    fn say(&self, t: &str) {
+        self.live.lock().text.push_str(t);
+    }
+    /// waits, and hears a stop meanwhile
+    fn wait(&self, secs: u64) -> std::result::Result<(), Fail> {
+        self.live.lock().until = now() + secs * 1000;
+        for _ in 0..secs * 10 {
+            if self.stopped() {
+                return Err(Fail::Stopped);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.live.lock().until = 0;
+        Ok(())
+    }
+}
+type Runs = Mutex<HashMap<(PathBuf, String), Arc<Run>>>;
+fn runs() -> &'static Runs {
+    static R: OnceLock<Runs> = OnceLock::new();
+    R.get_or_init(Default::default)
+}
+fn run_of(data_dir: &Path, id: &str) -> Option<Arc<Run>> {
+    runs().lock().get(&(data_dir.to_path_buf(), id.to_string())).cloned()
+}
+
+/// A call of a tool in a few words for the user: what the model is doing now.
+fn step_of(tool: &str, a: &Value) -> String {
+    let s = |k: &str| a[k].as_str().unwrap_or("").trim().to_string();
+    let book = || s("book").rsplit('/').next().unwrap_or("").rsplit_once('.').map(|x| x.0.to_string()).unwrap_or_else(|| s("book"));
+    match tool {
+        "eshkolot_search" => format!("חיפוש: {}", s("query")),
+        "eshkolot_read" => format!("קריאה: {}", book()),
+        "eshkolot_reference" => format!("פתיחת המקום: {}", s("ref")),
+        "eshkolot_links" => format!("המפרשים: {}", book()),
+        "eshkolot_cited_by" => format!("מי מביא: {}", book()),
+        "eshkolot_contents" => format!("תוכן העניינים: {}", book()),
+        "eshkolot_find_book" => format!("איתור ספר: {}", s("name")),
+        _ => "מבט על הספרייה".into(),
+    }
+}
+
+/// One tool → its text, or why it failed (the model reads it and tries otherwise).
+fn use_tool(data_dir: &Path, name: &str, args: &Value) -> std::result::Result<String, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::tools::call(data_dir, name, args))) {
+        Ok(Ok(t)) => Ok(t),
+        Ok(Err(e)) => Err(format!("{e:#}")),
+        Err(_) => Err("הכלי נכשל בגלל תקלה פנימית".into()),
+    }
+}
+
+/// The turn itself: `turns`' last one is filled.
+fn turn(data_dir: &Path, key: &str, model: &str, turns: &mut [Turn], links: &mut Vec<String>, run: &Run) -> std::result::Result<(), Fail> {
+    let (system, tools) = (system(), tools());
+    let mut said = contents(turns);
+    let first = said.len();
+    let read_before: String = turns.iter().map(|t| said::plain(&format!("{} {}", t.q, t.a))).collect::<Vec<_>>().join(" | ");
+    for round in 0..=ROUNDS {
+        // the last round has no tools: what was read must do
+        let with = (round < ROUNDS).then_some(&tools);
+        let mut tries = 0;
+        let parts = loop {
+            run.live.lock().text.clear();
+            match gemini::ask(key, model, &system, &said, with, run) {
+                Err(Fail::Wait(s)) if tries + 1 < TRIES => {
+                    tries += 1;
+                    run.wait(s)?;
+                }
+                Err(Fail::Wait(_)) => return Err(Fail::Told("השירות של Google עמוס, או שהמכסה לדקה נגמרה. אפשר לשאול שוב בעוד דקה, או לבחור מודל אחר בהגדרות.".into())),
+                r => break r?,
+            }
+        };
+        let calls: Vec<(String, Value, Value)> = parts.iter().map(|p| &p["functionCall"]).filter(|c| c.is_object()).map(|c| (c["name"].as_str().unwrap_or("").to_string(), c["args"].clone(), c["id"].clone())).collect();
+        let text: String = parts.iter().filter(|p| p["thought"] != true).filter_map(|p| p["text"].as_str()).collect();
+        said.push(json!({ "role": "model", "parts": parts }));
+        if calls.is_empty() {
+            let t = turns.last_mut().expect("the turn that is asked");
+            t.a = text.trim().to_string();
+            t.raw = said.split_off(first);
+            let gave = t.raw.iter().filter_map(|c| c["parts"].as_array()).flatten().filter_map(|p| p["functionResponse"]["response"]["result"].as_str());
+            let read = gave.map(said::gave).collect::<Vec<_>>().join(" | ") + " | " + &earlier(turns) + " | " + &read_before;
+            let t = turns.last_mut().expect("the turn that is asked");
+            t.unread = said::unread(&t.a, &read);
+            return Ok(());
+        }
+        run.live.lock().steps.extend(calls.iter().map(|(n, a, _)| step_of(n, a)));
+        // tools asked for together are used together
+        let texts: Vec<std::result::Result<String, String>> = std::thread::scope(|s| {
+            let all: Vec<_> = calls.iter().map(|(n, a, _)| s.spawn(move || use_tool(data_dir, n, a))).collect();
+            all.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("הכלי נכשל".into()))).collect()
+        });
+        if run.stopped() {
+            return Err(Fail::Stopped);
+        }
+        let back: Vec<Value> = calls
+            .iter()
+            .zip(texts)
+            .map(|((name, _, id), t)| {
+                let response = match t {
+                    Ok(t) => json!({ "result": said::to_signs(&t, links) }),
+                    Err(e) => json!({ "error": e }),
+                };
+                let mut r = json!({ "name": name, "response": response });
+                if id.is_string() {
+                    r["id"] = id.clone();
+                }
+                json!({ "functionResponse": r })
+            })
+            .collect();
+        run.live.lock().links.clone_from(links);
+        said.push(json!({ "role": "user", "parts": back }));
+    }
+    Err(Fail::Told("לא התקבלה תשובה. אפשר לשאול שוב.".into()))
+}
+/// What the tools gave in the turns before this one, as far as it is kept.
+fn earlier(turns: &[Turn]) -> String {
+    let before = &turns[..turns.len().saturating_sub(1)];
+    before.iter().flat_map(|t| &t.raw).filter_map(|c| c["parts"].as_array()).flatten().filter_map(|p| p["functionResponse"]["response"]["result"].as_str()).map(said::gave).collect::<Vec<_>>().join(" | ")
+}
+
+// ---------------------------------------------------------------- the commands
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatStatus {
+    /// a key was entered: the conversation is offered in the search's panel
+    key: bool,
+    model: String,
+    models: Vec<Model>,
+}
+fn status(data_dir: &Path) -> ChatStatus {
+    let c = conf(data_dir);
+    ChatStatus { key: key::has(data_dir), model: c.model, models: c.models }
+}
+/// `chat_status`
+pub(crate) fn chat_status(data_dir: &Path, _: Nothing) -> Result<ChatStatus> {
+    Ok(status(data_dir))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatKey {
+    /// '' = the key kept is taken out
+    key: String,
+}
+/// `chat_key`: a key is tried with the service (its list of models) before it is kept.
+pub(crate) fn chat_key(data_dir: &Path, a: ChatKey) -> Result<ChatStatus> {
+    if a.key.trim().is_empty() {
+        key::set(data_dir, None)?;
+        super::unnote(data_dir);
+        return Ok(status(data_dir));
+    }
+    let k = key::clean(&a.key)?;
+    let models = gemini::models(&k)?;
+    if models.is_empty() {
+        return Err(anyhow!("המפתח תקף, אבל אין לו מודל לשיחה."));
+    }
+    let mut c = conf(data_dir);
+    if !models.iter().any(|m| m.id == c.model) {
+        c.model = gemini::usual(&models);
+    }
+    c.models = models;
+    put(&conf_file(data_dir), &c)?;
+    key::set(data_dir, Some(&k))?;
+    super::note_last(data_dir);
+    Ok(status(data_dir))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatModelArgs {
+    model: String,
+}
+/// `chat_model`: the model of the answers from now on.
+pub(crate) fn chat_model(data_dir: &Path, a: ChatModelArgs) -> Result<ChatStatus> {
+    let mut c = conf(data_dir);
+    if !c.models.iter().any(|m| m.id == a.model) {
+        return Err(anyhow!("המודל אינו ברשימה"));
+    }
+    c.model = a.model;
+    put(&conf_file(data_dir), &c)?;
+    Ok(status(data_dir))
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatRow {
+    id: String,
+    title: String,
+    at: f64,
+    running: bool,
+}
+/// `chat_list`: the conversations kept, the last first.
+pub(crate) fn chat_list(data_dir: &Path, _: Nothing) -> Result<Vec<ChatRow>> {
+    let mut out: Vec<ChatRow> = std::fs::read_dir(chats_dir(data_dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_string))
+        .filter_map(|id| load(data_dir, &id).ok())
+        .map(|c| ChatRow { running: run_of(data_dir, &c.id).is_some(), id: c.id, title: c.title, at: c.at as f64 })
+        .collect();
+    out.sort_by(|a, b| b.at.total_cmp(&a.at));
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatId {
+    id: String,
+}
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatTurn {
+    q: String,
+    /// the answer, in light markdown; its links open places of the library
+    a: String,
+    /// what was searched and read for it
+    steps: Vec<String>,
+    /// why there is no answer
+    err: String,
+    /// quotations of the answer that are in nothing that was read
+    unread: Vec<String>,
+}
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatShown {
+    id: String,
+    title: String,
+    turns: Vec<ChatTurn>,
+    /// the last turn is being answered now (`chat_live`)
+    running: bool,
+}
+/// `chat_open`
+pub(crate) fn chat_open(data_dir: &Path, a: ChatId) -> Result<ChatShown> {
+    // (asked before the file is read: a turn is taken off the list only after its answer was written)
+    let running = run_of(data_dir, &a.id).is_some();
+    let c = load(data_dir, &a.id)?;
+    let turns = c.turns.iter().map(|t| ChatTurn { q: t.q.clone(), a: said::to_links(&t.a, &c.links), steps: t.steps.clone(), err: t.err.clone(), unread: t.unread.clone() }).collect();
+    Ok(ChatShown { id: c.id, title: c.title, turns, running })
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatAsk {
+    /// '' = a new conversation
+    id: String,
+    text: String,
+}
+/// `chat_ask`: a question, answered in the background → the conversation's id.
+pub(crate) fn chat_ask(data_dir: &Path, a: ChatAsk) -> Result<String> {
+    let q = a.text.trim().to_string();
+    if q.is_empty() {
+        return Err(anyhow!("אין שאלה"));
+    }
+    let key = key::get(data_dir).ok_or_else(|| anyhow!("אין מפתח. מכניסים אותו בהגדרות ← חיפוש ← חיבור ל־AI."))?;
+    let model = conf(data_dir).model;
+    let mut c = if a.id.is_empty() { Chat { id: now().to_string(), title: q.split_whitespace().take(12).collect::<Vec<_>>().join(" "), ..Default::default() } } else { load(data_dir, &a.id)? };
+    let run = Arc::new(Run::default());
+    let at = (data_dir.to_path_buf(), c.id.clone());
+    {
+        let mut all = runs().lock();
+        if all.contains_key(&at) {
+            return Err(anyhow!("השאלה הקודמת עוד נענית"));
+        }
+        all.insert(at.clone(), run.clone());
+    }
+    c.at = now();
+    slim(&mut c.turns);
+    // until it is answered: a program closed in the middle leaves the question with this
+    c.turns.push(Turn { q, err: "התוכנה נסגרה לפני שהגיעה תשובה.".into(), ..Default::default() });
+    let id = c.id.clone();
+    let file = chat_file(data_dir, &id)?;
+    let begun = put(&file, &c).and_then(|_| {
+        let at = at.clone();
+        std::thread::Builder::new().name("ai-chat".into()).spawn(move || {
+            crate::rest::used();
+            let Chat { turns, links, .. } = &mut c;
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| turn(&at.0, &key, &model, turns, links, &run)));
+            let t = turns.last_mut().expect("the turn that was asked");
+            t.steps = std::mem::take(&mut run.live.lock().steps);
+            t.err = match r {
+                Ok(Ok(())) => String::new(),
+                Ok(Err(Fail::Told(e))) => e,
+                Ok(Err(_)) | Err(_) => "התשובה נכשלה בגלל תקלה פנימית.".into(),
+            };
+            // stopped or deleted meanwhile (`chat_stop`): it is not on the list any more, and writes nothing
+            let mut all = runs().lock();
+            if all.get(&at).is_some_and(|r| Arc::ptr_eq(r, &run)) {
+                let _ = put(&file, &c);
+                all.remove(&at);
+            }
+        })?;
+        Ok(())
+    });
+    if let Err(e) = begun {
+        runs().lock().remove(&(data_dir.to_path_buf(), id));
+        return Err(e);
+    }
+    Ok(id)
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatLive {
+    /// false: the turn ended, and `chat_open` has its answer
+    running: bool,
+    steps: Vec<String>,
+    /// the answer as far as it was written
+    text: String,
+    /// waiting for the service's ration: seconds until it is asked again
+    wait: u32,
+}
+/// `chat_live`: how the turn that runs stands.
+pub(crate) fn chat_live(data_dir: &Path, a: ChatId) -> Result<ChatLive> {
+    let Some(run) = run_of(data_dir, &a.id) else { return Ok(ChatLive { running: false, steps: vec![], text: String::new(), wait: 0 }) };
+    let l = run.live.lock();
+    Ok(ChatLive { running: true, steps: l.steps.clone(), text: said::to_links(&l.text, &l.links), wait: l.until.saturating_sub(now()).div_ceil(1000) as u32 })
+}
+/// `chat_stop`: the turn ends at once for the user; what it still waits for of the service is let go when it comes.
+pub(crate) fn chat_stop(data_dir: &Path, a: ChatId) -> Result<bool> {
+    let mut all = runs().lock();
+    let Some(run) = all.remove(&(data_dir.to_path_buf(), a.id.clone())) else { return Ok(false) };
+    run.stop.store(true, Ordering::Relaxed);
+    let mut c = load(data_dir, &a.id)?;
+    if let Some(t) = c.turns.last_mut() {
+        t.steps = std::mem::take(&mut run.live.lock().steps);
+        t.err = "נעצר.".into();
+    }
+    put(&chat_file(data_dir, &a.id)?, &c)?;
+    Ok(true)
+}
+/// `chat_del`: the conversation is deleted from this computer.
+pub(crate) fn chat_del(data_dir: &Path, a: ChatId) -> Result<bool> {
+    let file = chat_file(data_dir, &a.id)?;
+    if let Some(run) = runs().lock().remove(&(data_dir.to_path_buf(), a.id)) {
+        run.stop.store(true, Ordering::Relaxed);
+    }
+    std::fs::remove_file(file)?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests;

@@ -11,7 +11,7 @@ function srchPaneShow(){
   if (!$('#srchPane')) return;
   spSync();
   if (!SP.drawn) renderSearchPage();
-  else { sbScopeRefresh(); const i = $('#sBasic') || $('#sAdvQ') || $('#sPar'); if (i) i.focus(); }
+  else { sbScopeRefresh(); const i = $('#aiQ') || $('#sBasic') || $('#sAdvQ') || $('#sPar'); if (i) i.focus(); }
 }
 // the panel's part is made once
 function spSync(){
@@ -49,12 +49,13 @@ function spFormHtml(){
     : mode === 'adv'
     ? advPaneHtml(q)   // the line in the syntax, and the full window (95-search-adv.ts)
     : `<textarea id="sPar" placeholder="הדביקו קטע של 4 מילים לפחות: נמצא ציטוטים ומקבילות שלו בכל הספרייה, גם בשינויי נוסח">${esc(q.par || '')}</textarea><div class="spline spparl"><span class="sbexh grow">ציטוטים ומקבילות של הקטע</span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div>`;
-  return `<div class="sptop"><div class="spmodes" role="tablist">${[['basic', 'בסיסי'], ['adv', 'מתקדם'], ['par', 'מקבילות']].map(([m, n]) => `<button data-smode="${m}" class="${mode === m ? 'on' : ''}">${n}</button>`).join('')}</div><span class="grow"></span><button class="spsmall" id="sClear" title="ניקוי הטופס והתוצאות">ניקוי</button></div>
+  return `<div class="sptop"><div class="spmodes" role="tablist">${[['basic', 'בסיסי'], ['adv', 'מתקדם'], ['par', 'מקבילות']].map(([m, n]) => `<button data-smode="${m}" class="${mode === m && !aiOn() ? 'on' : ''}">${n}</button>`).join('')}${aiTabHtml()}</div><span class="grow"></span><button class="spsmall" id="sClear" title="ניקוי הטופס והתוצאות">ניקוי</button></div>
     <div class="spbody ${mode}">${words}</div>
     ${sbScopeHtml(q)}
     <div class="spopts"><label class="spdist${words5 ? '' : ' off'}" title="כמה מילים לכל היותר בין מילה למילה שאחריה">מרחק<input type="number" id="sDist" min="0" max="50" value="${q.dist == null ? 5 : q.dist}" ${words5 ? '' : 'disabled'}></label>${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר שבו הוקלדו', !words5)}${chk('sNotes', q.notes, 'בהערות', 'לחפש גם בהערות השוליים של הספרים', false)}${chk('sHeads', q.heads, 'בכותרות', 'לחפש גם בכותרות שבספרים: שמות פרקים, סימנים וכדומה', mode === 'par')}</div>`;
 }
 function renderSearchPage(run){
+  if (run) aiOff();
   if (!SRCH.q) SRCH.q = S.lastSearch || null;
   // a tab of the old search page: the search is in the panel now, and the tab shows the home page
   if (parseHash().search) { if (S.side !== 'search') { S.side = 'search'; save(); frameApply(); } go({}, false); }
@@ -68,7 +69,7 @@ function renderSearchPage(run){
   if (!$('.spform', box) || box.dataset.where !== where) { box.dataset.where = where; box.innerHTML = `<div class="spform"></div>${srPaneHtml()}`; srPaneWire(); fresh = true; }
   const form = $('.spform', box);
   form.innerHTML = spFormHtml();
-  $$('[data-smode]', form).forEach(b => b.onclick = () => { if (b.classList.contains('on')) return; readSearchFormSafe(); SRCH.q.mode = b.dataset.smode; if (SRCH.q.mode !== 'basic' && !SRCH.q.terms.length) SRCH.q.terms = [{ text: '', pre: true, plene: true, suf: true }]; if (SRCH.q.mode === 'adv' && !SRCH.q.adv) SRCH.q.adv = SRCH.q.terms.map(t => t.text).join(' ').trim(); renderSearchPage(); });
+  $$('[data-smode]', form).forEach(b => b.onclick = () => { if (b.classList.contains('on')) return; aiOff(); readSearchFormSafe(); SRCH.q.mode = b.dataset.smode; if (SRCH.q.mode !== 'basic' && !SRCH.q.terms.length) SRCH.q.terms = [{ text: '', pre: true, plene: true, suf: true }]; if (SRCH.q.mode === 'adv' && !SRCH.q.adv) SRCH.q.adv = SRCH.q.terms.map(t => t.text).join(' ').trim(); renderSearchPage(); });
   $('#sCats').onclick = () => openCatPicker();
   extPlace();   // the same search in another program of this computer (97-ext-search.ts)
   $('#sClear').onclick = () => { SRCH.run = (SRCH.run || 0) + 1; SRCH.running = false; SRCH.q = null; S.lastSearch = null; save(); SRCH.results = []; SRCH.groups = new Map(); SRCH.live = null; SRCH.only = null; SRCH.total = 0; SRCH.stat = ''; SRCH.prep = null; srProgress(null); renderSearchPage(); srStat(); void srRedraw(); };
@@ -78,7 +79,8 @@ function renderSearchPage(run){
   $$('.spopts input', form).forEach(i => i.addEventListener('change', () => { readSearchFormSafe(); sbRerun(); }));
   if ((SRCH.q || {}).mode === 'basic' || !(SRCH.q || {}).mode) sbWire(form); else sbScopeWire(form);
   if ((SRCH.q || {}).mode === 'adv') advPaneWire(form);
-  ($('#sBasic') || $('#sAdvQ') || $('#sPar'))?.focus({ preventScroll: true });
+  aiPlace();   // the tab AI, for a user who entered a key (97-ai-chat.ts)
+  if (!aiOn()) ($('#sBasic') || $('#sAdvQ') || $('#sPar'))?.focus({ preventScroll: true });
   if (fresh) { srStat(); if ((SRCH.groups && SRCH.groups.size) || SRCH.live) void srRedraw(); }
   if (run) { readSearchForm(); runCorpusSearch(); }
 }

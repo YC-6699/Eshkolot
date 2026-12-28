@@ -405,7 +405,7 @@ PKS.autoUpdate = pksAutoUpdate; // the tests start it at once
 // a short word in a pack's update button ("מעודכן"), for a few seconds; the button then is itself again
 function pksUpdSaid(path, text){
   const i = PACKS.list.findIndex(h => h.path === path); const b = i >= 0 && $(`[data-pkupd="${i}"]`); if (!b) return;
-  const back = b.innerHTML, title = b.title;
+  const back = b.innerHTML, title = tipOf(b);
   b.classList.add('said'); b.innerHTML = ICON('check') + `<span>${esc(text)}</span>`; b.title = text; b.setAttribute('aria-label', text);
   clearTimeout(b._said); b._said = setTimeout(() => { if (!b.isConnected) return; b.classList.remove('said'); b.innerHTML = back; b.title = title; b.setAttribute('aria-label', title); }, 2800);
 }
