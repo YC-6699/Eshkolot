@@ -539,7 +539,7 @@ test(mode + ': ' + 'the hand drags the page, the area picture is copied, the det
   // the details
   await page.locator('#pViewMenu').click(); await page.locator('#pdfMenu [data-pm="props"]').click();
   await expect(page.locator('.pdfprops')).toContainText('מספר עמודים');
-  await expect(page.locator('.pdfprops')).toContainText('14.1 × 14.1 ס״מ');
+  await expect(page.locator('.pdfprops')).toContainText('14.1 × 14.1 ס"מ');
 });
 
 test(mode + ': ' + 'a scanned page is drawn whichever way it is packed: JBIG2 (black and white) and JPEG 2000', async ({ page }) => {

@@ -514,7 +514,7 @@ impl Extras {
             match at {
                 Some(o) => {
                     *note_no += 1;
-                    ins.push((o, 1, format!("<sup class=\"footnote-marker\">\u{2060}{}</sup><i class=\"footnote\">{} </i>", crate::hebnum::heb(*note_no as i64), note.text)));
+                    ins.push((o, 1, format!("<sup class=\"footnote-marker\">\u{2060}{}</sup><i class=\"footnote\">{} </i>", crate::hebnum::heb_in_text(*note_no as i64), note.text)));
                     self.report.notes += 1;
                 }
                 None if whole => self.report.notes_left += 1,

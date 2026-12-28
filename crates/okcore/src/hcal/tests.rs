@@ -9,7 +9,7 @@ fn n(v: &Value) -> i64 {
     v.as_i64().unwrap()
 }
 fn opts(israel: bool) -> Opts {
-    Opts { israel, ashkenaz: true, learn: vec![], events: vec![], hide: vec![], walled: false }
+    Opts { israel, ashkenaz: true, learn: vec![], events: vec![], hide: vec![], walled: false, plain_day: false }
 }
 
 #[test]
@@ -20,7 +20,7 @@ fn dates_both_ways() {
         assert_eq!(hebrew_from_fixed(rd), (n(&r[3]), n(&r[4]), n(&r[5])), "{r}");
         assert_eq!(fixed_from_hebrew(n(&r[3]), n(&r[4]), n(&r[5])), rd);
     }
-    assert_eq!(hebrew_text(fixed_from_greg(2026, 12, 15)), "ה׳ טבת תשפ״ז");
+    assert_eq!(hebrew_text(fixed_from_greg(2026, 12, 15)), "ה' טבת תשפ\"ז");
     assert_eq!(dow(fixed_from_greg(2026, 12, 15)), 2);
 }
 
@@ -57,19 +57,19 @@ fn molad() {
 #[test]
 fn festivals_against_hebcal() {
     let map: &[(&str, &str)] = &[
-        ("Rosh Hashana II", "ראש השנה (יום ב׳)"),
+        ("Rosh Hashana II", "ראש השנה (יום ב')"),
         ("Rosh Hashana", "ראש השנה"),
         ("Tzom Gedaliah", "צום גדליה"),
         ("Shabbat Shuva", "שבת שובה"),
         ("Yom Kippur", "יום הכיפורים"),
         ("Sukkot I", "סוכות"),
-        ("Sukkot II", "סוכות (יום ב׳)"),
+        ("Sukkot II", "סוכות (יום ב')"),
         ("Sukkot VII (Hoshana Raba)", "הושענא רבה"),
         ("Shmini Atzeret", "שמיני עצרת"),
         ("Simchat Torah", "שמחת תורה"),
-        ("Chanukah: 8th Day", "חנוכה – נר ח׳"),
+        ("Chanukah: 8th Day", "חנוכה – נר ח'"),
         ("Asara B'Tevet", "עשרה בטבת"),
-        ("Tu BiShvat", "ט״ו בשבט"),
+        ("Tu BiShvat", "ט\"ו בשבט"),
         ("Purim Katan", "פורים קטן"),
         ("Shabbat Shekalim", "שבת שקלים"),
         ("Ta'anit Esther", "תענית אסתר"),
@@ -81,18 +81,18 @@ fn festivals_against_hebcal() {
         ("Shabbat HaGadol", "שבת הגדול"),
         ("Ta'anit Bechorot", "תענית בכורות"),
         ("Pesach I", "פסח"),
-        ("Pesach II", "פסח (יום ב׳)"),
+        ("Pesach II", "פסח (יום ב')"),
         ("Pesach VII", "שביעי של פסח"),
         ("Pesach VIII", "אחרון של פסח"),
         ("Pesach Sheni", "פסח שני"),
-        ("Lag BaOmer", "ל״ג בעומר"),
+        ("Lag BaOmer", "ל\"ג בעומר"),
         ("Shavuot I", "שבועות"),
-        ("Shavuot II", "שבועות (יום ב׳)"),
+        ("Shavuot II", "שבועות (יום ב')"),
         ("Tzom Tammuz", "שבעה עשר בתמוז"),
         ("Shabbat Chazon", "שבת חזון"),
         ("Tish'a B'Av", "תשעה באב"),
         ("Shabbat Nachamu", "שבת נחמו"),
-        ("Tu B'Av", "ט״ו באב"),
+        ("Tu B'Av", "ט\"ו באב"),
         ("Erev Rosh Hashana", "ערב ראש השנה"),
         ("Rosh Chodesh", "ראש חודש"),
     ];
@@ -141,7 +141,7 @@ fn what_the_user_left_out_and_purim_in_a_walled_city() {
     assert_eq!(day(5787, 15, &walled), ["פורים (בערים המוקפות חומה)"]);
     assert!(day(5787, 14, &opts(true)).iter().any(|t| t == "פורים"));
     // 5785: the 15th of Adar on Shabbat
-    assert!(day(5785, 14, &walled)[0].ends_with("יום א׳") && day(5785, 15, &walled).iter().any(|t| t.ends_with("יום ב׳")) && day(5785, 16, &walled)[0].ends_with("יום ג׳"));
+    assert!(day(5785, 14, &walled)[0].ends_with("יום א'") && day(5785, 15, &walled).iter().any(|t| t.ends_with("יום ב'")) && day(5785, 16, &walled)[0].ends_with("יום ג'"));
     // every group left out: only the festivals, chol hamoed, Chanuka and Purim are told
     let bare = Opts { hide: holidays::GROUPS.iter().map(|g| g.0.to_string()).collect(), ..opts(true) };
     for (_, t, k) in holidays::year(5787, &bare) {

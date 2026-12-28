@@ -1188,7 +1188,7 @@ async function pdfProps(f){
   const date = s => { const x = String(s || '').match(/^D:(\d{4})(\d{2})?(\d{2})?/); return x ? [x[3], x[2], x[1]].filter(Boolean).join('/') : ''; };
   const s0 = pdfSz(0);
   const rows = [['כותרת', info.Title], ['מחבר', info.Author], ['נושא', info.Subject], ['נוצר בתוכנה', info.Creator], ['הופק בעזרת', info.Producer], ['תאריך יצירה', date(info.CreationDate)], ['תאריך שינוי', date(info.ModDate)],
-    ['מספר עמודים', PDFV.pages.length.toLocaleString()], ['גודל העמוד', `${(s0.w / 72 * 2.54).toFixed(1)} × ${(s0.h / 72 * 2.54).toFixed(1)} ס״מ`], ['גרסת PDF', info.PDFFormatVersion], ['גודל הקובץ', file ? (file.size / 1048576).toFixed(1) + ' מ״ב' : '']]
+    ['מספר עמודים', PDFV.pages.length.toLocaleString()], ['גודל העמוד', `${(s0.w / 72 * 2.54).toFixed(1)} × ${(s0.h / 72 * 2.54).toFixed(1)} ס"מ`], ['גרסת PDF', info.PDFFormatVersion], ['גודל הקובץ', file ? (file.size / 1048576).toFixed(1) + ' מ"ב' : '']]
     .filter(([, v]) => v);
   openPanel('מאפייני המסמך', `<table class="pdfprops">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(String(v))}</td></tr>`).join('')}</table>`);
 }

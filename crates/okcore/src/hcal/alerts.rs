@@ -184,8 +184,8 @@ impl Card {
         for (i, n) in self.notes.iter().enumerate() {
             let y = 8.0 + i as f32 * ROW;
             let hour = (self.hm)(n.at);
-            let wide = g.width(Face::Serif, 26.0, &hour) + 14.0;
-            g.text(Face::Serif, 26.0, &hour, (P, y, P + wide, y + ROW - 4.0), c.brand, Align::Left);
+            let wide = g.width(Face::Strong, 26.0, &hour) + 14.0;
+            g.text(Face::Strong, 26.0, &hour, (P, y, P + wide, y + ROW - 4.0), c.brand, Align::Left);
             g.text(Face::Text, 12.5, &left(n.at - now), (P + wide, y + 7.0, W - P, y + 26.0), c.muted, Align::Right);
             g.text(Face::Strong, 16.0, &n.name, (P + wide, y + 25.0, W - P, y + 51.0), c.ink, Align::Right);
         }
@@ -233,7 +233,7 @@ mod tests {
         let all = [a("shma_gra", 10), a("candles", 15), a("shkia", 0), a("end", 30)];
         // Friday morning: the Shema, ten minutes before its time
         let n = next(&all, &cfg(), fri, at(fri, 6, 0));
-        assert_eq!((n.len(), n[0].name.as_str(), n[0].at - n[0].ring), (1, "סוף זמן קריאת שמע – גר״א", 10 * MIN), "{n:?}");
+        assert_eq!((n.len(), n[0].name.as_str(), n[0].at - n[0].ring), (1, "סוף זמן קריאת שמע – גר\"א", 10 * MIN), "{n:?}");
         // then the candles
         let n = next(&all, &cfg(), fri, n[0].ring);
         assert_eq!((n[0].name.as_str(), n[0].at - n[0].ring), ("הדלקת נרות", 15 * MIN));
@@ -266,7 +266,7 @@ mod tests {
         let fri = fixed_from_greg(2026, 12, 25);
         let note = |name: &str, t: i64| Note { name: name.into(), at: t, ring: t - 10 * MIN, sound: true };
         let t = at(fri, 9, 8);
-        let c = Card { notes: vec![note("סוף זמן קריאת שמע – גר״א", t)], dark: false, hover: Hit::None, hm };
+        let c = Card { notes: vec![note("סוף זמן קריאת שמע – גר\"א", t)], dark: false, hover: Hit::None, hm };
         let now = t - 10 * MIN;
         assert_eq!(c.again(now), Some(now + AGAIN));
         assert_eq!(c.again(t - 4 * MIN), Some(t));
@@ -274,7 +274,7 @@ mod tests {
         let (d, m) = (c.done(), c.more());
         assert_eq!((c.hit(d.0 + 2.0, d.1 + 2.0, now), c.hit(m.0 + 2.0, m.1 + 2.0, now), c.hit(m.0 + 2.0, m.1 + 2.0, t), c.hit(5.0, 40.0, now)), (Hit::Done, Hit::Again, Hit::None, Hit::None));
         assert!(worth(&c.notes[0], t) && !worth(&c.notes[0], t + 3 * MIN));
-        let two = Card { notes: vec![note("הדלקת נרות", t), note("סוף זמן קריאת שמע – מג״א", t + 3 * MIN)], dark: true, hover: Hit::Again, hm };
+        let two = Card { notes: vec![note("הדלקת נרות", t), note("סוף זמן קריאת שמע – מג\"א", t + 3 * MIN)], dark: true, hover: Hit::Again, hm };
         if let Ok(dir) = std::env::var("OK_FLYVIEW_SHOTS") {
             for (n, c, now) in [("alert-light", &c, now), ("alert-two-dark", &two, now), ("alert-now", &c, t)] {
                 flyview::save_png(&c.draw(2.0, now), &std::path::Path::new(&dir).join(format!("{n}.png")));

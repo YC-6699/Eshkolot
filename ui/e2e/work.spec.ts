@@ -53,7 +53,7 @@ async function seed(request: APIRequestContext) {
   const off = -now.getTimezoneOffset();
   const rec = (job: number, start: number, end: number, note = '', out: number | null = null) =>
     api(request, 'work_rec_put', { id: 0, job, start, end, off, brk: 0, note, details: '', out, kind: 0 });
-  await rec(book, day(today, 6), day(today, 6) + 2 * H, 'הגהת סימן קנ״ח', 12);
+  await rec(book, day(today, 6), day(today, 6) + 2 * H, 'הגהת סימן קנ"ח', 12);
   await rec(other, day(today, 0, 5), day(today, 0, 35), 'סדר בוקר');
   await rec(book, day(second, 9), day(second, 9) + 3 * H + H / 2, 'עריכת הערות');
   return { client, book, other };

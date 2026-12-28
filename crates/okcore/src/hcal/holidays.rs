@@ -31,7 +31,7 @@ pub const GROUPS: [(&str, &str); 8] = [
     ("rc", "ראשי חודשים"),
     ("fast", "תעניות"),
     ("erev", "ערבי חג"),
-    ("small", "ימים קטנים (אסרו חג, ט״ו בשבט, פסח שני, ל״ג בעומר, ט״ו באב ודומיהם)"),
+    ("small", "ימים קטנים (אסרו חג, ט\"ו בשבט, פסח שני, ל\"ג בעומר, ט\"ו באב ודומיהם)"),
     ("shabbat", "שבתות מיוחדות (שובה, שקלים, זכור, חזון ודומיהן)"),
     ("mev", "שבת מברכים והמולד"),
     ("tekufa", "תקופות"),
@@ -64,7 +64,7 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
     let adar = if is_leap(y) { ADAR2 } else { ADAR };
     // ---- Tishrei
     add(h(7, 1), "ראש השנה", "yt");
-    add(h(7, 2), "ראש השנה (יום ב׳)", "yt");
+    add(h(7, 2), "ראש השנה (יום ב')", "yt");
     let g = h(7, 3);
     if dow(g) == 6 {
         add(g + 1, "צום גדליה (נדחה)", "fast");
@@ -79,7 +79,7 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
     let ch_from = if il {
         16
     } else {
-        add(h(7, 16), "סוכות (יום ב׳)", "yt");
+        add(h(7, 16), "סוכות (יום ב')", "yt");
         17
     };
     for d in ch_from..=20 {
@@ -95,16 +95,16 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
         add(h(7, 24), "אסרו חג", "minor");
     }
     if il {
-        add(h(8, 7) - 1, "מתחילים לשאול ותן טל ומטר בארץ ישראל (בערבית של ליל ז׳ חשון)", "info");
+        add(h(8, 7) - 1, "מתחילים לשאול ותן טל ומטר בארץ ישראל (בערבית של ליל ז' חשון)", "info");
     }
     // ---- Chanuka, the fasts and the months of winter
     for i in 0..8 {
         let d = h(9, 25) + i;
-        add(d, &if i == 7 { "חנוכה – נר ח׳ (זאת חנוכה)".to_string() } else { format!("חנוכה – נר {}", ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ז׳"][i as usize]) }, "minor");
+        add(d, &if i == 7 { "חנוכה – נר ח' (זאת חנוכה)".to_string() } else { format!("חנוכה – נר {}", ["א'", "ב'", "ג'", "ד'", "ה'", "ו'", "ז'"][i as usize]) }, "minor");
     }
     add(h(9, 25) - 1, "ערב חנוכה", "erev");
     add(h(10, 10), "עשרה בטבת", "fast");
-    add(h(11, 15), "ט״ו בשבט", "minor");
+    add(h(11, 15), "ט\"ו בשבט", "minor");
     if is_leap(y) {
         add(h(12, 14), "פורים קטן", "minor");
         add(h(12, 15), "שושן פורים קטן", "minor");
@@ -118,7 +118,7 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
         add(h(adar, 15), if dow(h(adar, 15)) == 6 { "שושן פורים (בירושלים: פורים המשולש)" } else { "שושן פורים" }, "minor");
     } else if dow(h(adar, 15)) == 6 {
         // the 15th on Shabbat: the days of Purim are three
-        for (i, n) in ["א׳", "ב׳", "ג׳"].iter().enumerate() {
+        for (i, n) in ["א'", "ב'", "ג'"].iter().enumerate() {
             add(h(adar, 14 + i as i64), &format!("פורים המשולש – יום {n}"), "minor");
         }
     } else {
@@ -137,7 +137,7 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
     let ch_from = if il {
         16
     } else {
-        add(h(1, 16), "פסח (יום ב׳)", "yt");
+        add(h(1, 16), "פסח (יום ב')", "yt");
         17
     };
     for d in ch_from..=20 {
@@ -151,14 +151,14 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
         add(h(1, 23), "אסרו חג", "minor");
     }
     add(h(2, 14), "פסח שני", "minor");
-    add(h(2, 18), "ל״ג בעומר", "minor");
+    add(h(2, 18), "ל\"ג בעומר", "minor");
     // ---- Sivan
     add(h(3, 5), "ערב שבועות", "erev");
     add(h(3, 6), "שבועות", "yt");
     if il {
         add(h(3, 7), "אסרו חג", "minor");
     } else {
-        add(h(3, 7), "שבועות (יום ב׳)", "yt");
+        add(h(3, 7), "שבועות (יום ב')", "yt");
         add(h(3, 8), "אסרו חג", "minor");
     }
     // ---- the summer fasts
@@ -173,7 +173,7 @@ pub fn year(y: i64, o: &Opts) -> Vec<(i64, String, &'static str)> {
         add(av9, "תשעה באב", "fast");
     }
     add(shabbat_on_or_after(av9 + 1), "שבת נחמו", "shabbat");
-    add(h(5, 15), "ט״ו באב", "minor");
+    add(h(5, 15), "ט\"ו באב", "minor");
     // ---- Elul: the selichot, Erev Rosh Hashana
     let rh_next = new_year(y + 1);
     if o.ashkenaz {
@@ -314,7 +314,7 @@ pub fn year_list(y: i64, o: &Opts) -> Vec<Value> {
         .into_iter()
         .map(|(rd, t, k)| {
             let (_, m, d) = hebrew_from_fixed(rd);
-            json!({ "rd": rd, "date": iso(rd), "t": t, "k": k, "dow": dow(rd), "hd": day_label(d), "hm": month_name(hebrew_from_fixed(rd).0, m) })
+            json!({ "rd": rd, "date": iso(rd), "t": t, "k": k, "dow": dow(rd), "hd": o.day(d), "hm": month_name(hebrew_from_fixed(rd).0, m) })
         })
         .collect()
 }

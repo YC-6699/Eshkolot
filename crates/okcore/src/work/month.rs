@@ -94,7 +94,7 @@ fn month(db: &Connection, a: &MonthArgs, at: i64) -> Result<Month> {
     };
     let found = days(db, &DaysArgs { from: hcal::iso(first), to: hcal::iso(last), job: None, q: None, kind: None, lean: Some(true) }, at)?;
     let by_day: HashMap<&str, &Day> = found.days.iter().map(|d| (d.day.as_str(), d)).collect();
-    let opts = hcal::Opts { israel: a.israel.unwrap_or(true), ashkenaz: false, learn: Vec::new(), events: Vec::new(), hide: Vec::new(), walled: false };
+    let opts = hcal::Opts { plain_day: false, israel: a.israel.unwrap_or(true), ashkenaz: false, learn: Vec::new(), events: Vec::new(), hide: Vec::new(), walled: false };
     let mut yc = hcal::holidays::YearCache::default();
 
     let mut cells = Vec::with_capacity(31);
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!((m.cells[3].kind, m.cells[4].kind), ("rest", "yt"));
         // Rosh Chodesh Tevet begins a Hebrew month inside the civil one
         assert!(m.cells.iter().any(|c| c.hm == "טבת"));
-        assert_eq!(m.heb, "כסלו – טבת תשפ״ז");
+        assert_eq!(m.heb, "כסלו – טבת תשפ\"ז");
         // 23 working days (Sunday to Thursday); Tuesday to Thursday and Sunday passed, Monday the 7th has no work yet
         assert_eq!((m.all, m.passed, m.left, m.worked), (23, 4, 19, 3));
         assert_eq!(m.ms, 7 * h);

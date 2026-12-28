@@ -16,7 +16,7 @@ const HOME_SECTIONS = [
   { topic: true, id: 'machon', name: 'מכון תורת הגאונים', icon: '', desc: 'התיקייה כפי שהיא' },
   { topic: true, id: 'parshanut', name: 'פרשנות המקרא', icon: '' },
   { topic: true, id: 'shas', name: 'מפרשי התלמוד', icon: '' },
-  { topic: true, id: 'halacha', name: 'הלכה ושו״ת', icon: '' },
+  { topic: true, id: 'halacha', name: 'הלכה ושו"ת', icon: '' },
   { topic: true, id: 'machshava', name: 'מחשבה ומוסר', icon: '' },
   { topic: true, id: 'kabbala', name: 'קבלה וחסידות', icon: '' },
   { topic: true, id: 'tefila', name: 'תפילה ופיוט', icon: '' },
@@ -26,7 +26,7 @@ const HOME_SECTIONS = [
   { topic: true, id: 'klali', name: 'כללי', icon: '' },
 ];
 const CAT2SEC = { 'מקרא': 'mikra', 'תרגומים': 'targum', 'בית שני': 'bayit2', 'משנה': 'mishna', 'תוספתא': 'mishna', 'מדרשי הלכה': 'midrashH', 'תלמוד בבלי': 'talmud', 'תלמוד ירושלמי': 'talmud', 'מדרשי אגדה': 'midrash', 'ספרות הגאונים': 'geonim', 'ספרות מחקר': 'modern', 'מכון תורת הגאונים': 'machon' };
-const CAT2TOPIC = { 'מפרשי המקרא': 'parshanut', 'מפרשי התלמוד': 'shas', 'הלכה': 'halacha', 'שו״ת': 'halacha', 'מחשבה ומוסר': 'machshava', 'קבלה וחסידות': 'kabbala', 'תפילה ופיוט': 'tefila', 'מילונים ודקדוק': 'milonim', 'תעודות, איגרות והיסטוריה': 'teudot', 'ספרות יפה ושירה': 'yafa', 'ערבית־יהודית': 'geonim', 'כללי': 'klali' };
+const CAT2TOPIC = { 'מפרשי המקרא': 'parshanut', 'מפרשי התלמוד': 'shas', 'הלכה': 'halacha', 'שו"ת': 'halacha', 'מחשבה ומוסר': 'machshava', 'קבלה וחסידות': 'kabbala', 'תפילה ופיוט': 'tefila', 'מילונים ודקדוק': 'milonim', 'תעודות, איגרות והיסטוריה': 'teudot', 'ספרות יפה ושירה': 'yafa', 'ערבית־יהודית': 'geonim', 'כללי': 'klali' };
 const ERA2SEC = { 'גאונים': 'geonim', 'ראשונים': 'rishonim', 'אחרונים': 'acharonim', 'מחברי זמננו': 'modern', 'מדרשים': 'midrash', 'תרגומים': 'targum' };
 /** @param {Reader.Book} f */
 function homeSectionOf(f){

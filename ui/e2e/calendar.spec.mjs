@@ -25,20 +25,31 @@ test('the calendar slides down from כלים, no tab: a Hebrew month, festivals,
   await page.locator('#tbTools').click();
   await page.locator('#toolsPop [data-t="cal"]').click();
   await expect(page.locator('#toolSheet #calRoot .calgrid')).toBeVisible();
+  // while it is down the calendar has a button of its own in the top row, the pressed one; כלים stays as it is
+  const own = page.locator('#top .tbpin.tbtemp[data-tool="cal"]');
+  await expect(own).toHaveClass(/sheet/);
+  await expect(own).toHaveText('לוח שנה');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#tbTools'), '::before').content)).toBe('none');
+  await page.keyboard.press('Escape');
+  await expect(own).toHaveCount(0);
+  await page.evaluate(() => { toolsPinSet('cal', true); calOpen(); });
+  await expect(page.locator('#top .tbpin[data-tool="cal"]')).toHaveClass(/sheet/);
+  await page.evaluate(() => toolsPinSet('cal', false));
+  await expect(own).toHaveCount(1);
   const tabs = await page.evaluate(() => S.tabs.length);
   expect(await page.evaluate(() => toolSheetOn('cal') && !S.tabs.some(t => t.params && t.params.cal))).toBe(true);
   // Tishrei 5787: Rosh Hashana on Shabbat 12 September 2026, Yom Kippur, Sukkot
   await page.evaluate(() => calJump('2026-09-12'));
-  await expect(page.locator('#calTitle')).toContainText('תשרי תשפ״ז');
+  await expect(page.locator('#calTitle')).toContainText('תשרי תשפ"ז');
   const rh = page.locator('.calday[data-d="2026-09-12"]');
   await expect(rh).toContainText('ראש השנה');
-  await expect(rh.locator('.calnum b')).toHaveText('א׳');
+  await expect(rh.locator('.calnum b')).toHaveText('א\'');
   await expect(page.locator('.calday[data-d="2026-09-21"]')).toContainText('יום הכיפורים');
   await expect(page.locator('.calday[data-d="2026-09-14"]')).toContainText('צום גדליה');
   // a Shabbat carries its portion; the chosen day is drawn in full beside the month
   await page.locator('.calday[data-d="2026-10-10"]').click();
   await expect(page.locator('.calday[data-d="2026-10-10"]')).toContainText('פרשת בראשית');
-  await expect(page.locator('#calSide')).toContainText('יום שבת, כ״ט תשרי ה׳תשפ״ז');
+  await expect(page.locator('#calSide')).toContainText('יום שבת, כ"ט תשרי ה\'תשפ"ז');
   await expect(page.locator('#calSide')).toContainText('דף יומי בבלי');
   // in Israel Jerusalem is the place until another is chosen: the times of the day are there
   await expect(page.locator('#calSide')).toContainText('זמני היום – ירושלים');
@@ -56,7 +67,7 @@ test('the calendar slides down from כלים, no tab: a Hebrew month, festivals,
   await page.evaluate(() => { S.cal.luach = ''; calAfter(); });
   // the diaspora keeps a second festival day
   await page.evaluate(() => { S.cal.israel = false; calAfter(); });
-  await expect(page.locator('.calday[data-d="2026-09-27"]')).toContainText('סוכות (יום ב׳)');
+  await expect(page.locator('.calday[data-d="2026-09-27"]')).toContainText('סוכות (יום ב\')');
   await page.evaluate(() => { S.cal.israel = true; calAfter(); });
   await expect(page.locator('.calday[data-d="2026-09-27"]')).toContainText('חול המועד');
   // the year and the list of its days
@@ -86,17 +97,17 @@ test('the converter and the user\'s own days', async ({ page }) => {
   await page.locator('#cvT').fill('כ"ד כסלו תשפ"ז');
   await expect(page.locator('#cvTo')).toContainText('4 בדצמבר 2026');
   await page.locator('#cvG').fill('2027-04-22');
-  await expect(page.locator('#cvGout')).toContainText('ט״ו ניסן');
+  await expect(page.locator('#cvGout')).toContainText('ט"ו ניסן');
   await page.locator('#cvJump').click();
   await expect(page.locator('.calday[data-d="2027-04-22"]')).toContainText('פסח');
   // a yahrzeit kept by its Hebrew date, shown every year
   await page.evaluate(() => calEventEdit(null, '2027-04-22'));
-  await page.locator('#evN').fill('ר׳ ראובן');
+  await page.locator('#evN').fill('ר\' ראובן');
   await page.locator('#evOk').click();
   expect(await page.evaluate(() => S.calEvents.map(e => [e.cal, e.m, e.d, e.kind]))).toEqual([['h', 1, 15, 'yahrzeit']]);
-  await expect(page.locator('.calday[data-d="2027-04-22"]')).toContainText('יום פטירת ר׳ ראובן');
+  await expect(page.locator('.calday[data-d="2027-04-22"]')).toContainText('יום פטירת ר\' ראובן');
   await page.evaluate(() => calJump('2028-04-11')); // 15 Nisan 5788
-  await expect(page.locator('.calday[data-d="2028-04-11"]')).toContainText('יום פטירת ר׳ ראובן (שנה אחת)');
+  await expect(page.locator('.calday[data-d="2028-04-11"]')).toContainText('יום פטירת ר\' ראובן (שנה אחת)');
   // Google and the export are taken out for now (the owner's wish)
   await expect(page.locator('#calExp')).toHaveCount(0);
   // the taskbar's date: ON by default (the owner's choice); off hides its rows, and on again shows its form
@@ -126,7 +137,7 @@ test('the converter and the user\'s own days', async ({ page }) => {
   expect(await page.evaluate(() => calTurn())).toBe('night');
   // a group of days left out, and Purim of a walled city
   await row('הימים שיוצגו').locator('label', { hasText: 'שבת מברכים' }).click();
-  await row('פורים בט״ו באדר').locator('.setsw').click();
+  await row('פורים בט"ו באדר').locator('.setsw').click();
   const told = await page.evaluate(async () => {
     const d = await calDays('2027-03-24', 1), all = await calDays('2027-01-01', 60);
     return [S.cal.hide, d[0].items.map(i => i.t), all.some(x => x.items.some(i => i.t.includes('מברכים')))];
