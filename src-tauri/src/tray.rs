@@ -593,6 +593,9 @@ fn reload(h: &Helper) -> Cfg {
 /// The reminders the user asked to be told again, each with its moment
 static AGAIN: Mutex<Vec<(i64, Vec<hcal::alerts::Note>)>> = Mutex::new(Vec::new());
 
+/// The user's own days that left their card unread (alert_win.rs `on_gone`)
+static GONE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// The user's own days he was told of and read (`<data>/calendar/told.json`: "<event>@<day>"), so each is told once
 static TOLD: Mutex<Option<(std::path::PathBuf, Vec<String>)>> = Mutex::new(None);
 fn told_open(data: &Path) {
@@ -633,7 +636,7 @@ struct Reminders {
 
 impl Reminders {
     /// Tell what is due now; → the ms until the next one
-    fn tick(&mut self, cfg: &Cfg, tell: impl Fn(Vec<hcal::alerts::Note>)) -> u64 {
+    fn tick(&mut self, cfg: &Cfg, tell: impl Fn(Vec<hcal::alerts::Note>), rest: impl Fn()) -> u64 {
         let now = chrono::Local::now().timestamp_millis();
         let civil = civil_today();
         let fly = cfg.flyout();
@@ -668,7 +671,19 @@ impl Reminders {
             }
         }
         // the user's own days that are near: once each, and never on Shabbat or a festival
-        if hcal::alerts::any_day(&cfg.events, cfg.day_alert) && !hcal::alerts::silent(&fly, now) {
+        if let Ok(mut g) = GONE.lock() {
+            // days that left the card unread are told again
+            self.shown.retain(|k| !g.contains(k));
+            g.clear();
+        }
+        if !hcal::alerts::any_day(&cfg.events, cfg.day_alert) {
+        } else if hcal::alerts::silent(&fly, now) {
+            // a card still up when Shabbat or a festival comes in goes, and what was not read comes again after it
+            if !self.shown.is_empty() {
+                self.shown.clear();
+                rest();
+            }
+        } else {
             let days: Vec<_> = hcal::alerts::days(&fly, cfg.day_alert, civil, now).into_iter().filter(|n| !self.shown.contains(&n.key) && !told(&n.key)).collect();
             if !days.is_empty() {
                 self.shown.extend(days.iter().map(|n| n.key.clone()));
@@ -710,6 +725,11 @@ pub fn helper_main() {
                     crate::taskbar_text::Act::Hide => hide_by_user(&a),
                 });
                 crate::alert_win::on_done(told_add);
+                crate::alert_win::on_gone(|keys| {
+                    if let Ok(mut g) = GONE.lock() {
+                        g.extend(keys);
+                    }
+                });
                 crate::alert_win::on_again(|notes, at| {
                     if let Ok(mut g) = AGAIN.lock() {
                         g.push((at, notes));
@@ -796,12 +816,19 @@ pub fn helper_main() {
                         let a = handle.clone();
                         let _ = handle.run_on_main_thread(move || hide_date(&a));
                     }
-                    let left = reminders.tick(&cfg, |notes| {
-                        #[cfg(windows)]
-                        let _ = handle.run_on_main_thread(move || crate::alert_win::show(notes));
-                        #[cfg(not(windows))]
-                        drop(notes);
-                    });
+                    let left = reminders.tick(
+                        &cfg,
+                        |notes| {
+                            #[cfg(windows)]
+                            let _ = handle.run_on_main_thread(move || crate::alert_win::show(notes));
+                            #[cfg(not(windows))]
+                            drop(notes);
+                        },
+                        || {
+                            #[cfg(windows)]
+                            let _ = handle.run_on_main_thread(crate::alert_win::rest);
+                        },
+                    );
                     ms = ms.min(left);
                     if work {
                         ms = ms.min(crate::work_tray::TICK.as_millis() as u64);
