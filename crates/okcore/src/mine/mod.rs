@@ -15,6 +15,7 @@ pub mod docx_in;
 mod docx_look;
 pub mod marks;
 pub mod nb;
+mod opening;
 pub mod publish;
 
 static LOCK: Mutex<()> = Mutex::new(());

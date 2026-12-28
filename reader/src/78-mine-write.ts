@@ -22,6 +22,8 @@ Object.assign(ICONS, {
   walignr: '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>',
   walignc: '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
   walignl: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
+  walignjc: '<path d="M4 6h16M4 10h16M4 14h16M9 18h6"/>',
+  wopen: '<path d="M12.5 5.5H20v8M14 13.5v-4" stroke-width="2.6"/><path d="M4 5.5h5M4 9.5h5M4 13.5h5M4 18h16"/>',
   walignj: '<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>',
   wul: '<path d="M4 6h11M4 12h11M4 18h11"/><circle cx="19" cy="6" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="19" cy="18" r="1"/>',
   wol: '<path d="M4 6h10M4 12h10M4 18h10"/><path d="M18 4.6 19.5 4v4.5"/><path d="M17.8 13c0-1.6 2.9-1.6 2.9 0 0 1.2-2.9 2-2.9 3.6h3"/>',
@@ -111,6 +113,9 @@ window.WRITEHOST = {
   publish: id => writePublish(id),
   shown: id => WRPUB.has(id),
   pages: async (how, o) => { await writePagesOut(how, o); },
+  sheet: nbSheet,
+  sheetPage: nbSheetPage,
+  sheetClosed: () => nbSheetClose(),
   print: html => minePrint(html),
   clip: text => { void navigator.clipboard.writeText(text); },
   async bookFind(q) {
