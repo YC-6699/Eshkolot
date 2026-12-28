@@ -65,3 +65,13 @@ test('a search result\'s tab shown again marks its words, paints no paragraph an
   await expect(page.locator('#content .hitw mark.fbm')).toHaveCount(1);
   expect((await state(page))[1]).toBe(0);
 });
+
+test('a line reached while the tab is being left does not lead back to it', async ({ page }) => {
+  await openLibrary(page);
+  for (const b of BOOKS.slice(0, 2)) await page.evaluate(`openInNewTab({ p: LIB.files.find(f => f.title === ${JSON.stringify(b)}).path })`);
+  await expect(page.locator('#content')).toContainText('ספר שני שורה 1 ');
+  // the first book's tab is asked for, and in that very moment the second one's view still writes the line at its top
+  await page.evaluate(`(() => { document.querySelector('#tabs .tab[data-t="1"]').click(); navHashAt(null); })()`);
+  await expect(page.locator('#content')).toContainText('ספר ראשון שורה 1 ');
+  expect(await page.evaluate('parseHash().p')).toContain('ספר ראשון');
+});

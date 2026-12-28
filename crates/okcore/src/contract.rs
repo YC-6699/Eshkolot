@@ -94,6 +94,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("chat_live", crate::ai::chat::chat_live),
     cmd!("chat_model", crate::ai::chat::chat_model),
     cmd!("chat_open", crate::ai::chat::chat_open),
+    cmd!("chat_own", crate::ai::chat::chat_own),
     cmd!("chat_status", crate::ai::chat::chat_status),
     cmd!("chat_stop", crate::ai::chat::chat_stop),
     cmd!("clear", crate::api::clear),
