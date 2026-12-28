@@ -40,6 +40,7 @@ const KEYS = {
     this.map = null; save();
   },
 };
+const KEY_F = /^F\d+$/;   // F1–F12 write nothing, so they work while typing too
 const KEY_ALONE = new Set(['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight', 'CapsLock', 'NumLock', 'ScrollLock', 'ContextMenu', 'Unidentified']);
 // keys that stay what they are everywhere: closing, confirming, moving between buttons, and Windows' own copy and paste
 const KEY_FIXED = new Set(['Escape', 'Enter', 'NumpadEnter', 'Tab', 'Shift+Tab', 'Space', 'Ctrl+KeyC', 'Ctrl+KeyV', 'Ctrl+KeyX', 'Ctrl+KeyA', 'Ctrl+KeyZ', 'Ctrl+KeyY', 'Alt+F4']);
@@ -70,11 +71,12 @@ window.addEventListener('keydown', e => {
   const combo = keyCombo(e); if (!combo) return;
   const a = KEYS.index().get(combo); if (!a) return;
   if (document.querySelector('.okdlg-bg')) return;
-  if (keyTyping() && !(a.typing && (e.ctrlKey || e.metaKey || e.altKey))) return;
+  if (keyTyping() && !(a.typing && (e.ctrlKey || e.metaKey || e.altKey || KEY_F.test(e.code)))) return;
   if (document.body.classList.contains('set-open') && a.id !== 'settings') return;
   if (!toolSheetKey(a.id)) return;   // a tool's sheet is over the page (72-tool-sheet.ts)
   // in the split view's pane the keys of the tabs are the window's (its listener on this frame, below): only back and forward are the pane's own
-  if (WIN.split && a.g === 'tabs' && a.id !== 'back' && a.id !== 'fwd') return;
+  // (and so is the full screen)
+  if (WIN.split && (a.id === 'present' || a.g === 'tabs' && a.id !== 'back' && a.id !== 'fwd')) return;
   if (a.when && !a.when()) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (e.repeat && !a.rep) return;
@@ -82,13 +84,13 @@ window.addEventListener('keydown', e => {
 }, true);
 // a page shown inside the window (the files search, a tool's page) keeps the keyboard while it has the
 // focus: the keys of the tabs (Ctrl/Alt with a key: next / previous tab, new, close, back…) still work
-// there, and Ctrl+Tab never moves the focus out of the program instead
+// there, and Ctrl+Tab never moves the focus out of the program instead; and so does the full screen's key
 document.addEventListener('load', ev => {
   const f = ev.target; if (!f || f.tagName !== 'IFRAME') return;
   let w; try { w = f.contentWindow; if (!w || !w.document || w.KEYS_FRAME) return; w.KEYS_FRAME = 1; } catch(_) { return; } // another origin
   w.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey || e.altKey) || KEYS.rec || e.isComposing) return;
-    const a = KEYS.index().get(keyCombo(e)); if (!a || a.g !== 'tabs') return;
+    if (!(e.ctrlKey || e.metaKey || e.altKey || KEY_F.test(e.code)) || KEYS.rec || e.isComposing) return;
+    const a = KEYS.index().get(keyCombo(e)); if (!a || a.g !== 'tabs' && a.id !== 'present') return;
     if (document.querySelector('.okdlg-bg') || document.body.classList.contains('set-open')) return;
     if (a.when && !a.when()) return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -119,6 +121,7 @@ document.addEventListener('load', ev => {
   A('settings', 'app', 'הגדרות', ['Ctrl+Comma'], () => $('#tbSet').click(), { typing: true });
   A('feedback', 'app', 'כתבו לנו', [], () => $('#tbFeed').click(), { when: () => !!$('#tbFeed') });
   A('guide', 'app', 'המדריך לתוכנה', ['F1'], () => go({ guide: 1 }));
+  A('present', 'app', 'מסך מלא', ['F11'], () => togglePresent(), { typing: true });
   A('keys', 'app', 'רשימת קיצורי המקשים', ['Shift+Slash'], () => openSettings('keys'));
 
   A('newtab', 'tabs', 'לשונית חדשה', ['Ctrl+KeyT'], () => openInNewTab({}), { typing: true });
@@ -145,7 +148,6 @@ document.addEventListener('load', ev => {
   A('zoomin', 'book', 'הגדלת הכתב', ['Equal', 'Shift+Equal', 'NumpadAdd'], () => $('#bZoomIn').click(), { rep: true });
   A('zoomout', 'book', 'הקטנת הכתב', ['Minus', 'NumpadSubtract'], () => $('#bZoomOut').click(), { rep: true });
   A('print', 'book', 'הדפסה', ['Ctrl+KeyP'], () => { if (ST.mode === 'pdf' && $('#pdfv')) { pdfPrint(); return; } const p = $('#bPrint'); if (p) p.click(); else window.print(); }, { when: book });
-  A('present', 'book', 'מצב מצגת (מסך מלא)', ['F7'], () => togglePresent());
 }
 
 /* ---------- closed tabs: kept while the program runs, so the last one can be opened again ---------- */
@@ -222,7 +224,7 @@ function keysParts(){
     <tr><td>לחיצה כפולה על מילה</td><td>מילון (אם הופעל בהגדרות ← העתקה וסימון)</td></tr>
     <tr><td>בספר PDF: <kbd dir="ltr">Ctrl + 0</kbd> <kbd dir="ltr">Ctrl + 1</kbd> <kbd dir="ltr">Ctrl + 2</kbd></td><td>עמוד שלם, הגודל האמיתי, רוחב העמוד</td></tr>
     <tr><td>בספר PDF: <kbd dir="ltr">Ctrl + =</kbd> <kbd dir="ltr">Ctrl + −</kbd></td><td>הגדלה והקטנה (עם Shift: סיבוב הדף)</td></tr>
-    <tr><td>בספר PDF: <kbd dir="ltr">Home</kbd> <kbd dir="ltr">End</kbd> <kbd dir="ltr">F11</kbd></td><td>העמוד הראשון, העמוד האחרון, מסך מלא</td></tr>
+    <tr><td>בספר PDF: <kbd dir="ltr">Home</kbd> <kbd dir="ltr">End</kbd></td><td>העמוד הראשון, העמוד האחרון</td></tr>
   </table>`), { wideRow: true })] }] });
   return out;
 }
