@@ -23,12 +23,16 @@ use std::sync::Mutex;
 pub mod clock;
 pub mod money;
 pub mod month;
+pub mod report;
 pub mod tasks;
 
 const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
 const DAY_MS: i64 = 24 * 3600 * 1000;
 /// The levels of the jobs' tree: a client, a job, an item.
 const DEPTH: usize = 3;
+/// the form of the database: 1 = the columns of Dec 28 2026 (a payment's way and receipt, a record's task, a
+/// task's expected time, a seder's days off and reminder)
+const SCHEMA: i64 = 2;
 /// R.D. of January 1 1970.
 const EPOCH_RD: i64 = 719_163;
 
@@ -53,6 +57,7 @@ fn open(data: &Path) -> Result<Connection> {
          CREATE TABLE IF NOT EXISTS kind(
            id INTEGER PRIMARY KEY, name TEXT NOT NULL, rate REAL, ord INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, gone INTEGER);
          CREATE TABLE IF NOT EXISTS kind_rate(job INTEGER NOT NULL, kind INTEGER NOT NULL, rate REAL NOT NULL, PRIMARY KEY(job, kind));
+         CREATE TABLE IF NOT EXISTS rate_from(job INTEGER NOT NULL, day TEXT NOT NULL, rate REAL NOT NULL, PRIMARY KEY(job, day));
          CREATE TABLE IF NOT EXISTS rec(
            id INTEGER PRIMARY KEY, job INTEGER NOT NULL, start INTEGER NOT NULL, end INTEGER, off INTEGER NOT NULL DEFAULT 0,
            brk INTEGER NOT NULL DEFAULT 0, paused INTEGER, note TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '',
@@ -71,8 +76,35 @@ fn open(data: &Path) -> Result<Connection> {
          CREATE TABLE IF NOT EXISTS seder(
            id INTEGER PRIMARY KEY, name TEXT NOT NULL, from_m INTEGER NOT NULL, to_m INTEGER NOT NULL, days INTEGER NOT NULL, job INTEGER NOT NULL DEFAULT 0,
            ord INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL, gone INTEGER);
-         CREATE TABLE IF NOT EXISTS seder_done(seder INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(seder, day));",
+         CREATE TABLE IF NOT EXISTS seder_done(seder INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY(seder, day));
+         CREATE TABLE IF NOT EXISTS report(id INTEGER PRIMARY KEY, job INTEGER NOT NULL, from_d TEXT NOT NULL, to_d TEXT NOT NULL, t INTEGER NOT NULL, gone INTEGER);",
     )?;
+    // what a later version added to a table an earlier one made (a database is never made anew: it is the user's)
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < SCHEMA {
+        for (table, col, decl) in [
+            ("pay", "how", "TEXT NOT NULL DEFAULT ''"),
+            ("pay", "receipt", "TEXT NOT NULL DEFAULT ''"),
+            ("rec", "task", "INTEGER NOT NULL DEFAULT 0"),
+            ("task", "est", "INTEGER NOT NULL DEFAULT 0"),
+            ("seder", "skip", "INTEGER NOT NULL DEFAULT 0"),
+            ("seder", "remind", "INTEGER NOT NULL DEFAULT 0"),
+            ("job", "cur", "TEXT NOT NULL DEFAULT ''"),
+            ("job", "round", "INTEGER NOT NULL DEFAULT 0"),
+            ("job", "memo", "TEXT NOT NULL DEFAULT ''"),
+        ] {
+            let there: i64 = db.query_row(&format!("SELECT count(*) FROM pragma_table_info('{table}') WHERE name = ?1"), [col], |r| r.get(0))?;
+            if there == 0 {
+                // another window may have added it a moment ago
+                if let Err(e) = db.execute(&format!("ALTER TABLE {table} ADD COLUMN {col} {decl}"), []) {
+                    if !e.to_string().contains("duplicate column") {
+                        return Err(e.into());
+                    }
+                }
+            }
+        }
+        db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}"))?;
+    }
     Ok(db)
 }
 
@@ -125,6 +157,28 @@ pub struct Job {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "[number, number][]"))]
     pub rates: Vec<(i64, f64)>,
+    /// the pay for an hour as it changed: [day "2026-12-21", pay], the oldest first. A record that began on that
+    /// day or after it earns that pay, one before it the pay of the change before, and before them all `rate` —
+    /// so a pay raised today leaves the hours already worked as they were
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "[string, number][]"))]
+    pub since: Vec<(String, f64)>,
+    /// a client's: the money he pays in, as its sign ("$"; "" = the shekel), for his pay, account and report
+    #[serde(default)]
+    pub cur: String,
+    /// a client's: every record's time is charged rounded to the nearest so many minutes (0 = as it was worked)
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub round: i64,
+    /// a standing note, shown beside the clock whenever work on the job (or inside it) begins
+    #[serde(default)]
+    pub memo: String,
+}
+impl Job {
+    /// its own pay for an hour on a day ("2026-12-21"): the last change up to that day, else its first pay
+    fn rate_on(&self, day: &str) -> Option<f64> {
+        self.since.iter().rev().find(|s| s.0.as_str() <= day).map(|s| s.1).or(self.rate)
+    }
 }
 
 /// A job in the list: what is known of it from its records, itself and all inside it.
@@ -147,7 +201,7 @@ pub struct JobRow {
     pub last: i64,
 }
 
-const JOB_COLS: &str = "id, parent, name, details, color, rate, fixed, unit, hidden, ord, t, kind";
+const JOB_COLS: &str = "id, parent, name, details, color, rate, fixed, unit, hidden, ord, t, kind, cur, round, memo";
 fn job_row(r: &Row) -> rusqlite::Result<Job> {
     Ok(Job {
         id: r.get(0)?,
@@ -163,18 +217,29 @@ fn job_row(r: &Row) -> rusqlite::Result<Job> {
         t: r.get(10)?,
         kind: r.get(11)?,
         rates: Vec::new(),
+        since: Vec::new(),
+        cur: r.get(12)?,
+        round: r.get(13)?,
+        memo: r.get(14)?,
     })
 }
 
 /// Every job, the deleted too (a record of a deleted job still names it), each with whether it is deleted.
 fn jobs_all(db: &Connection) -> Result<Vec<(Job, bool)>> {
     let mut q = db.prepare(&format!("SELECT {JOB_COLS}, gone IS NOT NULL FROM job ORDER BY parent, ord, id"))?;
-    let mut rows = q.query_map([], |r| Ok((job_row(r)?, r.get::<_, i64>(12)? != 0)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut rows = q.query_map([], |r| Ok((job_row(r)?, r.get::<_, i64>(15)? != 0)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut q = db.prepare("SELECT job, kind, rate FROM kind_rate ORDER BY job, kind")?;
     let rates = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, f64>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     for (job, kind, rate) in rates {
         if let Some((j, _)) = rows.iter_mut().find(|(j, _)| j.id == job) {
             j.rates.push((kind, rate));
+        }
+    }
+    let mut q = db.prepare("SELECT job, day, rate FROM rate_from ORDER BY job, day")?;
+    let since = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, f64>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for (job, day, rate) in since {
+        if let Some((j, _)) = rows.iter_mut().find(|(j, _)| j.id == job) {
+            j.since.push((day, rate));
         }
     }
     Ok(rows)
@@ -207,8 +272,8 @@ impl Tree {
     }
     /// The pay for an hour of a kind of work on the job. The nearest wins: from the job up, a job with an agreed
     /// price earns nothing by the hour; else the pay it sets for that kind of work; else its own pay. When no job
-    /// of the chain says, the kind's general pay.
-    fn rate(&self, id: i64, kind: i64) -> f64 {
+    /// of the chain says, the kind's general pay. A job's own pay is the one it had on the record's day.
+    fn rate(&self, id: i64, kind: i64, day: &str) -> f64 {
         for j in self.chain(id) {
             if j.fixed.is_some() {
                 return 0.0;
@@ -216,19 +281,32 @@ impl Tree {
             if let Some(r) = j.rates.iter().find(|r| r.0 == kind && kind != 0) {
                 return r.1;
             }
-            if let Some(r) = j.rate {
+            if let Some(r) = j.rate_on(day) {
                 return r;
             }
         }
         self.kinds.get(&kind).copied().unwrap_or(0.0)
     }
+    /// The money the job's client pays in ("" = the shekel).
+    fn cur(&self, id: i64) -> &str {
+        self.chain(id).last().map_or("", |j| j.cur.as_str())
+    }
+    /// The time charged for a record of the job: the time worked, rounded as its client is charged — to the
+    /// nearest so many minutes, and never to nothing.
+    fn bill(&self, id: i64, ms: i64) -> i64 {
+        let step = self.chain(id).last().map_or(0, |j| j.round) * 60_000;
+        if step <= 0 || ms <= 0 {
+            return ms;
+        }
+        ((ms + step / 2) / step).max(1) * step
+    }
     /// The pay for an hour as it would be with no agreed price anywhere: the same rule, the agreed prices passed over.
-    fn rate_free(&self, id: i64, kind: i64) -> f64 {
+    fn rate_free(&self, id: i64, kind: i64, day: &str) -> f64 {
         for j in self.chain(id) {
             if let Some(r) = j.rates.iter().find(|r| r.0 == kind && kind != 0) {
                 return r.1;
             }
-            if let Some(r) = j.rate {
+            if let Some(r) = j.rate_on(day) {
                 return r;
             }
         }
@@ -283,6 +361,16 @@ pub(crate) fn work_job_put(data: &Path, mut j: Job) -> Result<i64> {
     if j.rate.is_some_and(|r| !r.is_finite() || r < 0.0) || j.fixed.is_some_and(|r| !r.is_finite() || r < 0.0) {
         bail!("התעריף אינו מספר תקין");
     }
+    if j.since.iter().any(|s| hcal::parse_iso(&s.0).is_none() || !s.1.is_finite() || s.1 < 0.0) {
+        bail!("שינוי התעריף אינו תקין: חסר תאריך או סכום");
+    }
+    if ![0, 5, 6, 10, 15, 30, 60].contains(&j.round) {
+        bail!("עיגול הזמן אינו תקין");
+    }
+    j.cur = j.cur.trim().chars().take(4).collect();
+    if j.cur == "₪" {
+        j.cur.clear();
+    }
     let tree = Tree::of(&db)?;
     if j.parent != 0 {
         if !tree.by.contains_key(&j.parent) {
@@ -305,12 +393,16 @@ pub(crate) fn work_job_put(data: &Path, mut j: Job) -> Result<i64> {
                 db.execute("INSERT OR REPLACE INTO kind_rate(job, kind, rate) VALUES(?1,?2,?3)", params![id, kind, rate])?;
             }
         }
+        db.execute("DELETE FROM rate_from WHERE job=?1", [id])?;
+        for (day, rate) in &j.since {
+            db.execute("INSERT OR REPLACE INTO rate_from(job, day, rate) VALUES(?1,?2,?3)", params![id, day, rate])?;
+        }
         Ok(())
     };
     if j.id > 0 {
         let n = db.execute(
-            "UPDATE job SET parent=?2, name=?3, details=?4, color=?5, rate=?6, fixed=?7, unit=?8, hidden=?9, ord=?10, mt=?11, kind=?12 WHERE id=?1 AND gone IS NULL",
-            params![j.id, j.parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit.trim(), j.hidden as i64, j.ord, at, j.kind],
+            "UPDATE job SET parent=?2, name=?3, details=?4, color=?5, rate=?6, fixed=?7, unit=?8, hidden=?9, ord=?10, mt=?11, kind=?12, cur=?13, round=?14, memo=?15 WHERE id=?1 AND gone IS NULL",
+            params![j.id, j.parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit.trim(), j.hidden as i64, j.ord, at, j.kind, j.cur, j.round, j.memo.trim()],
         )?;
         if n == 0 {
             bail!("העבודה לא נמצאה");
@@ -320,8 +412,8 @@ pub(crate) fn work_job_put(data: &Path, mut j: Job) -> Result<i64> {
     }
     let ord: i64 = if j.ord != 0 { j.ord } else { db.query_row("SELECT coalesce(max(ord), 0) + 1 FROM job WHERE parent=?1", [j.parent], |r| r.get(0))? };
     db.execute(
-        "INSERT INTO job(parent, name, details, color, rate, fixed, unit, hidden, ord, t, mt, kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11)",
-        params![j.parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit.trim(), j.hidden as i64, ord, if j.t > 0 { j.t } else { at }, j.kind],
+        "INSERT INTO job(parent, name, details, color, rate, fixed, unit, hidden, ord, t, mt, kind, cur, round, memo) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11,?12,?13,?14)",
+        params![j.parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit.trim(), j.hidden as i64, ord, if j.t > 0 { j.t } else { at }, j.kind, j.cur, j.round, j.memo.trim()],
     )?;
     let id = db.last_insert_rowid();
     rates(&db, id)?;
@@ -471,11 +563,15 @@ pub struct Rec {
     #[serde(default)]
     #[cfg_attr(test, ts(type = "number"))]
     pub kind: i64,
+    /// the task of the tasks' lists it was worked on, 0 = none
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub task: i64,
 }
 
-const REC_COLS: &str = "id, job, start, end, off, brk, paused, note, details, out, kind";
+const REC_COLS: &str = "id, job, start, end, off, brk, paused, note, details, out, kind, task";
 fn rec_row(r: &Row) -> rusqlite::Result<Rec> {
-    Ok(Rec { id: r.get(0)?, job: r.get(1)?, start: r.get(2)?, end: r.get(3)?, off: r.get(4)?, brk: r.get(5)?, paused: r.get(6)?, note: r.get(7)?, details: r.get(8)?, out: r.get(9)?, kind: r.get(10)? })
+    Ok(Rec { id: r.get(0)?, job: r.get(1)?, start: r.get(2)?, end: r.get(3)?, off: r.get(4)?, brk: r.get(5)?, paused: r.get(6)?, note: r.get(7)?, details: r.get(8)?, out: r.get(9)?, kind: r.get(10)?, task: r.get(11)? })
 }
 
 /// The time worked in a record (ms): to its end, or — a running one — to now, or to the start of its break.
@@ -576,6 +672,10 @@ pub(crate) struct StartArgs {
     #[serde(default, deserialize_with = "lenient::int")]
     #[cfg_attr(test, ts(optional = nullable))]
     kind: Option<i64>,
+    /// the task it is worked on (its time is then told beside the task)
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    task: Option<i64>,
 }
 /// The clock starts on a job. A clock that was running ends at that moment: this is how a job is switched.
 pub(crate) fn work_start(data: &Path, a: StartArgs) -> Result<Now> {
@@ -594,7 +694,7 @@ pub(crate) fn work_start(data: &Path, a: StartArgs) -> Result<Now> {
         Some(k) => k,
         None => Tree::of(&db)?.kind(a.job),
     };
-    db.execute("INSERT INTO rec(job, start, off, note, t, mt, kind) VALUES(?1,?2,?3,?4,?5,?5,?6)", params![a.job, at, a.off.unwrap_or(0), a.note.unwrap_or_default().trim(), t, kind])?;
+    db.execute("INSERT INTO rec(job, start, off, note, t, mt, kind, task) VALUES(?1,?2,?3,?4,?5,?5,?6,?7)", params![a.job, at, a.off.unwrap_or(0), a.note.unwrap_or_default().trim(), t, kind, a.task.unwrap_or(0)])?;
     kv_put(&db, "beat", t)?;
     state(&db)
 }
@@ -688,8 +788,8 @@ pub(crate) fn work_rec_put(data: &Path, mut r: Rec) -> Result<i64> {
     let at = now();
     if r.id > 0 {
         let n = db.execute(
-            "UPDATE rec SET job=?2, start=?3, end=?4, off=?5, brk=?6, paused=?7, note=?8, details=?9, out=?10, mt=?11, kind=?12 WHERE id=?1 AND gone IS NULL",
-            params![r.id, r.job, r.start, r.end, r.off, r.brk, r.paused, r.note.trim(), r.details.trim(), r.out, at, r.kind],
+            "UPDATE rec SET job=?2, start=?3, end=?4, off=?5, brk=?6, paused=?7, note=?8, details=?9, out=?10, mt=?11, kind=?12, task=?13 WHERE id=?1 AND gone IS NULL",
+            params![r.id, r.job, r.start, r.end, r.off, r.brk, r.paused, r.note.trim(), r.details.trim(), r.out, at, r.kind, r.task],
         )?;
         if n == 0 {
             bail!("הרשומה לא נמצאה");
@@ -697,8 +797,8 @@ pub(crate) fn work_rec_put(data: &Path, mut r: Rec) -> Result<i64> {
         return Ok(r.id);
     }
     db.execute(
-        "INSERT INTO rec(job, start, end, off, brk, paused, note, details, out, t, mt, kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11)",
-        params![r.job, r.start, r.end, r.off, r.brk, r.paused, r.note.trim(), r.details.trim(), r.out, at, r.kind],
+        "INSERT INTO rec(job, start, end, off, brk, paused, note, details, out, t, mt, kind, task) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11,?12)",
+        params![r.job, r.start, r.end, r.off, r.brk, r.paused, r.note.trim(), r.details.trim(), r.out, at, r.kind, r.task],
     )?;
     Ok(db.last_insert_rowid())
 }
@@ -757,6 +857,11 @@ pub struct RecRow {
     #[cfg_attr(test, ts(type = "number"))]
     pub ms: i64,
     pub pay: f64,
+    /// the time charged for it (ms): the time worked, rounded where its client is charged so
+    #[cfg_attr(test, ts(type = "number"))]
+    pub bill: i64,
+    /// the money `pay` is in ("" = the shekel)
+    pub cur: String,
     /// the minutes from the day's midnight to its start, by the user's clock
     #[cfg_attr(test, ts(type = "number"))]
     pub at: i64,
@@ -766,14 +871,17 @@ pub struct RecRow {
 pub struct Day {
     /// "2026-12-24"
     pub day: String,
-    /// "כ״ד כסלו תשפ״ז"
+    /// "כ"ד כסלו תשפ"ז"
     pub heb: String,
     /// 0 = Sunday … 6 = Shabbat
     #[cfg_attr(test, ts(type = "number"))]
     pub dow: i64,
     #[cfg_attr(test, ts(type = "number"))]
     pub ms: i64,
+    /// what the day earned in shekels, and in each other money: [sign, sum]
     pub pay: f64,
+    #[cfg_attr(test, ts(type = "[string, number][]"))]
+    pub other: Vec<(String, f64)>,
     /// the day's time by job: [job, ms], the longest first
     #[cfg_attr(test, ts(type = "[number, number][]"))]
     pub by: Vec<(i64, i64)>,
@@ -788,9 +896,21 @@ pub struct JobSum {
     #[cfg_attr(test, ts(type = "number"))]
     pub ms: i64,
     pub pay: f64,
+    #[cfg_attr(test, ts(type = "[string, number][]"))]
+    pub other: Vec<(String, f64)>,
     pub out: f64,
     #[cfg_attr(test, ts(type = "number"))]
     pub n: i64,
+}
+/// A sum of money goes to the shekels, or to its own money's place in the list beside them.
+pub(super) fn add_money(pay: &mut f64, other: &mut Vec<(String, f64)>, cur: &str, x: f64) {
+    if cur.is_empty() {
+        *pay += x;
+    } else if let Some(o) = other.iter_mut().find(|o| o.0 == cur) {
+        o.1 += x;
+    } else if x != 0.0 {
+        other.push((cur.to_string(), x));
+    }
 }
 #[derive(Serialize, Debug)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "WorkDays"))]
@@ -803,7 +923,12 @@ pub struct Days {
     pub kinds: Vec<JobSum>,
     #[cfg_attr(test, ts(type = "number"))]
     pub ms: i64,
+    /// the time charged (ms: `ms` with each record rounded as its client is charged)
+    #[cfg_attr(test, ts(type = "number"))]
+    pub bill: i64,
     pub pay: f64,
+    #[cfg_attr(test, ts(type = "[string, number][]"))]
+    pub other: Vec<(String, f64)>,
     #[cfg_attr(test, ts(type = "number"))]
     pub n: i64,
 }
@@ -830,7 +955,7 @@ fn days(db: &Connection, a: &DaysArgs, at: i64) -> Result<Days> {
     let mut by_day: BTreeMap<i64, Day> = BTreeMap::new();
     let mut by_job: BTreeMap<i64, JobSum> = BTreeMap::new();
     let mut by_kind: BTreeMap<i64, JobSum> = BTreeMap::new();
-    let mut all = Days { days: Vec::new(), jobs: Vec::new(), kinds: Vec::new(), ms: 0, pay: 0.0, n: 0 };
+    let mut all = Days { days: Vec::new(), jobs: Vec::new(), kinds: Vec::new(), ms: 0, bill: 0, pay: 0.0, other: Vec::new(), n: 0 };
     for rec in recs {
         let (rd, minute) = day_of(rec.start, rec.off);
         if rd < from || rd > to || a.job.is_some_and(|j| !tree.inside(rec.job, j)) || a.kind.is_some_and(|k| rec.kind != k) {
@@ -843,25 +968,28 @@ fn days(db: &Connection, a: &DaysArgs, at: i64) -> Result<Days> {
             }
         }
         let ms = rec.worked(at);
-        let pay = ms as f64 / 3_600_000.0 * tree.rate(rec.job, rec.kind);
-        for s in [by_job.entry(rec.job).or_insert(JobSum { job: rec.job, ms: 0, pay: 0.0, out: 0.0, n: 0 }), by_kind.entry(rec.kind).or_insert(JobSum { job: rec.kind, ms: 0, pay: 0.0, out: 0.0, n: 0 })] {
+        let (bill, cur) = (tree.bill(rec.job, ms), tree.cur(rec.job).to_string());
+        let pay = bill as f64 / 3_600_000.0 * tree.rate(rec.job, rec.kind, &hcal::iso(rd));
+        for s in [by_job.entry(rec.job).or_insert(JobSum { job: rec.job, ms: 0, pay: 0.0, other: Vec::new(), out: 0.0, n: 0 }), by_kind.entry(rec.kind).or_insert(JobSum { job: rec.kind, ms: 0, pay: 0.0, other: Vec::new(), out: 0.0, n: 0 })]
+        {
             s.ms += ms;
-            s.pay += pay;
+            add_money(&mut s.pay, &mut s.other, &cur, pay);
             s.out += rec.out.unwrap_or(0.0);
             s.n += 1;
         }
         all.ms += ms;
-        all.pay += pay;
+        all.bill += bill;
+        add_money(&mut all.pay, &mut all.other, &cur, pay);
         all.n += 1;
-        let d = by_day.entry(rd).or_insert_with(|| Day { day: hcal::iso(rd), heb: hcal::hebrew_text(rd), dow: hcal::dow(rd), ms: 0, pay: 0.0, by: Vec::new(), recs: Vec::new() });
+        let d = by_day.entry(rd).or_insert_with(|| Day { day: hcal::iso(rd), heb: hcal::hebrew_text(rd), dow: hcal::dow(rd), ms: 0, pay: 0.0, other: Vec::new(), by: Vec::new(), recs: Vec::new() });
         d.ms += ms;
-        d.pay += pay;
+        add_money(&mut d.pay, &mut d.other, &cur, pay);
         match d.by.iter_mut().find(|x| x.0 == rec.job) {
             Some(x) => x.1 += ms,
             None => d.by.push((rec.job, ms)),
         }
         if !lean {
-            d.recs.push(RecRow { rec, ms, pay, at: minute });
+            d.recs.push(RecRow { rec, ms, pay, bill, cur, at: minute });
         }
     }
     all.days = by_day.into_values().rev().collect();
@@ -977,6 +1105,9 @@ pub struct All {
     /// the days a seder was marked kept
     #[serde(default)]
     pub marks: Vec<tasks::Mark>,
+    /// the reports issued to clients
+    #[serde(default)]
+    pub reports: Vec<report::Report>,
 }
 pub(crate) fn work_all(data: &Path, _: Nothing) -> Result<All> {
     let db = open(data)?;
@@ -994,6 +1125,7 @@ pub(crate) fn work_all(data: &Path, _: Nothing) -> Result<All> {
         tasks: tasks::tasks_all(&db)?,
         seders: tasks::seders_all(&db)?,
         marks: tasks::marks_all(&db)?,
+        reports: report::all(&db)?,
     })
 }
 
@@ -1037,11 +1169,14 @@ pub(crate) fn work_import(data: &Path, a: All) -> Result<usize> {
                 Some(id) => id,
                 None => {
                     tx.execute(
-                        "INSERT INTO job(parent, name, details, color, rate, fixed, unit, hidden, ord, t, mt, kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-                        params![parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit, j.hidden as i64, j.ord, j.t, at, kind_of(j.kind)],
+                        "INSERT INTO job(parent, name, details, color, rate, fixed, unit, hidden, ord, t, mt, kind, cur, round, memo) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+                        params![parent, j.name, j.details, j.color, j.rate, j.fixed, j.unit, j.hidden as i64, j.ord, j.t, at, kind_of(j.kind), j.cur, j.round, j.memo],
                     )?;
                     added += 1;
                     let id = tx.last_insert_rowid();
+                    for (day, rate) in &j.since {
+                        tx.execute("INSERT OR REPLACE INTO rate_from(job, day, rate) VALUES(?1,?2,?3)", params![id, day, rate])?;
+                    }
                     for (k, rate) in &j.rates {
                         if kind_of(*k) != 0 {
                             tx.execute("INSERT OR REPLACE INTO kind_rate(job, kind, rate) VALUES(?1,?2,?3)", params![id, kind_of(*k), rate])?;
@@ -1079,7 +1214,15 @@ pub(crate) fn work_import(data: &Path, a: All) -> Result<usize> {
         }
     }
     added += money::import(&tx, &a.pays, &ids, at)?;
-    added += tasks::import(&tx, &a, &ids, at)?;
+    let (n, tasks) = tasks::import(&tx, &a, &ids, at)?;
+    added += n;
+    // a record worked on a task is tied to it here too
+    for r in a.recs.iter().filter(|r| r.task != 0) {
+        if let (Some(&job), Some(&task)) = (ids.get(&r.job), tasks.get(&r.task)) {
+            tx.execute("UPDATE rec SET task=?3 WHERE job=?1 AND start=?2 AND task=0", params![job, r.start, task])?;
+        }
+    }
+    added += report::import(&tx, &a.reports, &ids, at)?;
     tx.commit()?;
     Ok(added)
 }
@@ -1120,11 +1263,11 @@ pub(crate) fn work_export(data: &Path, a: ExportArgs) -> Result<usize> {
     let head = Format::new().set_bold();
     let hours = Format::new().set_num_format("[h]:mm");
     let money = Format::new().set_num_format("#,##0.00");
-    let titles = ["תאריך", "תאריך עברי", "לקוח", "עבודה", "פריט", "תיאור", "התחלה", "סיום", "הפסקות", "זמן עבודה", "תפוקה", "שכר", "סוג עבודה"];
+    let titles = ["תאריך", "תאריך עברי", "לקוח", "עבודה", "פריט", "תיאור", "התחלה", "סיום", "הפסקות", "זמן עבודה", "תפוקה", "שכר", "סוג עבודה", "מטבע", "זמן לחיוב"];
     for (c, t) in titles.iter().enumerate() {
         sheet.write_string_with_format(0, c as u16, *t, &head)?;
     }
-    for (c, w) in [12.0, 16.0, 18.0, 22.0, 18.0, 36.0, 8.0, 8.0, 9.0, 10.0, 8.0, 10.0, 14.0].iter().enumerate() {
+    for (c, w) in [12.0, 16.0, 18.0, 22.0, 18.0, 36.0, 8.0, 8.0, 9.0, 10.0, 8.0, 10.0, 14.0, 7.0, 10.0].iter().enumerate() {
         sheet.set_column_width(c as u16, *w)?;
     }
     let mut row = 1u32;
@@ -1151,12 +1294,24 @@ pub(crate) fn work_export(data: &Path, a: ExportArgs) -> Result<usize> {
             if let Some(k) = kinds.get(&r.rec.kind) {
                 sheet.write_string(row, 12, k)?;
             }
+            sheet.write_string(row, 13, if r.cur.is_empty() { "₪" } else { &r.cur })?;
+            if r.bill != r.ms {
+                sheet.write_number_with_format(row, 14, r.bill as f64 / DAY_MS as f64, &hours)?;
+            }
             row += 1;
         }
     }
     sheet.write_string_with_format(row, 5, "סך הכול", &head)?;
     sheet.write_number_with_format(row, 9, d.ms as f64 / DAY_MS as f64, &hours)?;
-    sheet.write_number_with_format(row, 11, d.pay, &money)?;
+    // one sum only where all of it is one money
+    match (d.pay != 0.0, d.other.as_slice()) {
+        (_, []) => sheet.write_number_with_format(row, 11, d.pay, &money).map(|_| ())?,
+        (false, [one]) => sheet.write_number_with_format(row, 11, one.1, &money).map(|_| ())?,
+        _ => {}
+    }
+    if d.bill != d.ms {
+        sheet.write_number_with_format(row, 14, d.bill as f64 / DAY_MS as f64, &hours)?;
+    }
     let out = Path::new(&a.path);
     let part = out.with_extension("xlsx.part");
     book.save(&part)?;
@@ -1200,8 +1355,8 @@ mod tests {
             let db = open(d).unwrap();
             let tree = Tree::of(&db).unwrap();
             // the kind's general pay only where no job says; a job's pay for a kind before the job's own
-            assert_eq!((tree.rate(free, proof), tree.rate(free, edit), tree.rate(free, 0)), (70.0, 0.0, 0.0));
-            assert_eq!((tree.rate(book, proof), tree.rate(book, edit), tree.rate(book, 0)), (80.0, 95.0, 80.0));
+            assert_eq!((tree.rate(free, proof, "2026-12-01"), tree.rate(free, edit, "2026-12-01"), tree.rate(free, 0, "2026-12-01")), (70.0, 0.0, 0.0));
+            assert_eq!((tree.rate(book, proof, "2026-12-01"), tree.rate(book, edit, "2026-12-01"), tree.rate(book, 0, "2026-12-01")), (80.0, 95.0, 80.0));
             assert_eq!((tree.kind(book), tree.kind(free)), (proof, 0));
         }
         // the clock takes the job's usual kind, or the one said
@@ -1293,15 +1448,15 @@ mod tests {
         assert!(run(work_job_put, d, &json!({ "id": book, "name": "ספר", "parent": under })).is_err());
         let db = open(d).unwrap();
         let tree = Tree::of(&db).unwrap();
-        assert_eq!(tree.rate(book, 0), 80.0);
-        assert_eq!(tree.rate(item, 0), 100.0);
-        assert_eq!(tree.rate(under, 0), 0.0);
+        assert_eq!(tree.rate(book, 0, "2026-12-01"), 80.0);
+        assert_eq!(tree.rate(item, 0, "2026-12-01"), 100.0);
+        assert_eq!(tree.rate(under, 0, "2026-12-01"), 0.0);
         assert_eq!(tree.by[&client].name, "מכון");
         // an agreed price: no pay by the hour, for what is inside it too unless it has a rate of its own
         run(work_job_put, d, &json!({ "id": book, "name": "ספר", "parent": client, "fixed": 5000 })).unwrap();
         let tree = Tree::of(&db).unwrap();
-        assert_eq!(tree.rate(book, 0), 0.0);
-        assert_eq!(tree.rate(item, 0), 100.0);
+        assert_eq!(tree.rate(book, 0, "2026-12-01"), 0.0);
+        assert_eq!(tree.rate(item, 0, "2026-12-01"), 100.0);
     }
 
     #[test]
@@ -1436,6 +1591,50 @@ mod tests {
         assert!(!d2.join("שעות.xlsx.part").exists());
         assert_eq!(clock(8 * 60 + 5), "8:05");
     }
+    #[test]
+    fn a_pay_that_changed_keeps_the_old_hours_and_each_money_is_summed_by_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        // 70 an hour, and 80 from the 21st on: an hour worked on the 20th stays at 70
+        let client = job(d, json!({ "name": "מכון", "rate": 70.0, "since": [["2026-12-21", 80.0]], "memo": "לשלוח דוח בכל ראש חודש" }));
+        let book = job(d, json!({ "name": "ספר", "parent": client }));
+        rec(d, book, D24 - 4 * 24 * H + 6 * H, D24 - 4 * 24 * H + 7 * H);
+        rec(d, book, D24 + 6 * H, D24 + 7 * H);
+        let m = month(d, json!({}));
+        assert_eq!((m.pay, m.other.len()), (150.0, 0));
+        assert_eq!(m.days.iter().map(|x| (x.day.as_str(), x.pay)).collect::<Vec<_>>(), vec![("2026-12-24", 80.0), ("2026-12-20", 70.0)]);
+        assert_eq!(money::work_money(d, Nothing {}).unwrap()[0].hourly, 150.0);
+        // a change with no day or no sum is refused, and so is a rounding the program does not offer
+        assert!(run(work_job_put, d, &json!({ "name": "א", "since": [["אתמול", 80.0]] })).is_err());
+        assert!(run(work_job_put, d, &json!({ "name": "א", "round": 7 })).is_err());
+        // a client who pays in dollars, his time charged by quarters of an hour: 50 minutes are 45, 55 are an hour,
+        // five minutes are a quarter — and his dollars are never added to the shekels
+        let abroad = job(d, json!({ "name": "לקוח מחו\"ל", "rate": 40.0, "cur": "$", "round": 15 }));
+        let r1 = rec(d, abroad, D24 + 10 * H, D24 + 10 * H + 50 * 60_000);
+        rec(d, abroad, D24 + 12 * H, D24 + 12 * H + 55 * 60_000);
+        rec(d, abroad, D24 + 14 * H, D24 + 14 * H + 5 * 60_000);
+        let m = month(d, json!({}));
+        assert_eq!((m.pay, m.other.clone()), (150.0, vec![("$".to_string(), 80.0)]));
+        assert_eq!((m.ms, m.bill), (2 * H + 110 * 60_000, 2 * H + 120 * 60_000));
+        let row = m.days[0].recs.iter().find(|r| r.rec.id == r1).unwrap();
+        assert_eq!((row.ms, row.bill, row.pay, row.cur.as_str()), (50 * 60_000, 45 * 60_000, 30.0, "$"));
+        let all = money::work_money(d, Nothing {}).unwrap();
+        let b = all.iter().find(|b| b.job == abroad).unwrap();
+        assert_eq!((b.hourly, b.cur.as_str()), (80.0, "$"));
+        run(money::work_pay_put, d, &json!({ "job": abroad, "day": "2026-12-25", "amount": 50.0 })).unwrap();
+        run(money::work_pay_put, d, &json!({ "job": client, "day": "2026-12-25", "amount": 100.0 })).unwrap();
+        let c = money::work_cash(d, args(json!({ "from": "2026-12-01", "to": "2026-12-31" }))).unwrap();
+        assert_eq!((c.paid, c.other.clone()), (100.0, vec![("$".to_string(), 50.0, 0.0)]));
+        // all of it goes through a backup
+        let kept = serde_json::to_value(work_all(d, args(json!({}))).unwrap()).unwrap();
+        let t2 = tempfile::tempdir().unwrap();
+        run(work_import, t2.path(), &kept).unwrap();
+        let m2 = month(t2.path(), json!({}));
+        assert_eq!((m2.pay, m2.other, m2.bill), (150.0, vec![("$".to_string(), 80.0)], m.bill));
+        let jobs = work_jobs(t2.path(), args(json!({}))).unwrap();
+        assert!(jobs.iter().any(|j| j.job.memo == "לשלוח דוח בכל ראש חודש" && j.job.since == vec![("2026-12-21".to_string(), 80.0)]));
+    }
+
     #[test]
     fn a_clients_account_is_its_hours_and_agreed_prices_less_what_it_paid() {
         let dir = tempfile::tempdir().unwrap();

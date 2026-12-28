@@ -1197,7 +1197,7 @@ mod tests {
         let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור", "body": body.to_string()})).unwrap()["id"].as_i64().unwrap();
         let p = mine_doc_publish(d, args(json!({"id": id}))).unwrap();
         let main = std::fs::read_to_string(d.join("added").join(&p.main)).unwrap();
-        assert_eq!(main.lines().skip(1).collect::<Vec<_>>(), ["<big><b>פתיחה</b></big> של פסקה", "פסקה רגילה"]);
+        assert_eq!(main.lines().skip(1).collect::<Vec<_>>(), ["<b><big>פתיחה </big></b>של פסקה", "פסקה רגילה"]);
     }
 
     #[test]

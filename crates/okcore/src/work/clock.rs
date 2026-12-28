@@ -63,7 +63,7 @@ pub fn toggle(data: &Path, off: i64) -> Result<Clock> {
             work_pause(data, PauseArgs { on: false, at: None })?;
         }
         Light::Off if c.job != 0 => {
-            work_start(data, StartArgs { job: c.job, note: None, at: None, off: Some(off), kind: None })?;
+            work_start(data, StartArgs { job: c.job, note: None, at: None, off: Some(off), kind: None, task: None })?;
         }
         Light::Off => {}
     }
@@ -71,7 +71,7 @@ pub fn toggle(data: &Path, off: i64) -> Result<Clock> {
 }
 /// The clock goes over to a job (or starts on it).
 pub fn start(data: &Path, job: i64, off: i64) -> Result<Clock> {
-    work_start(data, StartArgs { job, note: None, at: None, off: Some(off), kind: None })?;
+    work_start(data, StartArgs { job, note: None, at: None, off: Some(off), kind: None, task: None })?;
     clock(data)
 }
 pub fn stop(data: &Path) -> Result<Clock> {
