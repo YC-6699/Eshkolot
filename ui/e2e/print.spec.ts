@@ -83,6 +83,63 @@ test('a book is printed: this chapter, a range, the whole book; its commentaries
   expect(await page.evaluate(() => PRINTW.last)).toMatchObject({ how: 'print', title: expect.stringContaining('בראשית') });
 });
 
+test('one choice of the page after another: the first one stays', async ({ page }) => {
+  await start(page);
+  await openBook(page, 'plain');
+  await page.keyboard.press('Control+p');
+  const dlg = page.locator('#printWin');
+  const kept = () => page.evaluate(() => S.print?.page?.book);
+  await dlg.locator('#prPage summary').click();
+  await dlg.locator('#prR-land').selectOption('1');
+  await dlg.locator('#prR-size').fill('20');
+  await dlg.locator('#prR-size').blur();
+  await expect.poll(kept).toMatchObject({ size: 20 });
+  await dlg.locator('#prR-nums').selectOption('none');
+  await dlg.locator('#prR-side').fill('30');
+  await dlg.locator('#prR-side').blur();
+  await expect.poll(kept).toMatchObject({ land: true, size: 20, nums: 'none', side: 30 });
+  await expect.poll(() => page.evaluate(() => PRINTW.busy)).toBe(false);
+  // nothing of the runs that were stopped on the way is left behind
+  await expect(page.locator('#prHost > *')).toHaveCount(0);
+  await expect(dlg.locator('#prR-size')).toHaveValue('20');
+});
+
+test('Enter in a box never prints; a commentary that may not be exported takes the PDF button away; many sheets are asked about', async ({ page }) => {
+  await start(page);
+  await openBook(page, 'plain');
+  await page.evaluate(() => { Object.assign(window, { bookNoExport: (f?: Reader.Book) => !!f?.title.startsWith('רשי') }); });
+  await page.keyboard.press('Control+p');
+  const dlg = page.locator('#printWin');
+  await dlg.locator('#prPage summary').click();
+  await dlg.locator('#prR-size').fill('18');
+  await dlg.locator('#prR-size').press('Enter');
+  await expect.poll(() => page.evaluate(() => S.print?.page?.['book']?.size)).toBe(18);
+  await expect.poll(() => page.evaluate(() => PRINTW.busy)).toBe(false);
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('#prPdf')).toBeVisible();
+  await dlg.locator('#prR-coms button').first().click();
+  await dlg.locator('#prR-coms input[type=checkbox]').first().check();
+  await dlg.locator('#prR-coms [data-q=ok]').click();
+  await expect(dlg.locator('#prPdf')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => PRINTW.busy)).toBe(false);
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => { void printText({ title: 'ארוך', html: Array.from({ length: 210 }, (_, i) => `<p style="height:200mm">${i}</p>`).join('') }); });
+  await expect.poll(() => page.evaluate(() => PRINTW.busy)).toBe(false);
+  await dlg.locator('#prGo').click();
+  await expect(page.locator('.okdlg-bg').last()).toContainText('דפים. להדפיס?');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeVisible();
+});
+
+test('a tab that is no book prints nothing of the search beside it', async ({ page }) => {
+  await start(page);
+  await openBook(page, 'plain');
+  const at = (h: string) => page.evaluate(h => { SRCH.total = 5; S.side = 'search'; location.hash = h; return printTarget(null)?.name ?? null; }, h);
+  expect(await at('#mikdash=1')).toBeNull();
+  expect(await at('#yk=1')).toBeNull();
+});
+
 test('words chosen in the book are one more thing to print, and a book that may not be exported has no PDF button', async ({ page }) => {
   await start(page, [lib.openPack]);
   await openBook(page, 'plain');

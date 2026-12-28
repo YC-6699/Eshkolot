@@ -68,8 +68,8 @@ interface PrintJob {
   flow?: () => Promise<PrintFlow | null>;
   sheets?: () => Promise<PrintSheets | null>;
   doc?: PrintDoc;
-  /** the pages may not be saved as a file (a book that may only be printed) */
-  noPdf?: boolean;
+  /** the pages may not be saved as a file (a book that may only be printed); asked again after each choice */
+  noPdf?: boolean | (() => boolean);
   /** what the page's choices are at first in this place (kept apart for it under this name) */
   page?: { key: string; def: Partial<PrintConf> };
   /** the choices of the page that this place has */
@@ -132,6 +132,8 @@ function printText(o: { title: string; html: string | (() => Promise<string> | s
 }
 
 const PRINT_MM = 96 / 25.4;
+/** more sheets than this are asked about before they are sent */
+const PRINT_MANY = 200;
 const printNum = (n: number): string => n.toLocaleString('en-US');
 /** a page put on a sheet, or into the preview: as it was laid out, only drawn smaller (never laid out again) */
 function printScaled(page: Element, k: number, w: number, h: number): HTMLElement {
@@ -159,7 +161,7 @@ function printOpen(job: PrintJob): Promise<boolean> {
           <div class="prnav"><button id="prPrevS" title="הדף הקודם" aria-label="הדף הקודם">${ICON('prev')}</button><span id="prSheetN"></span><button id="prNextS" title="הדף הבא" aria-label="הדף הבא">${ICON('next')}</button></div></div>
       </div>
       <footer><button class="prb pri" id="prGo">${ICON('printer')}<span>הדפסה</span></button><button class="prb" id="prPdf">${ICON('file')}<span>שמירה כ־PDF</span></button><button class="prb" id="prStop" hidden>עצירה</button><span id="prMoreB"></span><span class="prsum" id="prSum"></span><i class="prbar" id="prBar"><b></b></i></footer>
-      <style id="prCss"></style><div class="wpg prmeasure" id="prHost" aria-hidden="true"></div>
+      <style id="prCss"></style><div id="prHost" aria-hidden="true"></div>
     </div>`;
     const q = <E extends HTMLElement = HTMLElement>(s: string): E => need($<E>(s, bg), s);
     need($('small', q('#prTitle')), 'title').textContent = job.title;
@@ -185,6 +187,7 @@ function printOpen(job: PrintJob): Promise<boolean> {
       done(sent);
     };
     PRINTW.close = end;
+    const noPdf = (): boolean => (typeof job.noPdf === 'function' ? job.noPdf() : job.noPdf === true);
     /** a dialog of the program that stands over this window has the keys */
     const covered = (): boolean => { const all = $$('.okdlg-bg'); return all[all.length - 1] !== bg; };
     const key = (e: KeyboardEvent): void => {
@@ -193,7 +196,13 @@ function printOpen(job: PrintJob): Promise<boolean> {
         e.preventDefault(); e.stopImmediatePropagation();
         if (printing) q('#prStop').click(); else if (zoom) { zoom = false; draw(); } else end(false);
       } else if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); e.stopImmediatePropagation(); step(e.key === 'PageDown' ? 1 : -1); }
-      else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && bg.contains(document.activeElement)) { e.preventDefault(); q('#prGo').click(); }
+      else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement) && bg.contains(document.activeElement)) {
+        e.preventDefault();
+        // in a box one types in, Enter ends the typing: it never sends paper to the printer by itself
+        const box = e.target instanceof HTMLInputElement && !/^(checkbox|radio)$/.test(e.target.type) ? e.target : null;
+        if (!box) q('#prGo').click();
+        else if (box.type !== 'search') { box.blur(); q('#prSheet').focus(); }
+      }
     };
     window.addEventListener('keydown', key, true);
 
@@ -270,6 +279,7 @@ function printOpen(job: PrintJob): Promise<boolean> {
       const off = printing || making || c.bad || !np;
       q<HTMLButtonElement>('#prGo').disabled = off;
       q<HTMLButtonElement>('#prPdf').disabled = off;
+      q('#prPdf').hidden = !!doc || noPdf();
       $('#prRange', bg)?.classList.toggle('bad', o.which === 'rng' && c.bad && !making);
       PRINTW.busy = making;
     };
@@ -306,7 +316,10 @@ function printOpen(job: PrintJob): Promise<boolean> {
             css = set.pagesCss(conf, f.font ?? S.font ?? '', '') + (f.css ?? '');
             q('#prCss').textContent = css;
             await document.fonts.ready;
-            const maker = new set.Setter(q('#prHost'), { title: f.title, atoms: [], areas: f.areas ?? [], notes: f.notes ?? new Map(), pars: false, more: async () => {
+            // each run measures in a box of its own: one that was stopped may still be on its way out when the next begins
+            const host = document.createElement('div');
+            q('#prHost').appendChild(host).className = 'wpg prmeasure';
+            const maker = new set.Setter(host, { title: f.title, atoms: [], areas: f.areas ?? [], notes: f.notes ?? new Map(), pars: false, more: async () => {
               const a = await f.next();
               // the pictures' heights are known only when they are read
               if (a) await Promise.all(a.flatMap(x => $$<HTMLImageElement>('img', x.el)).map(i => i.decode().catch(() => undefined)));
@@ -314,7 +327,9 @@ function printOpen(job: PrintJob): Promise<boolean> {
             } }, conf);
             // the first pages are shown as soon as they are there
             let shown = 0;
-            await maker.run(k => { if (gone()) return; pages = maker.pages; if (!shown || k - shown > 7) { shown = k; draw(); } }, gone);
+            try {
+              await maker.run(k => { if (gone()) return; pages = maker.pages; if (!shown || k - shown > 7) { shown = k; draw(); } }, gone);
+            } finally { host.remove(); }
             if (gone()) return;
             pages = maker.pages;
           }
@@ -371,8 +386,9 @@ function printOpen(job: PrintJob): Promise<boolean> {
       if (!job.flow || !conf || !set) return;
       const c = conf, box = q('#prPage > div');
       const put = (k: keyof PrintConf) => (v: string): void => {
-        const next = need(set, 'the setter').pageConf({ ...c, [k]: k === 'paper' || k === 'nums' ? v : k === 'head' ? v === '1' : Number(v) });
-        conf = { ...next, land: k === 'land' ? v === '1' : c.land === true };
+        const now = conf ?? c;   // as it is at this moment: another choice may have changed it since the rows were drawn
+        const next = need(set, 'the setter').pageConf({ ...now, [k]: k === 'paper' || k === 'nums' ? v : k === 'head' ? v === '1' : Number(v) });
+        conf = { ...next, land: k === 'land' ? v === '1' : now.land === true };
         const name = job.page?.key ?? 'all';
         S.print = { ...S.print, page: { ...S.print?.page, [name]: conf } }; save();
       };
@@ -454,7 +470,12 @@ function printOpen(job: PrintJob): Promise<boolean> {
       const c = chosen();
       if (printing || making || c.bad || !c.list.length) return;
       const T = DESK.T;
-      if (how === 'print' && T && !printers.length) { toast(doc || job.noPdf ? 'לא נמצאה מדפסת במחשב' : 'לא נמצאה מדפסת במחשב. אפשר לשמור את העמודים כקובץ PDF.', 6000); return; }
+      if (how === 'print' && T && !printers.length) { toast(doc || noPdf() ? 'לא נמצאה מדפסת במחשב' : 'לא נמצאה מדפסת במחשב. אפשר לשמור את העמודים כקובץ PDF.', 6000); return; }
+      if (how === 'pdf' && noPdf()) return;
+      // a whole book with its commentaries is easily a thousand pages: not by one click
+      const papers = c.sheets.length * o.copies;
+      if (how === 'print' && papers > PRINT_MANY && !await okConfirm(`למדפסת יישלחו ${printNum(papers)} דפים. להדפיס?`, { ok: 'הדפסה' })) return;
+      if (answered || printing) return;
       let path = '';
       if (how === 'pdf' && T) {
         const p: unknown = await DESK.saveAs(printFileName(job.title) + '.pdf');
@@ -482,7 +503,6 @@ function printOpen(job: PrintJob): Promise<boolean> {
     };
     q('#prGo').onclick = () => { void send('print'); };
     q('#prPdf').onclick = () => { void send('pdf'); };
-    q('#prPdf').hidden = !!doc || job.noPdf === true;
     q('#prStop').onclick = () => { stop = true; };
     q('#prClose').onclick = () => { if (printing) stop = true; end(false); };
     for (const m of job.more ?? []) {

@@ -81,6 +81,8 @@ interface WritePage {
   /** the document's name, for its tab */
   title(): string;
   focus(): void;
+  /** shows the document on its pages, from which it is printed */
+  pages(): void;
   /** opens the find bar with these words */
   find(q: string): void;
 }

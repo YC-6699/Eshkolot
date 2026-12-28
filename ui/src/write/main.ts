@@ -920,6 +920,9 @@ async function boot(): Promise<void> {
     title: () => info.title,
     look,
     focus: () => view.focus(),
+    pages: () => {
+      if (sh.current() !== 'pages') sh.open('pages');
+    },
     find: (q) => {
       sh.open('find', undefined, true);
       const box = document.querySelector<HTMLInputElement>('#wfQ');
