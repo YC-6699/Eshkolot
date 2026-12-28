@@ -2046,7 +2046,12 @@ declare namespace Engine {
    */
   paid: number,
   /**
-   * what is left to pay: hourly + fixed − paid (below zero = he paid ahead)
+   * the VAT on what is due (hourly + fixed), to the agora, for a client whose account counts it (else 0),
+   * and its rate, percent
+   */
+  vat: number, vatp: number,
+  /**
+   * what is left to pay: hourly + fixed + vat − paid (below zero = he paid ahead)
    */
   owed: number,
   /**
@@ -2138,7 +2143,11 @@ declare namespace Engine {
   /**
    * the file to write
    */
-  path: string, from: string, to: string, job?: number | null, q?: string | null, kind?: number | null, };
+  path: string, from: string, to: string, job?: number | null, q?: string | null, kind?: number | null,
+  /**
+   * the VAT to add under the sum, in percent: only where the whole sum is shekels
+   */
+  vat?: number | null, };
   type WorkGap = { from: number, to: number, };
   type WorkGapArgs = { from: number, to: number, };
   type WorkGapDone = {
@@ -2269,7 +2278,11 @@ declare namespace Engine {
   /**
    * a standing note, shown beside the clock whenever work on the job (or inside it) begins
    */
-  memo: string, };
+  memo: string,
+  /**
+   * a client's who pays in shekels: his account counts what is due with VAT at this rate, percent (0 = without)
+   */
+  vat: number, };
   type WorkJobRow = {
   /**
    * deleted, and listed only because records are still its
@@ -2348,7 +2361,11 @@ declare namespace Engine {
   /**
    * a standing note, shown beside the clock whenever work on the job (or inside it) begins
    */
-  memo: string, };
+  memo: string,
+  /**
+   * a client's who pays in shekels: his account counts what is due with VAT at this rate, percent (0 = without)
+   */
+  vat: number, };
   type WorkJobSum = { job: number, ms: number, pay: number, other: [string, number][], out: number, n: number, };
   type WorkKind = { id: number, name: string,
   /**

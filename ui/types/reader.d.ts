@@ -670,6 +670,12 @@ declare namespace Reader {
         phone, an address, a number of the business; 88-work-money.ts) */
     workBiz?: string;
     workBizLine?: string;
+    /** the VAT the user charges, in percent (not set or 0 = none: nothing of it is shown); a client's report may
+        then add it under its sum (88-work-money.ts). `workVatOff` = the clients (by number) whose report goes
+        without it; `workSign` = the report ends with lines for signatures, as chosen last */
+    workVat?: number;
+    workVatOff?: Record<string, boolean>;
+    workSign?: boolean;
     /** the minutes of a focus session of the work clock (not set = 25; 88-work-more.ts) */
     workFocus?: number;
     /** the goals of a whole job (its budget of hours) whose overrun was already told, by their numbers, so
