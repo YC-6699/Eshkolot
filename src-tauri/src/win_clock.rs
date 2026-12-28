@@ -87,6 +87,15 @@ const SECONDS_BEFORE: &str = "ClockSecondsBefore";
 const MAX_FILLERS: i32 = 60;
 
 /// (how many fillers, not before this moment, the clock's width when fillers were last added)
+/// is the clock to be kept wide now: said by the helper's loop (tray.rs), so a look at the taskbar that comes after
+/// the setting went off never makes it wide again
+static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The setting is on: the clock may be made wide
+pub fn space_want() {
+    WANTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 static SPACE: std::sync::Mutex<(i32, Option<std::time::Instant>, i32)> = std::sync::Mutex::new((8, None, 0));
 
 /// The format without our fillers (also ones pasted by hand)
@@ -111,6 +120,9 @@ fn told(area: &str) {
 /// was not found yet), `dpi` the taskbar's. Asked again and again (every look at the taskbar): it writes only when
 /// the number of fillers has to change, and not before Windows has had two seconds to answer the change before.
 pub fn space_reserve(want: i32, clock: i32, dpi: u32) {
+    if !WANTED.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let user = RegKey::predef(HKEY_CURRENT_USER);
     let (Ok(intl), Ok(adv), Ok((state, _))) = (user.open_subkey_with_flags(INTL, KEY_READ | KEY_SET_VALUE), user.open_subkey_with_flags(ADVANCED, KEY_READ | KEY_SET_VALUE), user.create_subkey(STATE)) else { return };
     let current = intl.get_value::<String, _>(FORMAT).unwrap_or_else(|_| "HH:mm:ss".to_string());
@@ -149,6 +161,7 @@ pub fn space_reserve(want: i32, clock: i32, dpi: u32) {
 
 /// The clock's format and seconds as they were. Safe to ask again and again: it does nothing when nothing is kept.
 pub fn space_restore() {
+    WANTED.store(false, std::sync::atomic::Ordering::SeqCst);
     let user = RegKey::predef(HKEY_CURRENT_USER);
     let Ok(state) = user.open_subkey_with_flags(STATE, KEY_READ | KEY_SET_VALUE) else { return };
     let format = state.get_value::<String, _>(FORMAT_BEFORE).ok();

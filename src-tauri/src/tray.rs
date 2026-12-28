@@ -703,7 +703,9 @@ pub fn helper_main() {
                         crate::win_clock::apply(false);
                     }
                     #[cfg(windows)]
-                    if !cfg.covers() {
+                    if cfg.covers() {
+                        crate::win_clock::space_want();
+                    } else {
                         crate::win_clock::space_restore();
                     }
                     if !cfg.live() && !work {
