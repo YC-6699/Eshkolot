@@ -17,6 +17,8 @@ export default defineConfig({
   webServer: {
     command: `cargo run --release -p devserver -- "${lib.data}" ui/dist ${PORT}`,
     cwd: '..',
+    // the chat with an AI asks a pretend service, which its test holds (ai-chat.spec.ts)
+    env: { OK_GEMINI_URL: `http://127.0.0.1:${PORT + 1}` },
     url: `http://127.0.0.1:${PORT}/search.html`,
     timeout: 900_000,
     reuseExistingServer: false,

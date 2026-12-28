@@ -1070,13 +1070,13 @@ fn cited_by(data_dir: &Path, a: &Value) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
     /// A small library in a data folder of its own: two books in the index, their list noted as the window's
     /// sync notes it.
-    fn library_of(tmp: &Path) -> std::path::PathBuf {
+    pub(crate) fn library_of(tmp: &Path) -> std::path::PathBuf {
         let data = tmp.join("data");
         std::fs::create_dir_all(&data).unwrap();
         let torah = tmp.join("בראשית.txt");
