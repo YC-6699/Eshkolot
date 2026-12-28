@@ -1252,7 +1252,7 @@ function pdfViewMenu(btn){
     + `<h5>סיבוב</h5>${it('r:90', 'סיבוב ימינה', false, 'Ctrl+Shift+ +')}${it('r:-90', 'סיבוב שמאלה', false, 'Ctrl+Shift+ −')}
     <h5>צבעי העמוד</h5>${it('c:auto', 'לפי ערכת הצבעים של התוכנה', o.colors === 'auto')}${it('c:normal', 'כמו במסמך', o.colors === 'normal')}${it('c:dark', 'כהים (לילה)', o.colors === 'dark')}${it('c:sepia', 'נייר חם', o.colors === 'sepia')}
     <h5>כלים</h5>${it('t:select', 'בחירת טקסט', o.tool === 'select')}${it('t:hand', 'יד (גרירת העמוד)', o.tool === 'hand')}${it('t:snap', 'צילום אזור (מועתק כתמונה)', o.tool === 'snap')}
-    <hr>${it('full', 'מסך מלא', !!document.fullscreenElement, 'F11')}${it('props', 'מאפייני המסמך')}`;
+    <hr>${it('full', 'מסך מלא', !!document.fullscreenElement, keysHint('present'))}${it('props', 'מאפייני המסמך')}`;
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
   // opens toward the page: under the button, or above it when the bar is at the bottom (right-aligned to it, as a Hebrew menu)
@@ -1432,7 +1432,7 @@ document.addEventListener('keydown', e => {
   const typing = /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '');
   const k = e.key, ctrl = e.ctrlKey || e.metaKey;
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-  if (k === 'F11' || (ctrl && (e.code === 'KeyL'))) { stop(); pdfFullScreen(); return; }
+  if (ctrl && e.code === 'KeyL') { stop(); pdfFullScreen(); return; }
   if (typing) return;
   if (ctrl && e.shiftKey && (e.code === 'Equal' || e.code === 'NumpadAdd')) { stop(); pdfRotate(90); return; }
   if (ctrl && e.shiftKey && (e.code === 'Minus' || e.code === 'NumpadSubtract')) { stop(); pdfRotate(-90); return; }
