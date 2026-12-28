@@ -13,8 +13,8 @@
 const CALC_NAME = 'חשבון ושיעורים';
 const CALC = { tab: null, today: null, find: null };
 const CALC_SECS = [['dates', 'תאריכים', 'calendar'], ['years', 'שנים ומניינים', 'history'], ['gem', 'גימטריה', 'gem'], ['meas', 'מידות ושיעורים', 'ruler']];
-const CALC_CALS = [['h', 'עברי'], ['g', 'לועזי'], ['j', 'יוליאני'], ['i', 'הג׳רי'], ['p', 'פרסי']];
-const CALC_ERAS = [['briah', 'לבריאת העולם'], ['ce', 'למניינם'], ['shtarot', 'לשטרות'], ['churban2', 'לחורבן הבית השני'], ['churban1', 'לחורבן הבית הראשון'], ['yetzia', 'ליציאת מצרים'], ['hijri', 'להג׳רה']];
+const CALC_CALS = [['h', 'עברי'], ['g', 'לועזי'], ['j', 'יוליאני'], ['i', 'הג\'רי'], ['p', 'פרסי']];
+const CALC_ERAS = [['briah', 'לבריאת העולם'], ['ce', 'למניינם'], ['shtarot', 'לשטרות'], ['churban2', 'לחורבן הבית השני'], ['churban1', 'לחורבן הבית הראשון'], ['yetzia', 'ליציאת מצרים'], ['hijri', 'להג\'רה']];
 /** @type {Engine.Call} */
 const calcCall = (cmd, a) => DESK.call(cmd, a);
 const calcErr = e => `<div class="cxerr">${esc(String((e && e.message) || e || '').replace(/^Error:\s*/, ''))}</div>`;
@@ -70,12 +70,12 @@ async function calcPicker(host, st, onchange){
     if (cur && st.m !== cur[0]) st.m = cur[0];
     const days = cur ? cur[2] : 31;
     if (st.d > days) st.d = days;
-    const dayTxt = n => st.cal === 'h' ? heb(n).replace(/[׳״]/g, '') : n;
+    const dayTxt = n => st.cal === 'h' ? heb(n).replace(/["'׳״]/g, '') : n;
     host.innerHTML = `<div class="cxpick">
         <select class="cxcal" aria-label="לוח">${CALC_CALS.map(([k, n]) => `<option value="${k}" ${k === st.cal ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <select class="cxd" aria-label="יום">${Array.from({ length: days }, (_, i) => `<option value="${i + 1}" ${i + 1 === st.d ? 'selected' : ''}>${dayTxt(i + 1)}</option>`).join('')}</select>
         <select class="cxm" aria-label="חודש">${ms.map(([m, n]) => `<option value="${m}" ${m === st.m ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
-        <input class="cxy" aria-label="שנה" value="${esc(st.cal === 'h' && st.yt ? st.yt : st.y)}" title="${st.cal === 'h' ? 'שנה במספר (5787) או באותיות (תשפ״ז)' : st.cal === 'i' ? 'שנה להג׳רה' : st.cal === 'p' ? 'שנה בלוח הפרסי (1–3177)' : 'שנה; לפני הספירה: מספר שלילי (0 = שנה אחת לפנה״ס)'}">
+        <input class="cxy" aria-label="שנה" value="${esc(st.cal === 'h' && st.yt ? st.yt : st.y)}" title="${st.cal === 'h' ? 'שנה במספר (5787) או באותיות (תשפ&quot;ז)' : st.cal === 'i' ? 'שנה להג\'רה' : st.cal === 'p' ? 'שנה בלוח הפרסי (1–3177)' : 'שנה; לפני הספירה: מספר שלילי (0 = שנה אחת לפנה&quot;ס)'}">
         <button class="cxnow" title="היום">היום</button></div>`;
     $('.cxcal', host).onchange = async e => {
       // the same day in the other calendar
@@ -122,7 +122,7 @@ async function calcStart(cal){
 function calcDayHtml(r, big){
   const rows = [['עברי', r.h.full], ['לועזי', r.g.text]];
   if (r.j) rows.push(['יוליאני', r.j.text + ' <small>(הלוח שנהג עד 1582)</small>']);
-  if (r.i) rows.push(['הג׳רי', r.i.text + ' <small>(לפי החשבון הקבוע)</small>']);
+  if (r.i) rows.push(['הג\'רי', r.i.text + ' <small>(לפי החשבון הקבוע)</small>']);
   return `<div class="cxday ${big ? 'big' : ''}"><div class="cxdow">${esc(r.dowName)}</div>
       ${rows.map(([k, v]) => `<div class="cxrow"><span>${k}</span><b>${k === 'עברי' ? esc(v) : v}</b></div>`).join('')}
       <div class="cxsub">${r.h.leap ? 'שנה מעוברת' : 'שנה פשוטה'}, ${r.h.yearDays} ימים</div>
@@ -172,7 +172,7 @@ async function calcYears(body){
   const t = CALC.today || await calcToday();
   const now = t ? t.h.y : 5787;
   body.innerHTML = `<div class="cxgrid"><section class="cxcard wide"><h3>שנה בכל המניינים</h3>
-      <div class="cxpick"><input id="cxYn" value="${now}" style="width:140px" title="מספר, או באותיות (תשפ״ז)"><select id="cxYe">${CALC_ERAS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></div>
+      <div class="cxpick"><input id="cxYn" value="${now}" style="width:140px" title="מספר, או באותיות (תשפ&quot;ז)"><select id="cxYe">${CALC_ERAS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></div>
       <div id="cxYr" class="cxres"></div></section></div>`;
   let tm = 0, asked = 0;
   const run = async () => {
@@ -194,15 +194,15 @@ function calcGem(body){
   const g = S.calcGem || (S.calcGem = { text: '', expr: '', method: 'std', kind: 'word', scope: 'torah' });
   body.innerHTML = `<div class="cxgrid">
       <section class="cxcard wide"><h3>גימטריה של מילה, פסוק או מספר</h3><input id="cxGt" class="cxwide" placeholder="מילה, פסוק, או מספר (ויוצג באותיות)" value="${esc(g.text)}"><div id="cxGr" class="cxres"></div></section>
-      <section class="cxcard"><h3>חשבון באותיות</h3><input id="cxGe" class="cxwide" placeholder="למשל: תשפ״ז − תר״ח   או   (ק + כ) × 2" value="${esc(g.expr)}"><div id="cxGc" class="cxres"></div></section>
+      <section class="cxcard"><h3>חשבון באותיות</h3><input id="cxGe" class="cxwide" placeholder="למשל: תשפ&quot;ז − תר&quot;ח   או   (ק + כ) × 2" value="${esc(g.expr)}"><div id="cxGc" class="cxres"></div></section>
       <section class="cxcard"><h3>חיפוש באותה גימטריה</h3>
         <div class="cxpick"><input id="cxFn" type="number" min="1" placeholder="מספר" style="width:110px">
           <select id="cxFm" title="שיטה"></select>
           <select id="cxFk"><option value="word">מילים</option><option value="phrase">צירופי מילים</option><option value="verse">פסוקים ושורות</option></select>
-          <select id="cxFs"><option value="torah">בתורה</option><option value="tanakh">בתנ״ך</option>${ST.lastBook != null ? '<option value="book">בספר האחרון שנפתח</option>' : ''}<option value="all">בכל הספרייה</option></select>
+          <select id="cxFs"><option value="torah">בתורה</option><option value="tanakh">בתנ"ך</option>${ST.lastBook != null ? '<option value="book">בספר האחרון שנפתח</option>' : ''}<option value="all">בכל הספרייה</option></select>
           <button class="cxgo" id="cxFgo">חיפוש</button></div>
         <div id="cxFst" class="cxsub"></div><div id="cxFr" class="cxfound"></div></section></div>`;
-  const methods = [['std', 'רגיל'], ['big', 'גדול'], ['small', 'קטן'], ['ord', 'סידורי'], ['kolel', 'עם הכולל'], ['milui', 'מילוי'], ['atbash', 'אתב״ש'], ['albam', 'אלב״ם']];
+  const methods = [['std', 'רגיל'], ['big', 'גדול'], ['small', 'קטן'], ['ord', 'סידורי'], ['kolel', 'עם הכולל'], ['milui', 'מילוי'], ['atbash', 'אתב"ש'], ['albam', 'אלב"ם']];
   $('#cxFm').innerHTML = methods.map(([k, n]) => `<option value="${k}" ${k === g.method ? 'selected' : ''}>${n}</option>`).join('');
   $('#cxFk').value = g.kind; if ($(`#cxFs option[value="${g.scope}"]`)) $('#cxFs').value = g.scope;
   let tm = 0, asked = 0;

@@ -243,7 +243,7 @@ async function openDrawer(which: Drawer): Promise<void> {
       <tr><td><code>תפילה -ברכות</code> / <code>NOT</code></td><td>בלי המילה</td></tr>
       <tr><td><code>(שבת OR חג) תפילה</code></td><td>קיבוץ בסוגריים</td></tr>
       <tr><td><code>החילוק*</code></td><td>כל המילים שמתחילות כך</td></tr></table>
-      <p>ניקוד וטעמים, גרשיים (" ״ ' ׳) ואותיות סופיות לא משנים. "כולל תחיליות" מוצא גם ושבת, בשבת, כשהשבת וכו'.</p>
+      <p>ניקוד וטעמים, גרשיים (" ') ואותיות סופיות לא משנים. "כולל תחיליות" מוצא גם ושבת, בשבת, כשהשבת וכו'.</p>
       <h3>קיצורי מקלדת</h3><table class="help">
       <tr><td>Ctrl+F</td><td>לתיבת החיפוש</td></tr><tr><td>↑ ↓</td><td>מעבר בין התוצאות</td></tr>
       <tr><td>Enter</td><td>פתיחת הקובץ</td></tr><tr><td>Ctrl+Enter</td><td>פתיחה ב-Word</td></tr>

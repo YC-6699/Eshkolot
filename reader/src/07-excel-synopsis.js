@@ -99,7 +99,7 @@ async function synopsisHtmlFor(info, b, e){
       }
       for (const s of segs) out.push(synTableHtml(d.wit, s.cols, null, s.label));
     } else {
-      if (e) { const lab = heb(e.ord).replace(/[׳״]/g, ''); const m = segs.filter(s => s.label.replace(/[׳״'"]/g, '') === lab); if (m.length) segs = m; }
+      if (e) { const lab = heb(e.ord).replace(/["'׳״]/g, ''); const m = segs.filter(s => s.label.replace(/[׳״'"]/g, '') === lab); if (m.length) segs = m; }
       const als = await alignRowsMany(segs.map(s => s.texts));
       segs.forEach((s, i) => { const al = als[i]; if (al) out.push(synTableHtml(d.wit, al.cols, al.extra, s.label ? 'הלכה ' + s.label : '')); });
     }

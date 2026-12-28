@@ -10,7 +10,7 @@
     "predev": "node ../reader/build.mjs",
     "dev": "vite",
     "e2e": "playwright test",
-    "types": "node ../scripts/types-check.mjs"
+    "types": "node --disable-warning=ExperimentalWarning ../scripts/marks-check.mjs && node ../scripts/types-check.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

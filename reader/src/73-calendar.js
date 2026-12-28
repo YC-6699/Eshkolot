@@ -6,7 +6,7 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayParts, traySize, trayInk, trayTurn, flyCal, alerts (73-cal-alerts.ts)}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayParts, traySize, traySecs, trayTurn, dayPlain, flyCal, alerts (73-cal-alerts.ts)}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
    on and told the place by calTraySync(); ON by default, as an icon (the owner's choice, Dec 16 2026). The date's own
    menu (a right click) hides it, and then the setting is off (false) until the user turns it on again.
@@ -33,7 +33,15 @@ const calEvents = () => Array.isArray(S.calEvents) ? S.calEvents : [];
 // the days the user does not want told (the engine's groups, `hcal_places`' kinds), and Purim as in the walled cities:
 // so by itself where the place chosen is Jerusalem
 const calWalled = () => { const c = calSet(); return typeof c.walled === 'boolean' ? c.walled : !!c.place && c.place.name === 'ירושלים'; };
-const calTold = () => ({ hide: Array.isArray(calSet().hide) ? calSet().hide : [], walled: calWalled() });
+// What another tool shows of the day chosen in the calendar (the tasks of the tool ניהול זמן): a tool adds, from its own
+// file, a function that gets the day (YYYY-MM-DD) and an empty box at the end of the day's details, and draws into it;
+// it is called again whenever the day's details are drawn (another day chosen, a setting changed). A tool whose own
+// data changed while the calendar shows calls calDayRedraw().
+/** @type {((iso: string, box: HTMLElement) => void)[]} */
+const CAL_DAY_PARTS = [];
+const calTold = () => ({ hide: Array.isArray(calSet().hide) ? calSet().hide : [], walled: calWalled(), day_plain: calSet().dayPlain === true });
+// the day of the month in letters as the user wants it written (יח or י"ח)
+const calDayHeb = n => calSet().dayPlain === true ? heb(n).replace(/["']/g, '') : heb(n);
 // when the taskbar's Hebrew date turns (`traySunset`: kept by a version before the choice of three)
 const calTurn = () => calSet().trayTurn || (calSet().traySunset ? 'sunset' : 'midnight');
 const CAL_PARTS_DEF = ['weekday', 'event'];
@@ -97,7 +105,7 @@ if (Array.isArray(S.tabs) && S.tabs.some(t => t && t.params && t.params.cal)) {
 
 async function calJump(iso){
   CAL.sel = iso;
-  const c = await DESK.call('hcal_convert', { date: iso });
+  const c = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: iso });
   CAL.hy = c.h[0]; CAL.hm = c.h[1];
   const [y, m] = iso.split('-').map(Number); CAL.gy = y; CAL.gm = m;
   if (CAL.view === 'year' || CAL.view === 'list') CAL.view = calSet().view === 'gm' ? 'gm' : 'hm';
@@ -110,7 +118,7 @@ async function calShow(host){
   if (!CAL.view) CAL.view = calSet().view === 'gm' ? 'gm' : 'hm';
   if (!CAL.sel) CAL.sel = calToday();
   if (!CAL.hy) {
-    const c = await DESK.call('hcal_convert', { date: CAL.sel });
+    const c = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: CAL.sel });
     CAL.hy = c.h[0]; CAL.hm = c.h[1];
     const [y, m] = CAL.sel.split('-').map(Number); CAL.gy = y; CAL.gm = m;
   }
@@ -182,7 +190,7 @@ async function calDrawMonth(tok){
   } else {
     first = `${CAL.gy}-${String(CAL.gm).padStart(2, '0')}-01`;
     len = new Date(CAL.gy, CAL.gm, 0).getDate();
-    const a = await DESK.call('hcal_convert', { date: first }), b = await DESK.call('hcal_convert', { date: calAdd(first, len - 1) });
+    const a = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: first }), b = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: calAdd(first, len - 1) });
     title = `${CAL_GM[CAL.gm - 1]} ${CAL.gy}`;
     const an = a.text.split(' '), bn = b.text.split(' ');
     sub = an.slice(1).join(' ') === bn.slice(1).join(' ') ? an.slice(1).join(' ') : `${an.slice(1, -1).join(' ')}${an[an.length - 1] !== bn[bn.length - 1] ? ' ' + an[an.length - 1] : ''}–${bn.slice(1).join(' ')}`;
@@ -230,7 +238,7 @@ async function calDrawYear(tok){
       const ks = (d.items || []).map(x => x.k);
       const c = [ks.includes('yt') ? 'yt' : ks.includes('fast') ? 'fast' : ks.includes('chol') || ks.includes('minor') ? 'minor' : ks.includes('rc') ? 'rc' : ks.includes('ev') ? 'ev' : '', d.date === today ? 'today' : '', d.date === CAL.sel ? 'sel' : '', d.dow === 6 ? 'shab' : ''].filter(Boolean).join(' ');
       const tip = (d.items || []).filter(x => x.k !== 'info').map(x => x.t.split(' – המולד')[0]).join(' · ');
-      return `<button class="${c}" data-d="${d.date}" title="${esc(d.hd + ' ' + d.hm + ' · ' + calGregText(d.date) + (tip ? ' · ' + tip : ''))}">${esc(d.hd.replace(/[׳״]/g, ''))}</button>`;
+      return `<button class="${c}" data-d="${d.date}" title="${esc(d.hd + ' ' + d.hm + ' · ' + calGregText(d.date) + (tip ? ' · ' + tip : ''))}">${esc(d.hd.replace(/["'׳״]/g, ''))}</button>`;
     }).join('')}</div></section>`;
   }).join('')}</div>`;
   $$('#calMain [data-d]').forEach(b => b.onclick = () => { CAL.sel = b.dataset.d; $$('#calMain .sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); calDrawDay(); });
@@ -253,6 +261,8 @@ async function calDrawList(tok){
 }
 
 /* ---------- the chosen day, in full ---------- */
+/** The chosen day's details again, when the calendar is down (for a tool of CAL_DAY_PARTS whose data changed). */
+function calDayRedraw(){ if (toolSheetOn('cal') && $('#calRoot')) calDrawDay(); }
 async function calDrawDay(){
   const side = $('#calSide'); if (!side) return;
   const iso = CAL.sel || calToday();
@@ -286,6 +296,8 @@ async function calDrawDay(){
   }
   h += `<section><h5>הימים שלי</h5>${mine.map(x => `<div class="cdmine"><b>${esc(x.t)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ''}<button class="cdlink" data-ed="${esc(String(x.id))}">עריכה</button></div>`).join('')}<button class="cdadd" id="cdAdd">${ICON('plus')}<span>יום אישי בתאריך הזה</span></button></section>`;
   side.innerHTML = h;
+  // what other tools show of this day (CAL_DAY_PARTS): each in a box of its own, which takes no room while it is empty
+  for (const part of CAL_DAY_PARTS) { const box = document.createElement('section'); box.className = 'cdmore'; side.appendChild(box); try { part(iso, box); } catch(e) { console.error(e); } }
   $$('[data-l]', side).forEach(b => b.onclick = ev => calOpenLearn(d.learn[+b.dataset.l].open, ev));
   $$('[data-ed]', side).forEach(b => b.onclick = () => calEventEdit(calEvents().find(e => String(e.id) === b.dataset.ed)));
   $('#cdAdd', side).onclick = () => calEventEdit(null, iso);
@@ -336,10 +348,10 @@ function calDlgClose(){ const w = $('#calDlg'); if (w) w.remove(); }
 // המרת תאריך: civil → Hebrew, Hebrew (in letters or chosen) → civil, and the days between two dates
 async function calConverter(){
   const sel = CAL.sel || calToday();
-  const c = await DESK.call('hcal_convert', { date: sel });
+  const c = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: sel });
   const w = calDlg('המרת תאריך', `
     <div class="cvrow"><label>תאריך לועזי</label><input type="date" id="cvG" value="${sel}"><span class="cvout" id="cvGout"></span></div>
-    <div class="cvrow"><label>תאריך עברי</label><select id="cvHd">${Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}" ${i + 1 === c.h[2] ? 'selected' : ''}>${esc(heb(i + 1))}</option>`).join('')}</select>
+    <div class="cvrow"><label>תאריך עברי</label><select id="cvHd">${Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}" ${i + 1 === c.h[2] ? 'selected' : ''}>${esc(calDayHeb(i + 1))}</option>`).join('')}</select>
       <select id="cvHm"></select><input type="number" id="cvHy" value="${c.h[0]}" min="3762" max="7000" style="width:90px"><span class="cvout" id="cvHo"></span></div>
     <div class="cvrow"><label>או בכתב</label><input type="text" id="cvT" placeholder='כ"ד כסלו תשפ"ז' style="width:220px"><span class="cvout" id="cvTo"></span></div>
     <hr>
@@ -349,9 +361,9 @@ async function calConverter(){
   const months = async y => { const r = await DESK.call('hcal_hmonth', { y, m: 7 }); return r.months; };
   const fillMonths = async (y, keep) => { const ms = await months(y); $('#cvHm', w).innerHTML = ms.map(([m, n]) => `<option value="${m}" ${m === keep ? 'selected' : ''}>${esc(n)}</option>`).join(''); };
   await fillMonths(c.h[0], c.h[1]);
-  const showG = async () => { try { const r = await DESK.call('hcal_convert', { date: $('#cvG', w).value }); $('#cvGout', w).textContent = r.full; target = r.date; } catch(e) { $('#cvGout', w).textContent = ''; } };
-  const showH = async () => { try { const r = await DESK.call('hcal_convert', { y: +$('#cvHy', w).value, m: +$('#cvHm', w).value, d: +$('#cvHd', w).value }); $('#cvHo', w).textContent = `יום ${CAL_DOW[r.dow]}, ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvHo', w).textContent = String(e.message || e); } };
-  const showT = async () => { const t = $('#cvT', w).value.trim(); if (!t) { $('#cvTo', w).textContent = ''; return; } try { const r = await DESK.call('hcal_convert', { text: t, near: c.h[0] }); $('#cvTo', w).textContent = `${r.full} = ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvTo', w).textContent = String(e.message || e); } };
+  const showG = async () => { try { const r = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: $('#cvG', w).value }); $('#cvGout', w).textContent = r.full; target = r.date; } catch(e) { $('#cvGout', w).textContent = ''; } };
+  const showH = async () => { try { const r = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, y: +$('#cvHy', w).value, m: +$('#cvHm', w).value, d: +$('#cvHd', w).value }); $('#cvHo', w).textContent = `יום ${CAL_DOW[r.dow]}, ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvHo', w).textContent = String(e.message || e); } };
+  const showT = async () => { const t = $('#cvT', w).value.trim(); if (!t) { $('#cvTo', w).textContent = ''; return; } try { const r = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, text: t, near: c.h[0] }); $('#cvTo', w).textContent = `${r.full} = ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvTo', w).textContent = String(e.message || e); } };
   const showAB = async () => { try { const r = await DESK.call('hcal_diff', { from: $('#cvA', w).value, to: $('#cvB', w).value }); const n = r.days; $('#cvAB', w).textContent = n === 0 ? 'אותו יום' : `${Math.abs(n).toLocaleString('he-IL')} ימים${Math.abs(n) >= 7 ? ` (${Math.floor(Math.abs(n) / 7)} שבועות${Math.abs(n) % 7 ? ' ו־' + Math.abs(n) % 7 + ' ימים' : ''})` : ''}${n < 0 ? ' לפני' : ''}`; } catch(e) { $('#cvAB', w).textContent = ''; } };
   $('#cvG', w).oninput = showG;
   $('#cvHd', w).onchange = showH; $('#cvHm', w).onchange = showH;
@@ -372,12 +384,12 @@ async function calEventEdit(ev, iso){
   if (!isNew) {
     try {
       if (ev.cal === 'g') gdate = `${ev.y || new Date().getFullYear()}-${String(ev.m).padStart(2, '0')}-${String(ev.d).padStart(2, '0')}`;
-      else { const r = await DESK.call('hcal_convert', { y: ev.y || (await DESK.call('hcal_convert', { date: calToday() })).h[0], m: ev.m, d: ev.d }); gdate = r.date; }
+      else { const r = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, y: ev.y || (await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: calToday() })).h[0], m: ev.m, d: ev.d }); gdate = r.date; }
     } catch(e) {}
   }
   const w = calDlg(isNew ? 'יום אישי חדש' : 'עריכת יום אישי', `
     <div class="cvrow"><label>סוג</label><div class="calseg" id="evK">${CAL_EVK.map(([k, n]) => `<button data-v="${k}" class="${ev.kind === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-    <div class="cvrow"><label>שם</label><input type="text" id="evN" value="${esc(ev.name || '')}" placeholder="למשל: סבי ר׳ יעקב ב״ר אברהם" style="flex:1"></div>
+    <div class="cvrow"><label>שם</label><input type="text" id="evN" value="${esc(ev.name || '')}" placeholder="למשל: סבי ר' יעקב ב&quot;ר אברהם" style="flex:1"></div>
     <div class="cvrow"><label>התאריך</label><input type="date" id="evD" value="${gdate}"><label class="cvchk"><input type="checkbox" id="evS"> אחרי השקיעה</label><span class="cvout" id="evH"></span></div>
     <div class="cvrow"><label>חוזר בכל שנה</label><div class="calseg" id="evC">${[['h', 'לפי התאריך העברי'], ['g', 'לפי התאריך הלועזי'], ['once', 'פעם אחת בלבד']].map(([k, n]) => `<button data-v="${k}" class="${(ev.once ? 'once' : ev.cal) === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
     <div class="cvrow"><label>הערה</label><input type="text" id="evT" value="${esc(ev.note || '')}" style="flex:1"></div>
@@ -387,7 +399,7 @@ async function calEventEdit(ev, iso){
   let hd = null;
   const showH = async () => {
     try {
-      const g = $('#evD', w).value; const r = await DESK.call('hcal_convert', { date: $('#evS', w).checked ? calAdd(g, 1) : g });
+      const g = $('#evD', w).value; const r = await DESK.call('hcal_convert', { day_plain: calSet().dayPlain === true, date: $('#evS', w).checked ? calAdd(g, 1) : g });
       hd = r; $('#evH', w).textContent = r.text;
     } catch(e) { hd = null; $('#evH', w).textContent = ''; }
   };
@@ -412,7 +424,7 @@ async function calMineList(){
   const list = calEvents().slice().sort((a, b) => (a.cal === b.cal ? 0 : a.cal === 'g' ? 1 : -1) || a.m - b.m || a.d - b.d);
   const months = new Map();
   for (const e of list) if (e.cal !== 'g' && !months.has(e.y + '|' + e.m)) { try { const r = await DESK.call('hcal_hmonth', { y: e.y || 5787, m: e.m }); months.set(e.y + '|' + e.m, r.name); } catch(x) {} }
-  const when = e => e.cal === 'g' ? `${e.d} ב${CAL_GM[e.m - 1]}${e.once ? ' ' + e.y : ''}` : `${heb(e.d)} ${months.get(e.y + '|' + e.m) || ''}${e.once ? ' (פעם אחת)' : ''}`;
+  const when = e => e.cal === 'g' ? `${e.d} ב${CAL_GM[e.m - 1]}${e.once ? ' ' + e.y : ''}` : `${calDayHeb(e.d)} ${months.get(e.y + '|' + e.m) || ''}${e.once ? ' (פעם אחת)' : ''}`;
   const w = calDlg('הימים שלי', `${list.length ? `<div class="mylist">${list.map(e => `<button class="myrow" data-id="${esc(String(e.id))}"><b>${esc(e.name)}</b><span>${esc((CAL_EVK.find(k => k[0] === e.kind) || [, ''])[1])}</span><span>${esc(when(e))}</span></button>`).join('')}</div>`
     : '<div class="cdit muted">עוד לא נוספו ימים אישיים. ימי פטירה וימי הולדת מופיעים בלוח בכל שנה, לפי התאריך העברי או הלועזי.</div>'}
     <div class="cvrow end"><button class="calpill pri" id="myAdd">יום אישי חדש</button></div>`, true);
@@ -437,7 +449,7 @@ async function calTraySync(){
   const c = calSet(), p = calPlace();
   const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), turn: p ? calTurn() : 'midnight', lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
-    style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true, size: c.traySize || 'normal', ink: c.trayInk || 'auto', ...calTold(),
+    style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true, size: c.traySize || 'normal', secs: c.traySecs === true, ...calTold(),
     // the small calendar that comes up from the date shows what the calendar's own settings say
     minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', ...calWant(),
     fly: c.flyCal || 'both', events: calEvents(), alerts: TOOLS.on('cal') ? calAlerts() : [] } }).then(r => {
@@ -479,10 +491,11 @@ function calSettings(){
     { name: 'הלוח', rows: [
       cv('seg', 'israel', 'הלוח של', 'קובע את ימי החג השני, את פרשת השבוע ואת ותן טל ומטר', { opts: [[true, 'ארץ ישראל'], [false, 'חוץ לארץ']], get: () => calIsrael() }),
       cv('seg', 'minhag', 'מנהג', 'קובע את תחילת אמירת הסליחות ואת נוסח ספירת העומר', { opts: [['ash', 'אשכנז'], ['sef', 'ספרד ועדות המזרח']], get: () => calSet().minhag || 'sef' }),
-      cv('toggle', 'walled', 'פורים בט״ו באדר', 'כמו בירושלים ובערים המוקפות חומה', { get: () => calWalled() }),
+      cv('toggle', 'walled', 'פורים בט"ו באדר', 'כמו בירושלים ובערים המוקפות חומה', { get: () => calWalled() }),
       { kind: 'html', t: 'הימים שיוצגו', d: 'החגים, חול המועד, חנוכה ופורים מוצגים תמיד', wideRow: true, kw: 'מועדים ראש חודש צומות שבת מברכים מולד תקופה ערב חג',
         html: () => meta ? checks(meta.kinds || [], (meta.kinds || []).map(x => x.id).filter(id => !calTold().hide.includes(id)), 'hide') : '<span class="setmuted">טוען…</span>',
         wire: el => meta && $$('input', el).forEach(i => i.onchange = () => { calSet().hide = $$('input', el).filter(x => !x.checked).map(x => x.dataset.id); calAfter(); }) },
+      cv('toggle', 'dayPlain', 'יום החודש בלי גרשיים', 'י"ח נכתב יח, בלוח, בלוח הקטן ובשורת המשימות. בשנה הגרשיים נשארים', { get: () => calSet().dayPlain === true, after: () => { calAfter(); setRedraw(); } }),
       cv('seg', 'view', 'התצוגה בפתיחה', '', { opts: [['hm', 'חודש עברי'], ['gm', 'חודש לועזי']], get: () => calSet().view || 'hm' }),
     ] },
     { name: 'המקום וזמני היום', rows: [
@@ -514,15 +527,15 @@ function calSettings(){
     { name: 'שורת המשימות', rows: [
       cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); לחיצה פותחת לוח קטן', { get: () => calSet().tray !== false, after: () => { calAfter(); setRedraw(); } }),
       ...(calSet().tray !== false ? [
-        cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון. טקסט: שתי שורות ליד השעון, עם החג או הפרשה.', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
+        cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון. טקסט: התאריך, ומתחתיו היום והחג או הפרשה', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
         ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
           cv('seg', 'trayPos', 'צד הטקסט', 'בצד של השעון הטקסט עומד לידו, ובצד השני בפינת המסך. רק במקום פנוי: אם אין מקום בצד שנבחר הוא עובר לצד השני', { opts: [['left', 'שמאל'], ['right', 'ימין']], get: () => calTrayPos() }),
-          ...(CAL.clock ? [cv('toggle', 'trayClock', 'במקום השעון של Windows', 'השעה והתאריך הלועזי נכתבים ליד התאריך העברי. בכיבוי השעון של Windows חוזר', { get: () => calSet().trayClock === true, after: () => { calAfter(); setRedraw(); } })] : []),
+          ...(CAL.clock ? [cv('toggle', 'trayClock', 'במקום השעון של Windows', 'השעון של Windows מוסתר, והשעה והתאריך הלועזי מתווספים לטקסט (אפשר להסירם למטה). בכיבוי הוא חוזר', { get: () => calSet().trayClock === true, after: () => { if (calSet().trayClock) calSet().trayParts = [...new Set([...calParts(), 'hour', 'civil'])]; calAfter(); setRedraw(); } })] : []),
           { kind: 'html', t: 'מה כתוב בו', d: 'התאריך העברי כתוב תמיד. השעה והתאריך הלועזי עומדים בטור משלהם, לצידו', wideRow: true, kw: 'שעה שעון תאריך לועזי יום בשבוע פרשה',
-            html: () => checks([{ id: 'weekday', name: 'היום בשבוע' }, { id: 'event', name: 'המועד או הפרשה' }, ...(calSet().trayClock && CAL.clock ? [] : [{ id: 'hour', name: 'השעה' }, { id: 'civil', name: 'התאריך הלועזי' }])], calParts(), 'trayParts'),
+            html: () => checks([{ id: 'weekday', name: 'היום בשבוע' }, { id: 'event', name: 'המועד או הפרשה' }, { id: 'hour', name: 'השעה' }, { id: 'civil', name: 'התאריך הלועזי' }], calParts(), 'trayParts'),
             wire: el => $$('input', el).forEach(i => i.onchange = () => { calSet().trayParts = $$('input', el).filter(x => x.checked).map(x => x.dataset.id); calAfter(); }) },
           cv('seg', 'traySize', 'גודל הטקסט', 'בשורת משימות נמוכה הטקסט קטן לפי המקום', { opts: [['small', 'קטן'], ['normal', 'רגיל'], ['large', 'גדול']], get: () => calSet().traySize || 'normal' }),
-          cv('seg', 'trayInk', 'צבע התאריך', 'רגיל: כמו השעון של Windows. הגוון מתאים את עצמו לשורה בהירה או כהה', { opts: [['auto', 'רגיל'], ['gold', 'זהב'], ['teal', 'טורקיז']], get: () => calSet().trayInk || 'auto' }),
+          cv('toggle', 'traySecs', 'שעון עם שניות', 'כשהשעה כתובה בטקסט', { get: () => calSet().traySecs === true }),
         ] : []),
         cv('seg', 'flyCal', 'הלוח הקטן', 'הלוח שנפתח בלחיצה על התאריך: חודשים עבריים עם התאריך הלועזי, עבריים בלבד, או חודשים לועזיים', { opts: [['both', 'עברי ולועזי'], ['hebrew', 'עברי'], ['civil', 'לועזי']], get: () => calSet().flyCal || 'both' }),
       ] : []),
@@ -586,6 +599,7 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .callist:hover{background:var(--hov)}.callist span{color:var(--muted);font-size:13px}.callist.k-yt b{color:#8c1d16}
 .calside section{margin-bottom:16px}
 .calside h5{display:flex;align-items:center;gap:8px;margin:0 0 6px;font:700 13.5px var(--ui);color:var(--brand)}
+.cdmore:empty{display:none}
 .cdhead{display:flex;gap:12px;align-items:center;margin-bottom:14px}
 .cdhead .cdbig{font:700 40px var(--font,serif);color:var(--brand);min-width:56px;text-align:center}
 .cdhead b{display:block;font-size:16px}.cdhead small{color:var(--muted)}
@@ -616,8 +630,9 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .myrow{display:grid;grid-template-columns:1fr 150px 150px;gap:10px;padding:7px 6px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
 .myrow:hover{background:var(--hov)}.myrow span{color:var(--muted);font-size:13px}
 .calzg{width:100%;margin-bottom:8px}.calzg h6{margin:6px 0 4px;font:600 13px var(--ui);color:var(--brand)}
-.calchecks{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:4px 16px;width:100%}
-.calchecks label{display:flex;gap:6px;align-items:center;cursor:pointer;font-size:14px}
+/* down the first column to its end, then the next one */
+.calchecks{columns:270px;column-gap:16px;width:100%}
+.calchecks label{display:flex;gap:6px;margin-bottom:4px;break-inside:avoid;align-items:center;cursor:pointer;font-size:14px}
 .calals{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%}.calal{display:flex;align-items:center;gap:14px;font-size:14px}.calal select{width:290px;font:14px var(--ui);padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}.calal .calalw{width:135px}
 .calplace{display:flex;flex-wrap:wrap;gap:10px}.calplace label{display:flex;gap:6px;align-items:center;font-size:13px}
 .calplace input{font:14px var(--ui);padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}

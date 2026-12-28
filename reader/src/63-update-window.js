@@ -109,8 +109,8 @@ window.__okUpdateProgress = function(done, total){
   if (total) {
     const pc = Math.min(100, done * 100 / total);
     f.style.width = pc.toFixed(1) + '%';
-    t.textContent = done >= total ? 'מתקין… התוכנה תיפתח מחדש מיד' : `מוריד ${Math.floor(pc)}% · ${mb(done)} מתוך ${mb(total)} מ״ב`;
-  } else t.textContent = `מוריד ${mb(done)} מ״ב`;
+    t.textContent = done >= total ? 'מתקין… התוכנה תיפתח מחדש מיד' : `מוריד ${Math.floor(pc)}% · ${mb(done)} מתוך ${mb(total)} מ"ב`;
+  } else t.textContent = `מוריד ${mb(done)} מ"ב`;
 };
 
 async function updInstall(){

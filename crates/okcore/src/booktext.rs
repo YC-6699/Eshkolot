@@ -7,7 +7,7 @@
 
 use crate::contract::lenient;
 use crate::extract;
-use crate::hebnum::{esc, gem, heb, js_space, js_trim, parse_heading, strip_tags};
+use crate::hebnum::{esc, gem, heb_in_text, js_space, js_trim, parse_heading, strip_tags};
 use anyhow::{anyhow, bail, Context, Result};
 use regex::Regex;
 use serde::Deserialize;
@@ -597,7 +597,7 @@ fn heb_any(v: &Value) -> String {
         _ => None,
     };
     match n {
-        Some(x) if x > 0.0 => heb(x.floor() as i64),
+        Some(x) if x > 0.0 => heb_in_text(x.floor() as i64),
         _ => js_string(v),
     }
 }
@@ -656,7 +656,7 @@ pub fn sefaria_json_to_text(o: &Value, name: &str) -> String {
                 for (i, y) in a.iter().enumerate() {
                     if y.is_array() && depth < 4 {
                         let h = (depth + 2).min(6);
-                        out.push(format!("<h{h}>{}</h{h}>", heb(i as i64 + 1)));
+                        out.push(format!("<h{h}>{}</h{h}>", heb_in_text(i as i64 + 1)));
                     }
                     walk(y, depth + 1, out);
                 }
@@ -673,7 +673,7 @@ pub fn sefaria_json_to_text(o: &Value, name: &str) -> String {
     match t {
         Some(Value::Array(a)) if a.first().map(|f| f.is_array()).unwrap_or(false) => {
             for (i, ch) in a.iter().enumerate() {
-                out.push(format!("<h2>{}</h2>", heb(i as i64 + 1)));
+                out.push(format!("<h2>{}</h2>", heb_in_text(i as i64 + 1)));
                 walk(ch, 1, &mut out);
             }
         }
@@ -1022,13 +1022,13 @@ fn pdf_pages_to_text(t: &str, name: &str, path: &Path) -> Result<String> {
             return pdf_pages_to_text(&o, name, Path::new(""));
         }
         for pn in 1..=pages.len().clamp(1, 9) {
-            out.push(format!("<h2>עמוד {}</h2>", heb(pn as i64)));
+            out.push(format!("<h2>עמוד {}</h2>", heb_in_text(pn as i64)));
         }
         out.push("בקובץ ה־PDF הזה אין שכבת טקסט (כנראה סריקה של תמונות), ולכן אי אפשר להציג אותו כטקסט או לחפש בו. אפשר לפתוח את הקובץ המקורי במחשב.".into());
         return Ok(out.join("\n"));
     }
     for (i, p) in pages.into_iter().enumerate() {
-        out.push(format!("<h2>עמוד {}</h2>", heb(i as i64 + 1)));
+        out.push(format!("<h2>עמוד {}</h2>", heb_in_text(i as i64 + 1)));
         out.extend(p);
     }
     Ok(out.join("\n"))

@@ -826,7 +826,11 @@ declare namespace Engine {
    * stop after so many were found (2000), or after so many milliseconds (250)
    */
   max?: number | null, ms?: number | null, };
-  type HcalConvertArgs = { text?: string | null, near?: Loose, y?: Loose | null, m?: Loose, d?: Loose, date?: string | null, };
+  type HcalConvertArgs = { text?: string | null, near?: Loose, y?: Loose | null, m?: Loose, d?: Loose, date?: string | null,
+  /**
+   * the day of the month without its marks (the calendar's setting)
+   */
+  day_plain?: boolean | null, };
   type HcalDaysArgs = {
   /**
    * the first day, `YYYY-MM-DD`, and how many days (1 to 400)
@@ -855,7 +859,11 @@ declare namespace Engine {
   /**
    * Purim on the 15th of Adar, as in the walled cities
    */
-  walled?: boolean | null, };
+  walled?: boolean | null,
+  /**
+   * the day of the month without its marks
+   */
+  day_plain?: boolean | null, };
   type HcalDiff = { days: number, };
   type HcalDiffArgs = {
   /**
@@ -891,7 +899,11 @@ declare namespace Engine {
   /**
    * Purim on the 15th of Adar, as in the walled cities
    */
-  walled?: boolean | null, };
+  walled?: boolean | null,
+  /**
+   * the day of the month without its marks
+   */
+  day_plain?: boolean | null, };
   type HcalZmanimArgs = { date?: string | null, lat?: number | null, lon?: number | null, elev?: number | null,
   /**
    * the place's name (its own customs), and what the user wants shown (the calendar's settings)

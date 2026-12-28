@@ -15,7 +15,7 @@ function aboutCard() {
     </div>
     <p class="abline">ספרייה שהכל בה: לומדים, מעיינים ומחפשים בכל אוצר הספרים, במקום אחד.</p>
     <div class="abver">גרסה @@APP_VERSION@@</div>
-    <button class="setbtn" data-absite>למעבר לאתר ״@@APP_MAKER@@״</button>
+    <button class="setbtn" data-absite>למעבר לאתר "@@APP_MAKER@@"</button>
     <div id="aboutCredits"></div>
   </div>`;
 }

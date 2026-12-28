@@ -125,7 +125,7 @@ async function eshGrPop(anchor: { getBoundingClientRect(): DOMRect }, rows: EshG
   if (!grReady()) {
     const st: unknown = GR.st;
     const busy = !!st && typeof st === 'object' && 'busy' in st && !!st.busy;
-    const p = grPopAt(anchor, `<h4>חילופי נוסח</h4><p class="esgrp">${busy ? 'מוריד את נתוני הנוסחאות…' : 'הנוסחאות שבכתבי היד ובדפוסים באות מהכלי "הכי גרסינן". כדי לראות אותן יש להוריד את נתוניו (כ־40 מ״ב), פעם אחת.'}</p>${busy ? '' : '<button class="setbtn pri" id="esGrGet">הורדה</button>'}`);
+    const p = grPopAt(anchor, `<h4>חילופי נוסח</h4><p class="esgrp">${busy ? 'מוריד את נתוני הנוסחאות…' : 'הנוסחאות שבכתבי היד ובדפוסים באות מהכלי "הכי גרסינן". כדי לראות אותן יש להוריד את נתוניו (כ־40 מ"ב), פעם אחת.'}</p>${busy ? '' : '<button class="setbtn pri" id="esGrGet">הורדה</button>'}`);
     const b = p.querySelector('#esGrGet');
     if (b instanceof HTMLElement) b.onclick = () => { grPopClose(); void grCheck(true); };
     return;

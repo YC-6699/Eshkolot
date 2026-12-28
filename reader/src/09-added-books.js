@@ -24,7 +24,7 @@ const PACK_FILE_RE = new RegExp('\\.(' + PACK_EXTS.join('|') + ')$', 'i');
 function packFilesSplit(list){ const all = [...(list || [])]; return { packs: all.filter(f => PACK_FILE_RE.test(f.name)), books: all.filter(f => !PACK_FILE_RE.test(f.name)) }; }
 async function packFilesDropped(packs){
   const f = packs[0], upd = /\.okdelta$/i.test(f.name) || /^עדכון/.test(f.name), nm = f.name.replace(PACK_FILE_RE, '');
-  const size = f.size >= 1073741824 ? (f.size / 1073741824).toFixed(1) + ' ג׳יגה' : Math.max(1, Math.round(f.size / 1048576)) + ' מגה';
+  const size = f.size >= 1073741824 ? (f.size / 1073741824).toFixed(1) + ' ג\'יגה' : Math.max(1, Math.round(f.size / 1048576)) + ' מגה';
   const ok = await okConfirm(upd
     ? `"${nm}" הוא קובץ עדכון לספרייה שכבר מותקנת, ולא ספר.\nבחלון שייפתח בחרו אותו שוב, והתוכנה תעדכן את הספרייה.`
     : `"${nm}" הוא קובץ ספרייה (${size}), ולא ספר.\nבחלון שייפתח בחרו אותו שוב, והתוכנה תעתיק אותו אליה ותוסיף את הספרים שבו לרשימה.`,

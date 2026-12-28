@@ -472,7 +472,7 @@ impl View {
         g.fill((0.0, HEAD - 2.0, W, HEAD), c.gold);
         let away = self.sel != self.today;
         let end = if away { TODAY_BTN.2 + 8.0 } else { P };
-        g.text(Face::Serif, 24.0, &self.day.date, (end, 12.0, W - P, 44.0), 0xffffff, Align::Right);
+        g.text(Face::Strong, 24.0, &self.day.date, (end, 12.0, W - P, 44.0), 0xffffff, Align::Right);
         let mut two = format!("{} · {}", self.day.weekday, self.day.greg);
         if self.sel == self.today && self.today != self.civil {
             two.push_str(" · החל מהערב");
@@ -490,8 +490,8 @@ impl View {
         g.rule(0.0, W, TOP - 1.0, c.line);
         let (cap, name, hour) = self.line(now);
         chevron(g, (P + 4.0, HEAD + LINE / 2.0), if self.panel == Panel::Times { -1.0 } else { 1.0 }, c.muted);
-        let wide = if hour.is_empty() { 0.0 } else { g.width(Face::Serif, 22.0, &hour) + 12.0 };
-        g.text(Face::Serif, 22.0, &hour, (P + 18.0, HEAD, P + 18.0 + wide, TOP - 1.0), c.brand, Align::Left);
+        let wide = if hour.is_empty() { 0.0 } else { g.width(Face::Strong, 22.0, &hour) + 12.0 };
+        g.text(Face::Strong, 22.0, &hour, (P + 18.0, HEAD, P + 18.0 + wide, TOP - 1.0), c.brand, Align::Left);
         g.text(Face::Text, 12.0, &cap, (P + 18.0 + wide, HEAD + 7.0, W - P, HEAD + 25.0), c.muted, Align::Right);
         g.text(Face::Strong, 15.0, &name, (P + 18.0 + wide, HEAD + 25.0, W - P, HEAD + 49.0), c.ink, Align::Right);
     }
@@ -502,12 +502,12 @@ impl View {
             g.round(TITLE, 8.0, c.hover, None);
         }
         let end = TITLE.0 + 4.0;
-        let wide = g.width(Face::Serif, 18.0, title).min(W - P - end - 14.0);
+        let wide = g.width(Face::Strong, 18.0, title).min(W - P - end - 14.0);
         if under.is_empty() {
-            g.text(Face::Serif, 18.0, title, (end, TOP + 8.0, W - P, TOP + 40.0), c.brand, Align::Right);
+            g.text(Face::Strong, 18.0, title, (end, TOP + 8.0, W - P, TOP + 40.0), c.brand, Align::Right);
             chevron(g, (W - P - wide - 12.0, TOP + 25.0), if self.panel == Panel::Year { -0.75 } else { 0.75 }, c.gold);
         } else {
-            g.text(Face::Serif, 18.0, title, (end, TOP + 5.0, W - P, TOP + 27.0), c.brand, Align::Right);
+            g.text(Face::Strong, 18.0, title, (end, TOP + 5.0, W - P, TOP + 27.0), c.brand, Align::Right);
             chevron(g, (W - P - wide - 12.0, TOP + 17.0), if self.panel == Panel::Year { -0.75 } else { 0.75 }, c.gold);
             g.text(Face::Text, 12.0, under, (end, TOP + 26.0, W - P, TOP + 43.0), c.muted, Align::Right);
         }
@@ -551,7 +551,7 @@ impl View {
                 (false, true) => (if holy { c.brand } else { c.ink }, c.muted),
             };
             let gd = d.gd.to_string();
-            let hd = d.hd.trim_end_matches('׳').to_string();
+            let hd = d.hd.trim_end_matches('\'').to_string();
             // the day itself, in the middle; the other calendar's day small under it
             let (main, under) = match self.show {
                 Show::Both => (hd, gd),
@@ -559,7 +559,7 @@ impl View {
                 Show::Civil => (gd, hd),
             };
             let top = if under.is_empty() { (tile.0, tile.1, tile.2, tile.3 - 2.0) } else { (tile.0, tile.1 + 2.0, tile.2, tile.1 + 23.0) };
-            g.text(Face::Serif, 17.0, &main, top, ink, Align::Mid);
+            g.text(Face::Strong, 17.0, &main, top, ink, Align::Mid);
             if !under.is_empty() {
                 g.text(Face::Text, 10.5, &under, (tile.0, tile.1 + 22.0, tile.2, tile.3 - 2.0), small, Align::Mid);
             }
@@ -597,9 +597,9 @@ impl View {
             let mid = (r.1 + r.3) / 2.0;
             let (ink, small) = if here { (0xffffff, 0xcfe2e8) } else { (c.brand, c.muted) };
             if self.show == Show::Hebrew {
-                g.text(Face::Serif, 17.0, name, r, ink, Align::Mid);
+                g.text(Face::Strong, 17.0, name, r, ink, Align::Mid);
             } else {
-                g.text(Face::Serif, 17.0, name, (r.0, mid - 19.0, r.2, mid + 3.0), ink, Align::Mid);
+                g.text(Face::Strong, 17.0, name, (r.0, mid - 19.0, r.2, mid + 3.0), ink, Align::Mid);
                 g.text(Face::Text, 10.5, other, (r.0 + 2.0, mid + 3.0, r.2 - 2.0, mid + 18.0), small, Align::Mid);
             }
         }
@@ -735,9 +735,9 @@ mod tests {
         let h = v.hit(b.0 + 4.0, b.1 + 4.0);
         assert_eq!(h, Hit::Month(TISHREI));
         v.act(h);
-        assert_eq!((v.panel, v.month.title.as_str()), (Panel::Month, "תשרי תשפ״ח"));
+        assert_eq!((v.panel, v.month.title.as_str()), (Panel::Month, "תשרי תשפ\"ח"));
         v.key(Key::Home);
-        assert_eq!(v.month.title, "טבת תשפ״ז");
+        assert_eq!(v.month.title, "טבת תשפ\"ז");
         assert_eq!(v.key(Key::Enter), Do::Full(fri));
         // no place: the line leads to the settings
         let mut v = View::new(Cfg::default(), Show::Both, fri, fri, false, hm);
@@ -750,7 +750,7 @@ mod tests {
         let v = view(Show::Both, false, fri);
         let (cap, name, hour) = v.line(at(fri));
         assert!(cap.starts_with("הזמן הקרוב · בעוד"), "{cap}");
-        assert_eq!((name.as_str(), hour.len()), ("סוף זמן תפילה – גר״א", 5));
+        assert_eq!((name.as_str(), hour.len()), ("סוף זמן תפילה – גר\"א", 5));
         let mut v = v;
         v.choose(fri + 3);
         assert!(v.line(at(fri)).1.starts_with("הנץ "));

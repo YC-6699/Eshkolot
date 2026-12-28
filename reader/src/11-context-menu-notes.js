@@ -55,7 +55,7 @@ async function openDict(word){
   await buildDict();
   if (!box.isConnected) return;
   if (!mine()) { openDict(word); return; }
-  if (!DICT.books.length) { box.innerHTML = '<div class="empty">לא נמצאו בספרייה ספרי מילון (ספרים בתיקייה ששמה כולל "מילון", "ערוך", "שרשים" וכו׳).</div>'; return; }
+  if (!DICT.books.length) { box.innerHTML = '<div class="empty">לא נמצאו בספרייה ספרי מילון (ספרים בתיקייה ששמה כולל "מילון", "ערוך", "שרשים" וכו\').</div>'; return; }
   const W = w0.replace(/[ךםןףץ]/g, c => FINAL[c]);
   const cands = [W]; let x = W; for (let i = 0; i < 3 && x.length > 2 && DICT_PFX.test(x); i++) { x = x.slice(1); cands.push(x); }
   const extra = []; for (const c of cands.slice()) { if (c.length > 3 && /[הת]$/.test(c)) extra.push(c.slice(0, -1)); if (c.length > 3 && /(ים|ות|ימ)$/.test(c)) extra.push(c.slice(0, -2)); extra.push(c.replace(/[וי]/g, '')); }
