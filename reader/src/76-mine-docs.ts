@@ -237,13 +237,6 @@ async function nbMoveOld(): Promise<void> {
 }
 void nbMoveOld();
 
-SET_MORE.push(secs => {
-  setAt(secs, 'mine/docs').push(
-    act('המחברות', 'מחברת לכל נושא: אוסף של פתקים, קישורים, מסמכים ועוד.', 'פתיחה', () => { setClose(); mineOpen('notebooks'); }),
-    act('כתיבת ספר', 'החיבורים שאתם כותבים בתוכנה.', 'פתיחה', () => { setClose(); mineOpen('write'); }),
-  );
-});
-
 /* the notebooks and the books the user writes, in the program's backups and in a settings file (59-settings-backup.js):
    a backup the program keeps holds their text (the pictures stay in the program's data), a file the user carries
    away holds the pictures too. Putting a backup back never loses what was written since: the text a document had

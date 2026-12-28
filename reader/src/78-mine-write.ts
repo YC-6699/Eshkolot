@@ -404,11 +404,11 @@ function writeDocRows(d: Engine.MineDocInfo): CtxRow[] {
   return rows;
 }
 
-/* ---------- the settings (הגדרות ← האשכול שלי ← מחברות וכתיבה) ---------- */
+/* ---------- the settings (הגדרות ← האשכול שלי ← כתיבת ספר) ---------- */
 SET_MORE.push(secs => {
   const after = wrLookAll;
-  setAt(secs, 'mine/docs/כתיבה').push(
-    { kind: 'font', k: 'wrFont', t: 'גופן הכתיבה', d: 'הגופן של הטקסט הראשי במחברות ובחיבורים. בכל חיבור אפשר לבחור גופן אחר לסגנון או למילים מסוימות.', after },
+  setAt(secs, 'mine/docs').push(
+    { kind: 'font', k: 'wrFont', t: 'גופן הכתיבה', d: 'הגופן של הטקסט הראשי בחיבורים. בכל חיבור אפשר לבחור גופן אחר לסגנון או למילים מסוימות.', after },
     num('wrSize', 'גודל האותיות', 'בנקודות מסך. הגודל של הטקסט הראשי בזמן הכתיבה.', 12, 40, { get: () => wrNum(S.wrSize, 19, 12, 40), after }),
     { kind: 'font', k: 'wrNFont', t: 'גופן הטקסטים שבצד', d: 'הערות, פירוש וטקסטים נוספים שמוצגים ליד הטקסט הראשי או מתחתיו.', after },
     num('wrNSize', 'גודל הטקסטים שבצד', 'באחוזים מגודל הטקסט הראשי.', 60, 120, { get: () => wrNum(S.wrNSize, 88, 60, 120), after }),

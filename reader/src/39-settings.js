@@ -254,8 +254,8 @@ function setSections(){
         ]),
       ], { kw: 'תפריט ההקשר' }),
     ] },
-    // האשכול שלי: the user's own books, notes, notebooks and writing (73-mine.ts, 74-mine-books.ts … put their rows here)
-    { id: 'mine', name: 'האשכול שלי', icon: 'mine', flat: true, subs: [P('books', 'ספרים שהוספתי', [G('', [])]), P('marks', 'הערות והדגשות', [G('', [])]), P('docs', 'מחברות וכתיבה', [G('', [])])] },
+    // האשכול שלי: settings only, never a row that just opens a section of it (the owner's decision; 78-mine-write.ts)
+    { id: 'mine', name: 'האשכול שלי', icon: 'mine', flat: true, subs: [P('docs', 'כתיבת ספר', [G('כתיבת ספר', [])])] },
     { id: 'tools', name: 'כלים', icon: 'tools', flat: true, note: 'כלי כבוי לא מופיע ברשימה של הכפתור "כלים". ההגדרות של כל כלי נפתחות מהשורה שלו.', subs: [P('list', 'כלים', [G('', [])])] },   // 70-tools.js
     { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', subs: [] },   // 80-shortcuts.js: every action and its keys, chosen by the user
     { id: 'help', name: 'עזרה', icon: 'help', end: true, flat: true, subs: [P('help', 'עזרה', [G('', [
