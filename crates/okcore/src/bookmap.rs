@@ -332,16 +332,24 @@ impl<'a> Target<'a> {
     }
 }
 
+/// A commentary's own links place it when they are at least one of so many of all its links to the book.
+const OWN_LINKS: usize = 4;
+
 /// The Otzaria version of mapOnto: the commentary's lines go where Otzaria's links put them.
 fn by_otzaria(c: &Parsed, b: &Parsed, l: &crate::otzlinks::PairLists) -> Option<Res> {
-    let (l1, l2, _, he) = l;
+    let (l1, l2, class, he) = l;
     let mut t = Target { b, r2i: raw_to_idx(b), he_cache: HashMap::new() };
     let mode = t.mode(l2, he)?;
+    // a verse that a commentary only mentions (a reference, a quotation) is not the place it stands on: where
+    // the book's own places are linked as a commentary's, the other links do not place its lines
+    let own = |c: &u8| *c <= 1;
+    let owns = class.iter().filter(|c| own(c)).count();
+    let only_own = owns * OWN_LINKS >= class.len();
     let cr = raw_to_idx(c);
     let mut at: HashMap<usize, (String, String)> = HashMap::new();
     for j in 0..l1.len() {
         let Some(&ci) = cr.get(&(l1[j] as i64 - 1)) else { continue };
-        if c.e[ci].h.is_some() {
+        if c.e[ci].h.is_some() || only_own && class.get(j).is_some_and(|c| !own(c)) {
             continue;
         }
         let Some(bi) = t.tgt_idx(mode, l2[j], he.get(j).map(|s| s.as_str()).unwrap_or("")) else { continue };
@@ -854,5 +862,23 @@ mod tests {
         assert_eq!(opening("בדאורייתא- כגון תרומה"), vec!["בדאורייתא"]);
         assert_eq!(opening("ד\"ה אמר רב. וכו'"), vec!["אמר", "רב"]);
         assert!(holds(&words("וְאָמַר רַב נַחְמָן"), &words("אמר רב")));
+    }
+
+    #[test]
+    fn a_verse_only_mentioned_is_not_the_place_of_a_commentary() {
+        let b = crate::bookparse::parse_book("<h1>בראשית</h1>\n<h2>פרק א</h2>\nראשון\nשני\nשלישי\n", "בראשית");
+        let c = crate::bookparse::parse_book("<h1>רש\"י על בראשית</h1>\n<h2>פרק א</h2>\nעל הראשון\nעל השני\n", "רש\"י על בראשית");
+        // lines are counted from 1: each of the two on its verse, and the first quotes the third (another kind of link)
+        let own = (vec![3, 4, 3], vec![3, 4, 5], vec![1, 1, 3], vec![String::new(), String::new(), String::new()]);
+        let at = |l: &crate::otzlinks::PairLists| {
+            let r = by_otzaria(&c, &b, l).expect("placed");
+            let mut v: Vec<(String, Vec<usize>)> = r.by.values().flatten().filter(|x| x.key.contains('#')).map(|x| (x.key.clone(), x.idx.clone())).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(at(&own), [("1#1".to_string(), vec![2]), ("1#2".to_string(), vec![3])]);
+        // a book that has only such links stands where they say
+        let other = (own.0[..2].to_vec(), own.1[..2].to_vec(), vec![3, 3], own.3[..2].to_vec());
+        assert_eq!(at(&other), at(&own));
     }
 }

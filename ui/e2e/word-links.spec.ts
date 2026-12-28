@@ -1,0 +1,100 @@
+// The words of a verse and what is written on them (85-word-links.ts, the engine's wordlinks.rs / wordtargum.rs): a click on
+// a word marks the passages of the commentaries that speak of it, and the very word of Onkelos; a click on a passage marks
+// its words in the verse. Several passages written in one line are each a passage of its own.
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const lib: { base: string } = JSON.parse(process.env.OK_E2E ?? '');
+const dir = join(lib.base, 'מילים');
+const text = (title: string, on: [string, string[]][]) => `<h1>${title}</h1>\n<h2>פרק א</h2>\n${on.map(([v, l]) => (v ? `<h3>פסוק ${v}</h3>\n` : '') + l.join('\n')).join('\n')}\n`;
+const long = Array.from({ length: 120 }, (_, i) => `המשך דברי הפירוש ${i + 1}`).join(' ');
+
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(() => {
+  mkdirSync(join(dir, 'תורה'), { recursive: true });
+  const put = (title: string, on: [string, string[]][]) => writeFileSync(join(dir, 'תורה', title + '.txt'), text(title, on));
+  put('בראשית', [['', ['בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃', 'וְהָאָ֗רֶץ הָיְתָ֥ה תֹ֙הוּ֙<sup class="footnote-marker">א</sup><i class="footnote">תהו בהערה</i> וָבֹ֔הוּ וְחֹ֖שֶׁךְ עַל־פְּנֵ֣י תְה֑וֹם', 'וַיֹּ֥אמֶר אֱלֹהִ֖ים יְהִ֣י א֑וֹר וַֽיְהִי־אֽוֹר׃']]]);
+  put('רש"י על בראשית', [['א', ['<b>בראשית.</b> ראשון']], ['ב', [`<b>והארץ.</b> תחילה ${long}`, '<b>תהו ובהו.</b> לשון תמה', '<b>על פני תהום.</b> על פני המים']]]);
+  put('רמבן על בראשית', [['ב', ['<b>והארץ</b> <b>היתה</b> - ראשון בקטע. <b>תהו</b> - שני בקטע. <b>ובהו</b> - שלישי בקטע']]]);
+  put('תרגום אונקלוס על בראשית', [['א', ['בְּקַדְמִין בְּרָא יְיָ יָת שְׁמַיָּא וְיָת אַרְעָא:']], ['ב', ['וְאַרְעָא הֲוַת צָדְיָא וְרֵיקַנְיָא וַחֲשׁוֹכָא עַל אַפֵּי תְהוֹמָא']], ['ג', ['וַאֲמַר יְיָ יְהֵי נְהוֹרָא וַהֲוָה נְהוֹרָא:']]]);
+});
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  page.on('dialog', d => { void (d.type() === 'prompt' ? d.accept(dir) : d.accept()); });
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto('/index.html?desk=1');
+  await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(`LIB.ready && LIB.files.some(f => f.title === 'בראשית' && f.children.length === 3)`);
+}
+async function show(page: Page, kids = 3) {
+  await page.evaluate(`{ const f = LIB.files.find(f => f.title === 'בראשית'); S.sel[corpusOf(f)] = childMetas(f).filter(k => ${kids} > 1 || /רש"י/.test(k.title)).map(k => norm(mgLab(k))); go({ p: f.path, u: 0, m: 'mg' }); }`);
+  await expect(page.locator('#mg2 .mgc[data-cid]').first()).toBeVisible();
+}
+/** Clicks the word (its letters) that is drawn in an element. */
+async function word(page: Page, el: Locator, w: string) {
+  await el.click({ trial: true });   // (once it stands still)
+  const p = await el.evaluate((e, w) => {
+    const at = new Function('e', 'w', 'const u = wlUnits(e).find(x => x.t === w); const r = document.createRange(); r.setStart(u.sn, u.so); r.setEnd(u.en, u.eo); return r.getBoundingClientRect();');
+    const b = at(e, w) as DOMRect;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }, w);
+  await page.mouse.click(p.x, p.y);
+}
+/** The words marked, without vowels, of one of the page's highlights. */
+const marked = (page: Page, name: string) => page.evaluate(`[...(CSS.highlights.get(${JSON.stringify(name)}) || [])].map(r => { const g = document.createRange(); g.setStart(r.startContainer, r.startOffset); g.setEnd(r.endContainer, r.endOffset); return g.toString().replace(/[\\u0591-\\u05c7]/g, '').trim(); })`) as Promise<string[]>;
+const verse2 = (page: Page) => page.locator('#baseText .v[data-i="3"]');
+
+test('a click on a word of the verse shows what is written on it, and the word of Onkelos', async ({ page }) => {
+  await open(page);
+  await show(page);
+  await word(page, verse2(page), 'תהו');
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['תהו ובהו. לשון תמה']);
+  // the passage is brought into its own window, under the long one before it
+  await expect(page.locator('.mgl.es-anc')).toBeInViewport();
+  expect(await marked(page, 'wl-part')).toEqual(['תהו - שני בקטע.']);
+  // only the word of Onkelos is painted: nothing in the verse itself
+  expect(await marked(page, 'es-an')).toEqual(['צדיא']);
+  // another word; with the vowels and the cantillation hidden the words are found as well
+  await page.evaluate(`S.nikud = false; S.teamim = false; applySettings(); route()`);
+  await word(page, verse2(page), 'תהום');
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['על פני תהום. על פני המים']);
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['תהומא']);
+  expect(await marked(page, 'wl-part')).toEqual([]);
+  // another verse taken in hand: the marks go
+  await page.evaluate(`mgSelect(2, { user: true })`);
+  await expect(page.locator('.mgl.es-anc')).toHaveCount(0);
+  expect(await marked(page, 'es-an')).toEqual([]);
+});
+
+test('a click on a passage shows its words in the verse', async ({ page }) => {
+  await open(page);
+  await show(page);
+  // (its window is long: a click on its word brings it into view)
+  await word(page, verse2(page), 'ובהו');
+  await expect(page.locator('.mgl.es-anc')).toBeInViewport();
+  await page.locator('.mgl', { hasText: 'לשון תמה' }).click();
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['תהו', 'ובהו']);
+  // one of several passages of a line
+  await page.locator('.mgl b', { hasText: 'היתה' }).click();
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['והארץ', 'היתה']);
+  expect(await marked(page, 'wl-part')).toEqual(['והארץ היתה - ראשון בקטע.']);
+  // a word of Onkelos and the word it translates
+  await word(page, page.locator('.mgl', { hasText: 'תְהוֹמָא' }), 'וריקניא');
+  await expect.poll(async () => (await marked(page, 'es-an')).sort()).toEqual(['ובהו', 'וריקניא']);
+});
+
+test('one commentary between the verses', async ({ page }) => {
+  await open(page);
+  await page.evaluate(`S.oneHow = 'one'`);
+  await show(page, 1);
+  await expect(page.locator('#baseText .mgin').first()).toBeVisible();
+  await word(page, verse2(page), 'ובהו');
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['תהו ובהו. לשון תמה']);
+  await page.locator('.mgl', { hasText: 'על פני המים' }).click();
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['על', 'פני', 'תהום']);
+});

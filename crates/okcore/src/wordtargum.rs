@@ -1,0 +1,235 @@
+//! A targum that translates word for word against the words of its verse (the owner's request, Dec 28 2026:
+//! Onkelos, and every targum that is truly word for word — not one that expounds, as Yonatan on the Torah).
+//!
+//! `targum.tsv` is a dictionary made from the targumim themselves (Onkelos and Yonatan on the Prophets, two
+//! editions of each, 15,100 verses: which Aramaic word stands where which Hebrew word stands), two tables with an
+//! empty line between them, a line a Hebrew word: `word ⇥ Aramaic word + how surely, 1–9 …`; the first by the
+//! words without their prefixes, the second by the words as they are. The words are kept as `key` gives them, so
+//! two spellings of a word are one. With it and with the letters alike (שמים / שמיא) `align` finds the best way
+//! to go along the verse and its targum together; a targum word that translates nothing of the verse stays with
+//! no word, and so does a word that is not surely found.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+type Table = HashMap<&'static str, Vec<(&'static str, u8)>>;
+struct Dict {
+    stems: Table,
+    forms: Table,
+}
+
+fn dict() -> &'static Dict {
+    static D: OnceLock<Dict> = OnceLock::new();
+    D.get_or_init(|| {
+        let table = |t: &'static str| -> Table {
+            let line = |l: &'static str| {
+                let (w, all) = l.split_once('\t')?;
+                let pair = |x: &'static str| Some((x.get(..x.len() - 1)?, x.as_bytes().last()?.wrapping_sub(b'0')));
+                Some((w, all.split(' ').filter_map(pair).collect()))
+            };
+            t.lines().filter_map(line).collect()
+        };
+        let (a, b) = include_str!("targum.tsv").split_once("\n\n").unwrap_or_default();
+        Dict { stems: table(a), forms: table(b) }
+    })
+}
+
+/// Is a book such a targum, by its name?
+pub(crate) fn is_word_for_word(title: &str) -> bool {
+    title.contains("אונקלוס") && !["על אונקלוס", "על תרגום", "ביאור", "פירוש", "הערות"].iter().any(|w| title.contains(w))
+}
+
+/// A word as the dictionary keeps it: no final letters, and no ו or י inside it.
+fn key(w: &str) -> String {
+    let c: Vec<char> = w.chars().map(crate::wordlinks::fin).collect();
+    let last = c.len().saturating_sub(1);
+    c.iter().enumerate().filter(|&(i, c)| i == 0 || i == last || !matches!(c, 'ו' | 'י')).map(|(_, c)| *c).collect()
+}
+/// A key without a joined ו and one more prefix.
+fn stem<'a>(k: &'a str, prefixes: &str) -> &'a str {
+    let long = |s: &str, n: usize| s.chars().count() > n;
+    let k = if long(k, 2) { k.strip_prefix('ו').unwrap_or(k) } else { k };
+    if long(k, 3) {
+        k.strip_prefix(|c| prefixes.contains(c)).unwrap_or(k)
+    } else {
+        k
+    }
+}
+
+/// The letters of one word found in the other in their order, as a share of both: 0–1.
+fn alike(h: &str, a: &str) -> f32 {
+    let (h, a): (Vec<char>, Vec<char>) = (h.chars().collect(), a.chars().collect());
+    if h.len().min(a.len()) < 2 {
+        return 0.0;
+    }
+    let mut last = vec![0f32; a.len() + 1];
+    for &x in &h {
+        let mut row = vec![0f32; a.len() + 1];
+        for (j, &y) in a.iter().enumerate() {
+            let same = match (x, y) {
+                _ if x == y => 1.0,
+                // the letters that Aramaic changes: שור / תור, זהב / דהב, ארץ / ארעא
+                ('ש', 'ת' | 'ס') | ('ז', 'ד') | ('צ', 'ט' | 'ע') | ('ה', 'א' | 'ת') | ('מ', 'נ') => 0.7,
+                _ => 0.0,
+            };
+            row[j + 1] = row[j].max(last[j + 1]).max(if same > 0.0 { last[j] + same } else { 0.0 });
+        }
+        last = row;
+    }
+    2.0 * last[a.len()] / (h.len() + a.len()) as f32
+}
+
+struct Word {
+    key: String,
+    stem: String,
+}
+fn word(w: &str, prefixes: &str) -> Word {
+    let key = key(w);
+    let stem = stem(&key, prefixes).to_string();
+    Word { key, stem }
+}
+
+/// How surely one word translates the other: 0–1.
+fn score(d: &Dict, h: &Word, a: &Word) -> f32 {
+    let of = |t: &Table, x: &str, y: &str| t.get(x).and_then(|v| v.iter().find(|p| p.0 == y)).map_or(0.0, |p| p.1 as f32 / 9.0);
+    let letters = alike(&h.stem, &a.stem).max(alike(&h.key, &a.key));
+    let letters = if letters < 0.6 { 0.0 } else { (letters - 0.45) / 0.55 * 0.9 };
+    1.0 - (1.0 - of(&d.forms, &h.key, &a.key)) * (1.0 - of(&d.stems, &h.stem, &a.stem)) * (1.0 - letters)
+}
+
+/// A word left with no word costs a little, and two words that have nothing to do with one another never meet.
+const ALONE: f32 = 0.05;
+const LEAST: f32 = 0.08;
+
+/// The words of a targum that translate the words of its verse: (word of the verse, word of the targum), in the
+/// targum's order.
+pub(crate) fn align(verse: &[String], targum: &[String]) -> Vec<(usize, usize)> {
+    let d = dict();
+    let h: Vec<Word> = verse.iter().map(|w| word(w, "הבכלמש")).collect();
+    let a: Vec<Word> = targum.iter().map(|w| word(w, "דבכלמ")).collect();
+    let (n, k) = (h.len(), a.len());
+    // the best way through both, from their ends: its worth, and its first step (a word of the verse passed over,
+    // a word of the targum, or a pair)
+    let mut best = vec![vec![0f32; k + 1]; n + 1];
+    let mut step = vec![vec![0u8; k + 1]; n + 1];
+    for i in (0..=n).rev() {
+        for j in (0..=k).rev() {
+            let mut b = (f32::MIN, 0u8);
+            if i == n && j == k {
+                continue;
+            }
+            if i < n {
+                b = (best[i + 1][j] - ALONE, 1);
+            }
+            if j < k && best[i][j + 1] - ALONE > b.0 {
+                b = (best[i][j + 1] - ALONE, 2);
+            }
+            if i < n && j < k {
+                let s = score(d, &h[i], &a[j]);
+                if s > LEAST && best[i + 1][j + 1] + s > b.0 {
+                    b = (best[i + 1][j + 1] + s, 3);
+                }
+            }
+            (best[i][j], step[i][j]) = b;
+        }
+    }
+    let mut of: Vec<Option<usize>> = vec![None; k];
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < k {
+        match step[i][j] {
+            1 => i += 1,
+            2 => j += 1,
+            _ => {
+                of[j] = Some(i);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    let mut out = joined(&h, &a, &mut of);
+    out.sort_unstable_by_key(|p| (p.1, p.0));
+    out.dedup();
+    out
+}
+
+/// Is this word one with the word before it: קדם יי for ליהוה, יומא דין for היום, סחור סחור for סביב?
+fn goes_with(h: &[Word], a: &[Word], of: &[Option<usize>], j: usize) -> bool {
+    let Some(before) = j.checked_sub(1) else { return false };
+    let Some(i) = of[before] else { return false };
+    match a[j].key.as_str() {
+        // (ליהוה, without the letters a key leaves out)
+        "יי" => h[i].key.ends_with("הה"),
+        "דנ" => a[before].key == "ימא" && h[i].key == "הימ",
+        w => a[before].key == w,
+    }
+}
+
+/// What stands between two pairs with no pair of its own: as many words on each side, one or two, are one
+/// another's (a rare word that the dictionary does not know); אשר is in the ד of the word after it, אל in its ל; and the
+/// words that Onkelos puts before the Name (מן קדם) are of the Name.
+fn joined(h: &[Word], a: &[Word], of: &mut [Option<usize>]) -> Vec<(usize, usize)> {
+    let k = of.len();
+    let mut j = 0;
+    while j < k {
+        if of[j].is_some() {
+            j += 1;
+            continue;
+        }
+        let end = (j..k).find(|&x| of[x].is_some()).unwrap_or(k);
+        // only between two pairs: before the first and after the last there is nothing to hold the words to
+        let held = j > 0 && end < k;
+        let from = j.checked_sub(1).and_then(|x| of[x]).map_or(0, |x| x + 1);
+        let to = of.get(end).copied().flatten().unwrap_or(h.len());
+        if held && end - j == to - from && end - j <= 2 && h[from..to].iter().all(|w| !matches!(w.key.as_str(), "את" | "ואת")) {
+            for x in j..end {
+                of[x] = Some(from + x - j);
+            }
+        } else if end < k && a[end].key == "יי" && (j..end).all(|x| matches!(a[x].key.as_str(), "קדמ" | "מנ")) {
+            let name = of[end];
+            of[j..end].fill(name);
+        } else if goes_with(h, a, of, j) {
+            of[j] = of[j - 1];
+            j += 1;
+            continue;
+        }
+        if end < k && a[end].key == a[end - 1].key {
+            of[end - 1] = of[end];
+        }
+        j = end;
+    }
+    let mut out: Vec<(usize, usize)> = of.iter().enumerate().filter_map(|(j, i)| Some(((*i)?, j))).collect();
+    for i in 0..h.len().saturating_sub(1) {
+        // אשר שלח → דשלח, אל משה → למשה
+        let first = match h[i].key.as_str() {
+            "אשר" => "ד",
+            "אל" => "ל",
+            "ואל" => "ול",
+            _ => continue,
+        };
+        if !out.iter().any(|p| p.0 == i) {
+            if let Some(&(_, j)) = out.iter().find(|p| p.0 == i + 1 && a[p.1].key.starts_with(first)) {
+                out.push((i, j));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn which_targumim_go_word_for_word() {
+        assert!(is_word_for_word("תרגום אונקלוס על בראשית") && is_word_for_word("אונקלוס בראשית"));
+        assert!(!is_word_for_word("תרגום יונתן על בראשית") && !is_word_for_word("נתינה לגר על אונקלוס"));
+    }
+    #[test]
+    fn words_added_by_the_targum_are_linked_to_nothing() {
+        let w = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let (v, t) = (w("ויעל אלהים מעל אברהם"), w("ואסתלק יקרא דיי מעלוהי דאברהם"));
+        let pairs: Vec<String> = align(&v, &t).into_iter().map(|(i, j)| format!("{}={}", v[i], t[j])).collect();
+        // (יקרא is the targum's own; and a pair the dictionary does not know, ויעל / ואסתלק, is not guessed)
+        assert_eq!(pairs, ["אלהים=דיי", "מעל=מעלוהי", "אברהם=דאברהם"]);
+    }
+}

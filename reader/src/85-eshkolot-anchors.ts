@@ -160,6 +160,18 @@ function eshAnLineOf(key: string, ci: number): { line: Element; rows: EshAnRow[]
   return null;
 }
 
+/** Brings the words marked in the text into its window, when they are not in it. */
+function eshAnBring(w: Element): void {
+  const box = document.getElementById('baseText');
+  if (!box) return;
+  const r = w.getBoundingClientRect(), b = box.getBoundingClientRect();
+  if (r.top >= b.top && r.bottom <= b.bottom) return;
+  // the text follows the passage at its top: not while it is brought to these words
+  MG.follow = false;
+  setTimeout(() => { MG.follow = true; }, 500);
+  box.scrollTop += r.top - b.top - box.clientHeight * 0.3;
+}
+
 /** A click on a word of the Gemara, or on a commentary's passage. */
 function eshAnClick(ev: MouseEvent): void {
   const t = ev.target;
@@ -178,16 +190,7 @@ function eshAnClick(ev: MouseEvent): void {
     if (!at) return;
     pass.classList.add('es-anc');
     const w = eshAnMarkWords(at.line, at.rows);
-    const box = document.getElementById('baseText');
-    if (w && box) {
-      const r = w.getBoundingClientRect(), b = box.getBoundingClientRect();
-      if (r.top < b.top || r.bottom > b.bottom) {
-        // the text follows the passage at its top: not while it is brought to these words
-        MG.follow = false;
-        setTimeout(() => { MG.follow = true; }, 500);
-        box.scrollTop += r.top - b.top - box.clientHeight * 0.3;
-      }
-    }
+    if (w) eshAnBring(w);
     return;
   }
   const line = t.closest('#baseText .v[data-i]');

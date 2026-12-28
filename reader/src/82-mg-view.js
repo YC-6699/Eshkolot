@@ -678,7 +678,7 @@ function mgComms(){
   mgDnD();
   // (what the paragraph leaves out of a window opened to all its words is no part of its height)
   if (eshPgTrim()) { $$('#mg2 .mgc.wide').forEach(x => delete x.dataset.natw); mgColH(); }
-  eshAnAfter();
+  eshAnAfter(); wlAfter();
   if ($('#mg2pick2')) $('#mg2pick2').onclick = ev => { ev.stopPropagation(); mgPicker($('#mg2pick') || ev.currentTarget); };
 }
 function mgWherePick(anchor, k){

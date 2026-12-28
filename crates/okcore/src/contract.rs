@@ -263,6 +263,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("user_put", crate::api::user_put),
     cmd!("who_cites", crate::whocites::who_cites),
     cmd!("wipe", crate::api::wipe),
+    cmd!("word_links", crate::wordlinks::word_links),
     cmd!("work_all", crate::work::work_all),
     cmd!("work_beat", crate::work::work_beat),
     cmd!("work_cash", crate::work::money::work_cash),

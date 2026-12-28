@@ -60,6 +60,8 @@ pub mod stem;
 pub mod store;
 pub mod synopsis;
 pub mod whocites;
+mod wordlinks;
+mod wordtargum;
 pub mod work;
 pub mod yk;
 pub mod ykbackup;
