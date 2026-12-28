@@ -1,10 +1,12 @@
 /* "אודות הספר" (the owner's request, Dec 2026): the book's ⋯ menu, in the text view and in the PDF viewer, opens
    the central window with what is known of the book that is shown — of THIS edition, as each edition is a book
-   of its own. ONE compact table, no scrolling (the owner's design, Dec 21 2026): the book and its place in the
-   library, the author (with their article in the Hebrew Wikipedia when a source gives it, and their other books;
-   kept once per author in the pack, so one correction serves every book of theirs), the library and its version,
+   of its own. ONE compact table (the owner's design, Dec 21 2026): the book and its place in the library, what it is
+   (the source's description, closed behind an arrow), the author (with their article in the Hebrew Wikipedia when a source gives it, and their other books;
+   kept once per author in the pack, so one correction serves every book of theirs), its era, when and where it was
+   printed, the library and its version,
    where the text comes from (a link when there is a digital source), our own changes of it and who made them,
-   the license (linked), what the program lets do with it, a ready credit line, the size (lines and words, or a
+   the license (linked), the notice of rights the source puts at the head of the book (Otzaria's, whole and in its
+   own words; the credit line carries it too), what the program lets do with it, a ready credit line, the size (lines and words, or a
    PDF's pages), other editions in the library, and a link that reports a mistake through "כתבו לנו".
    The owner's rule: NOTHING is invented. What is not known is not shown at all (the engine's `book_about`,
    about.rs, reads only what the pack carries). */
@@ -47,6 +49,49 @@ function bkaSize(b: number | null | undefined): string {
 /** the parts of a value, joined by a thin dot */
 const bkaDots = (xs: (string | null | undefined | false)[]) => xs.filter(x => x && String(x).trim()).join(' <span class="bkam">·</span> ');
 
+/** a long value: its beginning, and the whole of it (HTML) at a click on "עוד" */
+const bkaMore = (start: string, html: string) => `<details class="bkamore"><summary><span class="bkastart">${esc(start)} </span></summary><div>${html}</div></details>`;
+
+/** what the book is, in the source's own words (the short description, then the long one): closed, only an arrow
+    that opens it, so the window stays small (the owner's wish, Dec 28 2026) */
+function bkaDescription(a: Engine.BookAbout): string {
+  const t = [a.short, a.long].filter(Boolean).join('\n').trim();
+  return t ? `<details class="bkadesc"><summary aria-label="תיאור הספר">${ICON('chev')}</summary><div>${esc(t)}</div></details>` : '';
+}
+/** when and where it was printed, as the source writes it: a Hebrew year with its civil one beside it */
+function bkaPrinted(a: Engine.BookAbout): string {
+  const civil = a.print_dates.filter(d => /^\d+$/.test(d)), heb = a.print_dates.filter(d => !/^\d+$/.test(d));
+  const when = heb.length === 1 && civil.length === 1 ? `${heb[0]} (${civil[0]})` : [...heb, ...civil].join(', ');
+  return [a.print_places.join(', '), when].filter(Boolean).map(esc).join(', ');
+}
+
+/** a link inside a notice of rights: `[words](address)` */
+const BKA_NOTICE_LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+/** a notice of rights as the window shows it: its own words and lines, its links live; a long one (a whole license) opens from its first line */
+function bkaNotice(t: string): string {
+  let html = '', at = 0;
+  for (const m of t.matchAll(BKA_NOTICE_LINK)) {
+    html += esc(t.slice(at, m.index)) + `<a href="${esc(m[2] ?? '')}" target="_blank" rel="noopener">${esc(m[1] ?? '')}</a>`;
+    at = m.index + m[0].length;
+  }
+  html += esc(t.slice(at));
+  return `<div class="bkanote">${t.length <= BKA_NOTICE_LONG ? html : bkaMore(bkaNoticeHead(t), html)}</div>`;
+}
+const BKA_NOTICE_LONG = 420;
+/** a long notice's own first line, without the address of a link in it */
+const bkaNoticeHead = (t: string) => (t.split('\n')[0] ?? '').replace(BKA_NOTICE_LINK, '$1').trim();
+/** an address with its Hebrew in letters, not in codes */
+function bkaReadable(url: string): string {
+  try { return decodeURI(url); } catch(e) { return url; }
+}
+/** a notice as the credit line carries it: one line, a link by its address; a long one by its first line.
+    A line that only invites the reader to correct the source's page is no part of a credit */
+function bkaNoticeCredit(t: string): string {
+  const lines = t.length > BKA_NOTICE_LONG ? [bkaNoticeHead(t)] : t.split('\n');
+  return lines.map(l => l.trim()).filter(l => l && !l.startsWith('אפשר ללחוץ'))
+    .map(l => l.replace(BKA_NOTICE_LINK, (_all, words: string, url: string) => /^ל?כאן$/.test(words) ? bkaReadable(url) : `${words} (${bkaReadable(url)})`).replace(/[.\s]+$/, '')).join('. ');
+}
+
 /** a PDF's pages and whether it has text to search: the PDF viewer knows the pages of the book it shows,
     and the engine's text of it has a heading for every page, or its notice that there is no text layer */
 async function bkaPdf(f: Reader.Book): Promise<string[]> {
@@ -68,6 +113,7 @@ async function bkaPackHtml(f: Reader.Book, a: Engine.BookAbout): Promise<string>
   const title = a.title || f.title;
   const rows: string[] = [bkaHead(title, a.category.map(esc).join(' ‹ '))];
 
+  rows.push(bkaRow('תיאור הספר', bkaDescription(a)));
   // the author: their name, their article in the Hebrew Wikipedia (NetFree sends its users to המכלול by itself), their other books
   for (const x of a.authors) {
     const books = x.books.slice(0, 200);
@@ -76,6 +122,8 @@ async function bkaPackHtml(f: Reader.Book, a: Engine.BookAbout): Promise<string>
     rows.push(bkaRow('המחבר', `<span class="bkaname">${esc(x.name)}</span>${wiki}${list}`));
   }
 
+  rows.push(bkaRow('תקופה', a.generations.map(esc).join(', ')));
+  rows.push(bkaRow('נדפס', bkaPrinted(a)));
   rows.push(bkaRow('מאגר', bkaDots([esc(p.name), p.version ? `<span class="bkam">גרסה ${esc(p.version)}</span>` : ''])));
   // the source: the digital source as a link when it has one, else what the text was made from; the printed edition beside it
   const from = a.text_from.map(e => esc(e.title)).join(', ');
@@ -88,9 +136,11 @@ async function bkaPackHtml(f: Reader.Book, a: Engine.BookAbout): Promise<string>
 
   const lic = a.license ? (bkaUrl(a.license_url) ? `<a href="${esc(a.license_url)}" target="_blank" rel="noopener">${esc(a.license)}</a>` : esc(a.license)) : '';
   rows.push(bkaRow('רישיון', bkaDots([lic, a.notes ? `<span class="bkam">${esc(a.notes)}</span>` : ''])));
+  // the source's notice of rights and thanks, as it stands at the head of the book there
+  rows.push(bkaRow('זכויות', a.rights.map(bkaNotice).join('')));
   // a book's own export (the owner's rule, Dec 20 2026): every book, a book of אשכולות too, unless its pack lists it in export_block
-  rows.push(bkaRow('בתוכנה מותר', bookNoExport(f) ? 'קריאה, העתקה והדפסה (לא ייצוא)' : 'קריאה, העתקה, הדפסה וייצוא'));
-  const credit = [title, a.authors.map(x => x.name).join(', '), a.edition, a.source && a.source.name ? 'מקור: ' + a.source.name : '', a.license ? 'רישיון: ' + a.license : '']
+  rows.push(bkaRow('בתוכנה מותר', bkaDots([bookNoExport(f) ? 'קריאה, העתקה והדפסה (לא ייצוא)' : 'קריאה, העתקה, הדפסה וייצוא', a.rights.length ? '<span class="bkam">בכפוף לזכויות שלמעלה</span>' : ''])));
+  const credit = [title, a.authors.map(x => x.name).join(', '), a.edition, a.source && a.source.name ? 'מקור: ' + a.source.name : '', a.license ? 'רישיון: ' + a.license : '', ...a.rights.map(bkaNoticeCredit)]
     .filter(x => x && String(x).trim()).join('. ') + '.';
   rows.push(bkaRow('שורת קרדיט', `<span class="bkacredit"><code id="bkaCredit">${esc(credit)}</code><a href="#" class="bkacopy" id="bkaCopy">העתקה</a></span>`));
 
@@ -176,6 +226,16 @@ function bkaWire(host: Element, f: Reader.Book) {
 .bkabooks summary{cursor:pointer;color:var(--brand,var(--accent));font-size:13px}
 .bkabooks>div{max-height:150px;overflow:auto;columns:2;column-gap:16px;font-size:13px}
 .bkabooks a{display:block}
+.bkanote,.bkadesc>div{white-space:pre-line}
+.bkadesc summary{cursor:pointer;list-style:none;width:max-content;padding:0 6px;border-radius:6px;color:var(--brand,var(--accent))}
+.bkadesc summary:hover{background:var(--brandSoft,rgba(0,0,0,.04))}
+.bkadesc summary svg{width:18px;height:18px;vertical-align:middle;transition:transform .15s}
+.bkadesc[open] summary svg{transform:rotate(180deg)}
+.bkamore summary{cursor:pointer;list-style:none}
+.bkamore summary::after{content:'עוד';color:var(--brand,var(--accent));font-size:13px}
+.bkamore[open] summary::after{content:'פחות'}
+.bkamore[open] .bkastart{display:none}
+.bkamore>div,.bkadesc>div{max-height:190px;overflow:auto}
 .bkacredit{display:flex;gap:6px;align-items:center}
 .bkacredit code{flex:1;font-family:var(--ui);font-size:12.5px;background:var(--brandSoft,rgba(0,0,0,.04));border-radius:6px;padding:3px 8px}
 .bkacopy{font-size:12.5px;white-space:nowrap}

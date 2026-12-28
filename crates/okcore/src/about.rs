@@ -142,6 +142,9 @@ pub struct BookAbout {
     pub license: Option<String>,
     pub license_url: Option<String>,
     pub notes: Option<String>,
+    /// the notices of rights and thanks the source puts at the head of the book (Otzaria's banners), in its own words;
+    /// a link in them is written `[words](address)`
+    pub rights: Vec<String>,
     /// the editions the text was made from, and the other editions the book carries inside it
     pub text_from: Vec<AboutEdition>,
     pub other_editions: Vec<AboutEdition>,
@@ -196,6 +199,11 @@ fn count_words(lines: &[String]) -> i64 {
         }
     }
     n
+}
+
+/// A book's title as it stands in a notice's address (`…/wiki/{title}`): what would end the link or the address is written by its code.
+fn title_in_address(title: &str) -> String {
+    title.replace(' ', "_").replace('"', "%22").replace('(', "%28").replace(')', "%29")
 }
 
 /// `book_about`: everything known about the book `id` of the pack `path`; `packs` = the installed packs,
@@ -271,6 +279,7 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
         if let Some(f) = text(&pk["fixes"]) {
             fixes.insert(0, f);
         }
+        let rights = strings(&bm["banners"]).iter().map(|b| b.replace("{title}", &title_in_address(&title))).collect();
         let a = BookAbout {
             title,
             work,
@@ -289,6 +298,7 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
             license: lic,
             license_url: lic_url,
             notes: text(&ba["notes"]),
+            rights,
             text_from: ba["text_from"].as_array().into_iter().flatten().filter_map(edition_of).collect(),
             other_editions: versions.as_array().into_iter().flatten().filter_map(edition_of).collect(),
             fixes,
@@ -478,7 +488,13 @@ mod tests {
             lines: vec!["<h1>רש\"י</h1>".into(), "<b>בראשית.</b> אין המקרא הזה אומר".into()],
             meta,
         };
-        w.add(bk("p/a", "רש\"י על בראשית", &["רש״י"], json!({"about": "פירושו של רש\"י", "description": "פירושו של רש\"י", "generations": ["ראשונים"], "printDates": ["1476"], "ref": "רש\"י על בראשית"}))).unwrap();
+        w.add(bk(
+            "p/a",
+            "רש\"י על בראשית",
+            &["רש״י"],
+            json!({"about": "פירושו של רש\"י", "description": "פירושו של רש\"י", "generations": ["ראשונים"], "printDates": ["1476"], "banners": ["© כל הזכויות שמורות\nלתיקון [כאן](https://x.org/{title})"], "ref": "רש\"י על בראשית"}),
+        ))
+        .unwrap();
         w.add(bk("p/b", "רש\"י על שמות", &["רש״י"], json!({}))).unwrap();
         w.add(bk("p/c", "ספר בלי מחבר", &[], json!({}))).unwrap();
         w.flush().unwrap();
@@ -499,6 +515,7 @@ mod tests {
         assert!(a.long.is_none(), "the long description equal to the short one is not repeated");
         assert_eq!(a.source.as_ref().unwrap().url.as_deref(), Some("https://www.sefaria.org/רש\"י_על_בראשית"));
         assert_eq!(a.license, None, "no license is invented");
+        assert_eq!(a.rights, vec!["© כל הזכויות שמורות\nלתיקון [כאן](https://x.org/רש%22י_על_בראשית)"], "the notice at the head of the book, in its own words");
         assert_eq!(a.text_from[0].license, None, "an unknown license says nothing");
         assert_eq!(a.authors[0].name, "רש״י");
         assert_eq!(a.authors[0].years.as_deref(), Some("1040–1105"));
