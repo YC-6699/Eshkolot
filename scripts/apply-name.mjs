@@ -127,11 +127,29 @@ function installerHooks(a, ident) {
   ${D}{EndIf}
 !macroend
 
+; The bridge of the user's AI program (src-tauri/src/bin/ai-bridge.rs) may be running, and closing it would show the
+; user an error there. Windows lets a running file be renamed, so it is moved aside and goes on; what was moved
+; aside before and is not running any more is deleted.
+!macro OK_BRIDGE_ASIDE
+  Delete "${D}INSTDIR\\ai-bridge-*.old"
+  ${D}{If} ${D}{FileExists} "${D}INSTDIR\\ai-bridge.exe"
+    System::Call 'kernel32::GetTickCount() i .R7'
+    Rename "${D}INSTDIR\\ai-bridge.exe" "${D}INSTDIR\\ai-bridge-${D}R7.old"
+    Delete "${D}INSTDIR\\ai-bridge-*.old"
+  ${D}{EndIf}
+!macroend
+
 ; Before installing: a program file of a former name (the same folder, an update) may still be open.
 ; Tauri checks only the new file, so the old one is closed here in the same way (asked, or closed by itself
 ; in an update), else Tauri could not delete it.
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro OK_CLOSE_DATE${fb.map(b => `
+  !insertmacro OK_CLOSE_DATE
+  !insertmacro OK_BRIDGE_ASIDE
+  ; while this file is there the bridge starts no program (okcore's ai/mod.rs, updating)
+  ${D}{If} ${D}{FileExists} "${D}APPDATA\\${ident}\\ai\\*.*"
+    FileOpen ${D}R7 "${D}APPDATA\\${ident}\\ai\\updating" w
+    FileClose ${D}R7
+  ${D}{EndIf}${fb.map(b => `
   !insertmacro CheckIfAppIsRunning "${D}INSTDIR\\${b}" "${D}{PRODUCTNAME}"`).join('')}
 !macroend
 
@@ -170,6 +188,7 @@ function installerHooks(a, ident) {
     WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${AUTORUN}" '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe" --tray'
     Exec '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe" --tray'
   ${D}{EndIf}
+  Delete "${D}APPDATA\\${ident}\\ai\\updating"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -178,6 +197,7 @@ function installerHooks(a, ident) {
   ${D}{If} ${D}UpdateMode <> 1
     nsExec::Exec '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe" --ai-remove'
   ${D}{EndIf}
+  !insertmacro OK_BRIDGE_ASIDE
 !macroend
 
 ; the uninstaller removes the Start menu entry made above (not on an update)

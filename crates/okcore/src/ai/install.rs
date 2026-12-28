@@ -45,7 +45,7 @@ fn claude_dirs() -> Vec<PathBuf> {
     out
 }
 
-/// The entry of the server: the program itself, started as the bridge.
+/// The entry of the server: the bridge's file ([`server`]); the program itself, too, is the bridge with `--mcp`.
 fn entry(exe: &Path) -> Value {
     json!({ "command": exe.to_string_lossy(), "args": ["--mcp"] })
 }
@@ -177,26 +177,49 @@ pub fn removed(data_dir: &Path, exe: &Path) {
 const BACK: &str = "claude-back";
 /// At the program's start: Claude's connection that only the uninstaller took out is put back.
 pub fn back(data_dir: &Path) {
+    let Ok(server) = server() else { return };
     let note = super::dir(data_dir).join(BACK);
     if note.exists() {
         let _ = std::fs::remove_file(note);
         if super::is_on(data_dir) {
-            if let Ok(exe) = exe() {
-                let _ = claude(&exe, true);
-            }
+            let _ = claude(&server, true);
+        }
+    }
+    if let Ok(program) = std::env::current_exe() {
+        renamed(&program, &server);
+    }
+}
+/// A list written before the bridge had a file of its own names the program: it gets the bridge's file, which an
+/// update does not close. An entry the user changed is his, and stays.
+fn renamed(program: &Path, server: &Path) {
+    if program == server {
+        return;
+    }
+    for d in claude_dirs() {
+        let file = d.join(FILE);
+        let Ok(mut m) = read(&file) else { continue };
+        let Some(e) = m.get_mut("mcpServers").and_then(|s| s.get_mut(SERVER)) else { continue };
+        if *e == entry(program) {
+            *e = entry(server);
+            let _ = write(&file, &m);
         }
     }
 }
 
 // ---------------------------------------------------------------- the commands
 
-fn exe() -> Result<PathBuf> {
-    std::env::current_exe().map_err(|e| anyhow!("מקום התוכנה במחשב לא נמצא: {e}"))
+/// The bridge's own file, beside the program's (src-tauri/src/bin/ai-bridge.rs).
+const BRIDGE: &str = "ai-bridge";
+/// The file the AI program is to start: the bridge's, or the program itself where it stands alone.
+fn server() -> Result<PathBuf> {
+    let program = std::env::current_exe().map_err(|e| anyhow!("מקום התוכנה במחשב לא נמצא: {e}"))?;
+    let bridge = program.with_file_name(format!("{BRIDGE}{}", std::env::consts::EXE_SUFFIX));
+    Ok(if bridge.is_file() { bridge } else { program })
 }
 
 /// `ai_status`
 pub(crate) fn ai_status(data_dir: &Path, _: crate::contract::Nothing) -> Result<Status> {
-    Ok(status(data_dir, &exe()?))
+    Ok(status(data_dir, &server()?))
 }
 
 #[derive(Deserialize)]
@@ -210,13 +233,13 @@ pub(crate) fn ai_set(data_dir: &Path, a: AiSet) -> Result<Status> {
     if a.on {
         super::host_start(data_dir)?;
     } else {
-        claude(&exe()?, false)?;
+        claude(&server()?, false)?;
     }
-    Ok(status(data_dir, &exe()?))
+    Ok(status(data_dir, &server()?))
 }
 /// `ai_claude`: connects Claude's desktop program (the feature is turned on with it), or disconnects it.
 pub(crate) fn ai_claude(data_dir: &Path, a: AiSet) -> Result<Status> {
-    let exe = exe()?;
+    let exe = server()?;
     if a.on {
         claude(&exe, true)?;
         super::set_on(data_dir, true)?;
@@ -262,7 +285,7 @@ mod tests {
     fn the_uninstaller_takes_the_server_out_and_a_new_copy_puts_it_back() {
         let (claude_dir, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         std::env::set_var("OK_AI_CLAUDE_DIR", claude_dir.path());
-        let (file, me) = (claude_dir.path().join(FILE), exe().unwrap());
+        let (file, me) = (claude_dir.path().join(FILE), server().unwrap());
         std::fs::create_dir_all(super::super::dir(data.path())).unwrap();
         // never connected: nothing is written, and nothing comes back
         removed(data.path(), &me);
@@ -274,6 +297,13 @@ mod tests {
         assert_eq!(listed(&file, &me), (false, false));
         back(data.path());
         assert_eq!(listed(&file, &me), (true, true));
+        // a list that names the program itself gets the bridge's file, and one the user changed stays as it is
+        let bridge = claude_dir.path().join("ai-bridge.exe");
+        renamed(&me, &bridge);
+        assert_eq!(listed(&file, &bridge), (true, true));
+        renamed(&me, Path::new("other.exe"));
+        assert_eq!(listed(&file, &bridge), (true, true));
+        claude(&me, true).unwrap();
         // once only: what the user takes out himself stays out
         claude(&me, false).unwrap();
         back(data.path());

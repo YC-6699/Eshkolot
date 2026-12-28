@@ -62,11 +62,29 @@
   ${EndIf}
 !macroend
 
+; The bridge of the user's AI program (src-tauri/src/bin/ai-bridge.rs) may be running, and closing it would show the
+; user an error there. Windows lets a running file be renamed, so it is moved aside and goes on; what was moved
+; aside before and is not running any more is deleted.
+!macro OK_BRIDGE_ASIDE
+  Delete "$INSTDIR\ai-bridge-*.old"
+  ${If} ${FileExists} "$INSTDIR\ai-bridge.exe"
+    System::Call 'kernel32::GetTickCount() i .R7'
+    Rename "$INSTDIR\ai-bridge.exe" "$INSTDIR\ai-bridge-$R7.old"
+    Delete "$INSTDIR\ai-bridge-*.old"
+  ${EndIf}
+!macroend
+
 ; Before installing: a program file of a former name (the same folder, an update) may still be open.
 ; Tauri checks only the new file, so the old one is closed here in the same way (asked, or closed by itself
 ; in an update), else Tauri could not delete it.
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro OK_CLOSE_DATE
+  !insertmacro OK_BRIDGE_ASIDE
+  ; while this file is there the bridge starts no program (okcore's ai/mod.rs, updating)
+  ${If} ${FileExists} "$APPDATA\org.aholeikedem.search\ai\*.*"
+    FileOpen $R7 "$APPDATA\org.aholeikedem.search\ai\updating" w
+    FileClose $R7
+  ${EndIf}
   !insertmacro CheckIfAppIsRunning "$INSTDIR\ohalei-kedem-search.exe" "${PRODUCTNAME}"
 !macroend
 
@@ -126,6 +144,7 @@
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "EshkolotHebrewDate" '"$INSTDIR\${MAINBINARYNAME}.exe" --tray'
     Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --tray'
   ${EndIf}
+  Delete "$APPDATA\org.aholeikedem.search\ai\updating"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -134,6 +153,7 @@
   ${If} $UpdateMode <> 1
     nsExec::Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --ai-remove'
   ${EndIf}
+  !insertmacro OK_BRIDGE_ASIDE
 !macroend
 
 ; the uninstaller removes the Start menu entry made above (not on an update)

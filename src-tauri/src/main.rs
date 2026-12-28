@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use tauri::Manager;
 
+mod ai_bridge;
 #[cfg(windows)]
 mod alert_win;
 mod cal_flyout;
@@ -343,26 +344,7 @@ pub(crate) fn main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
 const ARG_MCP: &str = "--mcp";
 /// The uninstaller's (apply-name.mjs): the program leaves the AI program's list before its file is removed.
 const ARG_AI_REMOVE: &str = "--ai-remove";
-pub(crate) const ARG_AI_HOST: &str = "--ai-host";
-
-/// The program's name and its links' scheme, for the texts the AI reads.
-fn ai_names() {
-    let _ = okcore::ai::APP.set(env!("OK_APP_NAME").to_string());
-    let _ = okcore::ai::LINKS.set(env!("OK_LINK_SCHEME").to_string());
-}
-
-/// `--mcp`: speaks the protocol with the AI program that started this process, and asks the running program for
-/// each tool; when none runs, it starts one with no window.
-fn ai_bridge() {
-    ai_names();
-    let Some(dir) = okcore::ai::data_dir_of(env!("OK_APP_ID")) else { return };
-    let start = || {
-        if let Ok(exe) = std::env::current_exe() {
-            let _ = std::process::Command::new(exe).arg(ARG_AI_HOST).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
-        }
-    };
-    let _ = okcore::ai::bridge(&dir, std::io::stdin().lock(), std::io::stdout().lock(), &start);
-}
+pub(crate) use ai_bridge::ARG_AI_HOST;
 
 /// A program started only to answer the tools closes itself when it has no window and nobody asked for half an
 /// hour; the bridge starts it again when a tool is asked for.
@@ -383,10 +365,9 @@ fn main() {
         tray::helper_main();
         return;
     }
-    // `--mcp`: the bridge the user's AI program starts (okcore's ai/mod.rs): no window and no engine, only the
-    // protocol on the standard streams; each tool is asked of the running program
+    // `--mcp`: the bridge the user's AI program starts (ai_bridge.rs), for a list that names the program itself
     if argv.iter().any(|a| a == ARG_MCP) {
-        ai_bridge();
+        ai_bridge::run();
         return;
     }
     if argv.iter().any(|a| a == ARG_AI_REMOVE) {
@@ -417,7 +398,7 @@ fn main() {
             // the main window is made here, not by the configuration ("create": false), as the date helper has none
             let dir = app.path().app_data_dir()?;
             let _ = std::fs::create_dir_all(&dir);
-            ai_names();
+            ai_bridge::names();
             if ai_host {
                 // nothing to answer for: the user turned the connection off
                 if !okcore::ai::is_on(&dir) {
