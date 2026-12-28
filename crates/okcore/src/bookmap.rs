@@ -548,7 +548,7 @@ fn map(data_dir: &Path, a: &MapArgs) -> Result<Value> {
     if let Some(dir) = a.otz.as_deref() {
         let cn: Vec<&str> = a.cn.iter().flatten().map(|s| s.as_str()).collect();
         let bn: Vec<&str> = a.bn.iter().flatten().map(|s| s.as_str()).collect();
-        if let Some(l) = crate::otzlinks::pair_for(dir, &data_dir.join("otzlinks.sqlite"), &cn, &bn)? {
+        if let Some(l) = crate::otzlinks::pair_for(dir, &data_dir.join("otzlinks.sqlite"), &cn, &bn, a.c.src.own(), a.b.src.own())? {
             if let Some(r) = by_otzaria(&c, &b, &l) {
                 return Ok(json!({ "res": r.to_json(), "otz": true }));
             }
@@ -752,7 +752,7 @@ pub(crate) fn otz_lines(data_dir: &Path, a: OtzLinesArgs) -> Result<OtzLines> {
     let b = book(data_dir, &a.b)?;
     let dir = a.otz.as_deref().unwrap_or("");
     let names: Vec<&str> = a.names.iter().flatten().map(|s| s.as_str()).collect();
-    let (as_tgt, as_src) = crate::otzlinks::pairs_touching(dir, &data_dir.join("otzlinks.sqlite"), &names)?;
+    let (as_tgt, as_src) = crate::otzlinks::pairs_touching(dir, &data_dir.join("otzlinks.sqlite"), &names, a.b.src.own())?;
     let mut of_raw: HashMap<i64, Vec<usize>> = HashMap::new();
     for (i, e) in b.e.iter().enumerate() {
         of_raw.entry(e.raw as i64).or_default().push(i);
