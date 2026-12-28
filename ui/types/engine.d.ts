@@ -259,6 +259,11 @@ declare namespace Engine {
   pic: string, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type BookRef = { title?: string | null, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type BookSrc = { pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
+  type BookWords = { links: Array<WordLink>,
+  /**
+   * a targum's lines
+   */
+  words: Array<LineWords>, };
   type CalAddArgs = { date: CalDay,
   /**
    * how many (less than nothing: back)
@@ -878,6 +883,19 @@ declare namespace Engine {
    * stop after so many were found (2000), or after so many milliseconds (250)
    */
   max?: number | null, ms?: number | null, };
+  type GlossLinksArgs = {
+  /**
+   * the lines of the commentary spoken of: those on the verse, and the others of its chapter
+   */
+  lines: Array<WordLine>,
+  /**
+   * the lines on the verse, by their numbers (`i`)
+   */
+  at: Array<number>,
+  /**
+   * the commentaries on it, each with its passages on the verse (`on` is not used)
+   */
+  books: Array<WordLinksBook>, };
   type HcalConvertArgs = { text?: string | null, near?: Loose, y?: Loose | null, m?: Loose, d?: Loose, date?: string | null,
   /**
    * the day of the month without its marks (the calendar's setting)
@@ -1038,6 +1056,7 @@ declare namespace Engine {
    * The setting "more exact texts where there are" ([`EXACT`]; on when not sent).
    */
   exact?: boolean | null, };
+  type LineWords = { i: number, words: Array<string>, };
   type LinkFile = {
   /**
    * the window's number of the book: the answer names books by it
@@ -2018,6 +2037,57 @@ declare namespace Engine {
    * the line's text around the citation, the citation's words marked
    */
   snip: string, };
+  type WordLine = {
+  /**
+   * the entry's number in its book
+   */
+  i: number, html: string, };
+  type WordLink = { c: number, i: number, s: number, e: number,
+  /**
+   * the very word there that translates them (a targum)
+   */
+  own?: number,
+  /**
+   * a passage that is only a part of the entry: the number of its bold words (`<b>`) it begins at, and the
+   * one the next passage begins at (none = to the entry's end)
+   */
+  part?: [number, number | null], };
+  type WordLinks = {
+  /**
+   * the lines of the base text that are spoken of
+   */
+  lines: Array<LineWords>,
+  /**
+   * for each of `books`
+   */
+  books: Array<BookWords>, };
+  type WordLinksArgs = {
+  /**
+   * the lines of the chapter: an opening may go over two verses, or be of another verse
+   */
+  lines: Array<WordLine>,
+  /**
+   * the line spoken of, by its number (`i`)
+   */
+  at: number, books: Array<WordLinksBook>, };
+  type WordLinksBook = {
+  /**
+   * its title: a targum that goes word for word is known by it
+   */
+  title: string,
+  /**
+   * what it says on the line, in its order
+   */
+  rows: Array<WordRow>, };
+  type WordRow = {
+  /**
+   * the entry's number in its book
+   */
+  i: number, html: string,
+  /**
+   * the first and the last line of the base text it is placed on, when they are several (a passage on verses א–ג)
+   */
+  on?: [number, number] | null, };
   type WorkAll = { jobs: Array<WorkJob>, recs: Array<WorkRec>, goals: Array<WorkGoal>, kinds: Array<WorkKind>, pays: Array<WorkPay>, lists: Array<WorkList>, tasks: Array<WorkTask>, seders: Array<WorkSeder>,
   /**
    * the days a seder was marked kept
@@ -2914,6 +2984,7 @@ declare namespace Engine {
     gem: { args: GemArgs; answer: Untyped };
     gem_calc: { args: GemCalcArgs; answer: Untyped };
     gem_find: { args: GemFindArgs; answer: Untyped };
+    gloss_links: { args: GlossLinksArgs; answer: WordLinks };
     has_word: { args: Nothing; answer: boolean };
     hcal_convert: { args: HcalConvertArgs; answer: Untyped };
     hcal_days: { args: HcalDaysArgs; answer: Untyped };
@@ -3043,6 +3114,7 @@ declare namespace Engine {
     user_put: { args: UserPut; answer: UserKept };
     who_cites: { args: WhoCitesArgs; answer: WhoCites };
     wipe: { args: Nothing; answer: boolean };
+    word_links: { args: WordLinksArgs; answer: WordLinks };
     work_all: { args: Nothing; answer: WorkAll };
     work_beat: { args: Nothing; answer: boolean };
     work_cash: { args: WorkCashArgs; answer: WorkCash };
