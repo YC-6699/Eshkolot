@@ -264,8 +264,10 @@ test('a document is laid out on pages: each note and each commentary at the foot
   // to the printer: the pages are handed to the window, which prints them from a box only printing shows
   await page.evaluate(() => { window.print = () => undefined; });
   await fr.locator('#wpane [data-out="print"]').click();
-  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.pages ?? 0)).toBeGreaterThan(pages.length); }).toPass();
-  expect(await page.evaluate(() => WRPRINT.last)).toMatchObject({ how: 'print', w: 148, h: 210 });
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('#printWin') && !PRINTW.busy)).toBe(true);
+  await page.locator('#prGo').click();
+  await expect(async () => { expect(await page.evaluate(() => PRINTW.last?.pages ?? 0)).toBeGreaterThan(pages.length); }).toPass();
+  expect(await page.evaluate(() => PRINTW.last)).toMatchObject({ how: 'print', w: 148, h: 210 });
   await expect(page.locator('#wrPrintBox')).toHaveCount(0);
   // back to the writing; the paper chosen is kept with the document
   await page.keyboard.press('Escape');

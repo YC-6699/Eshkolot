@@ -69,6 +69,7 @@ window.addEventListener('keydown', e => {
   if (e.isComposing) return;
   if (caretKey(e)) return;   // the caret stands in a book's text: the keys that move it are the text's (86-caret.ts)
   const combo = keyCombo(e); if (!combo) return;
+  if (combo === 'Ctrl+KeyP') e.preventDefault();   // never the browser's own print window (38-print-window.ts is the only one)
   const a = KEYS.index().get(combo); if (!a) return;
   if (document.querySelector('.okdlg-bg')) return;
   if (keyTyping() && !(a.typing && (e.ctrlKey || e.metaKey || e.altKey || KEY_F.test(e.code)))) return;
@@ -90,6 +91,7 @@ document.addEventListener('load', ev => {
   let w; try { w = f.contentWindow; if (!w || !w.document || w.KEYS_FRAME) return; w.KEYS_FRAME = 1; } catch(_) { return; } // another origin
   w.addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey || e.altKey || KEY_F.test(e.code)) || KEYS.rec || e.isComposing) return;
+    if (keyCombo(e) === 'Ctrl+KeyP') e.preventDefault();
     const a = KEYS.index().get(keyCombo(e)); if (!a || a.g !== 'tabs' && a.id !== 'present') return;
     if (document.querySelector('.okdlg-bg') || document.body.classList.contains('set-open')) return;
     if (a.when && !a.when()) return;
@@ -147,7 +149,7 @@ document.addEventListener('load', ev => {
   A('copysrc', 'book', 'העתקה עם מקור', ['Ctrl+Alt+KeyC'], () => { $('#ctx').style.display = 'none'; ctxCopySrc(selIn()); }, { d: 'של הטקסט המסומן', when: () => !!selIn() });
   A('zoomin', 'book', 'הגדלת הכתב', ['Equal', 'Shift+Equal', 'NumpadAdd'], () => $('#bZoomIn').click(), { rep: true });
   A('zoomout', 'book', 'הקטנת הכתב', ['Minus', 'NumpadSubtract'], () => $('#bZoomOut').click(), { rep: true });
-  A('print', 'book', 'הדפסה', ['Ctrl+KeyP'], () => { if (ST.mode === 'pdf' && $('#pdfv')) { pdfPrint(); return; } const p = $('#bPrint'); if (p) p.click(); else window.print(); }, { when: book });
+  A('print', 'book', 'הדפסה', ['Ctrl+KeyP'], () => printHere(), { d: 'מה שמוצג עכשיו: ספר, תוצאות חיפוש או כלי', typing: true });
 }
 
 /* ---------- closed tabs: kept while the program runs, so the last one can be opened again ---------- */

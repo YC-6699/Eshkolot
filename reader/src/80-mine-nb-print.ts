@@ -1,15 +1,13 @@
 /* =====================================================================
-   האשכול שלי – printing a notebook: all of it, or the items chosen. A window lists the items with a tick each (what a
-   kind or a search shows now is what is ticked at first), and says how they are laid out: as they stand in the
-   notebook, or as a numbered sheet of sources for a lesson; with the sources' places or without; with ruled lines
-   to write on after each. What was chosen becomes a document in the editor's own form, shown by the editor's own
-   pages (`write.html?…&sheet=1`, ui/src/write/pages.ts) over the notebook: from there it is printed or saved as
-   PDF. The same document can be opened as a book that is being written, to change it or send it out as a Word file.
-   Nothing of the notebook changes.
+   האשכול שלי – printing a notebook: all of it, or the items chosen, in the program's print window (38-print-window.ts).
+   Its list has a tick for each item (what a kind or a search shows now is what is ticked at first), and says how they
+   are laid out: as they stand in the notebook, or as a numbered sheet of sources for a lesson; with the sources'
+   places or without; with ruled lines to write on after each. What was chosen becomes a document in the editor's own
+   form (`nbDocOf`): drawn here as blocks for the pages, or opened as a book that is being written, to change it or
+   send it out as a Word file. Nothing of the notebook changes.
    ===================================================================== */
 interface NbNode { type: string; attrs?: Record<string, unknown>; content?: NbNode[]; text?: string; marks?: NbNode[] }
 interface NbPrintHow { form: 'cards' | 'sheet'; src: boolean; lines: number }
-const NBSHEET: { doc: NbNode | null; title: string } = { doc: null, title: '' };
 
 function nbPrintHow(): NbPrintHow {
   const k = S.nbPrint;
@@ -88,21 +86,46 @@ function nbDocOf(d: Engine.MineNb, items: NbItem[], how: NbPrintHow, widths: Map
   }
   return { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main' }, content: out }] };
 }
-/** a picture's width on the paper, in the editor's pixels: its own, up to most of a page's width */
-async function nbPicWidths(nb: number, items: NbItem[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+/** The document as blocks for the pages, in the words of the setter's style sheet. */
+function nbBlocks(n: NbNode, pics: Map<string, NbPic>): HTMLElement[] {
+  const inline = (x: NbNode): string => (x.content ?? []).map(t => (t.marks ?? []).reduce((h, m) => m.type === 'strong' ? `<b>${h}</b>` : `<small>${h}</small>`, esc(t.text ?? ''))).join('');
+  const make = (tag: string, cls: string, html: string): HTMLElement => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; return e; };
+  const str = (v: unknown): string => typeof v === 'string' ? v : '';
+  switch (n.type) {
+    case 'doc': case 'stream': return (n.content ?? []).flatMap(x => nbBlocks(x, pics));
+    case 'heading': return [make('h2', '', inline(n))];
+    case 'image': {
+      const p = pics.get(str(n.attrs?.['src']));
+      return p ? [make('div', 'pimg whole', `<img src="${esc(p.url)}" style="width:${Math.round(p.w * 0.75)}pt" alt="">`)] : [];
+    }
+    case 'quote': {
+      const label = str(n.attrs?.['label']), q = make('div', '', '');
+      const bq = make('blockquote', '', '');
+      bq.append(...(n.content ?? []).flatMap(x => nbBlocks(x, pics)));
+      q.append(bq);
+      if (label) q.append(make('p', 'psrc', esc(`(${label})`)));
+      return [q];
+    }
+    default: { const st = str(n.attrs?.['style']); return [make('p', st ? 'st-' + st : '', inline(n))]; }
+  }
+}
+interface NbPic { w: number; url: string }
+/** the pictures of the items, and their widths on the paper in the editor's pixels: their own, up to most of a page's */
+async function nbPicsOf(nb: number, items: NbItem[]): Promise<Map<string, NbPic>> {
+  const out = new Map<string, NbPic>();
   for (const it of items) {
     if (it.kind !== 'image') continue;
     try {
       const f = await DESK.call('mine_doc_file', { doc: nb, name: it.path });
-      const img = new Image();
-      img.src = `data:${f.mime};base64,${f.b64}`;
+      const img = new Image(), url = `data:${f.mime};base64,${f.b64}`;
+      img.src = url;
       await img.decode();
-      out.set(it.path, Math.min(460, img.naturalWidth || 460));
+      out.set(it.path, { url, w: Math.min(460, img.naturalWidth || 460) });
     } catch { /* a picture that is not there is left out by the pages */ }
   }
   return out;
 }
+const nbWidths = (pics: Map<string, NbPic>): Map<string, number> => new Map([...pics].map(([k, p]) => [k, p.w]));
 
 /* ---------- the window where it is chosen ---------- */
 async function nbPrint(id: number): Promise<void> {
@@ -114,60 +137,56 @@ async function nbPrint(id: number): Promise<void> {
   const here = NB.id === id && !!$('#nbGrid') && (NB.kind !== '' || NB.q.trim() !== '');
   const shown = new Set(here ? nbShown().map(it => it.id) : []);
   const ticked = new Set(items.filter(it => !here || shown.has(it.id)).map(it => it.id));
-  const how = nbPrintHow();
-  const row = (it: NbItem): string => `<label class="nbprow${it.kind === 'div' ? ' div' : ''}"><input type="checkbox" data-id="${it.id}">${ICON(it.kind === 'div' ? 'nbdiv' : nbKind(it.kind)?.ic ?? 'note')}<span>${esc(nbItemName(it, d).slice(0, 140) || 'חוצץ')}</span></label>`;
-  const body = need(openPanel('הדפסת המחברת', `<div class="mnform nbprint">
-      <div class="nbpq"><button class="pbtn" data-q="all">הכול</button>${here ? '<button class="pbtn" data-q="here">מה שמוצג עכשיו</button>' : ''}<button class="pbtn" data-q="none">ניקוי</button><span class="mngrow"></span><small id="nbpN"></small></div>
-      <div class="nbplist">${items.map(row).join('')}</div>
-      <label>הסידור<select id="nbpF"><option value="cards">כמו במחברת</option><option value="sheet">דף מקורות ממוספר</option></select></label>
-      <div class="nbpo"><label class="mncheck"><input type="checkbox" id="nbpS"><span>עם מראי המקומות</span></label>
-        <label class="nbpl">שורות לכתיבה אחרי כל פריט<input id="nbpL" type="number" min="0" max="12"></label></div>
-      <div class="row"><button class="pbtn pri" id="nbpOk">${ICON('printer')}<span>לעמודים ולהדפסה</span></button><button class="pbtn" id="nbpDoc" title="חיבור חדש ובו מה שנבחר: אפשר לערוך אותו, ולשמור אותו כקובץ Word. המחברת לא משתנה.">${ICON('pen')}<span>פתיחה כחיבור</span></button><span class="mngrow"></span><button class="pbtn" id="nbpNo">ביטול</button></div>
-    </div>`, 'mnpanel'), 'the window');
-  const form = need($<HTMLSelectElement>('#nbpF', body), '#nbpF'), src = need($<HTMLInputElement>('#nbpS', body), '#nbpS'), lines = need($<HTMLInputElement>('#nbpL', body), '#nbpL');
-  form.value = how.form; src.checked = how.src; lines.value = String(how.lines);
-  const boxes = $$<HTMLInputElement>('.nbplist [data-id]', body);
-  const ok = need($<HTMLButtonElement>('#nbpOk', body), '#nbpOk'), asDoc = need($<HTMLButtonElement>('#nbpDoc', body), '#nbpDoc');
-  const paint = (): void => {
-    for (const b of boxes) b.checked = ticked.has(+need(b.dataset['id'], 'id'));
+  const how = nbPrintHow(), title = d.info.title || 'מחברת';
+  const chosen = (): NbItem[] => items.filter(it => ticked.has(it.id));
+  const keep = (): void => { S.nbPrint = { ...how }; save(); };
+  const row = (it: NbItem): string => `<label class="nbprow${it.kind === 'div' ? ' div' : ''}"><input type="checkbox" data-id="${it.id}"${ticked.has(it.id) ? ' checked' : ''}>${ICON(it.kind === 'div' ? 'nbdiv' : nbKind(it.kind)?.ic ?? 'note')}<span>${esc(nbItemName(it, d).slice(0, 140) || 'חוצץ')}</span></label>`;
+  let top = 0;
+  const list = (box: HTMLElement, again: () => void): void => {
     const n = items.filter(it => it.kind !== 'div' && ticked.has(it.id)).length;
-    need($('#nbpN', body), '#nbpN').textContent = n === 1 ? 'נבחר פריט אחד' : `נבחרו ${n} פריטים`;
-    ok.disabled = asDoc.disabled = !n;
+    box.innerHTML = `<div class="nbpq"><button data-q="all">הכול</button>${here ? '<button data-q="here">מה שמוצג עכשיו</button>' : ''}<button data-q="none">ניקוי</button><small id="nbpN">${n === 1 ? 'נבחר פריט אחד' : `נבחרו ${n} פריטים`}</small></div><div class="nbplist">${items.map(row).join('')}</div>`;
+    const l = need($('.nbplist', box), 'the list');
+    l.scrollTop = top;
+    l.onscroll = () => { top = l.scrollTop; };
+    for (const b of $$<HTMLInputElement>('[data-id]', l)) b.onchange = () => {
+      const at = items.findIndex(it => it.id === +need(b.dataset['id'], 'id'));
+      const it = need(items[at], 'an item');
+      const set = (x: NbItem): void => { if (b.checked) ticked.add(x.id); else ticked.delete(x.id); };
+      set(it);
+      // a divider's tick is that of all that stands under it
+      if (it.kind === 'div') for (const x of items.slice(at + 1)) { if (x.kind === 'div') break; set(x); }
+      again();
+    };
+    for (const b of $$('[data-q]', box)) b.onclick = () => {
+      ticked.clear();
+      for (const it of items) if (b.dataset['q'] === 'all' || (b.dataset['q'] === 'here' && shown.has(it.id))) ticked.add(it.id);
+      again();
+    };
   };
-  for (const b of boxes) b.onchange = () => {
-    const at = items.findIndex(it => it.id === +need(b.dataset['id'], 'id'));
-    const it = need(items[at], 'an item');
-    const set = (x: NbItem): void => { if (b.checked) ticked.add(x.id); else ticked.delete(x.id); };
-    set(it);
-    // a divider's tick is that of all that stands under it
-    if (it.kind === 'div') for (const x of items.slice(at + 1)) { if (x.kind === 'div') break; set(x); }
-    paint();
-  };
-  $$('[data-q]', body).forEach(b => b.onclick = () => {
-    ticked.clear();
-    for (const it of items) if (b.dataset['q'] === 'all' || (b.dataset['q'] === 'here' && shown.has(it.id))) ticked.add(it.id);
-    paint();
+  let pics: Map<string, NbPic> | null = null;
+  await printOpen({
+    title, page: { key: 'nb', def: { nums: 'num', head: false } }, empty: 'לא נבחר מה להדפיס',
+    rows: () => [
+      { id: 'items', name: '', kind: 'part', draw: list },
+      { id: 'form', name: 'הסידור', kind: 'select', val: how.form, opts: [['cards', 'כמו במחברת'], ['sheet', 'דף מקורות ממוספר']], set: v => { how.form = v === 'sheet' ? 'sheet' : 'cards'; keep(); } },
+      { id: 'lines', name: 'שורות לכתיבה', tip: 'שורות ריקות לכתיבה אחרי כל פריט', kind: 'num', val: how.lines, min: 0, max: 12, set: v => { how.lines = Math.round(wrNum(Number(v), 0, 0, 12)); keep(); } },
+      { id: 'src', name: 'מראי המקומות', kind: 'check', val: how.src, set: v => { how.src = v === '1'; keep(); } },
+    ],
+    flow: async () => {
+      const l = chosen();
+      if (!l.some(it => it.kind !== 'div')) return null;
+      pics = pics ?? await nbPicsOf(id, items);
+      const at = pics;
+      let parts: PrintAtom[] | null = nbBlocks(nbDocOf(d, l, how, nbWidths(at), true), at).map(el => ({ el, ...(/^H/.test(el.tagName) ? { heading: true, whole: true } : {}), ...(el.classList.contains('whole') ? { whole: true } : {}) }));
+      return { title, next: async () => { const p = parts; parts = null; return p; } };
+    },
+    more: [{ t: 'פתיחה כחיבור', ic: 'pen', tip: 'חיבור חדש ובו מה שנבחר: אפשר לערוך אותו, ולשמור אותו כקובץ Word. המחברת לא משתנה.', run: () => { if (chosen().length) void nbPrintAsDoc(d, chosen(), how); } }],
   });
-  const chosen = (): { list: NbItem[]; how: NbPrintHow } => {
-    const now: NbPrintHow = { form: form.value === 'sheet' ? 'sheet' : 'cards', src: src.checked, lines: Math.round(wrNum(Number(lines.value), 0, 0, 12)) };
-    S.nbPrint = { ...S.nbPrint, ...now }; save();
-    closePanel();
-    return { list: items.filter(it => ticked.has(it.id)), how: now };
-  };
-  need($('#nbpNo', body), '#nbpNo').onclick = closePanel;
-  ok.onclick = async () => {
-    const c = chosen();
-    NBSHEET.doc = nbDocOf(d, c.list, c.how, await nbPicWidths(id, c.list), true);
-    NBSHEET.title = d.info.title || 'מחברת';
-    nbSheetShow(id);
-  };
-  asDoc.onclick = async () => { const c = chosen(); await nbPrintAsDoc(d, c.list, c.how); };
-  paint();
 }
 /** What was chosen as a new book that is being written, its pictures copied into it. */
 async function nbPrintAsDoc(d: Engine.MineNb, items: NbItem[], how: NbPrintHow): Promise<void> {
   try {
-    const widths = await nbPicWidths(d.info.id, items);
+    const widths = nbWidths(await nbPicsOf(d.info.id, items));
     const title = d.info.title || 'מחברת';
     const doc = await DESK.call('mine_doc_put', { kind: 'book', title });
     const own: NbItem[] = [];
@@ -185,27 +204,4 @@ async function nbPrintAsDoc(d: Engine.MineNb, items: NbItem[], how: NbPrintHow):
     writeOpen(doc.id, title);
     toast('נוצר חיבור חדש ממה שנבחר. המחברת עצמה לא השתנתה.', 5000);
   } catch (e) { toast(mineErr(e), 6000); }
-}
-
-/* ---------- its pages, over the notebook ---------- */
-function nbSheetShow(id: number): void {
-  const host = toolSheetHost('mine');
-  if (!host) return;
-  nbSheetClose(false);
-  const f = document.createElement('iframe');
-  f.id = 'nbSheet'; f.title = 'הדפסת המחברת';
-  f.src = 'write.html?id=' + id + '&sheet=1';
-  host.appendChild(f);
-}
-/** what the pages' frame asks for (`WRITEHOST.sheet…`) */
-function nbSheet(): { doc: unknown; title: string; page: unknown } | null {
-  return NBSHEET.doc ? { doc: NBSHEET.doc, title: NBSHEET.title, page: S.nbPrint?.page ?? { nums: 'num', head: false } } : null;
-}
-function nbSheetPage(page: unknown): void {
-  if (!page || typeof page !== 'object') return;
-  S.nbPrint = { ...S.nbPrint, page: { ...page } }; save();
-}
-function nbSheetClose(done = true): void {
-  $('#nbSheet')?.remove();
-  if (done) NBSHEET.doc = null;
 }

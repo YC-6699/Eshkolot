@@ -26,7 +26,7 @@
    S.grCorpus = the last corpus; S.grAuto === false = no automatic update check; S.grSig === false = the
    apparatus names the witnesses in full instead of by their sigla.
    ===================================================================== */
-const GR = { st: null, toc: null, cache: new Map(), poll: 0, cur: null, unit: null, tok: 0, pop: null, q: '', hits: null, find: null, amudNow: 'א' };
+const GR = { st: null, toc: null, cache: new Map(), poll: 0, cur: null, unit: null, host: null, tok: 0, pop: null, q: '', hits: null, find: null, amudNow: 'א' };
 const GR_NAME = 'הכי גרסינן';
 ICONS.versions = '<path d="M4 5h7M4 9h7M4 13h5M13 5h7M13 9h4M13 13h7M4 17h16M4 21h10"/>';
 if (!S.grBase || typeof S.grBase !== 'object') S.grBase = {};
@@ -510,11 +510,9 @@ async function grCopy(u, host){
   } catch(e) { toast('ההעתקה נכשלה: ' + (e.message || e), 5000); }
 }
 function grPrint(u, host){
-  const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-10px';
-  document.body.appendChild(f);
-  const d = f.contentDocument;
-  d.open(); d.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>${esc(GR_NAME)}</title><style>${GR_PRINT_CSS}</style></head><body>${grViewHtml(u, host)}</body></html>`); d.close();
-  setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } finally { setTimeout(() => f.remove(), 1500); } }, 150);
+  const wide = !!host.querySelector('.grtab');
+  const css = printCss(GR_PRINT_CSS, '.wpg').replace(/font-family:'SBL BibLit'[^;]*;/, '').replace(/\.wpg\{[^}]*\}/, '') + '.wpg h1{text-align:start}.wpg td,.wpg th{border-width:0 0 .4pt;border-style:solid;border-color:#ccc}.wpg .grtext,.wpg .grtab,.wpg .grapp{font-size:1em}';
+  printText({ title: `${GR_NAME}, ${grUnitName(u)}`, key: wide ? 'garsTable' : 'gars', def: { land: wide, size: wide ? 10 : 13, side: 12 }, html: grViewHtml(u, host), css });
 }
 async function grExport(u){
   const name = (GR_NAME + ' - ' + grUnitName(u)).replace(/[<>:"/\\|?*]/g, '') + '.xlsx';
@@ -587,7 +585,7 @@ async function grDraw(host, id, opt = {}){
   let u = null;
   if (id) { try { u = await grUnit(id); } catch(e) { host.innerHTML = `<div class="grempty">${esc(e.message || String(e))}</div>`; return; } }
   if (tok !== GR.tok) return;
-  GR.unit = u;
+  GR.unit = u; GR.host = host;
   // the amud at the top (the Bavli): the one asked for, else the first; a redraw of the same unit keeps it
   if (!opt.keepScroll) GR.amudNow = u && grAmudB(u) >= 0 && (opt.amud === 'ב' || grAmudB(u) === 0) ? 'ב' : 'א';
   const bar = await grBarHtml(u, opt.nav);

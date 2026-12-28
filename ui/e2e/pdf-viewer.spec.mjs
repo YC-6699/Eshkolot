@@ -278,7 +278,7 @@ test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, th
   await expect(page.locator('#bmSub [data-bx]')).toHaveCount(3);
   await page.locator('#bmSub [data-bx="print"]').click();
   await expect(page.locator('#pdfMenu, #bmSub')).toHaveCount(0);
-  await page.locator('#panelbody input[value="cur"]').check();
+  await page.locator('#prWhich').selectOption('cur');
   await page.locator('#prGo').click();
   await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.pages)).toBe(1);
   expect(await page.evaluate(() => PDFV.lastPrint.from)).toBe(2);
@@ -287,20 +287,21 @@ test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, th
   expect(Math.abs(w - 400 / 72 * 200)).toBeLessThan(3);
   // Ctrl+P: pages written as a list; the preview counts them and the sheets, and shows the sheet's pages
   await page.keyboard.press('Control+KeyP');
-  await page.locator('#prPages').fill('3-5, 1');
+  await page.locator('#prWhich').selectOption('rng');
+  await page.locator('#prRange').fill('3-5, 1');
   await expect(page.locator('#prSum')).toContainText('4 עמודים · 4 דפים');
   await expect(page.locator('#prSheet img')).toHaveCount(1);
   // under עוד: two pages a sheet, and only the odd ones
   await page.locator('#prMore summary').click();
-  await page.locator('#prPer').selectOption('2');
+  await page.locator('#prR-per').selectOption('2');
   await expect(page.locator('#prSum')).toContainText('4 עמודים · 2 דפים');
   await expect(page.locator('#prSheet img')).toHaveCount(2);
-  await page.locator('#prParity').selectOption('odd');
+  await page.locator('#prR-parity').selectOption('odd');
   await expect(page.locator('#prSum')).toContainText('3 עמודים · 2 דפים');
   // a page that is not in the book: nothing to print, said at once
-  await page.locator('#prPages').fill('3-5, 99');
+  await page.locator('#prRange').fill('3-5, 99');
   await expect(page.locator('#prGo')).toBeDisabled();
-  await page.locator('#prPages').fill('3-5');
+  await page.locator('#prRange').fill('3-5');
   await page.locator('#prGo').click();
   await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.from)).toBe(3);
   expect(await page.evaluate(() => [PDFV.lastPrint.to, PDFV.lastPrint.pages, PDFV.lastPrint.sheets])).toEqual([5, 2, 1]);

@@ -2,7 +2,7 @@
 import type { EditorView } from 'prosemirror-view';
 import type { Layout, ViewConf } from './layout.ts';
 import { glyph } from './opening.ts';
-import type { PageConf } from './pages.ts';
+import type { PageConf } from './setter.ts';
 import { alignCss } from './schema.ts';
 
 /** how a kind of paragraph looks (a style, as a word processor calls it); what is not said is the usual */

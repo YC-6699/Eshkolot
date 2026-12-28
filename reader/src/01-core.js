@@ -608,7 +608,7 @@ function barBuild(f, b){
   bar.insertAdjacentHTML('beforeend', breadcrumbsHtml(f, b)); wireCrumbs(f);
   $('#bFind').onclick = () => findOpen();   // the bar over the page (94-find-bar.ts)
   $('#bMark').onclick = () => addBookmark();
-  $('#bPrint').onclick = () => window.print();
+  $('#bPrint').onclick = () => printHere();
 }
 function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(pdfStepPage(d)); return; } const b = CACHE.get(ST.bookId); if (!b) return; const u = ST.unit + d; if (u < 0 || u >= b.units.length) return; go(place({ u, k: null, l: null })); $('#main').scrollTop = 0; }
 

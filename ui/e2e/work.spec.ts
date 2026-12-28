@@ -364,12 +364,14 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   // the page is taken away when the printing ends: a copy of it is kept at that moment
   await page.evaluate(() => { window.print = () => { const c = document.createElement('div'); c.id = 'repCopy'; c.hidden = true; c.innerHTML = document.querySelector('#wrPrintBox')?.innerHTML ?? ''; document.body.appendChild(c); }; });
   await page.locator('#wrpPrint').click();
-  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.how ?? '')).toBe('print'); }).toPass();
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('#printWin') && !PRINTW.busy)).toBe(true);
+  await page.locator('#prGo').click();
+  await expect(async () => { expect(await page.evaluate(() => PRINTW.last?.how ?? '')).toBe('print'); }).toPass();
   const rep = page.locator('#repCopy .wkrep');
   await expect(rep.locator('tr.ttl')).toContainText('מכון התורה');
-  await expect(rep.locator('tbody tr.first')).toHaveCount(2);
-  await expect(rep.locator('table.recs > tbody > tr.sum')).toContainText('5:30');
-  await expect(rep.locator('table.recs > tbody > tr.sum')).toContainText('440');
+  await expect(page.locator('#repCopy table.recs > tbody > tr.first')).toHaveCount(2);
+  await expect(page.locator('#repCopy table.recs > tbody > tr.sum')).toContainText('5:30');
+  await expect(page.locator('#repCopy table.recs > tbody > tr.sum')).toContainText('440');
   await expect(rep.locator('table.acct tr.sum')).toContainText('נותר לתשלום');
   await expect(rep.locator('table.pays tr')).toHaveCount(1);
   // VAT and signature lines: offered only once a rate is set, added under the sum, the choice kept for the client
@@ -379,10 +381,12 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   await expect(page.locator('#wrpVatL')).toBeVisible();
   await expect(page.locator('#wrpVat')).toBeChecked();
   await page.locator('#wrpSign').check();
-  await page.evaluate(() => { document.querySelector('#repCopy')?.remove(); WRPRINT.last = null; });
+  await page.evaluate(() => { document.querySelector('#repCopy')?.remove(); PRINTW.last = null; });
   await page.locator('#wrpPrint').click();
   await page.locator('.okdlg-ok').click();
-  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.how ?? '')).toBe('print'); }).toPass();
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('#printWin') && !PRINTW.busy)).toBe(true);
+  await page.locator('#prGo').click();
+  await expect(async () => { expect(await page.evaluate(() => PRINTW.last?.how ?? '')).toBe('print'); }).toPass();
   await expect(rep.locator('tr.vat')).toContainText('79.20');
   await expect(rep.locator('tr.sum.tot')).toContainText('519.20');
   await expect(rep.locator('div.sign span')).toHaveCount(2);
@@ -771,6 +775,8 @@ test('a report issued is remembered: the same days again are warned of, and the 
   await expect(page.locator('#wrpWarn')).toBeHidden();
   await page.evaluate(() => { window.print = () => { const c = document.createElement('div'); c.id = 'repCopy'; c.hidden = true; c.innerHTML = document.querySelector('#wrPrintBox')?.innerHTML ?? ''; document.body.appendChild(c); }; });
   await page.locator('#wrpPrint').click();
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('#printWin') && !PRINTW.busy)).toBe(true);
+  await page.locator('#prGo').click();
   await expect(page.locator('#repCopy .wkrep .biz')).toContainText('מכון הדוגמה');
   await expect(page.locator('#repCopy .wkrep .biz')).toContainText('עריכה והגהה');
   // it was issued: the line under the days says so, and so does a question before the same days go out again
