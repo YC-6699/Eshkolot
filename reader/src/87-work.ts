@@ -405,8 +405,10 @@ function wkWireDays(root: HTMLElement, days: Engine.WorkDay[]): void {
 
 /* ---------- היום ---------- */
 async function wkDrawToday(body: HTMLElement): Promise<void> {
+  const n = WK.n;
   const today = wkIso(new Date());
   const [days, goals] = await Promise.all([DESK.call('work_days', { from: today, to: today }), DESK.call('work_goals', await wkPeriods())]);
+  if (n !== WK.n || !body.isConnected) return; // a newer drawing was asked for meanwhile: this one would put old rows over it
   const r = wkRunning();
   const job = r ? r.job : (S.workJob && WK.by.get(S.workJob) && !WK.by.get(S.workJob)?.gone ? S.workJob : (WK.now?.last_job ?? 0));
   const any = wkTree(false).length > 0;
@@ -669,6 +671,7 @@ function wkEditJob(job: WkJob | null, parent = 0): void {
         ${WK_COLORS.map(c => `<button class="wkc ${c === color ? 'sel' : ''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>
       ${p === 0 && wkShowPay() ? `<div class="wkrow2"><label>מטבע<select id="wjCur">${WK_CURS.map(c => `<option value="${c[0]}" ${c[0] === (job?.cur ?? '') ? 'selected' : ''}>${c[1]}</option>`).join('')}${job && job.cur && !WK_CURS.some(c => c[0] === job.cur) ? `<option value="${esc(job.cur)}" selected>${esc(job.cur)}</option>` : ''}</select></label>
         <label>עיגול הזמן לחיוב<select id="wjRound">${[0, 5, 10, 15, 30, 60].map(m => `<option value="${m}" ${m === (job?.round ?? 0) ? 'selected' : ''}>${m ? (m === 60 ? 'לשעה שלמה' : `ל־${m} דקות`) : 'בלי עיגול'}</option>`).join('')}</select></label></div>` : ''}
+      ${p === 0 && wkShowPay() && (wkVatRate() || (job?.vat ?? 0) > 0) ? `<label class="wkchk" id="wjVatL"><input id="wjVat" type="checkbox" ${(job?.vat ?? 0) > 0 ? 'checked' : ''}> החשבון כולל מע"מ (${wkVatRate() || job?.vat}%)</label>` : ''}
       <div class="wkrow2"><label>תעריף לשעה (${sign})<input id="wjRate" type="number" min="0" step="any" value="${rateNow ?? ''}" placeholder="כמו שמעליה"></label>
         <label>מחיר קבוע לעבודה (${sign})<input id="wjFixed" type="number" min="0" step="any" value="${job && job.fixed != null ? job.fixed : ''}" placeholder="אין"></label></div>
       <div id="wjFromBox" class="wkfrom" hidden><span>התעריף החדש חל</span>
@@ -723,6 +726,7 @@ function wkEditJob(job: WkJob | null, parent = 0): void {
     const top = +el<HTMLSelectElement>('wjParent').value === 0;
     const j: Engine.WorkJob = { id: job ? job.id : 0, parent: +el<HTMLSelectElement>('wjParent').value, name: el('wjName').value, details: el<HTMLTextAreaElement>('wjDet').value, color: col,
       rate: keep.rate, since: keep.since, cur: top ? ($<HTMLSelectElement>('#wjCur', side)?.value ?? job?.cur ?? '') : '', round: top ? +($<HTMLSelectElement>('#wjRound', side)?.value ?? job?.round ?? 0) : 0, memo: el<HTMLTextAreaElement>('wjMemo').value,
+      vat: top && !($<HTMLSelectElement>('#wjCur', side)?.value ?? job?.cur ?? '') && $<HTMLInputElement>('#wjVat', side)?.checked ? (wkVatRate() || job?.vat || 0) : 0,
       fixed: numOr('wjFixed'), unit: el('wjUnit').value, hidden: el('wjHid').checked, ord: job ? job.ord : 0, t: job ? job.t : 0,
       kind: +($<HTMLSelectElement>('#wjKind', side)?.value ?? (job ? job.kind : 0)),
       rates: wkShowPay() && WK.kinds.length ? $$<HTMLInputElement>('[data-kr]', side).flatMap((i): [number, number][] => { const v = parseFloat(i.value); return Number.isFinite(v) ? [[+need(i.dataset['kr'], 'a kind'), v]] : []; }) : (job ? job.rates : []) };
@@ -797,7 +801,9 @@ const wkUnitOne = (u: string): string => u.replace(/ים$/, '').replace(/ות$/,
 
 /* ---------- יעדים ---------- */
 async function wkDrawGoals(body: HTMLElement): Promise<void> {
+  const n = WK.n;
   const goals = await DESK.call('work_goals', await wkPeriods());
+  if (n !== WK.n || !body.isConnected) return; // a newer drawing was asked for meanwhile: this one would put old rows over it
   wkHead('');
   const today = new Date();
   const pace = (g: Engine.WorkGoalRow): string => {
@@ -833,11 +839,13 @@ async function wkDrawGoals(body: HTMLElement): Promise<void> {
 
 /* ---------- ניתוח ---------- */
 async function wkDrawStats(body: HTMLElement): Promise<void> {
+  const asked = WK.n;
   const range = await wkRange();
   // the year: the civil one, or the Hebrew one with its twelve or thirteen months
   const hy = range.heb;
   const year = hy ? hy.year.name : WK.month.slice(0, 4);
   const d = await DESK.call('work_days', WK.statsYear ? (hy ? { from: hy.year.from, to: hy.year.to, lean: true } : { from: `${year}-01-01`, to: `${year}-12-31`, lean: true }) : { from: range.from, to: range.to, lean: true });
+  if (asked !== WK.n || !body.isConnected) return; // a newer drawing was asked for meanwhile: this one would put old rows over it
   wkHead('');
   const pay = WK.statsPay && wkShowPay();
   // the bars: a day of the month, or a month of the year; each stacked by job, in the colours of the list below
@@ -930,6 +938,10 @@ function wkSettings(): Reader.Group[] {
   ] }, { name: 'דוח ללקוח', rows: [
     txt('workBiz', 'שם העסק', 'נכתב בראש כל דוח שעות ללקוח. ריק: הדוח יוצא בלי שם.'),
     txt('workBizLine', 'פרטים מתחת לשם', 'שורה אחת בראש הדוח, ליד שם העסק: טלפון, כתובת או מספר עוסק.'),
+    Object.assign(txt('workVat', 'מע"מ באחוזים', 'למי שגובה מע"מ: השיעור, למשל 18. בדוח ללקוח אפשר להוסיף אותו לסכום, ובפרטי לקוח לכלול אותו בחשבון. ריק: בלי מע"מ.'), {
+      get: () => (typeof S.workVat === 'number' && S.workVat > 0 ? String(S.workVat) : ''),
+      set: (v: unknown) => { const n = parseFloat(String(v ?? '').replace('%', '').replace(',', '.')); if (n > 0 && n <= 100) S.workVat = Math.round(n * 100) / 100; else delete S.workVat; wkVatSync().catch((e: unknown) => console.warn('work', e)); },
+    }),
   ] }, { name: 'תזכורות', rows: [
     Object.assign(sw('workOffer', 'הצעה להפעיל בזמן כתיבה', 'כשכותבים במסמך של האשכול שלי והשעון לא פועל, מוצעת פעם אחת הפעלה על העבודה האחרונה. השעון לא נעצר כשעוזבים את המסמך.'), { on: () => S.workOffer !== false }),
     sel('workFocus', 'אורך פרק מיקוד', 'פרק מיקוד מפעילים מדף היום, ליד השעון. בסופו מוצגת הודעה קטנה שמציעה הפסקה או פרק נוסף.', [[15, '15 דקות'], [20, '20 דקות'], [25, '25 דקות'], [30, '30 דקות'], [45, '45 דקות'], [50, '50 דקות'], [60, 'שעה'], [90, 'שעה וחצי']]),
