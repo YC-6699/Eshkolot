@@ -4,12 +4,14 @@
    `<span class="es-gr" data-g="s-e:daf.seg.from-to:k …">` — the first and last word of the line (counted as the
    word anchors count them, `eshAnUnits`) that a run of the apparatus of the tool הכי גרסינן speaks of, the run's
    place in that tool's data with Vilna as the base (the daf, its passage, its word places), and how many of the
-   main witnesses (the printings of Soncino and Venice, the manuscripts of Florence, Munich, Oxford and Paris) read
-   one other reading there (spelling, abbreviations, ה׳ / יי and a prefix ו / ד are not counted as readings).
+   main witnesses read one other reading there, counted out of six (spelling, abbreviations, ה׳ / יי and a prefix ו / ד
+   are not counted as readings). The main witnesses are the tractate's printings and whole manuscripts, not the
+   fragments; a tractate has from three to eleven of them, so 3 always means half of those that have the passage, and
+   never one witness alone.
    No text of those witnesses is in the book: the readings themselves come from the tool's data when a mark is
    clicked, and while those are not on the computer the click offers to download them.
-   `S.shasGr`: which places are marked — 'main' (the default: three main witnesses or more read otherwise),
-   'more' (two or more), 'all' (every reading, fragments too) or 'off'. Only while the tool is turned on. */
+   `S.shasGr`: which places are marked — 'main' (the default: half of the main witnesses or more read otherwise),
+   'more' (a third or more), 'all' (every reading, fragments too) or 'off'. Only while the tool is turned on. */
 
 interface EshGrRow {
   s: number;
