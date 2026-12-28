@@ -411,10 +411,10 @@ fn lists(c: &Connection, src: &str, tgt: &str) -> Result<PairLists> {
 }
 
 /// The reader's lookup in mapOnto: the pair whose commentary is one of `src_names` (tried in order) and whose
-/// base text is one of `tgt_names`, with all its line links.
-pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str]) -> Result<Option<PairLists>> {
+/// base text is one of `tgt_names`, with all its line links (`src`, `tgt`: the very books, when they are a pack's).
+pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str], src: crate::packlinks::Own, tgt: crate::packlinks::Own) -> Result<Option<PairLists>> {
     if crate::packlinks::is_packs(dir) {
-        return crate::packlinks::pair_for(dir, src_names, tgt_names);
+        return crate::packlinks::pair_for(dir, src_names, tgt_names, src, tgt);
     }
     let _g = LOCK.lock();
     let c = ready(dir, cache)?;
@@ -431,9 +431,9 @@ pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str])
 
 /// Every pair that touches a book (the reader's otzLinksFor): the pairs that comment on it (OTZ.byTgt of its
 /// name, else of its title) and the pairs it comments with (OTZ.bySrc), each with its line links.
-pub fn pairs_touching(dir: &str, cache: &Path, book_names: &[&str]) -> Result<(Vec<(String, String, PairLists)>, Vec<(String, String, PairLists)>)> {
+pub fn pairs_touching(dir: &str, cache: &Path, book_names: &[&str], own: crate::packlinks::Own) -> Result<(Vec<(String, String, PairLists)>, Vec<(String, String, PairLists)>)> {
     if crate::packlinks::is_packs(dir) {
-        return crate::packlinks::pairs_touching(dir, book_names);
+        return crate::packlinks::pairs_touching(dir, book_names, own);
     }
     let _g = LOCK.lock();
     let c = ready(dir, cache)?;
@@ -483,9 +483,9 @@ mod tests {
         assert_eq!(p[3], 2);
         assert_eq!(p[5], false);
         assert!(looks_like_daf("ביצה ב., א") && looks_like_daf("שבת קיב:") && !looks_like_daf("בראשית א, ב"));
-        let (l1, l2, ty, _) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["בראשית"]).unwrap().unwrap();
+        let (l1, l2, ty, _) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["בראשית"], None, None).unwrap().unwrap();
         assert_eq!((l1, l2, ty), (vec![3, 4], vec![5, 6], vec![0, 0]));
-        let (_, _, ty, he) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["שמות"]).unwrap().unwrap();
+        let (_, _, ty, he) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["שמות"], None, None).unwrap().unwrap();
         assert_eq!((ty, he), (vec![4], vec![String::new()]));
         // a second call uses the cache; a changed folder rebuilds it
         std::fs::write(links.join("תוספות_links.json"), r#"[{"path_2":"שבת.txt","line_index_1":1,"line_index_2":2,"type":"commentary","heRef_2":"שבת ב., א"}]"#).unwrap();

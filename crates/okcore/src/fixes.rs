@@ -519,7 +519,7 @@ mod trim_tests {
             let id = book_by_work(&p, "w/עלה").unwrap().unwrap().0;
             assert_eq!(book_extra(&p, id, "links_out").unwrap(), json!([["ספר של מאגר אחר", "commentary", [1, 1]]]));
             assert_ne!(crate::okpack::open(&p).unwrap()["meta"]["books_hash"], before);
-            let (l1, l2, ty, _) = crate::packlinks::pair_for(&format!("{}\n{p}", crate::packlinks::PREFIX), &["עלה"], &["רמב\"ם, הלכות שבת"]).unwrap().unwrap();
+            let (l1, l2, ty, _) = crate::packlinks::pair_for(&format!("{}\n{p}", crate::packlinks::PREFIX), &["עלה"], &["רמב\"ם, הלכות שבת"], None, None).unwrap().unwrap();
             let mut got: Vec<(i32, i32)> = l1.into_iter().zip(l2).collect();
             got.sort_unstable();
             assert_eq!((got, ty), (vec![(2, 3), (4, 2)], vec![0, 0]), "relations: {relations}");

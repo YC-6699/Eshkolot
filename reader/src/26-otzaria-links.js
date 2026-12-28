@@ -25,8 +25,9 @@ function otzFilesNamed(nm){
     for (const f of LIB.files) if (f.supported) for (const k of new Set([norm(f.name), norm(f.title)])) { if (!OTZNAMED.idx.has(k)) OTZNAMED.idx.set(k, []); OTZNAMED.idx.get(k).push(f); }
   }
   const out = (OTZNAMED.idx.get(nm) || []).slice();
-  // books that came from Otzaria itself first
-  return out.sort((a, b) => (/אוצריא|otzaria/i.test(b.path) ? 1 : 0) - (/אוצריא|otzaria/i.test(a.path) ? 1 : 0) || (a.name.length - b.name.length));
+  // the main edition of a book before its other editions (84-editions.js), books that came from Otzaria itself first
+  const other = (/** @type {Reader.Book} */ f) => f.pack && f.pack.edition && !f.pack.edition.first ? 1 : 0;
+  return out.sort((a, b) => other(a) - other(b) || (/אוצריא|otzaria/i.test(b.path) ? 1 : 0) - (/אוצריא|otzaria/i.test(a.path) ? 1 : 0) || (a.name.length - b.name.length));
 }
 function otzPickTarget(p){
   const c = otzFilesNamed(p.nt); if (c.length <= 1) return c[0] || null;
