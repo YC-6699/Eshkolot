@@ -3,31 +3,31 @@
   "id": "extra",
   "name": "השלמה לאוצריא",
   "kind": "extra",
-  "version": "2026.12.28.0836",
-  "books_hash": "14beae3ec8fdc721",
+  "version": "2026.12.28.0859",
+  "books_hash": "2adbe57e8d1911a9",
   "file": {
     "name": "extra.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0836/extra.okpack",
-    "size": 1085997056,
-    "sha256": "af8c8142ab49409f366a1b3c4d098ea9c823d30399ee9017c9e43fe02d2ed64a"
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0859/extra.okpack",
+    "size": 1080950784,
+    "sha256": "f1259d36b054615cac0ac7ee500ee89838978d9261114c5c76b094f44e811b2f"
   },
   "deltas": [
     {
-      "name": "extra-from-db7ca7b4a3c1.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0836/extra-from-db7ca7b4a3c1.okdelta",
-      "size": 1875968,
-      "sha256": "187676920375f7486c17e86a4c916c085dc8168163f9d883c8e54cda6861e5fb",
-      "from": "2026.12.24.1905",
-      "from_hash": "db7ca7b4a3c15f46"
+      "name": "extra-from-14beae3ec8fd.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0859/extra-from-14beae3ec8fd.okdelta",
+      "size": 10813440,
+      "sha256": "4ef268244a0053e5a7a116a5bab03e60e0d9aa53d52de7f56fbaf50afbdbba74",
+      "from": "2026.12.28.0836",
+      "from_hash": "14beae3ec8fdc721"
     }
   ],
   "index": {
     "name": "extra.okindex",
-    "size": 952729160,
-    "sha256": "4593d22597fd2706fda9c498a789e07b120d30e24703252ce220a6543b990c99",
+    "size": 765178299,
+    "sha256": "fd9a9885fcfff1cac2de049c53e1834568d20fe90fa9a42245f4afd58aa58bc7",
     "corpus_version": 5,
-    "books_hash": "14beae3ec8fdc721",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0836/extra.okindex"
+    "books_hash": "2adbe57e8d1911a9",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0859/extra.okindex"
   },
-  "source_version": "2f3ee242a15a+order-6a0e0c5c+fixes-e4dd2f54+about-8f9a125b+ix5"
+  "source_version": "2f3ee242a15a+order-6bd1b826+bases-1375110f+fixes-cab30152+about-4d009b4d+ix5"
 }
