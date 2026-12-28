@@ -504,6 +504,7 @@ async function nbDraw(body: HTMLElement, id: number): Promise<void> {
       ${d.before ? `<button class="nbback" id="nbOld" title="הטקסט של המחברת כפי שנכתב לפני שהפכה לכרטיסים, עם הכותרות וההדגשות שבו. הוא נפתח כחיבור.">${ICON('clock')}<span>הטקסט כפי שנכתב</span></button>` : ''}
       <div class="mngrow"></div>
       <div class="mnfind mdfind"><input id="nbQ" type="search" placeholder="חיפוש במחברת" value="${esc(NB.q)}" aria-label="חיפוש במחברת">${ICON('search')}</div>
+      <button class="pbtn nbprt" id="nbPrt" title="הדפסת המחברת: הכול, או מה שבוחרים" aria-label="הדפסת המחברת">${ICON('printer')}</button>
       <button class="pbtn pri" id="nbAdd">${ICON('plus')}<span>הוספה</span></button>
     </div>
     <div class="nbkinds" role="tablist"><button data-k="">הכול<i></i></button>${NB_KINDS.map(k => `<button data-k="${k.k}">${ICON(k.ic)}${k.many}<i></i></button>`).join('')}</div>
@@ -520,6 +521,7 @@ async function nbDraw(body: HTMLElement, id: number): Promise<void> {
     writeRenamed(id, t.trim());
     void nbDraw(body, id);
   };
+  need($('#nbPrt', body), '#nbPrt').onclick = () => { void nbPrint(id); };
   const add = need($('#nbAdd', body), '#nbAdd');
   add.onclick = () => { const r = add.getBoundingClientRect(); cpShow(r.left, r.bottom + 4, nbAddMenu()); };
   $$('.nbkinds [data-k]', body).forEach(b => b.onclick = () => { NB.kind = b.dataset['k'] ?? ''; NB.edit = 0; nbPaint(body); });

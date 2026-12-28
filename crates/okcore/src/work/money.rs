@@ -103,7 +103,11 @@ pub struct Balance {
     pub fixed: f64,
     /// what he has paid
     pub paid: f64,
-    /// what is left to pay: hourly + fixed − paid (below zero = he paid ahead)
+    /// the VAT on what is due (hourly + fixed), to the agora, for a client whose account counts it (else 0),
+    /// and its rate, percent
+    pub vat: f64,
+    pub vatp: f64,
+    /// what is left to pay: hourly + fixed + vat − paid (below zero = he paid ahead)
     pub owed: f64,
     /// the day of his last payment ("" = none)
     pub last: String,
@@ -178,7 +182,7 @@ pub(crate) fn work_money(data: &Path, _: Nothing) -> Result<Vec<Balance>> {
     balances(&db, now())
 }
 fn slot(by: &mut BTreeMap<i64, Balance>, job: i64) -> &mut Balance {
-    by.entry(job).or_insert(Balance { job, ms: 0, hourly: 0.0, fixed: 0.0, paid: 0.0, owed: 0.0, last: String::new(), cur: String::new() })
+    by.entry(job).or_insert(Balance { job, ms: 0, hourly: 0.0, fixed: 0.0, paid: 0.0, vat: 0.0, vatp: 0.0, owed: 0.0, last: String::new(), cur: String::new() })
 }
 fn balances(db: &Connection, at: i64) -> Result<Vec<Balance>> {
     let tree = Tree::of(db)?;
@@ -204,7 +208,10 @@ fn balances(db: &Connection, at: i64) -> Result<Vec<Balance>> {
     let mut out: Vec<Balance> = by.into_values().filter(|b| b.ms > 0 || b.fixed != 0.0 || b.paid != 0.0).collect();
     for b in &mut out {
         b.cur = tree.cur(b.job).to_string();
-        b.owed = b.hourly + b.fixed - b.paid;
+        // VAT is the shekel's: a client who pays in another money has none
+        b.vatp = if b.cur.is_empty() { tree.chain(b.job).last().map_or(0.0, |j| j.vat) } else { 0.0 };
+        b.vat = ((b.hourly + b.fixed) * b.vatp).round() / 100.0;
+        b.owed = b.hourly + b.fixed + b.vat - b.paid;
     }
     out.sort_by(|a, b| b.owed.total_cmp(&a.owed));
     Ok(out)

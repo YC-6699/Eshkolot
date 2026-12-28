@@ -73,6 +73,7 @@ function docMenu(d: MineDocInfo): CtxRow[] {
     { t: 'שכפול', ic: 'copyin', run: () => docCopy(d) },
   ];
   if (d.kind === 'book') rows.push(...writeDocRows(d));
+  else rows.push({ t: 'הדפסה…', ic: 'printer', run: () => nbPrint(d.id) });
   rows.push('-', { t: 'מחיקה', ic: 'close', run: () => docDelete(d) });
   return rows;
 }

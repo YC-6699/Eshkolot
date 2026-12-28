@@ -8,10 +8,12 @@
 const wkWorkDays = (): number[] => [...(typeof S.workDays === 'string' && /^[0-5]+$/.test(S.workDays) ? S.workDays : '01234')].map(Number);
 
 async function wkDrawBoard(body: HTMLElement): Promise<void> {
+  const n = WK.n;
   const range = await wkRange();
   const today = wkIso(new Date());
   const heb = !!range.heb;
   const m = await DESK.call('work_month', { month: WK.month, today, days: wkWorkDays(), israel: S.cal?.israel !== false, ...(heb ? { heb: range.from } : {}) });
+  if (n !== WK.n || !body.isConnected) return; // a newer drawing was asked for meanwhile: this one would put old rows over it
   wkHead('');
   const week0 = S.workWeek === 1 ? 1 : 0;
   const first = need(m.cells[0], 'a day');
