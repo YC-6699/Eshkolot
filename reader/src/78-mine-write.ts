@@ -123,11 +123,7 @@ window.WRITEHOST = {
   pack: (id, title) => writePack(id, title),
   publish: id => writePublish(id),
   shown: id => WRPUB.has(id),
-  pages: async (how, o) => { await writePagesOut(how, o); },
-  sheet: nbSheet,
-  sheetPage: nbSheetPage,
-  sheetClosed: () => nbSheetClose(),
-  print: html => minePrint(html),
+  pages: async (how, o) => { await printPages(how, o); },
   clip: text => { void navigator.clipboard.writeText(text); },
   async bookFind(q) {
     const r = await bookFind(q, 12);
@@ -252,80 +248,6 @@ void writeTitles();
 
 /* ---------- what the lists of the Eshkol offer of a document (76-mine-docs.ts) ---------- */
 /** rows of a document's menu in its list */
-/* ---------- the pages of a document: to the printer, or into a PDF file ---------- */
-/** what was printed last (the tests read it where there is no printer) */
-const WRPRINT: { last: { how: string; pages: number; w: number; h: number } | null } = { last: null };
-/** The editor's pages are printed from this window: they are put into a box that only printing shows, and the
-    window's page is printed by the program's own printing (src-tauri/src/print.rs), with no dialog of Windows. */
-/** → true when the pages went out (to the printer or into the file), false when the user gave up or it failed */
-async function writePagesOut(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }): Promise<boolean> {
-  const T = DESK.T;
-  let path = '';
-  let printer = '', copies = 1;
-  if (T && how === 'pdf') {
-    const p: unknown = await DESK.saveAs(wrFileName(o.title) + '.pdf');
-    if (typeof p !== 'string' || !p) return false;
-    path = /\.pdf$/i.test(p) ? p : p + '.pdf';
-  }
-  if (T && how === 'print') {
-    const chosen = await writePrinter();
-    if (!chosen) return false;
-    printer = chosen.printer; copies = chosen.copies;
-  }
-  const old = $('#wrPrintBox');
-  if (old) old.parentNode?.removeChild(old);
-  const box = document.createElement('div');
-  box.id = 'wrPrintBox'; box.className = 'wpg';
-  box.innerHTML = `<style>${o.css}\n@page{size:${o.w}mm ${o.h}mm;margin:0}</style>${o.html}`;
-  document.body.appendChild(box);
-  document.body.classList.add('wrprinting');
-  const pages = $$('.wpg-page', box).length;
-  WRPRINT.last = { how, pages, w: o.w, h: o.h };
-  try {
-    await Promise.all($$<HTMLImageElement>('img', box).map(i => i.decode().catch(() => undefined)));
-    if (!T) { window.print(); return true; }
-    if (how === 'pdf') {
-      await T.invoke('print_pdf', { path, paper: [o.w, o.h] });
-      toast('קובץ ה־PDF נשמר: ' + path, 5000);
-    } else {
-      await T.invoke('print_now', { opts: { printer, copies, paper: [o.w, o.h], color: true } });
-      toast(pages === 1 ? 'העמוד נשלח למדפסת' : `${pages} עמודים נשלחו למדפסת`, 4000);
-    }
-    return true;
-  } catch (e) {
-    toast((how === 'pdf' ? 'שמירת ה־PDF נכשלה: ' : 'ההדפסה נכשלה: ') + mineErr(e), 7000);
-    return false;
-  } finally {
-    box.parentNode?.removeChild(box);
-    document.body.classList.remove('wrprinting');
-  }
-}
-/** the printer and the copies, in a small window of the program's → null when the user gave up */
-async function writePrinter(): Promise<{ printer: string; copies: number } | null> {
-  /** the printers' names, the default one first (print.rs) */
-  const list: string[] = [];
-  try {
-    const r: unknown = await DESK.T?.invoke('print_printers');
-    const ps: unknown = r && typeof r === 'object' && 'printers' in r ? r.printers : null;
-    if (Array.isArray(ps)) for (const p of ps) if (typeof p === 'string' && p) list.push(p);
-  } catch (e) { console.warn('printers', e); }
-  if (!list.length) { toast('לא נמצאה מדפסת במחשב. אפשר לשמור את העמודים כקובץ PDF.', 6000); return null; }
-  return new Promise(done => {
-    let answered = false;
-    const body = need(openPanel('הדפסה', `<div class="mnform">
-        <label>מדפסת<select id="wpP">${list.map(p => `<option>${esc(p)}</option>`).join('')}</select></label>
-        <label>עותקים<input id="wpC" type="number" min="1" max="99" value="1"></label>
-        <div class="row"><button class="pbtn pri" id="wpOk">${ICON('printer')}הדפסה</button><button class="pbtn" id="wpNo">ביטול</button></div>
-      </div>`, 'mnpanel'), 'the window');
-    const end = (v: { printer: string; copies: number } | null): void => { if (answered) return; answered = true; closePanel(); done(v); };
-    need($('#wpOk', body), '#wpOk').onclick = () => end({ printer: need($<HTMLSelectElement>('#wpP', body), '#wpP').value, copies: Math.max(1, Math.min(99, Math.round(Number(need($<HTMLInputElement>('#wpC', body), '#wpC').value) || 1))) });
-    need($('#wpNo', body), '#wpNo').onclick = () => end(null);
-    // closed in another way (its own close icon, Esc): the same as giving up
-    const gone = new MutationObserver(() => { if (!body.isConnected) { gone.disconnect(); end(null); } });
-    gone.observe(document.body, { childList: true, subtree: true });
-  });
-}
-
 /* ---------- what leaves a document, and what comes in as one ---------- */
 /** the documents that stand in the library as books: a document's number → its main book's place there */
 const WRPUB = new Map<number, string>();

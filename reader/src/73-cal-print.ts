@@ -2,7 +2,7 @@
    Printing the calendar (the tool "לוח שנה"; the owner's decision, Dec 28 2026): the month shown, Hebrew or civil,
    as one sheet of squares, or the Hebrew year as one sheet of its months. The sheet is made here from the engine's
    days (hcal_days, hcal_hmonth, hcal_zmanim) and goes out as every page of the program does: the program's own
-   printing, or a PDF file (writePagesOut, 78-mine-write.ts) — never the browser's window.
+   printing, or a PDF file (the print window, 38-print-window.ts) — never the browser's window.
    ===================================================================== */
 
 /** a day as the engine's hcal_days gives it (what the sheet needs of it) */
@@ -53,41 +53,29 @@ const CALPR_CSS = `
 .calpr footer{font-size:7.5pt;color:#777;margin-top:2mm;display:flex;justify-content:space-between}
 `;
 
-/** the button of the calendar's bar: what to print, then out */
+/** the button of the calendar's bar: the print window over the sheet */
 function calPrintOpen(): void {
   const place = calPlace();
   CALPR.what = CAL.view === 'year' || CAL.view === 'list' ? 'year' : 'month';
-  const month = CAL.view === 'gm' ? 'החודש הלועזי שמוצג' : 'החודש העברי שמוצג';
-  const w: HTMLElement = calDlg('הדפסת הלוח', `
-    <div class="cvrow"><label>מה להדפיס</label><div class="calseg" id="cpW"><button data-v="month" class="${CALPR.what === 'month' ? 'on' : ''}">${month}</button><button data-v="year" class="${CALPR.what === 'year' ? 'on' : ''}">השנה כולה בדף אחד</button></div></div>
-    <div class="cvrow"><label>הדף</label><div class="calseg" id="cpL"><button data-v="1" class="${CALPR.land ? 'on' : ''}">A4 לרוחב</button><button data-v="0" class="${CALPR.land ? '' : 'on'}">A4 לאורך</button></div></div>
-    <div class="cvrow"><label>בתוך הלוח</label><label class="cvchk"><input type="checkbox" id="cpM" ${CALPR.mine ? 'checked' : ''}> הימים שלי</label>
-      <label class="cvchk" id="cpTl"><input type="checkbox" id="cpT" ${CALPR.times && place ? 'checked' : ''} ${place ? '' : 'disabled'}> הדלקת נרות וצאת השבת${place ? ` (${esc(place.name || 'מיקום אישי')})` : ''}</label></div>
-    <div class="cvrow end"><button class="calpill" id="cpPdf">שמירה כקובץ PDF</button><button class="calpill pri" id="cpGo">הדפסה</button></div>`);
-  const seg = (id: string) => $$<HTMLElement>(`#${id} button`, w).forEach(b => { b.onclick = () => { $$(`#${id} button`, w).forEach(x => x.classList.toggle('on', x === b)); read(); }; });
-  const on = (id: string) => w.querySelector<HTMLElement>(`#${id} button.on`)?.dataset['v'] || '';
-  const read = () => {
-    CALPR.what = on('cpW') === 'year' ? 'year' : 'month';
-    CALPR.land = on('cpL') === '1';
-    CALPR.mine = !!w.querySelector<HTMLInputElement>('#cpM')?.checked;
-    CALPR.times = !!w.querySelector<HTMLInputElement>('#cpT')?.checked;
-    // the times are of the month's sheet only
-    const tl = w.querySelector<HTMLElement>('#cpTl');
-    if (tl) tl.style.visibility = CALPR.what === 'year' ? 'hidden' : '';
-  };
-  seg('cpW'); seg('cpL'); read();
-  const out = async (how: 'print' | 'pdf') => {
-    read();
-    try {
+  if (!place) CALPR.times = false;
+  void printOpen({
+    title: 'לוח שנה',
+    rows: () => {
+      const rows: PrintRow[] = [
+        { id: 'what', name: 'מה להדפיס', kind: 'select', val: CALPR.what, opts: [['month', CAL.view === 'gm' ? 'החודש הלועזי שמוצג' : 'החודש העברי שמוצג'], ['year', 'השנה כולה בדף אחד']], set: v => { CALPR.what = v; } },
+        { id: 'land', name: 'כיוון', kind: 'select', val: CALPR.land ? '1' : '', opts: [['1', 'לרוחב'], ['', 'לאורך']], set: v => { CALPR.land = v === '1'; } },
+        { id: 'mine', name: 'הימים שלי', kind: 'check', val: CALPR.mine, set: v => { CALPR.mine = v === '1'; } },
+      ];
+      // the times are of the month's sheet only
+      if (CALPR.what !== 'year' && place) rows.push({ id: 'times', name: 'נרות וצאת השבת', tip: `הדלקת נרות וצאת השבת, ${place.name || 'מיקום אישי'}`, kind: 'check', val: CALPR.times, set: v => { CALPR.times = v === '1'; } });
+      return rows;
+    },
+    sheets: async () => {
       const sheet = CALPR.what === 'year' ? await calPrintYear() : await calPrintMonth();
-      calDlgClose();
       CALPRINT.last = { what: CALPR.what, w: sheet.w, h: sheet.h, html: sheet.html };
-      await writePagesOut(how, { title: sheet.title, w: sheet.w, h: sheet.h, css: CALPR_CSS, html: sheet.html });
-    } catch (e) { toast('הכנת הדף נכשלה: ' + (e instanceof Error ? e.message : String(e)), 6000); }
-  };
-  const go = w.querySelector<HTMLElement>('#cpGo'), pdf = w.querySelector<HTMLElement>('#cpPdf');
-  if (go) go.onclick = () => { void out('print'); };
-  if (pdf) pdf.onclick = () => { void out('pdf'); };
+      return { ...sheet, css: CALPR_CSS, title: sheet.title };
+    },
+  });
 }
 
 interface CalSheet { title: string; w: number; h: number; html: string }

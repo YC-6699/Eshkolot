@@ -65,13 +65,6 @@ interface WriteHost {
   shown(id: number): boolean;
   /** the document's pages, as they were set (`css` is their own, everything under `.wpg`; `w`, `h` = the paper, mm): to the printer, or into a PDF file */
   pages(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }): Promise<void>;
-  /** what is to be printed of a notebook (reader/src/80-mine-nb-print.ts): the document made of it, as the editor's own
-      JSON, and how its pages were set last; then a change of that, and the pages being closed */
-  sheet(): { doc: unknown; title: string; page: unknown } | null;
-  sheetPage(page: unknown): void;
-  sheetClosed(): void;
-  /** prints a page made of this HTML (its own styles inside) */
-  print(html: string): void;
   clip(text: string): void;
   /** books of the library by their name */
   bookFind(q: string): Promise<{ path: string; title: string }[]>;

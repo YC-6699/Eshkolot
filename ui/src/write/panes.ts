@@ -813,7 +813,6 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           styles: app.styles,
           font: app.look.font,
           what: 'הספר',
-          back: 'חזרה לכתיבה',
           host: ctx.work,
           side: box,
           more,

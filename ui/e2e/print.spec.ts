@@ -1,0 +1,164 @@
+// The one print window (reader/src/38-print-window.ts), a book of text in it (38-print-book.ts), and printing from the
+// places that have no button for it: Ctrl+P and the right click (98-print-places.ts).
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+
+const lib: { base: string; openPack: string } = JSON.parse(process.env.OK_E2E ?? '');
+const dir = join(lib.base, 'הדפסה');
+const verses = (n: number, say: (i: number) => string): string => Array.from({ length: n }, (_, i) => `(${'אבגדהוזחט'[i]}) ${say(i)}`).join('\n');
+
+test.beforeAll(() => {
+  mkdirSync(join(dir, 'תנך', 'מפרשים'), { recursive: true });
+  const ch = (name: string, say: (i: number) => string) => `<h2>פרק ${name}</h2>\n${verses(4, say)}\n`;
+  writeFileSync(join(dir, 'תנך', 'בראשית.txt'), '<h1>בראשית</h1>\n' + ['א', 'ב', 'ג'].map(c => ch(c, i => `בְּרֵאשִׁית בָּרָא פסוק ${i + 1} של פרק ${c}`)).join(''));
+  writeFileSync(join(dir, 'תנך', 'מפרשים', 'רשי על בראשית.txt'), '<h1>רשי על בראשית</h1>\n' + ['א', 'ב', 'ג'].map(c => ch(c, i => `<b>בראשית ברא.</b> פירוש ${i + 1} בפרק ${c}`)).join(''));
+});
+
+async function start(page: Page, packs: string[] = []) {
+  page.on('dialog', d => d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(([d, p]) => {
+    localStorage.clear();
+    localStorage.setItem('ok-desk-places2', 'true');
+    localStorage.setItem('ok-desk-extra', JSON.stringify([d]));
+    localStorage.setItem('ok-desk-packs', JSON.stringify(p));
+    localStorage.setItem('ok-desk-packsIndex', JSON.stringify(''));
+  }, [dir, packs] as const);
+  await page.goto('/index.html?desk=1');
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'בראשית'));
+}
+// the engine keeps the folder for the search in files: the tests after these begin with none
+test.afterEach(async ({ page }) => {
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+});
+async function openBook(page: Page, m: string, own = true) {
+  await page.evaluate(([m, own]) => { const f = LIB.files.find(x => x.title === 'בראשית' && !x.pack === own); if (f) go({ p: f.path, u: 0, m }); }, [m, own] as const);
+  await expect(page.locator('#view')).toContainText('ברא');
+}
+/** the pages are ready → the words on all of them */
+async function pages(page: Page): Promise<string> {
+  await expect.poll(() => page.evaluate(() => !!document.querySelector('#printWin') && !PRINTW.busy)).toBe(true);
+  await page.evaluate(() => {
+    window.print = () => { document.querySelector('#prCopy')?.remove(); const c = document.createElement('div'); c.id = 'prCopy'; c.hidden = true; c.innerHTML = document.querySelector('#wrPrintBox')?.innerHTML ?? ''; document.body.appendChild(c); };
+  });
+  await page.locator('#prGo').click();
+  await expect(page.locator('#printWin')).toHaveCount(0);
+  return page.locator('#prCopy').innerText().then(async t => t || (await page.locator('#prCopy').textContent()) || '');
+}
+
+test('a book is printed: this chapter, a range, the whole book; its commentaries under the text, after each passage or apart', async ({ page }) => {
+  await start(page);
+  await openBook(page, 'plain');
+  await page.keyboard.press('Control+p');
+  const dlg = page.locator('#printWin');
+  await expect(dlg.locator('#prR-what option:checked')).toHaveText('פרק א');
+  let t = await pages(page);
+  expect(t).toContain('פסוק 4 של פרק א');
+  expect(t).not.toContain('של פרק ב');
+  expect(t).not.toContain('פירוש');
+
+  await page.keyboard.press('Control+p');
+  await dlg.locator('#prR-what').selectOption('range');
+  await dlg.locator('#prR-from').selectOption('1');
+  await dlg.locator('#prR-to').selectOption('2');
+  t = await pages(page);
+  expect(t).not.toContain('של פרק א');
+  expect(t).toContain('פסוק 1 של פרק ב');
+  expect(t).toContain('פסוק 4 של פרק ג');
+
+  // with the commentary that is shown beside the text, in each of its places
+  await openBook(page, 'mg');
+  for (const at of ['foot', 'after', 'end']) {
+    await page.keyboard.press('Control+p');
+    await dlg.locator('#prR-coms summary, #prR-coms button').first().click();
+    const tick = dlg.locator('#prR-coms input[type=checkbox]').first();
+    if (!await tick.isChecked()) await tick.check();
+    await dlg.locator('#prR-at').selectOption(at);
+    t = await pages(page);
+    expect(t).toContain('פירוש 4 בפרק א');
+    // apart, the commentary comes after all the text; after each passage, between them
+    expect(t.indexOf('פירוש 1 בפרק א') < t.indexOf('פסוק 4 של פרק א')).toBe(at === 'after');
+  }
+  expect(await page.evaluate(() => PRINTW.last)).toMatchObject({ how: 'print', title: expect.stringContaining('בראשית') });
+});
+
+test('words chosen in the book are one more thing to print, and a book that may not be exported has no PDF button', async ({ page }) => {
+  await start(page, [lib.openPack]);
+  await openBook(page, 'plain');
+  await page.evaluate(() => {
+    const l = document.querySelector('.plain [data-i="3"]') ?? document.querySelector('.plain [data-k]'), s = getSelection();
+    if (l && s) { const r = document.createRange(); r.selectNodeContents(l); s.removeAllRanges(); s.addRange(r); }
+  });
+  await page.keyboard.press('Control+p');
+  const dlg = page.locator('#printWin');
+  await expect(dlg.locator('#prR-what option:checked')).toHaveText('פרק א');
+  await expect(dlg.locator('#prPdf')).toBeVisible();
+  await dlg.locator('#prR-what').selectOption('sel');
+  const t = await pages(page);
+  expect(t.match(/פסוק \d של/g)).toHaveLength(1);
+  expect(t).toContain('בראשית א');   // its source
+
+  await openBook(page, 'plain', false);
+  await page.evaluate(() => { const f = LIB.files[ST.bookId ?? -1], m = f?.pack && PACKS.cat?.packs.find((p: { path: string }) => p.path === f.pack?.path); if (m && f?.pack) m.meta.export_block = JSON.stringify([f.pack.work]); });
+  await page.keyboard.press('Control+p');
+  await expect(dlg.locator('#prGo')).toBeVisible();
+  await expect(dlg.locator('#prPdf')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+});
+
+test('places with no button for it: Ctrl+P and the right click print what is in front', async ({ page }) => {
+  await start(page);
+  const row = page.locator('#ctx.ctx2 button', { hasText: 'הדפסה' });
+
+  // the converter of dates
+  await page.evaluate(() => go({ calc: 'years' }));
+  await expect(page.locator('#cxYr .cxrow').first()).toBeVisible();
+  await page.locator('#cxBody h3').first().click({ button: 'right' });
+  await row.click();
+  expect(await pages(page)).toContain('שנה בכל המניינים');
+
+  // the window about a book stands over the page: it is what is printed
+  await openBook(page, 'plain');
+  await page.evaluate(() => { void bookAboutOpen(LIB.files[ST.bookId ?? -1]); });
+  await expect(page.locator('.bka .bkag')).toBeVisible();
+  await page.keyboard.press('Control+p');
+  expect(await pages(page)).toContain('אודות הספר');
+  await page.evaluate(() => closePanel());
+
+  // a tool's sheet: the bookmarks; and in the calendar the day at its side, only from the right click on it
+  await page.evaluate(() => { S.bookmarks = [{ title: 'ספר לבדיקה', label: 'פרק ז', quote: 'מילים שנשמרו', params: {}, t: Date.now() }]; mineOpen('kept'); });
+  await expect(page.locator('#toolSheet .mkrow').first()).toBeVisible();
+  await page.keyboard.press('Control+p');
+  expect(await pages(page)).toContain('מילים שנשמרו');
+  await page.evaluate(() => calOpen('2026-12-28'));
+  await page.locator('#calSide .cdhead').click({ button: 'right' });
+  await page.locator('#ctx.ctx2 button', { hasText: 'הדפסת היום הזה' }).click();
+  expect(await pages(page)).toContain('28 בדצמבר 2026');
+  await page.evaluate(() => toolSheetClose());
+
+  // nothing to print: said, and the browser's own print window never comes
+  await page.evaluate(() => { S.side = 'lib'; go({}); });
+  await expect(page.locator('#hmq, .hm2, #view').first()).toBeVisible();
+  const own = await page.evaluate(() => { const e = new KeyboardEvent('keydown', { code: 'KeyP', key: 'p', ctrlKey: true, bubbles: true, cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+  expect(own).toBe(true);
+  await expect(page.locator('#printWin')).toHaveCount(0);
+});
+
+test('the search results are printed from the export list, and a comparison as it is seen', async ({ page }) => {
+  await start(page, [lib.openPack]);
+  await page.evaluate(() => { SRCH.q = { mode: 'basic', terms: [{ text: 'ברא', pre: true, plene: true, suf: false }], dist: 3, order: false, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); });
+  await page.waitForFunction(() => !SRCH.running && (SRCH.total ?? 0) > 0);
+  await page.evaluate(() => srExportPop());
+  await page.locator('#sExpP').click();
+  const t = await pages(page);
+  expect(t).toContain('תוצאות חיפוש');
+  expect(t).toContain('בראשית');
+
+  await page.evaluate(() => { const f = LIB.files.find(x => x.title === 'בראשית' && !x.pack), g = LIB.files.find(x => x.title === 'בראשית' && x.pack); if (f && g) { S.cmpWith = { [f.path]: g.path }; go({ p: f.path, u: 0, m: 'cmp' }); } });
+  await expect(page.locator('#cmpBody [data-r]').first()).toBeVisible();
+  await page.keyboard.press('Control+p');
+  expect(await pages(page)).toContain('מול');
+  expect(await page.locator('#prCopy ins').count()).toBeGreaterThan(0);
+});

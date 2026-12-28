@@ -170,7 +170,12 @@ declare namespace Reader {
     layout?: string;
     paged?: boolean;
   }
-  /** The last choices of the PDF's print window (37-pdf-print.js). */
+  /** The last choices of the print window (38-print-window.ts): those of the page, for each place apart, and those of a book of text. */
+  interface Print {
+    page?: Record<string, Partial<import('../src/write/setter.ts').PageConf>>;
+    book?: { at?: string; notes?: boolean };
+  }
+  /** The last choices of the printer, in every place that prints (38-print-window.ts; the name is from when only a PDF had them). */
   interface PdfPrint {
     printer?: string;
     duplex?: string;
@@ -495,7 +500,7 @@ declare namespace Reader {
     /** the notebook "הוספה למחברת" adds to: the document's number (76-mine-docs.ts) */
     mineNb?: number;
     /** how a notebook was printed last: its form, with the places of the sources, ruled lines after each item, and the pages' own measures (80-mine-nb-print.ts) */
-    nbPrint?: { form?: 'cards' | 'sheet'; src?: boolean; lines?: number; page?: object };
+    nbPrint?: { form?: 'cards' | 'sheet'; src?: boolean; lines?: number };
     /** the notebooks of the old tool (`nb`) were made documents of the Eshkol (76-mine-docs.ts) */
     nbMoved?: boolean;
     /* the editor of the notebooks and the books the user writes (78-mine-write.ts, ui/src/write) */
@@ -600,6 +605,8 @@ declare namespace Reader {
     pdfRot?: Record<string, number>;
     pdfBar?: 'bottom' | 'top';
     pdfPrint?: PdfPrint;
+    /** the page and the books in the print window */
+    print?: Print;
 
     // ---- updates ----
     /** the program checks for its own updates (off only when false) */

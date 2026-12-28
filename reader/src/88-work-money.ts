@@ -178,36 +178,31 @@ async function wkReportHtml(a: WkReportAsk): Promise<{ html: string; css: string
   const biz = typeof S.workBiz === 'string' ? S.workBiz.trim() : '', bizLine = typeof S.workBizLine === 'string' ? S.workBizLine.trim() : '';
   // the lines for the signatures stand with what is before them (one row that is never cut), so they are never alone on a sheet
   const sign = a.sign ? `<div class="sign"><span><i></i>${esc(biz || 'נותן השירות')}</span><span><i></i>${esc(wkName(a.job))}</span></div>` : '';
-  const html = `<div class="wpg-page wkrep" dir="rtl"><table class="recs">
-      <thead><tr class="gap"><td colspan="${cols}"></td></tr>
-        <tr class="ttl"><td colspan="${cols}">${biz ? `<div class="biz"><b>${esc(biz)}</b>${bizLine ? `<span>${esc(bizLine)}</span>` : ''}</div>` : ''}<h1>דוח שעות עבודה</h1><p><b>${esc(wkName(a.job))}</b><span>${wkDayText(a.from)} עד ${wkDayText(a.to)}</span></p></td></tr>
+  const html = `<table class="wkrep recs">
+      <thead><tr class="ttl"><td colspan="${cols}">${biz ? `<div class="biz"><b>${esc(biz)}</b>${bizLine ? `<span>${esc(bizLine)}</span>` : ''}</div>` : ''}<h1>דוח שעות עבודה</h1><p><b>${esc(wkName(a.job))}</b><span>${wkDayText(a.from)} עד ${wkDayText(a.to)}</span></p></td></tr>
         <tr class="h"><th>יום</th><th>מה נעשה</th>${kinds ? '<th>סוג עבודה</th>' : ''}<th>שעות</th><th>משך</th>${a.pay ? '<th>סכום</th>' : ''}</tr></thead>
-      <tfoot><tr class="gap"><td colspan="${cols}"></td></tr></tfoot>
       <tbody>${rows || `<tr><td colspan="${cols}" class="none">אין רשומות בימים האלה</td></tr>`}
         <tr class="sum"><td colspan="${cols - 1 - (a.pay ? 1 : 0)}">סך הכול בתקופה (${d.n} רשומות)</td><td class="n">${wkDur(d.bill)}</td>${a.pay ? `<td class="n">${vat ? wkExact(d.pay) : wkSum(d.pay, d.other)}</td>` : ''}</tr>
         ${vatRows}
         ${round ? `<tr class="note"><td colspan="${cols}">משך כל רשומה מעוגל ${round === 60 ? 'לשעה השלמה הקרובה' : `ל־${round} הדקות הקרובות`}.</td></tr>` : ''}
         ${account || sign ? `<tr class="more"><td colspan="${cols}">${account}${sign}</td></tr>` : ''}
-      </tbody></table></div>`;
-  const css = `#wrPrintBox .wkrep{break-inside:auto}
-    .wkrep{box-sizing:border-box;width:210mm;padding:0 16mm;background:#fff;color:#16242b;font:10.5pt 'Noto Sans Hebrew',sans-serif}
-    .wkrep table{width:100%;border-collapse:collapse}.wkrep thead{display:table-header-group}.wkrep tfoot{display:table-footer-group}
-    .wkrep tr.gap td{height:14mm;border:0;padding:0}
-    .wkrep .biz{display:flex;justify-content:space-between;align-items:baseline;gap:8mm;margin-bottom:5mm;padding-bottom:2.5mm;border-bottom:.2mm solid #b9c4c9;font-size:10pt;color:#44545b}.wkrep .biz b{font-size:12.5pt;color:#16242b}
-    .wkrep h1{margin:0;font:600 17pt 'Noto Sans Hebrew',sans-serif;color:#005873}.wkrep .ttl p{display:flex;justify-content:space-between;margin:2mm 0 5mm;font-size:11pt}.wkrep .ttl td{padding:0;border:0}
-    .wkrep th{padding:1.6mm 2mm;border-bottom:.5mm solid #005873;text-align:start;font-weight:600;font-size:9pt;color:#005873}
-    .wkrep td{padding:1.5mm 2mm;border-bottom:.2mm solid #dfe5e8;vertical-align:top;text-align:start}
-    .wkrep tbody tr{break-inside:avoid}.wkrep tr.first td{border-top:.2mm solid #b9c4c9}
-    .wkrep td.d{white-space:nowrap}.wkrep td.d small{display:block;color:#6b7a81;font-size:8pt}
-    .wkrep td.n,.wkrep th:nth-last-child(-n+${a.pay ? 3 : 2}){white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}
-    .wkrep tr.sum td{border-top:.4mm solid #005873;border-bottom:0;font-weight:600;padding-top:2.4mm}
-    .wkrep td.none{padding:8mm 0;text-align:center;color:#6b7a81}
-    .wkrep tr.more>td{border:0;padding:6mm 0 0}.wkrep h2{margin:4mm 0 1.5mm;font:600 11pt 'Noto Sans Hebrew',sans-serif;color:#005873}
-    .wkrep table.acct,.wkrep table.pays{width:auto;min-width:95mm}
-    .wkrep tr.vat td{border-bottom:0;padding-bottom:0}.wkrep tr.sum.tot td{border-top:.2mm solid #b9c4c9;padding-top:1.6mm}
-    .wkrep p.small{margin:2mm 0 0;font-size:8.5pt;color:#6b7a81}
-    .wkrep div.sign{display:flex;justify-content:space-between;gap:20mm;padding-top:18mm}
-    .wkrep div.sign span{flex:1;max-width:70mm;text-align:center;font-size:9.5pt;color:#44545b}.wkrep div.sign i{display:block;margin-bottom:1.5mm;border-top:.25mm solid #16242b}`;
+      </tbody></table>`;
+  const css = `.wpg .wkrep{margin:0;font-size:1em;line-height:1.35;color:#16242b}.wpg .wkrep :is(td,th){border:0;background:none;font-size:inherit}
+    .wpg .wkrep .biz{display:flex;justify-content:space-between;align-items:baseline;gap:8mm;margin-bottom:5mm;padding-bottom:2.5mm;border-bottom:.2mm solid #b9c4c9;font-size:.95em;color:#44545b}.wpg .wkrep .biz b{font-size:1.19em;color:#16242b}
+    .wpg .wkrep h1{margin:0;font:600 1.62em 'Noto Sans Hebrew',sans-serif;color:#005873}.wpg .wkrep .ttl p{display:flex;justify-content:space-between;margin:2mm 0 5mm;font-size:1.05em}.wpg .wkrep .ttl td{padding:0;border:0}
+    .wpg .wkrep th{padding:1.6mm 2mm;border-bottom:.5mm solid #005873;text-align:start;font-weight:600;font-size:.86em;color:#005873}
+    .wpg .wkrep td{padding:1.5mm 2mm;border-bottom:.2mm solid #dfe5e8;vertical-align:top;text-align:start}
+    .wpg .wkrep tbody tr{break-inside:avoid}.wpg .wkrep tr.first td{border-top:.2mm solid #b9c4c9}
+    .wpg .wkrep td.d{white-space:nowrap}.wpg .wkrep td.d small{display:block;color:#6b7a81;font-size:.77em}
+    .wpg .wkrep td.n,.wpg .wkrep th:nth-last-child(-n+${a.pay ? 3 : 2}){white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}
+    .wpg .wkrep tr.sum td{border-top:.4mm solid #005873;border-bottom:0;font-weight:600;padding-top:2.4mm}
+    .wpg .wkrep td.none{padding:8mm 0;text-align:center;color:#6b7a81}
+    .wpg .wkrep tr.more>td{border:0;padding:6mm 0 0}.wpg .wkrep h2{margin:4mm 0 1.5mm;font:600 1.05em 'Noto Sans Hebrew',sans-serif;color:#005873}
+    .wpg .wkrep table.acct,.wpg .wkrep table.pays{width:auto;min-width:95mm}
+    .wpg .wkrep tr.vat td{border-bottom:0;padding-bottom:0}.wpg .wkrep tr.sum.tot td{border-top:.2mm solid #b9c4c9;padding-top:1.6mm}
+    .wpg .wkrep p.small{margin:2mm 0 0;font-size:.81em;color:#6b7a81}
+    .wpg .wkrep div.sign{display:flex;justify-content:space-between;gap:20mm;padding-top:18mm}
+    .wpg .wkrep div.sign span{flex:1;max-width:70mm;text-align:center;font-size:.9em;color:#44545b}.wpg .wkrep div.sign i{display:block;margin-bottom:1.5mm;border-top:.25mm solid #16242b}`;
   return { html, css, n: d.n };
 }
 
@@ -228,7 +223,7 @@ function wkReportAsk(client: number): void {
       <label class="wkchk" id="wrpVatL" hidden><input id="wrpVat" type="checkbox">תוספת מע"מ <span id="wrpVatP"></span></label>
       <label class="wkchk"><input id="wrpSign" type="checkbox" ${S.workSign ? 'checked' : ''}>שורות חתימה בסוף הדוח</label>
       <p class="wkmuted">הדוח כולל את הרשומות של הלקוח בימים האלה, לפי הסדר, עם הסיכום שלהן.</p>
-      <div class="wkfoot"><button class="pbtn" id="wrpXls">Excel</button><span class="mngrow"></span><button class="pbtn" id="wrpPrint">${ICON('printer')}הדפסה</button><button class="pbtn pri" id="wrpPdf">${ICON('download')}PDF</button></div>`);
+      <div class="wkfoot"><button class="pbtn" id="wrpXls">Excel</button><span class="mngrow"></span><button class="pbtn pri" id="wrpPrint" title="חלון ההדפסה: משם מדפיסים או שומרים כקובץ PDF">${ICON('printer')}הדפסה או PDF</button></div>`);
   const el = (id: string): HTMLInputElement => need($<HTMLInputElement>('#' + id, side), id);
   /** the reports already issued to the client that have a day of these days */
   const prior = async (job: number, from: string, to: string): Promise<Engine.WorkReport[]> => DESK.call('work_reports', { job, from, to });
@@ -291,15 +286,14 @@ function wkReportAsk(client: number): void {
     const vat = !need($('#wrpVatL', side), '#wrpVatL').hidden && el('wrpVat').checked ? wkVatRate() : 0;
     return { job: +need($<HTMLSelectElement>('#wrpJob', side), '#wrpJob').value, from, to, pay: el('wrpPay').checked, balance: el('wrpBal').checked, vat, sign: el('wrpSign').checked };
   };
-  const out = async (how: 'print' | 'pdf'): Promise<void> => {
+  const out = async (): Promise<void> => {
     const a = asked(); if (!a || !await sure(a)) return;
     try {
       const r = await wkReportHtml(a);
-      if (await writePagesOut(how, { title: `דוח שעות ${wkName(a.job)} ${wkDayText(a.from)}-${wkDayText(a.to)}`, w: 210, h: 297, css: r.css, html: r.html })) await issued(a);
+      if (await printText({ title: `דוח שעות ${wkName(a.job)} ${wkDayText(a.from)}-${wkDayText(a.to)}`, key: 'work', def: { size: 10.5, top: 14, bottom: 10, side: 16, head: false, nums: 'none' }, font: 'Noto Sans Hebrew', css: r.css, html: r.html })) await issued(a);
     } catch (e) { toast(wkErr(e), 6000); }
   };
-  el('wrpPdf').onclick = () => { out('pdf'); };
-  el('wrpPrint').onclick = () => { out('print'); };
+  el('wrpPrint').onclick = () => { void out(); };
   el('wrpXls').onclick = async () => {
     const a = asked(); if (!a || !await sure(a)) return;
     const p: unknown = await DESK.saveAs(`שעות עבודה ${wkName(a.job)}.xlsx`);

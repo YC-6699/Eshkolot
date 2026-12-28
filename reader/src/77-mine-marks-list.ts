@@ -142,18 +142,27 @@ function mlRedraw(): void { const b = mlBody; if (b && b.isConnected && $('.ml',
 window.addEventListener('minemarks', () => { if (!$('.mlta')) mlRedraw(); });
 
 /* ---------- out: a file for Word, or the printer ---------- */
-function mlOutHtml(rows: Engine.MineMark[]): string {
+const ML_PRINT_CSS = '.wpg h2{border-bottom:.4pt solid #999}.wpg p.p{margin:.7em 0 .1em;font-size:.92em;break-after:avoid}.wpg p.q{color:#333}';
+/** the notes, book after book; every line an element of its own, so a page may end between any two */
+function mlOutBody(rows: Engine.MineMark[]): string {
   let out = '', cur: string | null = null;
   for (const m of rows) {
     if (m.book !== cur) { cur = m.book; out += `<h2>${esc(mlTitle(m.book, m.title))}</h2>`; }
-    out += `<div class="n">${m.place ? `<p class="p"><b>${esc(m.place)}</b></p>` : ''}${m.quote.trim() ? `<p class="q">"${esc(m.quote.trim())}"</p>` : ''}${m.note ? `<p>${esc(m.note).replace(/\n/g, '<br>')}</p>` : ''}</div>`;
+    out += `${m.place ? `<p class="p"><b>${esc(m.place)}</b></p>` : ''}${m.quote.trim() ? `<p class="q">"${esc(m.quote.trim())}"</p>` : ''}${m.note ? `<p class="n">${esc(m.note).replace(/\n/g, '<br>')}</p>` : ''}`;
   }
-  return `<html dir="rtl" lang="he"><head><meta charset="utf-8"><title>ההערות שלי</title><style>body{font-family:David,'Noto Serif Hebrew',serif;font-size:13pt;direction:rtl}h1{font-size:20pt}h2{font-size:15pt;margin:18pt 0 6pt;border-bottom:1px solid #999}p{margin:2pt 0;text-align:justify}.q{color:#444;font-style:italic}.n{margin:0 0 10pt}.p{font-size:11pt}</style></head><body><h1>ההערות שלי</h1>${out}</body></html>`;
+  return out;
+}
+function mlOutHtml(rows: Engine.MineMark[]): string {
+  return `<html dir="rtl" lang="he"><head><meta charset="utf-8"><title>ההערות שלי</title><style>body{font-family:David,'Noto Serif Hebrew',serif;font-size:13pt;direction:rtl}h1{font-size:20pt}h2{font-size:15pt;margin:18pt 0 6pt;border-bottom:1px solid #999}p{margin:2pt 0;text-align:justify}.q{color:#444;font-style:italic}.p{font-size:11pt;margin-top:10pt}</style></head><body><h1>ההערות שלי</h1>${mlOutBody(rows)}</body></html>`;
 }
 /** every mark the list's filters answer, in the order of the books */
 async function mlAllRows(): Promise<Engine.MineMark[]> {
   const a = mlAsk(); delete a.sort;
   return (await DESK.call('mine_marks_find', a)).rows;
+}
+async function mlPrint(): Promise<void> {
+  const rows = await mlAllRows(); if (!rows.length) { toast('אין מה להדפיס'); return; }
+  await printText({ title: 'ההערות שלי', key: 'marks', html: '<h1>ההערות שלי</h1>' + mlOutBody(rows), css: ML_PRINT_CSS });
 }
 function mlOutRows(): CtxRow[] {
   return [
@@ -164,23 +173,12 @@ function mlOutRows(): CtxRow[] {
       for (const m of rows) { if (m.book !== cur) { cur = m.book; out += `\r\n=== ${mlTitle(m.book, m.title)} ===\r\n`; } out += `\r\n${m.place ? m.place + '\r\n' : ''}${m.quote.trim() ? '"' + m.quote.trim() + '"\r\n' : ''}${m.note ? m.note.replace(/\r?\n/g, '\r\n') + '\r\n' : ''}`; }
       await downloadBlob(new Blob(['\ufeff', out], { type: 'text/plain' }), 'ההערות שלי.txt');
     } },
-    { t: 'הדפסה', ic: 'printer', run: async () => { const rows = await mlAllRows(); if (!rows.length) { toast('אין מה להדפיס'); return; } minePrint(mlOutHtml(rows)); } },
+    { t: 'הדפסה', ic: 'printer', run: mlPrint },
     '-',
     // the notes on a book become a text of their own beside it, each opened by the words it was written on
     { t: ML.book && LIB.byPath.get(ML.book) ? 'הפיכת ההערות על הספר הזה לחיבור…' : 'הפיכת הערות על ספר לחיבור…', ic: 'pen', run: () => writeOnBook((ML.book && LIB.byPath.get(ML.book)) || null, true) },
   ];
 }
-/** prints a page of the program's own making, in a frame of its own */
-function minePrint(html: string): void {
-  $('#minePrint')?.remove();
-  const fr = document.createElement('iframe');
-  fr.id = 'minePrint'; fr.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
-  document.body.appendChild(fr);
-  const d = fr.contentDocument, w = fr.contentWindow; if (!d || !w) return;
-  d.open(); d.write(html); d.close();
-  setTimeout(() => { w.focus(); w.print(); }, 150);
-}
-
 ESHKOL.add({
   id: 'marks', ord: 2, name: 'ההערות שלי', icon: 'note',
   about: 'כל ההערות וההדגשות שלכם על הספרים, לפי ספר.',
