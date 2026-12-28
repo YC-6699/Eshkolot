@@ -64,3 +64,24 @@ test('the display button opens its list when the mouse rests on it, a switch for
   await page.waitForFunction('S.refMarks === false');
   await page.evaluate('S.punct = true, S.refMarks = true, save()');
 });
+
+test('a gloss\'s letter stands at its word only while the commentaries\' marks are shown; the gloss itself keeps its letter', async ({ page }) => {
+  await reader(page);
+  const shown = (on: boolean) => page.evaluate(on => {
+    const w = window as unknown as { eval(code: string): unknown };
+    w.eval(`S.refMarks = ${on}`);
+    const put = (h: string) => { const d = document.createElement('div'); d.innerHTML = String(w.eval(`render(${JSON.stringify(h)})`)); document.body.append(d); return d; };
+    const text = put('אחת <span class="refmk" data-b="א" data-n="ב"></span>שתים (ג) שלש'), gloss = put('(ב) גמרא אחת שתים');
+    const mark = text.querySelector('.refmk');
+    const out = { text: text.textContent, drawn: mark ? getComputedStyle(mark, '::before').content : '', gloss: gloss.textContent };
+    text.remove(); gloss.remove();
+    return out;
+  }, on);
+  // the letter is drawn by the style: no word of the line, for the search, a copy and the words' places
+  const on = await shown(true);
+  expect(on.text).toBe('אחת שתים (ג) שלש');
+  expect(on.drawn).toContain('ב');
+  expect(await shown(false)).toEqual({ text: 'אחת שתים שלש', drawn: '', gloss: on.gloss });
+  expect(on.gloss).toContain('ב');
+  await page.evaluate('S.refMarks = true, save()');
+});
