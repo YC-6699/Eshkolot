@@ -84,8 +84,10 @@ test('nothing found: other searches are offered with how many they find', async 
 
 test('history and the star', async ({ page }) => {
   await openLibrary(page, folder());
-  await search(page, 'נר');
-  await search(page, 'בראשית');
+  // (a search goes into the history when the button's own run begins: the typing's results may be there before it)
+  const noted = (n: number) => page.waitForFunction(k => (S.srchHist ?? []).length === k, n);
+  await search(page, 'נר'); await noted(1);
+  await search(page, 'בראשית'); await noted(2);
   await page.locator('#sStar').click();
   await expect(page.locator('#sStar')).toHaveClass(/on/);
   await page.locator('#sBasic').fill('');
