@@ -46,6 +46,26 @@ pub fn on_done(f: impl Fn(Vec<String>) + Send + Sync + 'static) {
     let _ = ON_DONE.set(Box::new(f));
 }
 
+/// days of the user's own that left the card unread (pushed out by newer ones, or the card was put away for Shabbat):
+/// their keys, to be told again
+type Gone = Box<dyn Fn(Vec<String>) + Send + Sync>;
+static ON_GONE: OnceLock<Gone> = OnceLock::new();
+pub fn on_gone(f: impl Fn(Vec<String>) + Send + Sync + 'static) {
+    let _ = ON_GONE.set(Box::new(f));
+}
+fn gone(keys: Vec<String>) {
+    if let (false, Some(f)) = (keys.is_empty(), ON_GONE.get()) {
+        f(keys);
+    }
+}
+
+/// Shabbat or a festival came in: a card still there goes, and its days are told again afterwards
+pub fn rest() {
+    if let Some(card) = close() {
+        gone(card.keys());
+    }
+}
+
 /// the most reminders one card shows; the ones that wait there longest go first
 const MOST: usize = 4;
 
@@ -57,17 +77,15 @@ fn now() -> i64 {
 pub fn show(notes: Vec<Note>) {
     let sound = notes.iter().any(|n| n.sound);
     let there = with_st(|st| {
-        for n in &notes {
-            st.card.notes.retain(|o| o.name != n.name || o.at != n.at);
-            st.card.notes.push(n.clone());
-        }
-        let more = st.card.notes.len().saturating_sub(MOST);
-        st.card.notes.drain(..more);
+        let out = st.card.add(&notes, MOST);
         st.until = st.card.until(now());
-        st.hwnd
+        (st.hwnd, out)
     });
     let hwnd = match there {
-        Some(h) => h,
+        Some((h, out)) => {
+            gone(out);
+            h
+        }
         None => {
             let Some(hwnd) = create() else { return };
             let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
@@ -83,11 +101,22 @@ pub fn show(notes: Vec<Note>) {
     unsafe {
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         InvalidateRect(hwnd, null_mut(), 0);
-        // the minutes left are written again, and the card goes when its time is over
-        SetTimer(hwnd, 1, 2000, None);
+        timer(hwnd);
         if sound {
             let name = w("SystemNotification");
             PlaySoundW(name.as_ptr(), null_mut(), SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
+        }
+    }
+}
+
+/// The minutes left are written again, and the card goes when its time is over: only while a time of the day is on
+/// it. A card of the user's own days alone stays as it is until it is read, for days maybe, and nothing runs for it.
+fn timer(hwnd: HWND) {
+    unsafe {
+        if with_st(|st| st.card.moves()) == Some(true) {
+            SetTimer(hwnd, 1, 2000, None);
+        } else {
+            KillTimer(hwnd, 1);
         }
     }
 }
@@ -184,6 +213,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 // a time of the day beside one of the user's own days is over: the card is smaller
                 place();
                 InvalidateRect(hwnd, null_mut(), 0);
+                timer(hwnd);
             } else {
                 InvalidateRect(hwnd, null_mut(), 0);
             }
