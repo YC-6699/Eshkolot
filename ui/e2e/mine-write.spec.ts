@@ -513,3 +513,29 @@ test('a large opening word and a last line in the middle are seen while writing,
   await expect(async () => { expect((await pads()).slice(0, 2)).toEqual([[34, 24], [34, 24]]); }).toPass({ timeout: 30000 });
   await saved(request, made.id, '"bind":10');
 });
+
+test('a large opening word is a setting of each style by itself: from the button it is the style of the paragraph with the cursor, and the styles window sets its height and where', async ({ page, request }) => {
+  await start(page);
+  const h = (s: string) => ({ type: 'heading', attrs: { level: 1 }, content: [t(s)] });
+  const q = (s: string, style: string) => ({ type: 'paragraph', attrs: { style }, content: [t(s)] });
+  const body = { v: 1, styles: { 'c-a': { name: 'סגנון שני' } }, doc: { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [h('פרק ראשון'), q('אחת בסגנון הרגיל', ''), h('פרק שני'), q('שתיים בסגנון השני', 'c-a'), q('שלוש בסגנון השני', 'c-a')] }] } };
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור בשני סגנונות', body: JSON.stringify(body) });
+  await page.evaluate(id => writeOpen(id, 'חיבור בשני סגנונות'), made.id);
+  const fr = await editor(page);
+  await fr.locator('.ProseMirror > section.ws-main > p').nth(1).click();
+  await fr.locator('#wbar [data-c="open"]').click();
+  await fr.getByText('מעצמה (בסגנון "סגנון שני")').click();
+  await expect(fr.locator('.wopen')).toHaveText(['שתיים']);
+  await fr.locator('#wbar [data-c="open"]').click();
+  await fr.getByText('קביעה לכל סגנון').click();
+  // the window opens at that very style
+  await expect(fr.locator('.wslist .on')).toHaveText('סגנון שני');
+  await fr.locator('[data-s="openAt"]').selectOption('all');
+  await expect(fr.locator('.wopen')).toHaveText(['שתיים', 'שלוש']);
+  await fr.locator('.wslist [data-id="normal"]').click();
+  await fr.locator('[data-s="open"]').selectOption('2');
+  await expect(fr.locator('.wopen')).toHaveText(['אחת', 'שתיים', 'שלוש']);
+  await fr.locator('.wslist [data-id="c-a"]').click();
+  await expect(fr.locator('[data-s="open"]')).toHaveValue('3');
+  await saved(request, made.id, '"openAt":"all"');
+});

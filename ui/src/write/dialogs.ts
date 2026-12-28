@@ -3,7 +3,7 @@ import { DOMSerializer } from 'prosemirror-model';
 import { BUILTIN, styleIds, styleName, stylesCss } from './app.ts';
 import type { App, StyleDef } from './app.ts';
 import { OPEN_ROWS } from './bar.ts';
-import { addStream, removeStream, setStreamAttrs } from './commands.ts';
+import { addStream, removeStream, setStreamAttrs, styleOf } from './commands.ts';
 import { DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { newId, schema, streams } from './schema.ts';
 import type { StreamKind } from './schema.ts';
@@ -130,7 +130,8 @@ export function detailsDialog(app: App): void {
 
 /* ---------- the styles ---------- */
 export function stylesDialog(app: App): void {
-  let cur = 'normal';
+  // it opens at the style of the paragraph the cursor is in
+  let cur = styleOf(app.view.state) || 'normal';
   const num = (id: string, t: string, v: number | undefined, min: number, max: number, step: number): string => `<label class="wfld sm"><span>${t}</span><input type="number" data-s="${id}" min="${min}" max="${max}" step="${step}" value="${v ?? ''}" placeholder="רגיל"></label>`;
   const draw = (box: HTMLElement): void => {
     const body = box.querySelector<HTMLElement>('.wdlgbody');

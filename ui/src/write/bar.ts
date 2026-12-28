@@ -72,17 +72,19 @@ export const OPEN_ROWS: [number, string][] = [
 ];
 function openMenu(app: App, at: HTMLElement): void {
   const now = openHere(app);
-  const s = app.styles['normal'];
+  // of itself it is a style's own: that of the paragraph the cursor is in
+  const id = (canOpen(app.view.state) && styleOf(app.view.state)) || 'normal';
+  const s = app.styles[id];
   const rows: (MenuRow | '-')[] = OPEN_ROWS.map(([n, t]) => ({ t, on: n === now, run: () => exec(app, setBlockAttr('open', n)) }));
   rows.push('-', {
-    t: 'בתחילת כל פרק, מעצמה',
+    t: `בתחילת כל פרק, מעצמה (בסגנון "${styleName(app.styles, id)}")`,
     on: !!s?.open && s.openAt !== 'all',
     run: () => {
-      const n: StyleDef = { ...(s ?? { name: styleName(app.styles, 'normal') }) };
+      const n: StyleDef = { ...(s ?? { name: styleName(app.styles, id) }) };
       if (n.open && n.openAt !== 'all') delete n.open;
       else n.open = now || 3;
       delete n.openAt;
-      app.styles['normal'] = n;
+      app.styles[id] = n;
       // the paragraph the height was chosen in follows its style from now on
       exec(app, setBlockAttr('open', null));
       app.restyle();
@@ -90,6 +92,7 @@ function openMenu(app: App, at: HTMLElement): void {
       app.redraw();
     },
   });
+  rows.push({ t: 'קביעה לכל סגנון…', ic: 'settings', run: () => app.view.dom.dispatchEvent(new CustomEvent('wcmd', { detail: 'styles' })) });
   menu(at, rows);
 }
 function colorBox(app: App, at: HTMLElement, mark: 'color' | 'bg'): void {
