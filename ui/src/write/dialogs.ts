@@ -2,7 +2,8 @@
 import { DOMSerializer } from 'prosemirror-model';
 import { BUILTIN, styleIds, styleName, stylesCss } from './app.ts';
 import type { App, StyleDef } from './app.ts';
-import { addStream, removeStream, setStreamAttrs } from './commands.ts';
+import { OPEN_ROWS } from './bar.ts';
+import { addStream, removeStream, setStreamAttrs, styleOf } from './commands.ts';
 import { DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { newId, schema, streams } from './schema.ts';
 import type { StreamKind } from './schema.ts';
@@ -129,7 +130,8 @@ export function detailsDialog(app: App): void {
 
 /* ---------- the styles ---------- */
 export function stylesDialog(app: App): void {
-  let cur = 'normal';
+  // it opens at the style of the paragraph the cursor is in
+  let cur = styleOf(app.view.state) || 'normal';
   const num = (id: string, t: string, v: number | undefined, min: number, max: number, step: number): string => `<label class="wfld sm"><span>${t}</span><input type="number" data-s="${id}" min="${min}" max="${max}" step="${step}" value="${v ?? ''}" placeholder="רגיל"></label>`;
   const draw = (box: HTMLElement): void => {
     const body = box.querySelector<HTMLElement>('.wdlgbody');
@@ -152,10 +154,17 @@ export function stylesDialog(app: App): void {
             ['center', 'למרכז'],
             ['left', 'לשמאל'],
             ['justify', 'לשני הצדדים'],
+            ['last', 'לשני הצדדים, שורה אחרונה באמצע'],
           ]
             .map(([v, t]) => `<option value="${v}"${v === (s.align ?? '') ? ' selected' : ''}>${t}</option>`)
             .join('')}</select></label>
           <label class="wfld sm"><span>צבע</span><input type="color" data-s="color" value="${s.color && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#000000'}"></label><button type="button" data-nocolor>צבע רגיל</button></div>
+        ${
+          /^h[1-4]$/.test(cur)
+            ? ''
+            : `<div class="wsrow"><label class="wfld sm"><span>מילת פתיחה גדולה</span><select data-s="open">${OPEN_ROWS.map(([n, t]) => `<option value="${n}"${n === (s.open ?? 0) ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+          <label class="wfld sm"><span>באילו פסקאות</span><select data-s="openAt"><option value="">הראשונה אחרי כל כותרת</option><option value="all"${s.openAt === 'all' ? ' selected' : ''}>כל הפסקאות</option></select></label></div>`
+        }
         <div class="wsprev"><p class="wsp">כך נראית פסקה בסגנון הזה, שורה אחר שורה, כדי שיהיה אפשר לראות את הגופן, הגודל והרווחים.</p></div>
         <div class="wsrow"><button type="button" data-reset>חזרה לסגנון הרגיל של התוכנה</button>${own ? '<button type="button" data-kill>מחיקת הסגנון</button>' : ''}</div>
       </div></div>`;
@@ -177,6 +186,12 @@ export function stylesDialog(app: App): void {
     } else if (f === 'align') {
       if (el.value) s.align = el.value;
       else delete s.align;
+    } else if (f === 'open') {
+      if (n > 0) s.open = n;
+      else delete s.open;
+    } else if (f === 'openAt') {
+      if (el.value) s.openAt = el.value;
+      else delete s.openAt;
     } else if (f === 'color') s.color = el.value;
     else if (f === 'bold' || f === 'italic') s[f] = el instanceof HTMLInputElement && el.checked;
     else if (f === 'size' || f === 'line' || f === 'before' || f === 'after' || f === 'first') {
