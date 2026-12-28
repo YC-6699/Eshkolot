@@ -19,7 +19,7 @@ function tabTitle(p){
   const v = tabViewOf(p); if (v) return v.title();
   if (p.search) return 'חיפוש'; if (p.guide) return 'מדריך';
   if (p.p) { const f = LIB.byPath.get(p.p); if (!f) return 'בית'; const b = CACHE.get(f.id); const u = b && b.units[+p.u || 0]; return f.title + (u && u.title ? ' ' + u.title : ''); }
-  return p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx || p.sec ? 'הספרייה' : p.dups ? 'ספרים כפולים' : 'דף הבית';
+  return p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx || p.sec ? 'הספרייה' : 'דף הבית';
 }
 const tabUnnamed = t => !t.title || t.title === 'בית' || t.title === 'דף הבית';
 /* The tab shown takes the place shown: its place and name are written anew (a new object), its way back and forward

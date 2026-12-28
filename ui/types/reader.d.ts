@@ -546,8 +546,6 @@ declare namespace Reader {
     /** the pools not shown in the list (`pack:<id>`, `own`, `set:<id>`) */
     libShow?: { off: string[] };
     catsV?: number;
-    /** the books hidden as duplicates, by their paths */
-    dupHidden?: Record<string, any>;
     /** ספרי יסוד: the tabs' order, the hidden ones, the last book, and which corpora also choose a passage */
     baseOrder?: string[];
     baseHide?: string[];
@@ -845,7 +843,7 @@ declare namespace Reader {
     mine: boolean;
     /** a file kept in the cloud and not on this computer */
     cloud: boolean;
-    /** its number in `LIB.files` (a book the duplicates tool hid, only in `LIB.allFiles`, has none) */
+    /** its number in `LIB.files` */
     id?: number;
     /** its number in the engine's scan (`lib_scan`) */
     g?: number;
@@ -913,8 +911,6 @@ declare namespace Reader {
     roots: Root[];
     /** every book shown, by its number (`id`) */
     files: Book[];
-    /** the same with the books the duplicates tool hid */
-    allFiles?: Book[];
     byPath: Map<string, Book>;
     /** a book's id by its normal name, by its short name (several), by its title (`lib_links`) */
     keyMap: Map<string, number>;

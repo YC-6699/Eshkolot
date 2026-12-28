@@ -35,12 +35,17 @@
 //! from the book to a book of another pack, by that book's title, after the edits (so the lines are the
 //! corrected text's): the book's extra `links_out`, read by `packlinks`. "in" turns them round: the other
 //! book comments on this one — the library אשכולות places Otzaria's הגהות הב"ח on its own Berakhot so, by
-//! the Bach's opening words, where Otzaria's book carries one link. A correction that fails adds none.
+//! the Bach's opening words, where Otzaria's book carries one link. A title that a book of this very pack
+//! bears is that book, and the links become line links of the pack like the source's own (a commentary on
+//! the whole Rambam, put on its halachot by its headings). A correction that fails adds none, and one of
+//! links alone that has a `source_hash` adds them only while the book (after the corrections before it) has
+//! that hash.
 
 use anyhow::{anyhow, bail, Result};
+use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 #[derive(Deserialize, Clone, Debug)]
@@ -287,6 +292,13 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             continue;
         }
         if fix.edits.is_empty() && !fix.links_out.is_empty() {
+            // the links count the book's lines: with `source_hash` they are its very text's
+            if let Some(h) = &fix.source_hash {
+                if crate::okpack::book_by_work(&pack.to_string_lossy(), &fix.work)?.is_some_and(|b| b.1 != *h) {
+                    failed.push(json!({ "file": file, "work": fix.work, "reason": "the book changed since its links were made: make them again" }));
+                    continue;
+                }
+            }
             if add_links_out(pack, &fix.work, &fix.links_out)? {
                 linked += 1;
             } else {
@@ -324,17 +336,64 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
     Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "linked": linked, "split": split, "moved": moved, "failed": failed, "missing": missing }))
 }
 
-/// Puts a correction's links to other packs' books into the book's `links_out`, in place of those it had to
-/// the same titles in the same direction. False: no such book.
+/// Puts a correction's line links into the pack: those to a book of this pack among its own (`own_links`),
+/// those to other packs' books into the book's `links_out`, in place of those it had to the same titles in
+/// the same direction. False: no such book.
 fn add_links_out(pack: &Path, work: &str, add: &[Value]) -> Result<bool> {
     let p = pack.to_string_lossy().to_string();
     let Some((id, _)) = crate::okpack::book_by_work(&p, work)? else { return Ok(false) };
+    let add = own_links(pack, id, add)?;
+    if add.is_empty() {
+        return Ok(true);
+    }
     let key = |x: &Value| (x[0].as_str().map(crate::hebnum::norm), x.get(3).and_then(|d| d.as_str()) == Some("in"));
     let new: HashSet<_> = add.iter().map(key).collect();
     let mut all: Vec<Value> = crate::okpack::book_extra(&p, id, "links_out")?.as_array().cloned().unwrap_or_default();
     all.retain(|x| !new.contains(&key(x)));
-    all.extend(add.iter().cloned());
+    all.extend(add);
     crate::okpack::set_extra(pack, work, "links_out", &Value::Array(all))
+}
+
+/// Writes the links of `add` whose title one book of this pack bears as line links of the pack, in place
+/// of the pair's links of that kind; the others are given back. A pack that keeps relations (Otzaria's)
+/// has its commentaries' links from the base text to the commentary, another one the way round
+/// (`packlinks` reads both so).
+fn own_links(pack: &Path, id: i64, add: &[Value]) -> Result<Vec<Value>> {
+    crate::okpack::forget(pack);
+    let mut conn = rusqlite::Connection::open(pack)?;
+    let tx = conn.transaction()?;
+    let mut titles: HashMap<String, Vec<i64>> = HashMap::new();
+    {
+        let mut st = tx.prepare("SELECT id, title FROM book")?;
+        for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (b, t) = r?;
+            titles.entry(crate::hebnum::norm(&t)).or_default().push(b);
+        }
+    }
+    let from_base: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM relation WHERE kind IN ('base', 'targum'))", [], |r| r.get(0))?;
+    let mut rest = vec![];
+    for x in add {
+        let other = x[0].as_str().and_then(|t| titles.get(&crate::hebnum::norm(t)));
+        let (Some([other]), Some(kind), Some(lines)) = (other.map(|v| v.as_slice()), x[1].as_str(), x[2].as_array()) else {
+            rest.push(x.clone());
+            continue;
+        };
+        if *other == id {
+            bail!("a book's links to itself: {}", x[0]);
+        }
+        let inward = x.get(3).and_then(|d| d.as_str()) == Some("in");
+        // the line of the pair's first book first
+        let other_first = matches!(kind, "commentary" | "targum") && from_base != inward;
+        let mut rows: Vec<Value> = lines.as_chunks::<2>().0.iter().map(|c| if other_first { json!([c[1], null, c[0], null, 0]) } else { json!([c[0], null, c[1], null, 0]) }).collect();
+        rows.sort_by_key(|r| (r[0].as_i64(), r[2].as_i64()));
+        let (from, to) = if other_first { (*other, id) } else { (id, *other) };
+        tx.execute("INSERT OR IGNORE INTO link_kind (id, name) SELECT coalesce(max(id), 0) + 1, ?1 FROM link_kind WHERE NOT EXISTS (SELECT 1 FROM link_kind WHERE name = ?1)", params![kind])?;
+        let k: i64 = tx.query_row("SELECT id FROM link_kind WHERE name = ?1", params![kind], |r| r.get(0))?;
+        let (n, hash, data) = crate::okpack::zip_links(&Value::Array(rows))?;
+        tx.execute("INSERT OR REPLACE INTO link_pair (from_book, to_book, kind, n, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![from, to, k, n, hash, data])?;
+    }
+    tx.commit()?;
+    Ok(rest)
 }
 
 #[cfg(test)]
@@ -400,5 +459,41 @@ mod trim_tests {
         let a = apply(&old, &list).unwrap();
         assert_eq!(a.map, vec![Some(0), Some(2), Some(3)]);
         assert_eq!(a.changed.len(), 1);
+    }
+
+    #[test]
+    fn a_correction_links_two_books_of_one_pack() {
+        use crate::okpack::{book_by_work, book_extra, BookIn, PackMeta, Writer};
+        for relations in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("p.okpack");
+            let mut w = Writer::create(&path, PackMeta { id: "p".into(), name: "p".into(), ..Default::default() }).unwrap();
+            for t in ["רמב\"ם, הלכות שבת", "עלה", "אחר", "מפרש"] {
+                w.add(BookIn { work: format!("w/{t}"), title: t.into(), category: vec!["ספרים".into()], lines: ["<h1>x</h1>", "א", "ב", "ג"].map(String::from).to_vec(), ..Default::default() }).unwrap();
+            }
+            w.flush().unwrap();
+            if relations {
+                let (a, b) = (w.book_id("w/מפרש").unwrap(), w.book_id("w/אחר").unwrap());
+                w.add_relation(a, "base", b, 0).unwrap();
+            }
+            w.finish().unwrap();
+            let p = path.to_string_lossy().to_string();
+            let before = crate::okpack::open(&p).unwrap()["meta"]["books_hash"].clone();
+            let fx = dir.path().join("fx");
+            std::fs::create_dir_all(&fx).unwrap();
+            let links = json!([["רמב\"ם, הלכות שבת", "commentary", [3, 1, 1, 2]], ["ספר של מאגר אחר", "commentary", [1, 1]]]);
+            std::fs::write(fx.join("a.json"), json!({ "work": "w/עלה", "links_out": links }).to_string()).unwrap();
+            assert_eq!(apply_dir(&path, &fx).unwrap()["linked"], 1);
+            std::fs::write(fx.join("a.json"), json!({ "work": "w/עלה", "source_hash": "other", "links_out": links }).to_string()).unwrap();
+            assert_eq!(apply_dir(&path, &fx).unwrap()["failed"].as_array().unwrap().len(), 1);
+            // only the book that is not here is kept by its title
+            let id = book_by_work(&p, "w/עלה").unwrap().unwrap().0;
+            assert_eq!(book_extra(&p, id, "links_out").unwrap(), json!([["ספר של מאגר אחר", "commentary", [1, 1]]]));
+            assert_ne!(crate::okpack::open(&p).unwrap()["meta"]["books_hash"], before);
+            let (l1, l2, ty, _) = crate::packlinks::pair_for(&format!("{}\n{p}", crate::packlinks::PREFIX), &["עלה"], &["רמב\"ם, הלכות שבת"]).unwrap().unwrap();
+            let mut got: Vec<(i32, i32)> = l1.into_iter().zip(l2).collect();
+            got.sort_unstable();
+            assert_eq!((got, ty), (vec![(2, 3), (4, 2)], vec![0, 0]), "relations: {relations}");
+        }
     }
 }

@@ -11,7 +11,7 @@ const crSep = () => `<span class="crsep">${ICON('sep')}</span>`;
 function navPlain(){
   NAV.f = null; NAV.b = null; NAV.subs = []; NAV.sub = -1;
   const p = parseHash(), v = tabViewOf(p);
-  const t = v ? (v.crumb || v.title)() : p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx ? 'הספרייה' : p.search ? 'חיפוש' : p.guide ? 'מדריך' : p.dups ? 'ספרים כפולים' : p.sec ? String(p.sec) : 'דף הבית';
+  const t = v ? (v.crumb || v.title)() : p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx ? 'הספרייה' : p.search ? 'חיפוש' : p.guide ? 'מדריך' : p.sec ? String(p.sec) : 'דף הבית';
   $('#crumbs2').innerHTML = `<span class="crhere">${esc(t)}</span>`;
   $('#nvTools').innerHTML = '';
   navArrows();
