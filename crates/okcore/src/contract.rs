@@ -79,6 +79,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("book_map", crate::bookmap::book_map),
     cmd!("book_open", crate::api::book_open),
     cmd!("book_parse", crate::api::book_parse),
+    cmd!("book_pic", crate::bookrich::book_pic),
     cmd!("book_refs", crate::api::book_refs),
     cmd!("book_text", crate::api::book_text),
     cmd!("cal_add", crate::calc::cal_add),

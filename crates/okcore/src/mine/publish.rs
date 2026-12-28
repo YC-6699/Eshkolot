@@ -12,6 +12,7 @@
 use super::docs::{attr, body_of, create, kids, kind, pm_doc, text_of};
 use super::docx::heb_mark;
 use super::{open, writing};
+use crate::bookrich::{pic, table_lines, Cell};
 use crate::booktext::BookIn;
 use crate::contract::lenient;
 use anyhow::{bail, Context, Result};
@@ -45,6 +46,8 @@ struct Pub<'a> {
     notes: HashMap<&'a str, &'a Value>,
     /// the mark of every note that has one, as it is written in the text
     label: HashMap<&'a str, String>,
+    /// whose pictures the books name (`books`)
+    pics: Option<String>,
 }
 
 impl Pub<'_> {
@@ -105,20 +108,40 @@ impl Pub<'_> {
         s
     }
 
-    fn table(&self, n: &Value) -> String {
-        let mut s = String::from("<table>");
-        for row in kids(n) {
-            s.push_str("<tr>");
+    /// A table's rows, each a line (bookrich.rs).
+    fn table(&self, n: &Value) -> Vec<String> {
+        let num = |c: &Value, k: &str| c.get("attrs").and_then(|a| a.get(k)).and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, 1000) as usize;
+        let mut cols: Vec<f64> = Vec::new();
+        let mut rows = Vec::new();
+        for (i, row) in kids(n).iter().enumerate() {
+            let mut cells = Vec::new();
             for cell in kids(row) {
-                let tag = if kind(cell) == "table_header" { "th" } else { "td" };
-                let mut inner = String::new();
-                self.joined(kids(cell), &mut inner);
-                s.push_str(&format!("<{tag}>{inner}</{tag}>"));
+                let mut html = String::new();
+                self.joined(kids(cell), &mut html);
+                let span = num(cell, "colspan");
+                if i == 0 {
+                    // the widths the user gave the columns, when he gave all of them one
+                    let w: Vec<f64> = cell.get("attrs").and_then(|a| a.get("colwidth")).and_then(|w| w.as_array()).map(|w| w.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+                    cols.extend(if w.len() == span { w } else { vec![0.0; span] });
+                }
+                cells.push(Cell { html, span, rows: num(cell, "rowspan"), head: kind(cell) == "table_header" });
             }
-            s.push_str("</tr>");
+            rows.push(cells);
         }
-        s.push_str("</table>");
-        s
+        table_lines(&rows, &cols)
+    }
+
+    /// A picture: the book names it, and the window asks for it (bookrich.rs). A book that goes to another computer
+    /// has only the words "[תמונה]" in its place.
+    fn picture(&self, n: &Value) -> String {
+        let src = attr(n, "src");
+        match &self.pics {
+            Some(of) if !src.is_empty() => {
+                let w = n.get("attrs").and_then(|a| a.get("w")).and_then(|w| w.as_f64()).unwrap_or(0.0);
+                pic(&format!("doc:{of}/{src}"), w, 0.0)
+            }
+            _ => "<small>[תמונה]</small>".to_string(),
+        }
     }
 
     /// The items of a list, each a line: its sign or its number, and deeper items further in.
@@ -175,8 +198,8 @@ impl Pub<'_> {
                     }
                 }
                 "bullet_list" | "ordered_list" => self.list(b, 0, out),
-                "table" => out.push(self.table(b)),
-                "image" => out.push("<small>[תמונה]</small>".to_string()),
+                "table" => out.extend(self.table(b)),
+                "image" => out.push(self.picture(b)),
                 "quote" => {
                     self.lines(kids(b), shift, out);
                     if !attr(b, "label").is_empty() {
@@ -194,7 +217,7 @@ impl Pub<'_> {
     fn joined(&self, blocks: &[Value], out: &mut String) {
         let mut lines = Vec::new();
         self.lines(blocks, 0, &mut lines);
-        out.push_str(&lines.join("<br>"));
+        out.push_str(&lines.join("<br> "));
     }
 }
 
@@ -209,7 +232,8 @@ struct BookOut {
 }
 
 /// The books a document becomes: the main one first.
-fn books(title: &str, body: &Value) -> Result<Vec<BookOut>> {
+/// `pics` = whose pictures the books name (`<id>-<the moment it was made>`); None = the books go elsewhere.
+fn books(title: &str, body: &Value, pics: Option<String>) -> Result<Vec<BookOut>> {
     let pm = pm_doc(body);
     let streams = kids(pm);
     let main = streams.first().context("the document has no text")?;
@@ -264,7 +288,7 @@ fn books(title: &str, body: &Value) -> Result<Vec<BookOut>> {
     for l in lemma.values_mut() {
         *l = l.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches([',', '.', ';', ':', '!', '?', '-', '–']).to_string();
     }
-    let p = Pub { notes, label };
+    let p = Pub { notes, label, pics };
     let name = file_name(title);
     // (the author is no line of the book: a book that opened on a page holding only a name was a poor opening;
     // the window keeps the author with the book's details, from the answer)
@@ -414,7 +438,7 @@ pub(crate) fn mine_doc_publish(data: &Path, a: OfDocId) -> Result<Published> {
     let db = open(data)?;
     let (info, body) = body_of(&db, a.id)?;
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
-    let made = books(&info.title, &v)?;
+    let made = books(&info.title, &v, Some(format!("{}-{}", a.id, info.t)))?;
     if made[0].text.lines().count() <= 1 {
         bail!("אין עדיין מה להציג בספרייה: הטקסט הראשי ריק");
     }
@@ -968,7 +992,7 @@ pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
     let (info, body) = body_of(&db, a.id)?;
     drop(db);
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
-    let made = books(&info.title, &v)?;
+    let made = books(&info.title, &v, None)?;
     if made[0].text.lines().count() <= 1 {
         bail!("אין עדיין מה לייצא: הטקסט הראשי ריק");
     }
@@ -1061,7 +1085,7 @@ mod tests {
         // a note with a mark is the reader's footnote at its place; the marks begin again at a chapter
         assert_eq!(lines[2], "פסקה מספר אחת מילים ראשונות, והמשך<sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה ראשונה</i> ועוד מילים שניות.");
         assert_eq!(lines[4], "<b>פסקה &lt;מספר&gt; שתיים</b><sup class=\"footnote-marker\">א</sup><i class=\"footnote\">הערה שנייה</i>");
-        assert_eq!(&lines[5..], ["• פריט", "<table><tr><td>תא</td></tr></table>", "<h2>נספח</h2>", "דברי הנספח"]);
+        assert_eq!(&lines[5..], ["• פריט", "<table class=\"wt\"><tr><td>תא </td></tr></table>", "<h2>נספח</h2>", "דברי הנספח"]);
         // the commentary: the main text's headings, and each note a line opened by its words
         assert_eq!(read(&p.texts[0].file).lines().collect::<Vec<_>>(), ["<h1>ביאור על חיבור: ניסיון</h1>", "<h2>פרק א</h2>", "<b>מילים ראשונות.</b> דברי הביאור הראשון", "<b>מילים שניות.</b> דברי הביאור השני", "<h2>פרק ב</h2>"]);
         assert_eq!(read(&p.texts[1].file).lines().skip(1).collect::<Vec<_>>(), ["<h2>פרק א</h2>", "מקבילה אחת", "<h2>פרק ב</h2>", "מקבילה שתיים"]);
