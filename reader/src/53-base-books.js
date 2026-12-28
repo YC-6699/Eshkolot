@@ -222,7 +222,7 @@ function baseUnit(ui, quiet){
   for (let i = u.start + 1; i < u.end; i++) { const e = b.E[i]; if (e.h && e.h > 1) { let j = i + 1; while (j < u.end && b.E[j].h) j++; const ph = parseHeading(e.html || e.text || ''); subs.push({ n: ph.kind === 'num' ? ph.val : null, title: stripTags(e.html || e.text || ''), k: j < u.end ? lineKey(b, b.E[j]) : null }); } }
   let list;
   if (subs.length) list = subs.map((x, j) => ({ n: x.n || j + 1, label: heb(x.n || j + 1), title: x.title, k: x.k }));
-  else list = unitLineIdx(b, u).map(i => ({ n: b.E[i].ord, label: heb(b.E[i].ord).replace(/[׳״]/g, ''), title: '', k: lineKey(b, b.E[i]) }));
+  else list = unitLineIdx(b, u).map(i => ({ n: b.E[i].ord, label: heb(b.E[i].ord).replace(/["'׳״]/g, ''), title: '', k: lineKey(b, b.E[i]) }));
   BSP.unit = ui; baseUnitsMark();
   if (list.length < 2) { if (!quiet) baseOpen({ p: f.path, u: ui }); return; }
   const word = BSP.corp === 'sa' || BSP.corp === 'tur' ? 'סעיף' : BSP.corp === 'rambam' ? 'הלכה' : BSP.corp === 'tanakh' ? 'פסוק' : BSP.corp === 'משנה' ? 'משנה' : 'קטע';
@@ -258,7 +258,7 @@ function baseFind(){
   res.sort((a, b) => b.hit - a.hit);
   const top = res.slice(0, 40);
   const unitWord = c => c === 'בבלי' ? 'דף' : c === 'tur' || c === 'sa' ? 'סימן' : 'פרק';
-  const place = c => !nums.length ? '' : c === 'בבלי' ? ` ${unitWord(c)} ${heb(nums[0])}${nums[1] === 2 ? ' ע״ב' : nums[1] === 1 ? ' ע״א' : ''}` : ` ${unitWord(c)} ${heb(nums[0])}${nums[1] ? ', ' + heb(nums[1]) : ''}`;
+  const place = c => !nums.length ? '' : c === 'בבלי' ? ` ${unitWord(c)} ${heb(nums[0])}${nums[1] === 2 ? ' ע"ב' : nums[1] === 1 ? ' ע"א' : ''}` : ` ${unitWord(c)} ${heb(nums[0])}${nums[1] ? ', ' + heb(nums[1]) : ''}`;
   body.innerHTML = top.length ? `<div class="bspres">${top.map((r, i) => `<button data-r="${i}"><small>${esc(r.cn)}</small><b>${esc(r.bk.nm)}</b><span>${esc(place(r.c))}</span></button>`).join('')}</div>` : '<div class="bspload">לא נמצא ספר יסוד בשם הזה</div>';
   $$('#bspBody [data-r]').forEach(x => x.onclick = async () => {
     const r = top[+x.dataset.r];

@@ -144,7 +144,7 @@ export function stylesDialog(app: App): void {
       <div class="wsedit">
         <label class="wfld"><span>שם הסגנון</span><input data-s="name" value="${esc(s.name)}"${own ? '' : ' disabled'}></label>
         <label class="wfld"><span>גופן</span><select data-s="font"><option value="">הגופן הרגיל</option>${fonts.map((f) => `<option${f === s.font ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label>
-        <div class="wsrow">${num('size', 'גודל (נק׳)', s.size, 6, 96, 0.5)}${num('line', 'גובה שורה', s.line, 1, 3, 0.05)}${num('before', 'רווח לפני', s.before, 0, 6, 0.1)}${num('after', 'רווח אחרי', s.after, 0, 6, 0.1)}${num('first', 'כניסת שורה ראשונה', s.first, 0, 6, 0.5)}</div>
+        <div class="wsrow">${num('size', 'גודל (נק\')', s.size, 6, 96, 0.5)}${num('line', 'גובה שורה', s.line, 1, 3, 0.05)}${num('before', 'רווח לפני', s.before, 0, 6, 0.1)}${num('after', 'רווח אחרי', s.after, 0, 6, 0.1)}${num('first', 'כניסת שורה ראשונה', s.first, 0, 6, 0.5)}</div>
         <div class="wsrow"><label class="wchk"><input type="checkbox" data-s="bold"${s.bold ? ' checked' : ''}> מודגש</label><label class="wchk"><input type="checkbox" data-s="italic"${s.italic ? ' checked' : ''}> נטוי</label>
           <label class="wfld sm"><span>יישור</span><select data-s="align">${[
             ['', 'רגיל'],

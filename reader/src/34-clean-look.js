@@ -280,7 +280,7 @@ function openChooser(corp){
       const lines = unitLineIdx(b, b.units[ui]);
       if (lines.length < 2) { closePanel(); go({ p: f.path, u: ui }); return; }
       $$('#chzG [data-u]').forEach(y => y.classList.toggle('on', y === x));
-      $('#chzVs').innerHTML = `<h4>${esc(b.units[ui].title || '')}</h4><div class="grid">${lines.map(i => `<button data-k="${esc(lineKey(b, b.E[i]))}">${heb(b.E[i].ord).replace(/[׳״]/g, '')}</button>`).join('')}</div>`;
+      $('#chzVs').innerHTML = `<h4>${esc(b.units[ui].title || '')}</h4><div class="grid">${lines.map(i => `<button data-k="${esc(lineKey(b, b.E[i]))}">${heb(b.E[i].ord).replace(/["'׳״]/g, '')}</button>`).join('')}</div>`;
       $$('#chzVs [data-k]').forEach(y => y.onclick = () => { closePanel(); go({ p: f.path, u: ui, k: y.dataset.k }); });
     });
   };

@@ -28,9 +28,9 @@ function eraOf(d, f){
   if (f && /מדרש|רבה|תנחומא|ילקוט/.test(f.label || '')) return 'מדרשים';
   if (!d || d.y1 == null) return 'שונות';
   const y = d.y1;
-  if (y < 600) return 'תקופת חז״ל'; if (y < 1040) return 'גאונים'; if (y < 1500) return 'ראשונים'; if (y < 1900) return 'אחרונים'; return 'מחברי זמננו';
+  if (y < 600) return 'תקופת חז"ל'; if (y < 1040) return 'גאונים'; if (y < 1500) return 'ראשונים'; if (y < 1900) return 'אחרונים'; return 'מחברי זמננו';
 }
-const ERA_ORDER = ['נוסחים','תרגומים','תקופת חז״ל','מדרשים','גאונים','ראשונים','אחרונים','מחברי זמננו','שונות'];
+const ERA_ORDER = ['נוסחים','תרגומים','תקופת חז"ל','מדרשים','גאונים','ראשונים','אחרונים','מחברי זמננו','שונות'];
 /** @param {Reader.Book} f */
 function chronoKey(f){ if (f.role === 'version') return -9999; const d = dateInfo(f); const e = ERA_ORDER.indexOf(eraOf(d, f)); return (e < 0 ? 8 : e) * 100000 + (d && d.y1 != null ? d.y1 + 5000 : 99999); }
 /** @param {Reader.Book} f */

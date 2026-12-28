@@ -216,7 +216,7 @@ function wkTick(): void {
 /** the tool's button of the top row: while a clock runs it says so, and when the tool is pinned there
     (`toolsPinned`) it is always there, with the tool's name while the clock rests; a click opens the tool */
 function wkChip(): void {
-  const r = wkRunning(), pin = toolsPinned('work');
+  const r = wkRunning(), pin = toolsPinShown('work');
   let chip = $('#tbWork');
   if (!TOOLS.on('work') || !(pin || (r && S.workChip !== false))) { chip?.remove(); return; }
   if (!chip) {

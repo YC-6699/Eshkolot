@@ -35,7 +35,7 @@ test('one tab, opened again goes to it; dates: a day in all the calendars, betwe
   // 1 Tishrei 5787 = 12 September 2026, a Saturday
   const p = page.locator('#cxP1');
   await pickCal(p, 'h');
-  await p.locator('.cxy').fill('ה׳תשפ״ז');
+  await p.locator('.cxy').fill('ה\'תשפ"ז');
   await expect(p.locator('.cxm option').first()).toHaveText('תשרי');
   await p.locator('.cxm').selectOption('7');
   await p.locator('.cxd').selectOption('1');
@@ -45,15 +45,15 @@ test('one tab, opened again goes to it; dates: a day in all the calendars, betwe
   // the Gregorian calendar, after sunset: the Hebrew day is the next
   await pickCal(p, 'g');
   await p.locator('.cxy').fill('2026'); await p.locator('.cxm').selectOption('12'); await p.locator('.cxd').selectOption('15');
-  await expect(page.locator('#cxR1')).toContainText('ה׳ טבת ה׳תשפ״ז');
+  await expect(page.locator('#cxR1')).toContainText('ה\' טבת ה\'תשפ"ז');
   await page.locator('#cxEve').check();
-  await expect(page.locator('#cxR1')).toContainText('ו׳ טבת ה׳תשפ״ז');
+  await expect(page.locator('#cxR1')).toContainText('ו\' טבת ה\'תשפ"ז');
   await expect(page.locator('#cxR1')).toContainText('15 בדצמבר 2026');
   await expect(page.locator('#cxR1 .cxdow')).toHaveText('יום שלישי בערב, ליל יום רביעי');
   await page.locator('#cxEve').uncheck();
   // more calendars, as fourmilab's converter shows them (a user's request): folded, and opened stays open
   await page.locator('#cxR1 .cxmore summary').click();
-  await expect(page.locator('#cxR1 .cxmore')).toContainText('24 באאד׳ר 1405');
+  await expect(page.locator('#cxR1 .cxmore')).toContainText('24 באאד\'ר 1405');
   await expect(page.locator('#cxR1 .cxmore')).toContainText('2026-W51-2');
   await expect(page.locator('#cxR1 .cxmore')).toContainText('2461390');
   await expect.poll(() => page.evaluate(() => S.calcMore)).toBe(true); // the toggle event comes a moment after the click
@@ -82,16 +82,16 @@ test('years in every count; gematria by the methods, a sum in letters, and the s
   await page.evaluate(() => calcOpen('years'));
   await page.locator('#cxYe').selectOption('churban2');
   await page.locator('#cxYn').fill('1957');
-  await expect(page.locator('#cxYr .cxbig')).toContainText('ה׳תשפ״ה');
+  await expect(page.locator('#cxYr .cxbig')).toContainText('ה\'תשפ"ה');
   await expect(page.locator('#cxYr')).toContainText('2024/2025');
   await shot(page, 'calc-years');
   await page.locator('.cxsec[data-sec="gem"]').click();
   await page.locator('#cxGt').fill('בְּרֵאשִׁית');
   await expect(page.locator('#cxGr tr').first()).toContainText('913');
-  await expect(page.locator('#cxGr tr', { hasText: 'אתב״ש' })).toContainText('שגתבמא');
-  await page.locator('#cxGe').fill('תשפ״ז − תר״ח');
+  await expect(page.locator('#cxGr tr', { hasText: 'אתב"ש' })).toContainText('שגתבמא');
+  await page.locator('#cxGe').fill('תשפ"ז − תר"ח');
   await expect(page.locator('#cxGc')).toContainText('179');
-  await expect(page.locator('#cxGc')).toContainText('קע״ט');
+  await expect(page.locator('#cxGc')).toContainText('קע"ט');
   // the same value as בראשית (913) in the Torah: the word itself
   await page.locator('#cxFs').selectOption('torah');
   await page.locator('#cxGr tr').first().locator('.cxfind').click();

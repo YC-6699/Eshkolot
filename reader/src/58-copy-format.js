@@ -13,55 +13,55 @@ S.copyOpt = Object.assign({}, COPY_DEF, S.copyOpt || {});
 
 /* ---------- the forms of every base text ---------- */
 // one corpus: id, name, its fields ([key, label, options [[value, label]]]), the default, the codes of the free form, two examples
-const CF_NUM = [['plain', 'ט, כא'], ['gersh', 'ט׳, כ״א'], ['abbr', '%L״ט, %Lכ״א'], ['num', '9, 21']];
+const CF_NUM = [['plain', 'ט, כא'], ['gersh', 'ט\', כ"א'], ['abbr', '%L"ט, %Lכ"א'], ['num', '9, 21']];
 const CF_SEP = w => [['word', w], ['comma', 'פסיק'], ['colon', 'נקודתיים'], ['space', 'בלי מפריד']];
-const CF_MAS = [['full', 'מסכת סוכה'], ['short', 'מס׳ סוכה'], ['none', 'סוכה']];
+const CF_MAS = [['full', 'מסכת סוכה'], ['short', 'מס\' סוכה'], ['none', 'סוכה']];
 const CF_NAME = (a, b) => [['full', a], ['short', b]];
 const CF_WORD = w => [['word', w + ' ז'], ['none', 'ז']];
 const CF = {
-  tanakh: { name: 'תנ״ך', ex: [['שמואל א', 17, [9]], ['תהלים', 119, [105, 106]]],
-    fields: [['name', 'שם הספר', CF_NAME('שמואל ב', 'ש״ב')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק לפסוק', CF_SEP('פסוק')], ['n2', 'מספר הפסוק', CF_NUM, 'פ']],
+  tanakh: { name: 'תנ"ך', ex: [['שמואל א', 17, [9]], ['תהלים', 119, [105, 106]]],
+    fields: [['name', 'שם הספר', CF_NAME('שמואל ב', 'ש"ב')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק לפסוק', CF_SEP('פסוק')], ['n2', 'מספר הפסוק', CF_NUM, 'פ']],
     def: { name: 'full', word: 'none', n1: 'plain', sep: 'comma', n2: 'plain' },
-    codes: [['א', 'שם הספר (רגיל)'], ['ב', 'שם הספר (מקוצר)'], ['ג', 'מספר הפרק (טו)'], ['ד', 'מספר הפרק (ט״ו)'], ['ה', 'מספר הפרק (פט״ו)'], ['ו', 'מספר הפרק (15)'], ['ז', 'מספר הפסוק (טו)'], ['ח', 'מספר הפסוק (ט״ו)'], ['ט', 'מספר הפסוק (פט״ו)'], ['י', 'מספר הפסוק (15)']],
+    codes: [['א', 'שם הספר (רגיל)'], ['ב', 'שם הספר (מקוצר)'], ['ג', 'מספר הפרק (טו)'], ['ד', 'מספר הפרק (ט"ו)'], ['ה', 'מספר הפרק (פט"ו)'], ['ו', 'מספר הפרק (15)'], ['ז', 'מספר הפסוק (טו)'], ['ח', 'מספר הפסוק (ט"ו)'], ['ט', 'מספר הפסוק (פט"ו)'], ['י', 'מספר הפסוק (15)']],
     presets: [{}, { name: 'short' }, { n1: 'gersh', n2: 'gersh' }, { name: 'short', n1: 'gersh', n2: 'gersh' }, { word: 'word', sep: 'word' }, { sep: 'colon' }, { name: 'short', sep: 'colon' }, { n1: 'num', n2: 'num', sep: 'colon' }] },
   'משנה': { name: 'משנה', ex: [['מעשר שני', 3, [3]], ['כלים', 17, [9]]],
-    fields: [['corp', 'שם המאגר', [['full', 'משנה'], ['none', 'בלי שם המאגר']]], ['mas', 'המילה "מסכת"', CF_MAS], ['name', 'שם המסכת', CF_NAME('בבא קמא', 'ב״ק')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק למשנה', CF_SEP('משנה')], ['n2', 'מספר המשנה', CF_NUM, 'מ']],
+    fields: [['corp', 'שם המאגר', [['full', 'משנה'], ['none', 'בלי שם המאגר']]], ['mas', 'המילה "מסכת"', CF_MAS], ['name', 'שם המסכת', CF_NAME('בבא קמא', 'ב"ק')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק למשנה', CF_SEP('משנה')], ['n2', 'מספר המשנה', CF_NUM, 'מ']],
     def: { corp: 'full', mas: 'none', name: 'full', word: 'none', n1: 'plain', sep: 'comma', n2: 'plain' },
     presets: [{}, { corp: 'full', mas: 'full', word: 'word', sep: 'word' }, { corp: 'none', name: 'short' }, { corp: 'none', n1: 'gersh', n2: 'gersh' }, { corp: 'none', name: 'short', sep: 'colon' }, { corp: 'none', n1: 'abbr', n2: 'abbr', sep: 'space' }] },
   'תוספתא': { name: 'תוספתא', ex: [['ביצה', 3, [3]], ['כלים בבא מציעא', 11, [9]]],
-    fields: [['corp', 'שם המאגר', [['full', 'תוספתא'], ['none', 'בלי שם המאגר']]], ['mas', 'המילה "מסכת"', CF_MAS], ['name', 'שם המסכת', CF_NAME('בבא קמא', 'ב״ק')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק להלכה', CF_SEP('הלכה')], ['n2', 'מספר ההלכה', CF_NUM, 'ה']],
+    fields: [['corp', 'שם המאגר', [['full', 'תוספתא'], ['none', 'בלי שם המאגר']]], ['mas', 'המילה "מסכת"', CF_MAS], ['name', 'שם המסכת', CF_NAME('בבא קמא', 'ב"ק')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק להלכה', CF_SEP('הלכה')], ['n2', 'מספר ההלכה', CF_NUM, 'ה']],
     def: { corp: 'full', mas: 'none', name: 'full', word: 'none', n1: 'plain', sep: 'comma', n2: 'plain' },
     presets: [{}, { mas: 'full', word: 'word', sep: 'word' }, { name: 'short' }, { n1: 'gersh', n2: 'gersh' }, { sep: 'colon' }, { n1: 'abbr', n2: 'abbr', sep: 'space' }] },
   'ירושלמי': { name: 'תלמוד ירושלמי', ex: [['ברכות', 1, [1]], ['בבא קמא', 3, [4]]],
-    fields: [['corp', 'שם המאגר', [['full', 'תלמוד ירושלמי'], ['short', 'ירושלמי'], ['none', 'בלי שם המאגר']]], ['mas', 'המילה "מסכת"', CF_MAS], ['name', 'שם המסכת', CF_NAME('בבא קמא', 'ב״ק')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק להלכה', CF_SEP('הלכה')], ['n2', 'מספר ההלכה', CF_NUM, 'ה']],
+    fields: [['corp', 'שם המאגר', [['full', 'תלמוד ירושלמי'], ['short', 'ירושלמי'], ['none', 'בלי שם המאגר']]], ['mas', 'המילה "מסכת"', CF_MAS], ['name', 'שם המסכת', CF_NAME('בבא קמא', 'ב"ק')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק להלכה', CF_SEP('הלכה')], ['n2', 'מספר ההלכה', CF_NUM, 'ה']],
     def: { corp: 'short', mas: 'none', name: 'full', word: 'none', n1: 'plain', sep: 'comma', n2: 'plain' },
     presets: [{}, { corp: 'full', mas: 'full', word: 'word', sep: 'word' }, { name: 'short' }, { n1: 'gersh', n2: 'gersh' }, { sep: 'colon' }, { n1: 'abbr', n2: 'abbr', sep: 'space' }] },
   'בבלי': { name: 'תלמוד בבלי', ex: [['ראש השנה', 46, null], ['ברכות', 19, null]],
-    fields: [['corp', 'שם המאגר', [['full', 'תלמוד בבלי'], ['short', 'בבלי'], ['none', 'בלי שם המאגר']]], ['mas', 'המילה "מסכת"', CF_MAS], ['name', 'שם המסכת', CF_NAME('בבא קמא', 'ב״ק')], ['word', 'המילה "דף"', CF_WORD('דף')], ['n1', 'מספר הדף', CF_NUM, 'ד'], ['sep', 'בין דף לעמוד', CF_SEP('עמוד')], ['amud', 'העמוד', [['a', 'א'], ['ag', 'א׳'], ['ea', 'ע״א'], ['dot', 'נקודה ונקודתיים'], ['num', '1, 2']]]],
+    fields: [['corp', 'שם המאגר', [['full', 'תלמוד בבלי'], ['short', 'בבלי'], ['none', 'בלי שם המאגר']]], ['mas', 'המילה "מסכת"', CF_MAS], ['name', 'שם המסכת', CF_NAME('בבא קמא', 'ב"ק')], ['word', 'המילה "דף"', CF_WORD('דף')], ['n1', 'מספר הדף', CF_NUM, 'ד'], ['sep', 'בין דף לעמוד', CF_SEP('עמוד')], ['amud', 'העמוד', [['a', 'א'], ['ag', 'א\''], ['ea', 'ע"א'], ['dot', 'נקודה ונקודתיים'], ['num', '1, 2']]]],
     def: { corp: 'short', mas: 'none', name: 'full', word: 'none', n1: 'plain', sep: 'space', amud: 'dot' },
-    codes: [['א', 'שם המסכת (רגיל)'], ['ב', 'שם המסכת (מקוצר)'], ['ג', 'מספר הדף (טו)'], ['ד', 'מספר הדף (ט״ו)'], ['ה', 'מספר הדף (דט״ו)'], ['ו', 'מספר הדף (15)'], ['ז', 'העמוד באותיות (א, ב)'], ['ח', 'העמוד בנקודה ונקודתיים'], ['ט', 'העמוד במספר (1, 2)']],
+    codes: [['א', 'שם המסכת (רגיל)'], ['ב', 'שם המסכת (מקוצר)'], ['ג', 'מספר הדף (טו)'], ['ד', 'מספר הדף (ט"ו)'], ['ה', 'מספר הדף (דט"ו)'], ['ו', 'מספר הדף (15)'], ['ז', 'העמוד באותיות (א, ב)'], ['ח', 'העמוד בנקודה ונקודתיים'], ['ט', 'העמוד במספר (1, 2)']],
     presets: [{}, { corp: 'full', mas: 'full', word: 'word', sep: 'word', amud: 'a' }, { corp: 'none' }, { corp: 'none', name: 'short' }, { corp: 'none', amud: 'ea' }, { corp: 'none', n1: 'gersh', amud: 'ea' }, { corp: 'none', sep: 'comma', amud: 'a' }, { corp: 'none', sep: 'colon', amud: 'a' }, { corp: 'none', n1: 'abbr', amud: 'ea' }] },
-  rambam: { name: 'משנה תורה לרמב״ם', ex: [['הלכות שמיטה ויובל', 12, [9]], ['הלכות חמץ ומצה', 2, [13]]],
-    fields: [['corp', 'שם הספר', [['full', 'רמב״ם'], ['mt', 'משנה תורה'], ['none', 'בלי']]], ['hil', 'המילה "הלכות"', [['full', 'הלכות תשובה'], ['short', 'הל׳ תשובה'], ['none', 'תשובה']]], ['name', 'שם ההלכות', CF_NAME('מאכלות אסורות', 'מא״א')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק להלכה', CF_SEP('הלכה')], ['n2', 'מספר ההלכה', CF_NUM, 'ה']],
+  rambam: { name: 'משנה תורה לרמב"ם', ex: [['הלכות שמיטה ויובל', 12, [9]], ['הלכות חמץ ומצה', 2, [13]]],
+    fields: [['corp', 'שם הספר', [['full', 'רמב"ם'], ['mt', 'משנה תורה'], ['none', 'בלי']]], ['hil', 'המילה "הלכות"', [['full', 'הלכות תשובה'], ['short', 'הל\' תשובה'], ['none', 'תשובה']]], ['name', 'שם ההלכות', CF_NAME('מאכלות אסורות', 'מא"א')], ['word', 'המילה "פרק"', CF_WORD('פרק')], ['n1', 'מספר הפרק', CF_NUM, 'פ'], ['sep', 'בין פרק להלכה', CF_SEP('הלכה')], ['n2', 'מספר ההלכה', CF_NUM, 'ה']],
     def: { corp: 'full', hil: 'full', name: 'full', word: 'none', n1: 'plain', sep: 'comma', n2: 'plain' },
     presets: [{}, { word: 'word', sep: 'word' }, { hil: 'short' }, { hil: 'none' }, { n1: 'gersh', n2: 'gersh' }, { sep: 'colon' }, { hil: 'none', sep: 'colon' }, { n1: 'abbr', n2: 'abbr', sep: 'space' }] },
   tur: { name: 'טור', ex: [['אורח חיים', 3, [12]], ['חושן משפט', 17, [8]]],
-    fields: [['corp', 'שם הספר', [['full', 'טור'], ['long', 'ארבעה טורים'], ['none', 'בלי']]], ['part', 'שם החלק', CF_NAME('אורח חיים', 'או״ח')], ['grp', 'שם קבוצת הסימנים', [['with', 'הלכות תפילה'], ['none', 'בלי שם ההלכות']]], ['word', 'המילה "סימן"', [['word', 'סימן ז'], ['short', 'סי׳ ז'], ['none', 'ז']]], ['n1', 'מספר הסימן', CF_NUM, 'ס'], ['sep', 'בין סימן לסעיף', CF_SEP('סעיף')], ['n2', 'מספר הסעיף', CF_NUM, 'ס']],
+    fields: [['corp', 'שם הספר', [['full', 'טור'], ['long', 'ארבעה טורים'], ['none', 'בלי']]], ['part', 'שם החלק', CF_NAME('אורח חיים', 'או"ח')], ['grp', 'שם קבוצת הסימנים', [['with', 'הלכות תפילה'], ['none', 'בלי שם ההלכות']]], ['word', 'המילה "סימן"', [['word', 'סימן ז'], ['short', 'סי\' ז'], ['none', 'ז']]], ['n1', 'מספר הסימן', CF_NUM, 'ס'], ['sep', 'בין סימן לסעיף', CF_SEP('סעיף')], ['n2', 'מספר הסעיף', CF_NUM, 'ס']],
     def: { corp: 'full', part: 'full', grp: 'none', word: 'none', n1: 'plain', sep: 'comma', n2: 'plain' },
-    codes: [['א', 'שם החלק (רגיל)'], ['ב', 'שם החלק (מקוצר)'], ['ג', 'שם קבוצת הסימנים'], ['ד', 'מספר הסימן (טו)'], ['ה', 'מספר הסימן (ט״ו)'], ['ו', 'מספר הסימן (סט״ו)'], ['ז', 'מספר הסימן (15)'], ['ח', 'מספר הסעיף (טו)'], ['ט', 'מספר הסעיף (ט״ו)'], ['י', 'מספר הסעיף (סט״ו)'], ['כ', 'מספר הסעיף (15)']],
+    codes: [['א', 'שם החלק (רגיל)'], ['ב', 'שם החלק (מקוצר)'], ['ג', 'שם קבוצת הסימנים'], ['ד', 'מספר הסימן (טו)'], ['ה', 'מספר הסימן (ט"ו)'], ['ו', 'מספר הסימן (סט"ו)'], ['ז', 'מספר הסימן (15)'], ['ח', 'מספר הסעיף (טו)'], ['ט', 'מספר הסעיף (ט"ו)'], ['י', 'מספר הסעיף (סט"ו)'], ['כ', 'מספר הסעיף (15)']],
     presets: [{}, { word: 'word', sep: 'word' }, { part: 'short' }, { grp: 'with', word: 'word', sep: 'word' }, { n1: 'gersh', n2: 'gersh' }, { part: 'short', sep: 'colon' }] },
   sa: { name: 'שולחן ערוך', ex: [['אורח חיים', 3, [12]], ['חושן משפט', 17, [8]]],
-    fields: [['corp', 'שם המאגר', [['full', 'שולחן ערוך'], ['short', 'שו״ע'], ['none', 'בלי שם המאגר']]], ['part', 'שם החלק', CF_NAME('אורח חיים', 'או״ח')], ['grp', 'שם קבוצת הסימנים', [['with', 'הלכות תפילה'], ['none', 'בלי שם ההלכות']]], ['word', 'המילה "סימן"', [['word', 'סימן ז'], ['short', 'סי׳ ז'], ['none', 'ז']]], ['n1', 'מספר הסימן', CF_NUM, 'ס'], ['sep', 'בין סימן לסעיף', CF_SEP('סעיף')], ['n2', 'מספר הסעיף', CF_NUM, 'ס']],
+    fields: [['corp', 'שם המאגר', [['full', 'שולחן ערוך'], ['short', 'שו"ע'], ['none', 'בלי שם המאגר']]], ['part', 'שם החלק', CF_NAME('אורח חיים', 'או"ח')], ['grp', 'שם קבוצת הסימנים', [['with', 'הלכות תפילה'], ['none', 'בלי שם ההלכות']]], ['word', 'המילה "סימן"', [['word', 'סימן ז'], ['short', 'סי\' ז'], ['none', 'ז']]], ['n1', 'מספר הסימן', CF_NUM, 'ס'], ['sep', 'בין סימן לסעיף', CF_SEP('סעיף')], ['n2', 'מספר הסעיף', CF_NUM, 'ס']],
     def: { corp: 'full', part: 'full', grp: 'none', word: 'none', n1: 'plain', sep: 'comma', n2: 'plain' },
     presets: [{}, { word: 'word', sep: 'word' }, { grp: 'with', word: 'word', sep: 'word' }, { corp: 'short', part: 'short' }, { corp: 'short', part: 'short', n1: 'gersh', n2: 'gersh' }, { corp: 'none', part: 'short' }, { corp: 'short', part: 'short', sep: 'colon' }, { corp: 'none', part: 'short', word: 'short', n1: 'gersh', sep: 'comma', n2: 'abbr' }] },
 };
 // the codes of the corpora that number two levels with names (the same as the Mishna's in Bar-Ilan)
-for (const [c, w] of [['משנה', 'המשנה'], ['תוספתא', 'ההלכה'], ['ירושלמי', 'ההלכה'], ['rambam', 'ההלכה']]) CF[c].codes = [['א', c === 'rambam' ? 'שם ההלכות (רגיל)' : 'שם המסכת (רגיל)'], ['ב', c === 'rambam' ? 'שם ההלכות (מקוצר)' : 'שם המסכת (מקוצר)'], ['ג', 'מספר הפרק (טו)'], ['ד', 'מספר הפרק (ט״ו)'], ['ה', 'מספר הפרק (פט״ו)'], ['ו', 'מספר הפרק (15)'], ['ז', `מספר ${w} (טו)`], ['ח', `מספר ${w} (ט״ו)`], ['ט', `מספר ${w} (${c === 'משנה' ? 'מ' : 'ה'}ט״ו)`], ['י', `מספר ${w} (15)`]];
+for (const [c, w] of [['משנה', 'המשנה'], ['תוספתא', 'ההלכה'], ['ירושלמי', 'ההלכה'], ['rambam', 'ההלכה']]) CF[c].codes = [['א', c === 'rambam' ? 'שם ההלכות (רגיל)' : 'שם המסכת (רגיל)'], ['ב', c === 'rambam' ? 'שם ההלכות (מקוצר)' : 'שם המסכת (מקוצר)'], ['ג', 'מספר הפרק (טו)'], ['ד', 'מספר הפרק (ט"ו)'], ['ה', 'מספר הפרק (פט"ו)'], ['ו', 'מספר הפרק (15)'], ['ז', `מספר ${w} (טו)`], ['ח', `מספר ${w} (ט"ו)`], ['ט', `מספר ${w} (${c === 'משנה' ? 'מ' : 'ה'}ט"ו)`], ['י', `מספר ${w} (15)`]];
 CF.sa.codes = CF.tur.codes;
 const CF_ORDER = ['tanakh', 'משנה', 'תוספתא', 'ירושלמי', 'בבלי', 'rambam', 'tur', 'sa'];
 
 /* ---------- the settings, and those of older versions ---------- */
-const CITE_DEF = { pos: 'after', lines: 0, open: '(', close: ')', q: 'heb' };
+const CITE_DEF = { pos: 'after', lines: 0, open: '(', close: ')', q: 'ascii' };
 {
   const old = S.cite || {}, had = S.cite && !S.cite.v2;
   S.cite = Object.assign({}, CITE_DEF, old);
@@ -82,27 +82,30 @@ const CITE_DEF = { pos: 'after', lines: 0, open: '(', close: ')', q: 'heb' };
     for (const k of ['br', 'name', 'word', 'gersh', 'sep', 'daf']) delete S.cite[k];
   }
   S.cite.v2 = true;
+  // Dec 2026 (the owner's rule): the marks are the plain " and ' everywhere; the marks ״ ׳ in a copy only when chosen anew
+  if (!S.cite.v3) { S.cite.q = 'ascii'; S.cite.v3 = true; }
   if (!S.citeF || typeof S.citeF !== 'object') S.citeF = {};
   for (const c of CF_ORDER) S.citeF[c] = Object.assign({}, CF[c].def, { custom: false, tpl: '' }, S.citeF[c] || {});
 }
 
 /* ---------- names, short names and numbers ---------- */
-const SHORT_NAMES = { 'בראשית': 'בר׳', 'שמות': 'שמ׳', 'ויקרא': 'ויק׳', 'במדבר': 'במ׳', 'דברים': 'דב׳', 'יהושע': 'יהו׳', 'שופטים': 'שופ׳', 'שמואל א': 'ש״א', 'שמואל ב': 'ש״ב', 'מלכים א': 'מ״א', 'מלכים ב': 'מ״ב', 'ישעיהו': 'יש׳', 'ירמיהו': 'יר׳', 'יחזקאל': 'יח׳', 'תהלים': 'תה׳', 'משלי': 'מש׳', 'איוב': 'איוב', 'שיר השירים': 'שה״ש', 'קהלת': 'קה׳', 'דברי הימים א': 'דה״א', 'דברי הימים ב': 'דה״ב', 'אורח חיים': 'או״ח', 'יורה דעה': 'יו״ד', 'אבן העזר': 'אה״ע', 'חושן משפט': 'חו״מ',
-  'ראש השנה': 'ר״ה', 'יום טוב': 'יו״ט', 'מועד קטן': 'מו״ק', 'עבודה זרה': 'ע״ז', 'בבא קמא': 'ב״ק', 'בבא מציעא': 'ב״מ', 'בבא בתרא': 'ב״ב', 'מעשר שני': 'מע״ש', 'טבול יום': 'טב״י', 'מאכלות אסורות': 'מא״א', 'תלמוד תורה': 'ת״ת', 'קריאת שמע': 'ק״ש', 'שמיטה ויובל': 'שמו״י', 'חמץ ומצה': 'חו״מ', 'שופר וסוכה ולולב': 'שוסו״ל', 'כלים בבא קמא': 'כלים ב״ק', 'כלים בבא מציעא': 'כלים ב״מ', 'כלים בבא בתרא': 'כלים ב״ב' };
+const SHORT_NAMES = { 'בראשית': 'בר\'', 'שמות': 'שמ\'', 'ויקרא': 'ויק\'', 'במדבר': 'במ\'', 'דברים': 'דב\'', 'יהושע': 'יהו\'', 'שופטים': 'שופ\'', 'שמואל א': 'ש"א', 'שמואל ב': 'ש"ב', 'מלכים א': 'מ"א', 'מלכים ב': 'מ"ב', 'ישעיהו': 'יש\'', 'ירמיהו': 'יר\'', 'יחזקאל': 'יח\'', 'תהלים': 'תה\'', 'משלי': 'מש\'', 'איוב': 'איוב', 'שיר השירים': 'שה"ש', 'קהלת': 'קה\'', 'דברי הימים א': 'דה"א', 'דברי הימים ב': 'דה"ב', 'אורח חיים': 'או"ח', 'יורה דעה': 'יו"ד', 'אבן העזר': 'אה"ע', 'חושן משפט': 'חו"מ',
+  'ראש השנה': 'ר"ה', 'יום טוב': 'יו"ט', 'מועד קטן': 'מו"ק', 'עבודה זרה': 'ע"ז', 'בבא קמא': 'ב"ק', 'בבא מציעא': 'ב"מ', 'בבא בתרא': 'ב"ב', 'מעשר שני': 'מע"ש', 'טבול יום': 'טב"י', 'מאכלות אסורות': 'מא"א', 'תלמוד תורה': 'ת"ת', 'קריאת שמע': 'ק"ש', 'שמיטה ויובל': 'שמו"י', 'חמץ ומצה': 'חו"מ', 'שופר וסוכה ולולב': 'שוסו"ל', 'כלים בבא קמא': 'כלים ב"ק', 'כלים בבא מציעא': 'כלים ב"מ', 'כלים בבא בתרא': 'כלים ב"ב' };
 // a short name: from the list, or the first letters of a name of several words (ב״ק)
 function citeShort(nm){
   nm = String(nm || '').trim(); if (SHORT_NAMES[nm]) return SHORT_NAMES[nm];
   const w = nm.split(/\s+/).filter(Boolean); if (w.length < 2) return nm;
-  const l = w.map(x => x[0]).join(''); return l.slice(0, -1) + '״' + l.slice(-1);
+  const l = w.map(x => x[0]).join(''); return l.slice(0, -1) + '"' + l.slice(-1);
 }
-const citeQ = s => S.cite.q === 'ascii' ? String(s).replace(/״/g, '"').replace(/׳/g, "'") : s;
+// the source is written with the plain " and '; the marks ״ ׳ only by the user's choice for copies
+const citeQ = s => S.cite.q === 'heb' ? String(s).replace(/([א-ת][֑-ׇ]*)"(?=[א-ת])/g, '$1״').replace(/([א-ת][֑-ׇ]*)'/g, '$1׳') : String(s).replace(/״/g, '"').replace(/׳/g, "'");
 /** A number in one of the forms: plain טו, gersh ט״ו, abbr פט״ו (the letter of the word first), num 15 */
 function citeN(n, form, L){
   if (n == null) return '';
   if (form === 'num') return String(n);
-  const p = heb(n).replace(/[׳״]/g, '');
-  if (form === 'gersh') return p.length === 1 ? p + '׳' : p.slice(0, -1) + '״' + p.slice(-1);
-  if (form === 'abbr') { const x = (L || '') + p; return x.slice(0, -1) + '״' + x.slice(-1); }
+  const p = heb(n).replace(/["'׳״]/g, '');
+  if (form === 'gersh') return p.length === 1 ? p + '\'' : p.slice(0, -1) + '"' + p.slice(-1);
+  if (form === 'abbr') { const x = (L || '') + p; return x.slice(0, -1) + '"' + x.slice(-1); }
   return p;
 }
 const citeR = (a, z, form, L) => citeN(a, form, L) + (z != null && z !== a ? '–' + citeN(z, form === 'abbr' ? 'gersh' : form, L) : '');
@@ -137,9 +140,9 @@ function citeForm(p){
   }
   const parts = [];
   const sepOf = w => o.sep === 'word' ? ' ' + w + ' ' : CF_SEPS[o.sep] != null ? CF_SEPS[o.sep] : ', ';
-  const first = (w, L) => p.n == null ? (p.title || '') : (o.word === 'word' ? w + ' ' : o.word === 'short' ? w.slice(0, 2) + '׳ ' : '') + citeN(p.n, o.n1, L);
+  const first = (w, L) => p.n == null ? (p.title || '') : (o.word === 'word' ? w + ' ' : o.word === 'short' ? w.slice(0, 2) + '\' ' : '') + citeN(p.n, o.n1, L);
   const second = (w, L) => p.s1 == null ? '' : sepOf(w) + citeR(p.s1, p.s2, o.n2, L);
-  const mas = () => (o.mas === 'full' ? 'מסכת ' : o.mas === 'short' ? 'מס׳ ' : '') + (o.name === 'short' ? citeShort(nm) : nm);
+  const mas = () => (o.mas === 'full' ? 'מסכת ' : o.mas === 'short' ? 'מס\' ' : '') + (o.name === 'short' ? citeShort(nm) : nm);
   if (c === 'tanakh') parts.push((o.name === 'short' ? citeShort(nm) : nm) + ' ' + first('פרק', L1) + second('פסוק', L2));
   else if (c === 'משנה' || c === 'תוספתא' || c === 'ירושלמי') {
     const corp = { 'משנה': { full: 'משנה' }, 'תוספתא': { full: 'תוספתא' }, 'ירושלמי': { full: 'תלמוד ירושלמי', short: 'ירושלמי' } }[c][o.corp];
@@ -151,16 +154,16 @@ function citeForm(p){
     else {
       const daf = Math.floor(p.n / 2), b2 = p.n % 2;
       const d = (o.word === 'word' ? 'דף ' : '') + citeN(daf, o.n1, 'ד');
-      const a = o.amud === 'dot' ? (b2 ? ':' : '.') : o.amud === 'num' ? (b2 ? '2' : '1') : o.amud === 'ag' ? (b2 ? 'ב׳' : 'א׳') : o.amud === 'ea' ? (b2 ? 'ע״ב' : 'ע״א') : (b2 ? 'ב' : 'א');
+      const a = o.amud === 'dot' ? (b2 ? ':' : '.') : o.amud === 'num' ? (b2 ? '2' : '1') : o.amud === 'ag' ? (b2 ? 'ב\'' : 'א\'') : o.amud === 'ea' ? (b2 ? 'ע"ב' : 'ע"א') : (b2 ? 'ב' : 'א');
       const sp = o.amud === 'dot' && o.sep === 'space' ? '' : sepOf('עמוד');
       parts.push(mas() + ' ' + d + sp + a);
     }
   } else if (c === 'rambam') {
-    const corp = { full: 'רמב״ם', mt: 'משנה תורה' }[o.corp]; if (corp) parts.push(corp);
+    const corp = { full: 'רמב"ם', mt: 'משנה תורה' }[o.corp]; if (corp) parts.push(corp);
     const base = nm.replace(/^הלכות\s+/, '');
-    parts.push((o.hil === 'full' ? 'הלכות ' : o.hil === 'short' ? 'הל׳ ' : '') + (o.name === 'short' ? citeShort(base) : base) + ' ' + first('פרק', L1) + second('הלכה', L2));
+    parts.push((o.hil === 'full' ? 'הלכות ' : o.hil === 'short' ? 'הל\' ' : '') + (o.name === 'short' ? citeShort(base) : base) + ' ' + first('פרק', L1) + second('הלכה', L2));
   } else if (c === 'tur' || c === 'sa') {
-    const corp = c === 'tur' ? { full: 'טור', long: 'ארבעה טורים' }[o.corp] : { full: 'שולחן ערוך', short: 'שו״ע' }[o.corp]; if (corp) parts.push(corp);
+    const corp = c === 'tur' ? { full: 'טור', long: 'ארבעה טורים' }[o.corp] : { full: 'שולחן ערוך', short: 'שו"ע' }[o.corp]; if (corp) parts.push(corp);
     parts.push(o.part === 'short' ? citeShort(nm) : nm);
     if (o.grp === 'with' && p.grp) parts.push(p.grp);
     parts.push(first('סימן', L1) + second('סעיף', L2));
@@ -220,7 +223,7 @@ function selCopyText(si){
     let t = copyClean(l.text, talmud);
     if (c === 'tanakh') {
       t = t.replace(/^\([א-ת]{1,3}\)\s*/, '');   // a verse number written in the text itself
-      if (S.copyOpt.vnum && b && l.i != null && b.E[l.i] && b.E[l.i].ord && lines.length > 1) t = `(${heb(b.E[l.i].ord).replace(/[׳״]/g, '')}) ` + t;
+      if (S.copyOpt.vnum && b && l.i != null && b.E[l.i] && b.E[l.i].ord && lines.length > 1) t = `(${heb(b.E[l.i].ord).replace(/["'׳״]/g, '')}) ` + t;
     }
     return t;
   }).filter(Boolean);
@@ -242,7 +245,7 @@ function selCite(si){
 
 /* ---------- the copy settings ---------- */
 function setKeep(){ setRedraw(); }
-const CF_NAMES = { tanakh: 'תנ״ך', 'משנה': 'משנה', 'תוספתא': 'תוספתא', 'ירושלמי': 'תלמוד ירושלמי', 'בבלי': 'תלמוד בבלי', rambam: 'משנה תורה לרמב״ם', tur: 'טור', sa: 'שולחן ערוך' };
+const CF_NAMES = { tanakh: 'תנ"ך', 'משנה': 'משנה', 'תוספתא': 'תוספתא', 'ירושלמי': 'תלמוד ירושלמי', 'בבלי': 'תלמוד בבלי', rambam: 'משנה תורה לרמב"ם', tur: 'טור', sa: 'שולחן ערוך' };
 // the page of one corpus: its fields, the ready forms, and the free form with its codes
 function citeCorpPage(c){
   const F = CF[c], o = () => S.citeF[c];
@@ -268,10 +271,10 @@ function citeTplOf(c){
   const sep = w => o.sep === 'word' ? ' ' + w + ' ' : CF_SEPS[o.sep] || ', ';
   const pre = o.word === 'word' ? 'פרק ' : '';
   if (c === 'tanakh') return (o.name === 'short' ? '%ב' : '%א') + ' ' + pre + code('גדהו', o.n1) + sep('פסוק') + code('זחטי', o.n2);
-  if (c === 'בבלי') return ({ full: 'תלמוד בבלי ', short: 'בבלי ' }[o.corp] || '') + (o.mas === 'full' ? 'מסכת ' : o.mas === 'short' ? 'מס׳ ' : '') + (o.name === 'short' ? '%ב' : '%א') + ' ' + (o.word === 'word' ? 'דף ' : '') + code('גדהו', o.n1) + (o.amud === 'dot' ? '%ח' : sep('עמוד') + (o.amud === 'num' ? '%ט' : '%ז'));
-  if (c === 'tur' || c === 'sa') return ({ full: c === 'sa' ? 'שולחן ערוך ' : 'טור ', short: 'שו״ע ', long: 'ארבעה טורים ' }[o.corp] || '') + (o.part === 'short' ? '%ב' : '%א') + (o.grp === 'with' ? ' %ג' : '') + ' ' + (o.word === 'word' ? 'סימן ' : o.word === 'short' ? 'סי׳ ' : '') + code('דהוז', o.n1) + sep('סעיף') + code('חטיכ', o.n2);
-  const corp = { 'משנה': { full: 'משנה ' }, 'תוספתא': { full: 'תוספתא ' }, 'ירושלמי': { full: 'תלמוד ירושלמי ', short: 'ירושלמי ' }, rambam: { full: 'רמב״ם ', mt: 'משנה תורה ' } }[c][o.corp] || '';
-  const lead = c === 'rambam' ? (o.hil === 'full' ? 'הלכות ' : o.hil === 'short' ? 'הל׳ ' : '') : (o.mas === 'full' ? 'מסכת ' : o.mas === 'short' ? 'מס׳ ' : '');
+  if (c === 'בבלי') return ({ full: 'תלמוד בבלי ', short: 'בבלי ' }[o.corp] || '') + (o.mas === 'full' ? 'מסכת ' : o.mas === 'short' ? 'מס\' ' : '') + (o.name === 'short' ? '%ב' : '%א') + ' ' + (o.word === 'word' ? 'דף ' : '') + code('גדהו', o.n1) + (o.amud === 'dot' ? '%ח' : sep('עמוד') + (o.amud === 'num' ? '%ט' : '%ז'));
+  if (c === 'tur' || c === 'sa') return ({ full: c === 'sa' ? 'שולחן ערוך ' : 'טור ', short: 'שו"ע ', long: 'ארבעה טורים ' }[o.corp] || '') + (o.part === 'short' ? '%ב' : '%א') + (o.grp === 'with' ? ' %ג' : '') + ' ' + (o.word === 'word' ? 'סימן ' : o.word === 'short' ? 'סי\' ' : '') + code('דהוז', o.n1) + sep('סעיף') + code('חטיכ', o.n2);
+  const corp = { 'משנה': { full: 'משנה ' }, 'תוספתא': { full: 'תוספתא ' }, 'ירושלמי': { full: 'תלמוד ירושלמי ', short: 'ירושלמי ' }, rambam: { full: 'רמב"ם ', mt: 'משנה תורה ' } }[c][o.corp] || '';
+  const lead = c === 'rambam' ? (o.hil === 'full' ? 'הלכות ' : o.hil === 'short' ? 'הל\' ' : '') : (o.mas === 'full' ? 'מסכת ' : o.mas === 'short' ? 'מס\' ' : '');
   return corp + lead + (o.name === 'short' ? '%ב' : '%א') + ' ' + pre + code('גדהו', o.n1) + sep(c === 'משנה' ? 'משנה' : 'הלכה') + code('זחטי', o.n2);
 }
 SET_MORE.push(secs => {
@@ -285,7 +288,7 @@ SET_MORE.push(secs => {
     co('nik', 'עם ניקוד', ''), co('tea', 'עם טעמים', ''),
     co('letters', 'עם אותיות הציון למפרשים', 'כמו (א) בתוך הטקסט.'),
     co('tpunct', 'בלי סימני פיסוק בתלמוד', ''),
-    co('join', 'פסוקי תנ״ך ברצף', 'כמה פסוקים בפסקה אחת, ולא כל אחד בשורה.'),
+    co('join', 'פסוקי תנ"ך ברצף', 'כמה פסוקים בפסקה אחת, ולא כל אחד בשורה.'),
     co('vnum', 'עם מספרי הפסוקים', 'כשמעתיקים כמה פסוקים.'),
   );
   setAt(secs, 'copy/cite/כך זה ייראה').push({ kind: 'html', t: '', d: '', html: sample, wideRow: true });
@@ -298,7 +301,7 @@ SET_MORE.push(secs => {
         ci(txt('open', 'סימן לפני המקור', 'למשל ( או [, או ריק.'), 'open'),
         ci(txt('close', 'סימן אחרי המקור', 'למשל ) או ], או ריק.'), 'close'),
       ] }),
-    ci(seg('q', 'גרשיים', '', [['heb', 'ש״א ט׳'], ['ascii', 'ש"א ט\'']]), 'q'),
+    ci(seg('q', 'גרשיים', '', [['ascii', 'ש"א ט\''], ['heb', 'ש״א ט׳']]), 'q'),
   );
   // every base text has a form of its own (like "מבנה כותרות" in Bar-Ilan's program)
   setAt(secs, 'copy/cite/צורת המקור לכל ספר יסוד').push(...CF_ORDER.map(citeCorpPage));

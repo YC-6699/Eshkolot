@@ -226,7 +226,7 @@ pub fn parse_iso(s: &str) -> Option<i64> {
 }
 
 pub const DAY_NAMES: [&str; 7] = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
-pub const DAY_LETTERS: [&str; 7] = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+pub const DAY_LETTERS: [&str; 7] = ["א'", "ב'", "ג'", "ד'", "ה'", "ו'", "ש'"];
 pub const GREG_MONTHS: [&str; 12] = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 
 pub fn month_name(y: i64, m: i64) -> &'static str {
@@ -244,12 +244,12 @@ pub fn month_name(y: i64, m: i64) -> &'static str {
         11 => "שבט",
         12 => {
             if is_leap(y) {
-                "אדר א׳"
+                "אדר א'"
             } else {
                 "אדר"
             }
         }
-        _ => "אדר ב׳",
+        _ => "אדר ב'",
     }
 }
 /// The month for a name the user wrote (חשון / מרחשון, אדר א / אדר ראשון …); `leap` decides plain אדר
@@ -284,13 +284,13 @@ pub fn month_of_name(s: &str, leap: bool) -> Option<i64> {
 pub fn year_label(y: i64, full: bool) -> String {
     let r = crate::hebnum::heb(y % 1000);
     if full {
-        format!("{}׳{}", heb_letter(y / 1000), r)
+        format!("{}'{}", heb_letter(y / 1000), r)
     } else {
         r
     }
 }
 fn heb_letter(n: i64) -> String {
-    crate::hebnum::heb(n).replace(['׳', '״'], "")
+    crate::hebnum::heb(n).replace(['\'', '"'], "")
 }
 pub fn day_label(d: i64) -> String {
     crate::hebnum::heb(d)
@@ -434,6 +434,19 @@ pub struct Opts {
     pub hide: Vec<String>,
     /// Purim as in a city walled since Joshua's days: on the 15th of Adar
     pub walled: bool,
+    /// the day of the month is written without its marks (יח; the year keeps them): the owner's wish, Dec 28 2026
+    pub plain_day: bool,
+}
+
+impl Opts {
+    /// The day of the month in letters, as the user wants it written
+    pub fn day(&self, d: i64) -> String {
+        if self.plain_day {
+            day_label(d).replace(['"', '\''], "")
+        } else {
+            day_label(d)
+        }
+    }
 }
 
 /// The same as the window sends them: the calendar's settings and the user's own days, which are the user's
@@ -465,6 +478,10 @@ pub struct OptsIn {
     #[serde(default, deserialize_with = "lenient::flag")]
     #[cfg_attr(test, ts(optional = nullable))]
     walled: Option<bool>,
+    /// the day of the month without its marks
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    day_plain: Option<bool>,
 }
 
 impl From<OptsIn> for Opts {
@@ -476,6 +493,7 @@ impl From<OptsIn> for Opts {
             events: a.events.unwrap_or_default().into_iter().map(|x| x.0).collect(),
             hide: a.hide.unwrap_or_default(),
             walled: a.walled.unwrap_or(false),
+            plain_day: a.day_plain.unwrap_or(false),
         }
     }
 }
@@ -493,7 +511,7 @@ pub fn day_info(rd: i64, o: &Opts, yc: &mut holidays::YearCache) -> Value {
         "date": iso(rd),
         "g": [gy, gm, gd],
         "h": [y, m, d],
-        "hd": day_label(d),
+        "hd": o.day(d),
         "hm": month_name(y, m),
         "hy": year_label(y, false),
         "dow": dow(rd),
@@ -511,7 +529,7 @@ pub fn day_info(rd: i64, o: &Opts, yc: &mut holidays::YearCache) -> Value {
     if let Some(n) = holidays::omer(rd + 1) {
         out["omerTonight"] = json!(holidays::omer_text(n, o.ashkenaz));
     }
-    out["full"] = json!(format!("יום {}, {} {} {}", DAY_NAMES[dow(rd) as usize], day_label(d), month_name(y, m), year_label(y, true)));
+    out["full"] = json!(format!("יום {}, {} {} {}", DAY_NAMES[dow(rd) as usize], o.day(d), month_name(y, m), year_label(y, true)));
     if dow(rd) != 6 {
         if let Some(p) = parasha::of_week(rd, o.israel) {
             out["week"] = json!(p);
@@ -604,6 +622,10 @@ pub(crate) struct ConvertArgs {
     d: Loose,
     #[cfg_attr(test, ts(optional = nullable))]
     date: Option<String>,
+    /// the day of the month without its marks (the calendar's setting)
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    day_plain: Option<bool>,
 }
 
 pub(crate) fn hcal_convert(_: &Arc<Engine>, a: ConvertArgs) -> Result<Untyped> {
@@ -621,7 +643,10 @@ pub(crate) fn hcal_convert(_: &Arc<Engine>, a: ConvertArgs) -> Result<Untyped> {
         rd_of(a.date.as_deref())?
     };
     let (y, m, d) = hebrew_from_fixed(rd);
-    Ok(Untyped(json!({ "rd": rd, "date": iso(rd), "h": [y, m, d], "text": hebrew_text(rd), "full": format!("יום {}, {} {} {}", DAY_NAMES[dow(rd) as usize], day_label(d), month_name(y, m), year_label(y, true)), "dow": dow(rd) })))
+    let day = if a.day_plain == Some(true) { day_label(d).replace(['"', '\''], "") } else { day_label(d) };
+    Ok(Untyped(
+        json!({ "rd": rd, "date": iso(rd), "h": [y, m, d], "text": format!("{day} {} {}", month_name(y, m), year_label(y, false)), "full": format!("יום {}, {day} {} {}", DAY_NAMES[dow(rd) as usize], month_name(y, m), year_label(y, true)), "dow": dow(rd) }),
+    ))
 }
 
 #[derive(Deserialize)]

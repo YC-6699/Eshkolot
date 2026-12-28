@@ -129,7 +129,7 @@ const CITIES: &[City] = &[
     city("מעלה אדומים", false, 40),
     city("דימונה", true, 22),
     city("לונדון", false, 15),
-    City { end: End::Deg(8.0, 0.0), mish: 11.0, ..city("מנצ׳סטר", false, 15) },
+    City { end: End::Deg(8.0, 0.0), mish: 11.0, ..city("מנצ'סטר", false, 15) },
     City { mish: 11.0, ..city("פריז", false, 18) },
     City { end: End::Deg(7.083, 3.0), mish: 10.5, ..city("יוהנסבורג", false, 18) },
     City { end: End::Min(45.0), ..city("בואנוס איירס", false, 18) },
@@ -141,10 +141,10 @@ pub const TIMES: &[(&str, &str)] = &[
     ("alot", "עלות השחר"),
     ("mish", "זמן טלית ותפילין"),
     ("netz", "הנץ החמה"),
-    ("shma_mga", "סוף זמן קריאת שמע – מג״א"),
-    ("shma_gra", "סוף זמן קריאת שמע – גר״א"),
-    ("tfila_mga", "סוף זמן תפילה – מג״א"),
-    ("tfila_gra", "סוף זמן תפילה – גר״א"),
+    ("shma_mga", "סוף זמן קריאת שמע – מג\"א"),
+    ("shma_gra", "סוף זמן קריאת שמע – גר\"א"),
+    ("tfila_mga", "סוף זמן תפילה – מג\"א"),
+    ("tfila_gra", "סוף זמן תפילה – גר\"א"),
     ("chatzot", "חצות היום"),
     ("mincha_g", "מנחה גדולה"),
     ("mincha_k", "מנחה קטנה"),
@@ -296,7 +296,7 @@ pub fn shown(rd: i64, p: &Place, name: &str, israel: bool, w: &Want, holy: Holy)
 
 /// What the day rd is, for its times
 pub fn holy(rd: i64, israel: bool) -> Holy {
-    let o = Opts { israel, ashkenaz: false, learn: vec![], events: vec![], hide: vec![], walled: false };
+    let o = Opts { israel, ashkenaz: false, learn: vec![], events: vec![], hide: vec![], walled: false, plain_day: false };
     let mut yc = holidays::YearCache::default();
     let mut on = |rd: i64| dow(rd) == 6 || yc.items(rd, &o).iter().any(|(_, k)| *k == "yt");
     let (now, next) = (on(rd), on(rd + 1));

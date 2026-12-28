@@ -1335,7 +1335,7 @@ mod tests {
         assert_eq!(m.days.len(), 1);
         let day = &m.days[0];
         assert_eq!((day.day.as_str(), day.dow), ("2026-12-24", 4));
-        assert_eq!(day.heb, "י״ד טבת תשפ״ז");
+        assert_eq!(day.heb, "י\"ד טבת תשפ\"ז");
         assert_eq!(day.recs[0].ms, 2 * H + H / 2);
         assert_eq!(day.recs[0].at, 10 * 60);
         assert_eq!(day.recs[0].pay, 150.0);
@@ -1358,7 +1358,7 @@ mod tests {
         // work past midnight is of the day it began on; 22:30 UTC two hours east is the 25th
         rec(d, other, D24 + 21 * H, D24 + 21 * H + H / 2);
         rec(d, other, D24 + 22 * H + H / 2, D24 + 26 * H);
-        run(work_rec_put, d, &json!({ "id": r1, "job": book, "start": D24 + 7 * H, "end": D24 + 9 * H, "off": 120, "brk": 99 * H, "note": "עריכת סימן קנ״ח" })).unwrap();
+        run(work_rec_put, d, &json!({ "id": r1, "job": book, "start": D24 + 7 * H, "end": D24 + 9 * H, "off": 120, "brk": 99 * H, "note": "עריכת סימן קנ\"ח" })).unwrap();
         let m = month(d, json!({}));
         assert_eq!(m.days.iter().map(|x| x.day.as_str()).collect::<Vec<_>>(), vec!["2026-12-25", "2026-12-24"]);
         assert_eq!(m.days[1].recs[0].ms, 0); // the breaks are never more than the record

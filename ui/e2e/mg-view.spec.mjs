@@ -44,7 +44,7 @@ test('the text and what each commentary says on the verse at hand, chosen in one
   const path = await page.evaluate(() => { const f = LIB.files.find(f => f.title === 'בראשית'); S.sel[corpusOf(f)] = ['רש"י', 'רמב"ן'].map(norm); S.mgPos = 'below'; save(); return f.path; });
   await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=mg');
   await expect(page.locator('#mg2 #baseText')).toContainText('יהי אור');
-  await expect(page.locator('#baseText .v .vn')).toHaveText(['א׳', 'ב׳', 'ג׳']);
+  await expect(page.locator('#baseText .v .vn')).toHaveText(['א\'', 'ב\'', 'ג\'']);
   // the first verse: only the first commentary speaks on it, and the silent one is not named
   await expect(page.locator('#mg2cb .mgc')).toHaveCount(1);
   await expect(page.locator('#mg2cb')).toContainText('פירוש ראשון של המפרש הראשון');

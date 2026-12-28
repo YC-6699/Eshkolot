@@ -111,7 +111,7 @@ fn hijri_days(y: i64, m: i64) -> i64 {
         29
     }
 }
-const HIJRI_MONTHS: [&str; 12] = ["מוחרם", "צפר", "רביע אל-אוול", "רביע אל-ת׳אני", "ג׳ומאדא אל-אולא", "ג׳ומאדא אל-אח׳רה", "רג׳ב", "שעבאן", "רמדאן", "שוואל", "ד׳ו אל-קעדה", "ד׳ו אל-חג׳ה"];
+const HIJRI_MONTHS: [&str; 12] = ["מוחרם", "צפר", "רביע אל-אוול", "רביע אל-ת'אני", "ג'ומאדא אל-אולא", "ג'ומאדא אל-אח'רה", "רג'ב", "שעבאן", "רמדאן", "שוואל", "ד'ו אל-קעדה", "ד'ו אל-חג'ה"];
 
 /* ------------------------------------------------------------------ more calendars (as fourmilab's converter shows them) */
 
@@ -130,7 +130,7 @@ fn tmod(a: i64, b: i64) -> i64 {
 // the count of 33 breaks (Borkowski 1996, as in jalaali-js), which agree with the vernal equinox at Tehran
 // for the years -61 to 3177.
 const PERSIAN_BREAKS: [i64; 20] = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
-const PERSIAN_MONTHS: [&str; 12] = ["פרוורדין", "אורדיבהשת", "ח׳ורדאד", "תיר", "מורדאד", "שהריור", "מהר", "אבאן", "אאד׳ר", "דיי", "בהמן", "אספנד"];
+const PERSIAN_MONTHS: [&str; 12] = ["פרוורדין", "אורדיבהשת", "ח'ורדאד", "תיר", "מורדאד", "שהריור", "מהר", "אבאן", "אאד'ר", "דיי", "בהמן", "אספנד"];
 fn persian_ok(y: i64) -> bool {
     (PERSIAN_BREAKS[0]..PERSIAN_BREAKS[19]).contains(&y)
 }
@@ -198,7 +198,7 @@ fn persian_days(y: i64, m: i64) -> i64 {
 }
 
 // The Indian national calendar (Saka): the year begins on 22 March (21 in a Gregorian leap year)
-const INDIAN_MONTHS: [&str; 12] = ["צ׳איטרה", "וישאקה", "ג׳יישטה", "אשאדהה", "שרוואנה", "בהאדרה", "אשווינה", "קארטיקה", "אגרהאיאנה", "פאושה", "מאגהה", "פאלגונה"];
+const INDIAN_MONTHS: [&str; 12] = ["צ'איטרה", "וישאקה", "ג'יישטה", "אשאדהה", "שרוואנה", "בהאדרה", "אשווינה", "קארטיקה", "אגרהאיאנה", "פאושה", "מאגהה", "פאלגונה"];
 fn indian_from_fixed(f: i64) -> (i64, i64, i64) {
     let start = |gy: i64| fixed_from_greg(gy, 3, if greg_leap(gy) { 21 } else { 22 });
     let mut gy = greg_from_fixed(f).0;
@@ -290,7 +290,7 @@ fn ce_text(y: i64) -> String {
     if y > 0 {
         y.to_string()
     } else {
-        format!("{} לפנה״ס", 1 - y)
+        format!("{} לפנה\"ס", 1 - y)
     }
 }
 /// a Hebrew year in letters: with the thousands (ה׳תשפ״ז) or without (תשפ״ז)
@@ -302,19 +302,19 @@ pub fn heb_year_text(y: i64, thousands: bool) -> String {
     let r = y % 1000;
     let rest = if r == 0 { String::new() } else { heb(r) };
     if !thousands || k == 0 {
-        return if r == 0 { format!("{}׳", heb(k).trim_end_matches('׳')) } else { rest };
+        return if r == 0 { format!("{}'", heb(k).trim_end_matches('\'')) } else { rest };
     }
-    format!("{}׳{}", heb(k).trim_end_matches('׳'), rest)
+    format!("{}'{}", heb(k).trim_end_matches('\''), rest)
 }
 
 /* ------------------------------------------------------------------ the counts of years */
 
 /// the counts of years by the year from creation: (id, name, the year from creation that is their year 0, a note)
 const ERAS: &[(&str, &str, i64, &str)] = &[
-    ("yetzia", "ליציאת מצרים", 2448, "יציאת מצרים בשנת ב׳תמ״ח"),
-    ("churban1", "לחורבן הבית הראשון", 3338, "החורבן בשנת ג׳של״ח, לפי סדר עולם"),
+    ("yetzia", "ליציאת מצרים", 2448, "יציאת מצרים בשנת ב'תמ\"ח"),
+    ("churban1", "לחורבן הבית הראשון", 3338, "החורבן בשנת ג'של\"ח, לפי סדר עולם"),
     ("shtarot", "לשטרות (למלכות יוון)", 3449, "המניין מתחיל בתשרי, כמנהג הגאונים"),
-    ("churban2", "לחורבן הבית השני", 3828, "החורבן בשנת ג׳תתכ״ח, לפי סדר עולם"),
+    ("churban2", "לחורבן הבית השני", 3828, "החורבן בשנת ג'תתכ\"ח, לפי סדר עולם"),
 ];
 
 fn era_rows(am: i64) -> Vec<Value> {
@@ -331,7 +331,7 @@ fn era_rows(am: i64) -> Vec<Value> {
     let (h2, _, _) = hijri_from_fixed(heb_new_year(am + 1) - 1);
     if h2 > 0 {
         let t = if h1 == h2 { h1.to_string() } else { format!("{}/{}", h1.max(1), h2) };
-        v.push(json!({"id": "hijri", "name": "להג׳רה", "year": h2, "text": t, "note": "לפי החשבון הקבוע של שנות הירח"}));
+        v.push(json!({"id": "hijri", "name": "להג'רה", "year": h2, "text": t, "note": "לפי החשבון הקבוע של שנות הירח"}));
     }
     v
 }
@@ -748,8 +748,8 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("ord", "סידורי", "מקום האות באלף־בית: א=1 … ת=22"),
     ("kolel", "עם הכולל", "הרגיל ועוד מספר המילים"),
     ("milui", "מילוי", "שם כל אות במלואו: א = אלף = 111"),
-    ("atbash", "אתב״ש", "א↔ת, ב↔ש …: הערך של האותיות המוחלפות"),
-    ("albam", "אלב״ם", "א↔ל, ב↔מ …: הערך של האותיות המוחלפות"),
+    ("atbash", "אתב\"ש", "א↔ת, ב↔ש …: הערך של האותיות המוחלפות"),
+    ("albam", "אלב\"ם", "א↔ל, ב↔מ …: הערך של האותיות המוחלפות"),
 ];
 
 /// the letters of a text, without niqqud, teamim and everything that is not a letter, word by word
@@ -822,11 +822,11 @@ pub fn number_letters(n: u64) -> String {
         return heb(n as i64);
     }
     let (k, r) = (n / 1000, n % 1000);
-    let head = number_letters(k).replace(['׳', '״'], "");
+    let head = number_letters(k).replace(['\'', '"'], "");
     if r == 0 {
-        format!("{}׳", head)
+        format!("{}'", head)
     } else {
-        format!("{}׳{}", head, heb(r as i64))
+        format!("{}'{}", head, heb(r as i64))
     }
 }
 
@@ -1247,13 +1247,13 @@ mod tests {
 
     #[test]
     fn years_and_letters() {
-        assert_eq!(heb_year_text(5787, true), "ה׳תשפ״ז");
-        assert_eq!(heb_year_text(5787, false), "תשפ״ז");
+        assert_eq!(heb_year_text(5787, true), "ה'תשפ\"ז");
+        assert_eq!(heb_year_text(5787, false), "תשפ\"ז");
         assert_eq!(year_of_letters("ה׳תשפ״ז"), Some(5787));
         assert_eq!(year_of_letters("תשפ\"ז"), Some(5787));
-        assert_eq!(number_letters(5787), "ה׳תשפ״ז");
-        assert_eq!(number_letters(15), "ט״ו");
-        assert_eq!(number_letters(1000), "א׳");
+        assert_eq!(number_letters(5787), "ה'תשפ\"ז");
+        assert_eq!(number_letters(15), "ט\"ו");
+        assert_eq!(number_letters(1000), "א'");
         let r = year(&of(json!({"era": "churban2", "n": 1957}))).unwrap();
         assert_eq!(r["am"], 5785);
         let r = year(&of(json!({"era": "ce", "n": 2026}))).unwrap();
@@ -1292,9 +1292,9 @@ mod tests {
         assert_eq!(swap("בבל", true), "ששך");
         assert_eq!(swap("אל", false), "לא");
         assert_eq!(calc("תשפ\"ז - תר\"ח").unwrap()["value"], 179);
-        assert_eq!(calc("ה'תשפז + 3").unwrap()["letters"], "ה׳תש״צ");
+        assert_eq!(calc("ה'תשפז + 3").unwrap()["letters"], "ה'תש\"צ");
         assert_eq!(calc("(ק + כ) * 2").unwrap()["value"], 240);
         assert!(calc("5 / 0").is_err());
-        assert_eq!(gem("26").unwrap()["letters"], "כ״ו");
+        assert_eq!(gem("26").unwrap()["letters"], "כ\"ו");
     }
 }

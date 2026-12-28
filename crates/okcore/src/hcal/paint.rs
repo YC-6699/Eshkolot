@@ -2,25 +2,23 @@
 //! fonts, straight into pixels. The small calendar of the taskbar's date (flyview.rs) is drawn with it: Windows' own
 //! old drawing (GDI) does not smooth letters from top to bottom, and the program's fonts are not installed on the
 //! computer, so the letters are drawn here from their outlines — the same on every computer and at every scale.
-//! The fonts are small subsets (letters, digits, marks) of the program's Noto Sans Hebrew and Noto Serif Hebrew
+//! The fonts are small subsets (letters, digits, marks) of the program's Noto Sans Hebrew (the owner's choice, Dec 28 2026: one family, the menus')
 //! (`ui/public/fonts`, SIL OFL, `LICENSE-Noto-OFL.txt`).
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// The fonts of the program: its menus' letters, the same semibold, and the books' for dates
+/// The fonts of the program: its menus' letters, and the same semibold
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Face {
     Text,
     Strong,
-    Serif,
 }
 
 fn data(f: Face) -> &'static [u8] {
     match f {
         Face::Text => include_bytes!("NotoSansHebrew-Regular-cal.ttf"),
         Face::Strong => include_bytes!("NotoSansHebrew-SemiBold-cal.ttf"),
-        Face::Serif => include_bytes!("NotoSerifHebrew-Bold-cal.ttf"),
     }
 }
 
@@ -173,7 +171,7 @@ struct Letters {
 
 thread_local! {
     static LETTERS: RefCell<Letters> = RefCell::new(Letters {
-        faces: [Face::Text, Face::Strong, Face::Serif].into_iter().filter_map(|f| ttf_parser::Face::parse(data(f), 0).ok().map(|x| (f, x))).collect(),
+        faces: [Face::Text, Face::Strong].into_iter().filter_map(|f| ttf_parser::Face::parse(data(f), 0).ok().map(|x| (f, x))).collect(),
         drawn: HashMap::new(),
     });
 }
@@ -403,16 +401,16 @@ mod tests {
     #[test]
     fn letters_are_drawn_and_cut_to_their_box() {
         let mut c = Canvas::new(100.0, 30.0, 1.5, 0xffffff);
-        c.text(Face::Serif, 18.0, "ט״ו בטבת", (0.0, 0.0, 100.0, 30.0), 0, Align::Right);
+        c.text(Face::Strong, 18.0, "ט\"ו בטבת", (0.0, 0.0, 100.0, 30.0), 0, Align::Right);
         assert!(c.px.contains(&0), "no full ink");
         // nothing is written out of the box
         let mut c = Canvas::new(200.0, 30.0, 1.0, 0xffffff);
         c.text(Face::Text, 14.0, "סוף זמן קריאת שמע לדעת המגן אברהם", (100.0, 0.0, 200.0, 30.0), 0, Align::Right);
         assert!((0..30).all(|y| (0..98).all(|x| c.px[y * 200 + x] == 0xffffff)));
         // every letter the calendar writes is in the fonts
-        for f in [Face::Text, Face::Strong, Face::Serif] {
+        for f in [Face::Text, Face::Strong] {
             let face = ttf_parser::Face::parse(data(f), 0).unwrap();
-            for ch in ('א'..='ת').chain("׳״0123456789:.,–·()- ".chars()) {
+            for ch in ('א'..='ת').chain("'\"0123456789:.,–·()- ".chars()) {
                 assert!(face.glyph_index(ch).is_some(), "{f:?} lacks {ch}");
             }
         }
