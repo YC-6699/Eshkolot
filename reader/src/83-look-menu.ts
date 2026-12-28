@@ -9,8 +9,9 @@ const REFMARK_TPL = document.createElement('template');
 
 /** the text as it is shown, without the commentaries' marks (never out of links, headings or notes, and never a verse's
     own number or the letter that opens a commentary's passage: its own, always shown, `.vnt`). A mark is letters written
-    in the text, or `span.refmk[data-n]`: an empty span before the very word a gloss speaks of (the glosses of the הב"ח in
-    the Bavli of אשכולות and in its Rashi and Tosafot), whose letter is drawn by the style, so it is no word of the line. */
+    in the text, or `span.refmk[data-n]`: an empty span before the very word a gloss speaks of (the glosses of the הב"ח and
+    of גליון הש"ס in the Bavli of אשכולות and in its Rashi and Tosafot), whose letter — גליון הש"ס has a small circle, as on
+    Vilna's page — is drawn by the style, so it is no word of the line. */
 function refMarksStrip(h: string): string {
   const spans = h.includes('refmk');
   if (!spans && !/[(\[{]/.test(h)) return h;
