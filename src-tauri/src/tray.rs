@@ -49,6 +49,8 @@ pub struct Cfg {
     pub size: String,
     /// Windows' own clock is hidden (win_clock.rs); the window then adds the hour and the civil date to the text, and the user may take them out
     pub clock: bool,
+    /// the text stands exactly where Windows' clock is, drawn over it (win_clock.rs `space_reserve`); never with `clock`
+    pub over: bool,
     /// the hour with its seconds; the day of the month without its marks (יח), everywhere in the calendar
     pub secs: bool,
     pub day_plain: bool,
@@ -94,6 +96,7 @@ impl Cfg {
             },
             parts: texts(v.get("parts")).unwrap_or_else(|| hcal::barline::PARTS_DEF.map(String::from).to_vec()),
             clock: v.get("clock").and_then(|x| x.as_bool()).unwrap_or(false),
+            over: v.get("over").and_then(|x| x.as_bool()).unwrap_or(false),
             size: one_of(v, "size", &["normal", "small", "large"]),
             secs: v.get("secs").and_then(|x| x.as_bool()).unwrap_or(false),
             day_plain: v.get("day_plain").and_then(|x| x.as_bool()).unwrap_or(false),
@@ -130,6 +133,11 @@ impl Cfg {
     fn instead(&self) -> bool {
         self.on && self.clock && self.text()
     }
+    /// Does the text stand over Windows' clock, exactly in its place
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn covers(&self) -> bool {
+        self.on && self.over && !self.clock && self.text()
+    }
     /// What stands in the text beside the Hebrew date
     #[cfg_attr(not(windows), allow(dead_code))]
     fn parts(&self) -> Vec<String> {
@@ -152,7 +160,7 @@ impl Cfg {
             Some((a, b, c)) => (Some(a), Some(b), Some(c)),
             None => (None, None, None),
         };
-        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "secs": self.secs, "day_plain": self.day_plain, "hide": self.hide, "walled": self.walled,
+        json!({ "on": self.on, "israel": self.israel, "turn": self.turn.name(), "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos, "parts": self.parts, "size": self.size, "clock": self.clock, "over": self.over, "secs": self.secs, "day_plain": self.day_plain, "hide": self.hide, "walled": self.walled,
             "minhag": if self.ashkenaz { "ash" } else { "sef" }, "place_name": self.place_name, "zm": self.want.zm, "shab_end": self.want.shab_end, "candles": self.want.candles,
             "luach": self.want.luach.name(), "luach_off": self.want.off, "round": self.want.round, "events": self.events, "fly": self.fly, "alerts": hcal::alerts::write(&self.alerts) })
     }
@@ -314,7 +322,10 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
         write_json(&data, &Cfg { on: false, ..Cfg::from_json(&args) }.to_json());
         autorun_now(&data);
         #[cfg(windows)]
-        crate::win_clock::apply(false);
+        {
+            crate::win_clock::apply(false);
+            crate::win_clock::space_restore();
+        }
         return json!({ "off": true, "open": open, "day": day });
     }
     let mut cfg = Cfg::from_json(&args);
@@ -339,6 +350,10 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
     #[cfg(windows)]
     if !cfg.instead() {
         crate::win_clock::apply(false);
+    }
+    #[cfg(windows)]
+    if !cfg.covers() {
+        crate::win_clock::space_restore();
     }
     json!({ "open": open, "day": day, "clock": clock, "clock_off": clock_off })
 }
@@ -435,7 +450,10 @@ fn hide_by_user(app: &AppHandle) {
     write_json(&h.data, &v);
     autorun_now(&h.data);
     #[cfg(windows)]
-    crate::win_clock::apply(false);
+    {
+        crate::win_clock::apply(false);
+        crate::win_clock::space_restore();
+    }
     if crate::work_tray::on(&h.data) || Cfg::from_json(&v).live() {
         // the helper stays for the work clock's icon or the reminders; the date goes now
         hide_date(app);
@@ -498,7 +516,7 @@ fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
                 "right" => crate::taskbar_text::Pos::Right,
                 _ => crate::taskbar_text::Pos::Clock,
             };
-            crate::taskbar_text::show(crate::taskbar_text::Text { lines: text_now(rd, cfg), size: cfg.size.clone() }, pos);
+            crate::taskbar_text::show(crate::taskbar_text::Text { lines: text_now(rd, cfg), size: cfg.size.clone() }, pos, cfg.covers() && crate::win_clock::supported());
         } else {
             crate::taskbar_text::hide();
         }
@@ -683,6 +701,10 @@ pub fn helper_main() {
                     #[cfg(windows)]
                     if !cfg.instead() {
                         crate::win_clock::apply(false);
+                    }
+                    #[cfg(windows)]
+                    if !cfg.covers() {
+                        crate::win_clock::space_restore();
                     }
                     if !cfg.live() && !work {
                         handle.exit(0);

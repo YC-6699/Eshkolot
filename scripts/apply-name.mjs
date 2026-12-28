@@ -197,6 +197,23 @@ function installerHooks(a, ident) {
       ${D}{EndIf}
       DeleteRegValue HKCU "Software\\${ident}" "WindowsClockBefore"
     ${D}{EndIf}
+    ; the clock made wider for the text over it (win_clock.rs space_reserve): the long time format and the seconds as they were
+    ClearErrors
+    ReadRegStr ${D}R7 HKCU "Software\\${ident}" "ClockFormatBefore"
+    ${D}{IfNot} ${D}{Errors}
+      WriteRegStr HKCU "Control Panel\\International" "sTimeFormat" "${D}R7"
+      DeleteRegValue HKCU "Software\\${ident}" "ClockFormatBefore"
+    ${D}{EndIf}
+    ClearErrors
+    ReadRegDWORD ${D}R7 HKCU "Software\\${ident}" "ClockSecondsBefore"
+    ${D}{IfNot} ${D}{Errors}
+      ${D}{If} ${D}R7 = 2
+        DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced" "ShowSecondsInSystemClock"
+      ${D}{Else}
+        WriteRegDWORD HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced" "ShowSecondsInSystemClock" ${D}R7
+      ${D}{EndIf}
+      DeleteRegValue HKCU "Software\\${ident}" "ClockSecondsBefore"
+    ${D}{EndIf}
   ${D}{EndIf}
 !macroend
 `;
