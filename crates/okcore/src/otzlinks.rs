@@ -358,7 +358,32 @@ pub fn summary(dir: &str, cache: &Path) -> Result<Value> {
         let daf = he20.split('\u{1f}').any(looks_like_daf);
         rows.push(json!([src, tgt, n, comm, targ, daf]));
     }
-    Ok(json!({ "pairs": rows, "files": files, "links": links, "built": built }))
+    let over = over(rows.iter().filter_map(|r| Some((r[0].as_str()?, r[1].as_str()?, r[3].as_i64()? + r[4].as_i64()?))));
+    Ok(json!({ "pairs": rows, "files": files, "links": links, "built": built, "over": over }))
+}
+
+/// Which books are a commentary on a commentary, and on which (מזרחי on רש"י, נתינה לגר on Onkelos), told by the line
+/// links themselves and never by a name: `pairs` = (commentary, the book it is on, how many commentary links). Such a
+/// book is linked to the text its commentary is on too, a line for a line; one that is a commentary on the text itself
+/// has far more links there than to another commentary it cites.
+pub fn over<'a>(pairs: impl Iterator<Item = (&'a str, &'a str, i64)>) -> Vec<(String, String)> {
+    let mut on: std::collections::HashMap<&str, std::collections::HashMap<&str, i64>> = Default::default();
+    for (src, tgt, n) in pairs.filter(|p| p.2 > 0) {
+        *on.entry(src).or_default().entry(tgt).or_default() += n;
+    }
+    let mut out = vec![];
+    for (src, tgts) in &on {
+        for (tgt, n) in tgts.iter().filter(|(_, n)| **n >= 20) {
+            // the texts that `tgt` itself is on
+            let Some(texts) = on.get(tgt) else { continue };
+            let most = texts.iter().filter(|(t, m)| *t != src && **m >= 20).filter_map(|(t, _)| tgts.get(t)).max();
+            if most.is_some_and(|m| n * 10 >= m * 6) {
+                out.push((src.to_string(), tgt.to_string()));
+            }
+        }
+    }
+    out.sort();
+    out
 }
 
 /// Line links of one pair, as the reader keeps them: (l1, l2, ty, he).
@@ -411,10 +436,10 @@ fn lists(c: &Connection, src: &str, tgt: &str) -> Result<PairLists> {
 }
 
 /// The reader's lookup in mapOnto: the pair whose commentary is one of `src_names` (tried in order) and whose
-/// base text is one of `tgt_names`, with all its line links.
-pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str]) -> Result<Option<PairLists>> {
+/// base text is one of `tgt_names`, with all its line links (`src`, `tgt`: the very books, when they are a pack's).
+pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str], src: crate::packlinks::Own, tgt: crate::packlinks::Own) -> Result<Option<PairLists>> {
     if crate::packlinks::is_packs(dir) {
-        return crate::packlinks::pair_for(dir, src_names, tgt_names);
+        return crate::packlinks::pair_for(dir, src_names, tgt_names, src, tgt);
     }
     let _g = LOCK.lock();
     let c = ready(dir, cache)?;
@@ -431,9 +456,9 @@ pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str])
 
 /// Every pair that touches a book (the reader's otzLinksFor): the pairs that comment on it (OTZ.byTgt of its
 /// name, else of its title) and the pairs it comments with (OTZ.bySrc), each with its line links.
-pub fn pairs_touching(dir: &str, cache: &Path, book_names: &[&str]) -> Result<(Vec<(String, String, PairLists)>, Vec<(String, String, PairLists)>)> {
+pub fn pairs_touching(dir: &str, cache: &Path, book_names: &[&str], own: crate::packlinks::Own) -> Result<(Vec<(String, String, PairLists)>, Vec<(String, String, PairLists)>)> {
     if crate::packlinks::is_packs(dir) {
-        return crate::packlinks::pairs_touching(dir, book_names);
+        return crate::packlinks::pairs_touching(dir, book_names, own);
     }
     let _g = LOCK.lock();
     let c = ready(dir, cache)?;
@@ -483,13 +508,19 @@ mod tests {
         assert_eq!(p[3], 2);
         assert_eq!(p[5], false);
         assert!(looks_like_daf("ביצה ב., א") && looks_like_daf("שבת קיב:") && !looks_like_daf("בראשית א, ב"));
-        let (l1, l2, ty, _) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["בראשית"]).unwrap().unwrap();
+        let (l1, l2, ty, _) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["בראשית"], None, None).unwrap().unwrap();
         assert_eq!((l1, l2, ty), (vec![3, 4], vec![5, 6], vec![0, 0]));
-        let (_, _, ty, he) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["שמות"]).unwrap().unwrap();
+        let (_, _, ty, he) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["שמות"], None, None).unwrap().unwrap();
         assert_eq!((ty, he), (vec![4], vec![String::new()]));
         // a second call uses the cache; a changed folder rebuilds it
         std::fs::write(links.join("תוספות_links.json"), r#"[{"path_2":"שבת.txt","line_index_1":1,"line_index_2":2,"type":"commentary","heRef_2":"שבת ב., א"}]"#).unwrap();
         let s2 = summary(t.path().to_str().unwrap(), &cache).unwrap();
         assert_eq!(s2["links"], 4);
+    }
+
+    #[test]
+    fn a_commentary_on_a_commentary_is_told_by_its_links() {
+        let pairs = [("רש\"י", "בראשית", 1500), ("מזרחי", "רש\"י", 1400), ("מזרחי", "בראשית", 1450), ("רמב\"ן", "בראשית", 900), ("רמב\"ן", "רש\"י", 60)];
+        assert_eq!(over(pairs.into_iter()), vec![("מזרחי".to_string(), "רש\"י".to_string())]);
     }
 }

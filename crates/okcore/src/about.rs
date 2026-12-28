@@ -147,6 +147,8 @@ pub struct BookAbout {
     pub other_editions: Vec<AboutEdition>,
     /// our own corrections of the book (shown for the library אשכולות only)
     pub fixes: Vec<String>,
+    /// it is shown in place of another installed library's book, as the more exact text (`replaces`): that library's name
+    pub instead_of: Option<String>,
     pub pack: AboutPack,
     pub lines: i64,
     pub words: i64,
@@ -199,7 +201,7 @@ fn count_words(lines: &[String]) -> i64 {
 /// `book_about`: everything known about the book `id` of the pack `path`; `packs` = the installed packs,
 /// searched for the authors' other books.
 pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
-    let mut a = with_pack(path, |p| {
+    let (mut a, replaces) = with_pack(path, |p| {
         let c = p.conn;
         let meta: BTreeMap<String, String> = {
             let mut st = c.prepare("SELECT key, value FROM pack")?;
@@ -221,6 +223,8 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
         };
         let ba = extra("about")?;
         let versions = extra("versions")?;
+        let mut replaces = strings(&extra("replaces_all")?);
+        replaces.extend(text(&extra("replaces")?));
         // the category's path
         let mut category = vec![];
         let mut at = cat;
@@ -267,7 +271,7 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
         if let Some(f) = text(&pk["fixes"]) {
             fixes.insert(0, f);
         }
-        Ok(BookAbout {
+        let a = BookAbout {
             title,
             work,
             category,
@@ -288,6 +292,7 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
             text_from: ba["text_from"].as_array().into_iter().flatten().filter_map(edition_of).collect(),
             other_editions: versions.as_array().into_iter().flatten().filter_map(edition_of).collect(),
             fixes,
+            instead_of: None,
             pack: AboutPack {
                 id: meta.get("id").cloned().unwrap_or_default(),
                 name: meta.get("name").cloned().unwrap_or_default(),
@@ -301,8 +306,23 @@ pub fn book_about(path: &str, id: i64, packs: &[String]) -> Result<BookAbout> {
             words: 0,
             file_mime: file.as_ref().map(|f| f.0.clone()),
             file_size: file.map(|f| f.1),
-        })
+        };
+        Ok((a, replaces))
     })?;
+    // the book whose place it takes (or one of those it is the whole of), only where that book is installed
+    for w in replaces {
+        if a.instead_of.is_some() {
+            break;
+        }
+        a.instead_of = packs.iter().filter(|p| *p != path).find_map(|p| {
+            with_pack(p, |p| {
+                let there = p.conn.query_row("SELECT 1 FROM book WHERE work = ?1", params![w], |_| Ok(())).optional()?.is_some();
+                Ok(if there { p.conn.query_row("SELECT value FROM pack WHERE key = 'name'", [], |r| r.get::<_, String>(0)).optional()? } else { None })
+            })
+            .ok()
+            .flatten()
+        });
+    }
     // a PDF's text is its OCR layer: its words say little of the book
     if a.file_mime.is_none() {
         a.words = count_words(&crate::okpack::book_lines(path, id)?);
@@ -492,6 +512,18 @@ mod tests {
         assert_eq!(b.edition.as_deref(), Some("דפוס ונציה"));
         assert_eq!(b.license.as_deref(), Some("CC BY 4.0"));
         assert!(crate::okpack::verify(&p).unwrap().1.is_empty());
+        // a more exact text of another library's book says in whose place it is shown, only where that library is installed
+        let q = dir.path().join("q.okpack");
+        let mut w = Writer::create(&q, PackMeta { id: "q".into(), name: "השלמה".into(), version: "1".into(), kind: "open".into(), ..Default::default() }).unwrap();
+        w.add(bk("q/a", "רש\"י על בראשית", &[], json!({}))).unwrap();
+        w.flush().unwrap();
+        let q_id = w.book_id("q/a").unwrap();
+        w.add_extra(q_id, "replaces", &json!("p/a")).unwrap();
+        w.finish().unwrap();
+        let q = q.to_string_lossy().to_string();
+        assert_eq!(book_about(&q, q_id, &[p.clone(), q.clone()]).unwrap().instead_of.as_deref(), Some("חבילה"));
+        assert_eq!(book_about(&q, q_id, std::slice::from_ref(&q)).unwrap().instead_of, None);
+        assert_eq!(book_about(&p, a_id, &[p.clone(), q]).unwrap().instead_of, None);
     }
 
     fn w_id(p: &str, work: &str) -> i64 {

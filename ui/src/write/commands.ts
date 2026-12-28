@@ -1,5 +1,5 @@
 // What the editor's buttons, keys and menus do to the document.
-import { setBlockType, toggleMark } from 'prosemirror-commands';
+import { setBlockType, splitBlockAs, toggleMark } from 'prosemirror-commands';
 import { Fragment } from 'prosemirror-model';
 import type { MarkType, Node as PMNode, NodeType } from 'prosemirror-model';
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
@@ -140,7 +140,7 @@ export function setStyle(style: string): Command {
       // what a paragraph had of its own over its old style (`fmt`) is not kept: it now looks as its new style does
       const keep = { align: node.attrs['align'], indent: node.attrs['indent'], id: node.attrs['id'], of: node.attrs['of'], ln: node.attrs['ln'] };
       if (h) tr.setNodeMarkup(pos, nodeType('heading'), { ...keep, style: '', level: Number(h[1]) });
-      else tr.setNodeMarkup(pos, nodeType('paragraph'), { ...keep, style: style === 'normal' ? '' : style });
+      else tr.setNodeMarkup(pos, nodeType('paragraph'), { ...keep, open: node.attrs['open'] ?? null, style: style === 'normal' ? '' : style });
     });
     dispatch(tr.scrollIntoView());
     return true;
@@ -171,6 +171,22 @@ export function listCmd(kind: 'bullet' | 'num' | 'heb'): Command {
     return wrapInList(type, kind === 'bullet' ? null : { kind })(state, dispatch);
   };
 }
+/** Enter in a paragraph with an opening word of its own: only the part that begins the paragraph keeps it. */
+export const splitOpen: Command = (state, dispatch, view) => {
+  const { $from, empty } = state.selection;
+  const p = $from.parent;
+  if (p.type.name !== 'paragraph' || typeof p.attrs['open'] !== 'number') return false;
+  if (empty && $from.parentOffset === 0 && p.content.size) {
+    if (dispatch) dispatch(state.tr.insert($from.before(), nodeType('paragraph').create()).scrollIntoView());
+    return true;
+  }
+  return splitBlockAs((node, atEnd) => (atEnd ? null : { type: node.type, attrs: { ...node.attrs, open: null } }))(state, dispatch, view);
+};
+/** the cursor's paragraph can have an opening word: one that stands in a text by itself, not in a note, a list or a cell */
+export const canOpen = (state: EditorState): boolean => {
+  const { $from } = state.selection;
+  return $from.depth === 2 && $from.parent.type.name === 'paragraph';
+};
 export const paragraphCmd: Command = (state, dispatch) => setBlockType(nodeType('paragraph'))(state, dispatch);
 
 /** Puts a block in after the block the cursor is in (at the stream's own level). */

@@ -30,9 +30,15 @@ Object.assign(ICONS, {
 });
 if (S.mgSplit == null) S.mgSplit = 44;
 
-const MG = { f: null, b: null, u: null, kids: [], inline: false, maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
-const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'מחברי זמננו'];
-function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; return MG_ERAS.includes(k.group) ? k.group : 'עוד'; }
+const MG = { f: /** @type {Reader.Book | null} */ (null), b: null, u: null, kids: [], inline: false, maps: new Map(), cur: -1, token: 0, follow: true, oneT: 0, onePop: null, wide: new Set(), wideOf: '', lock: 0, held: false, heldTop: 0 };
+const MG_ERAS = ['נוסחים', 'תרגומים', 'ראשונים', 'אחרונים', 'חסידות', 'מחברי זמננו'];
+// the hasidic books on the Torah are a group of their own (the owner's wish, Dec 28 2026), wherever the library keeps
+// them under חסידות — but not the commentaries on a book that is itself there (ליקוטי מוהר"ן), which stay by their era
+/** @param {Reader.Book} k */
+function mgHasid(k){ const base = k.target != null ? LIB.files[k.target] : null; return k.dirs.includes('חסידות') && !(base && base.dirs.includes('חסידות')); }
+function mgEra(k){ if (k.role === 'version') return 'נוסחים'; if (k.role === 'trans' || k.group === 'תרגומים') return 'תרגומים'; if (mgHasid(k)) return 'חסידות'; if (MG_ERAS.includes(k.group)) return k.group;
+  // a commentary on several books at once (חזקוני, מזרחי) has no group of one base text: its era is its folder in the library
+  return k.dirs.find(d => d !== 'חסידות' && MG_ERAS.includes(d)) || 'עוד'; }
 
 /* the book's own notes: <sup class="footnote-marker">א</sup><i class="footnote">…</i> */
 function bookHasNotes(b){
@@ -76,8 +82,12 @@ function mgLinked(f, b){
   const have = new Set(childMetas(f).map(k => k.id)); have.add(f.id);
   const names = new Set(childMetas(f).map(k => norm(mgLab(k))));
   const out = new Map();
-  for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if ((x.type === 'commentary' || x.type === 'targum') && !have.has(x.id) && !out.has(x.id)) { const k = LIB.files[x.id]; if (k && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
+  const own = new Map();
+  for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if (x.type === 'commentary' || x.type === 'targum') { own.set(x.id, (own.get(x.id) || 0) + 1); if (have.has(x.id) || out.has(x.id)) continue; const k = LIB.files[x.id]; if (k && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
+  // the commentaries on this commentary (מזרחי, when רש"י is the book open), also where its text is another edition with no links
+  for (const k of glossOn(f)) if (!have.has(k.id) && !out.has(k.id) && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(k.id, k); }
   const list = [...out.values()];
+  b.mgOwn = own;
   if (key) b.mgLinked = { key, list };
   return list;
 }
@@ -115,11 +125,13 @@ const mgSrcOn = k => (S.mgSrc || {})[comKey(mgLab(k))] !== false;
 function mgSrcToggle(k){ S.mgSrc = S.mgSrc || {}; const n = comKey(mgLab(k)); if (S.mgSrc[n] === false) delete S.mgSrc[n]; else S.mgSrc[n] = false; save(); }
 // a passage's lines: [source html, translation html] (a book of both, or a book and its translation apart)
 function mgTwo(r, bls, tbls){
-  const take = (c, list) => list.map(bl => bl.idx.filter(i => !c.E[i].h).map(i => c.E[i].html)).flat();
+  const take = (c, list) => list.map(bl => bl.idx.filter(i => !c.E[i].h).map(i => [i, c.E[i].html])).flat();
   const line = h => verseNo(render(h));
-  if (r.tc) return [take(r.c, bls).map(line).join('<br>'), take(r.tc, tbls || []).map(line).join('<br>')];
+  // (each line of the window's own book knows its number, as in every window: the word links stand on it)
+  const own = (i, h) => `<span class="mgl" data-ci="${i}">${line(h)}</span>`;
+  if (r.tc) return [take(r.c, bls).map(x => own(x[0], x[1])).join('<br>'), take(r.tc, tbls || []).map(x => line(x[1])).join('<br>')];
   const s = [], t = [];
-  for (const h of take(r.c, bls)) (MG_TR_RE.test(h) ? t : s).push(line(h.replace(MG_TR_RE, '')));
+  for (const [i, h] of take(r.c, bls)) (MG_TR_RE.test(h) ? t : s).push(own(i, h.replace(MG_TR_RE, '')));
   return [s.join('<br>'), t.join('<br>')];
 }
 const mgIsTwo = r => !!r && !!r.c && (!!r.tc || mgBiling(r.c));
@@ -312,6 +324,8 @@ async function mgRender(f, b, token){
   if (start < 0) { const v = $(`#baseText .mgu[data-u="${ST.unit}"] .v`) || $('#baseText .v'); if (v) start = +v.dataset.i; }
   mgSelect(start, { scroll: start >= 0 && (ST.sel || ST.line != null), top: !(ST.sel || ST.line != null) });
   // a run of amudim: the amud opened begins at the top, the one before it is above
+  // (the amud kept at the top, eshFlowTop, is of the place opened before: a passage opened lets it go)
+  ESH_FLOW.pin = -1;
   if (!(ST.sel || ST.line != null) && eshFlowOpen(ST.unit)) MG.lock = performance.now();
   if (ST.hl) scrollToHit();
   // the texts of this chapter, each drawn as soon as it is ready; the translations beside the text first
@@ -521,6 +535,7 @@ function mgSelect(i, o = {}){
     if (key && !PLACE_WAITS) history.replaceState(null, '', '#' + Object.entries(place({ k: key })).filter(([a, x]) => x != null && x !== '').map(([a, x]) => a + '=' + encodeURIComponent(x)).join('&'));
   }
   if (o.user) MG.follow = false, setTimeout(() => MG.follow = true, 500);
+  if (v && o.scroll) ESH_FLOW.pin = -1;
   if (v && o.scroll && eshPgScroll()) MG.lock = performance.now();
   else if (v && o.scroll) { const t = $('#baseText'); MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - mgLead(t); }
   // a passage chosen by the user stays the one at hand while the text is moved a little; the one the scroll brought
@@ -678,7 +693,7 @@ function mgComms(){
   mgDnD();
   // (what the paragraph leaves out of a window opened to all its words is no part of its height)
   if (eshPgTrim()) { $$('#mg2 .mgc.wide').forEach(x => delete x.dataset.natw); mgColH(); }
-  eshAnAfter();
+  eshAnAfter(); wlAfter();
   if ($('#mg2pick2')) $('#mg2pick2').onclick = ev => { ev.stopPropagation(); mgPicker($('#mg2pick') || ev.currentTarget); };
 }
 function mgWherePick(anchor, k){
@@ -857,12 +872,15 @@ async function mgRefreshKids(){
     if (mgTrSide() && mgIsTr(k)) mgTextSoon(); else mgCommsSoon();
   });
 }
-// how often each commentary comments on this chapter: from the line links of the book, without opening the commentaries
+// how often each commentary comments on this chapter: from the line links of the book, without opening the commentaries;
+// one that has links of its own on this book (ten and more, as the engine's by_otzaria) is counted by them alone, not by
+// the references of the two books to one another
 /** @param {Reader.Book} f */
 function mgCounts(f, b, u){
   if (MG.cnt && MG.cnt.u === u) return MG.cnt.n;
-  const n = new Map();
-  for (let i = u.start; i < u.end; i++) { const e = b.E[i]; if (e.h) continue; const seen = new Set(); for (const x of otzLinksFor(f, b, e)) if (!seen.has(x.id)) { seen.add(x.id); n.set(x.id, (n.get(x.id) || 0) + 1); } }
+  const n = new Map(); mgLinked(f, b);
+  const own = x => x.type === 'commentary' || x.type === 'targum' || !(b.mgOwn.get(x.id) >= 10);
+  for (let i = u.start; i < u.end; i++) { const e = b.E[i]; if (e.h) continue; const seen = new Set(); for (const x of otzLinksFor(f, b, e)) if (!seen.has(x.id) && own(x)) { seen.add(x.id); n.set(x.id, (n.get(x.id) || 0) + 1); } }
   if (MG.b === b && MG.u === u) for (const [id, r] of MG.maps) if (!n.has(id) && r.c) n.set(id, mgKeys(r.m));
   MG.cnt = { u, n };
   return MG.cnt.n;

@@ -7,8 +7,9 @@
 //! a row a paragraph; and what Word has no form for — a commentary by its opening words, a third text of notes, a
 //! text that is tied to nothing — follows the main text under its own name, each note opened by its words in bold
 //! or by its mark. Everything is written right to left.
-use super::docs::{attr, body_of, file_of, kids, kind, pm_doc, text_of};
+use super::docs::{attr, body_of, file_of, kids, kind, text_of};
 use super::open;
+use super::opening;
 use crate::contract::lenient;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
@@ -148,6 +149,8 @@ struct Out<'a> {
     /// the document's styles, and the size (points) of the text where they name none
     styles: &'a Value,
     size: f64,
+    /// the size of the opening word being written, and how far it stands under its line (half points)
+    drop: (i64, i64),
 }
 
 const REL_LINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -207,6 +210,12 @@ impl<'a> Out<'a> {
                     }
                 }
                 _ => {}
+            }
+        }
+        if opening::lines(n) > 0 {
+            size = Some(self.drop.0 as f64);
+            if self.drop.1 > 0 {
+                let _ = write!(p, "<w:position w:val=\"-{}\"/>", self.drop.1);
             }
         }
         if let Some(s) = size {
@@ -332,18 +341,40 @@ impl<'a> Out<'a> {
         match attr(n, "align") {
             "left" => ppr.push_str("<w:jc w:val=\"right\"/>"),
             "center" => ppr.push_str("<w:jc w:val=\"center\"/>"),
-            "justify" => ppr.push_str("<w:jc w:val=\"both\"/>"),
+            // (Word has no paragraph whose last line alone stands in the middle)
+            "justify" | "last" => ppr.push_str("<w:jc w:val=\"both\"/>"),
             "right" => ppr.push_str("<w:jc w:val=\"left\"/>"),
             _ => {}
         }
         if let Some(s) = sect {
             ppr.push_str(s);
         }
+        // a large opening word is, in Word, a paragraph of its own in a frame, before the paragraph it opens
+        let open = kids(n).iter().map(opening::lines).max().unwrap_or(0);
+        if open == 1 {
+            self.drop = ((pt * 2.0 * 1.7).round() as i64, 0);
+        } else if open > 1 {
+            let line = own("l").or_else(|| self.styles.get(&key).and_then(|s| s.get("line")).and_then(|v| v.as_f64())).filter(|l| *l >= 0.8).unwrap_or(1.5) * pt;
+            // as high as from the top of the first line's letters to the foot of the last line's (a Hebrew letter is
+            // about six tenths of its size), and lowered from where Word puts it to the last line
+            let more = (open - 1) as f64 * line;
+            self.drop = (((pt + more / 0.6) * 2.0).round() as i64, (0.2 * more * 2.0).round() as i64);
+            let style = self.pstyle(n, ctx).map(|s| format!("<w:pStyle w:val=\"{s}\"/>")).unwrap_or_default();
+            let _ = write!(
+                out,
+                "<w:p><w:pPr>{style}<w:keepNext/><w:framePr w:dropCap=\"drop\" w:lines=\"{open}\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\" w:xAlign=\"right\"/><w:bidi/><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"{}\" w:lineRule=\"exact\"/><w:ind w:firstLine=\"0\"/><w:textAlignment w:val=\"baseline\"/></w:pPr>",
+                (open as f64 * line * 20.0).round() as i64
+            );
+            for k in kids(n).iter().filter(|k| opening::lines(k) > 0) {
+                self.inline(k, out);
+            }
+            out.push_str("</w:p>");
+        }
         let _ = write!(out, "<w:p><w:pPr>{ppr}</w:pPr>");
         if let Some(l) = lead {
             out.push_str(l);
         }
-        for k in kids(n) {
+        for k in kids(n).iter().filter(|k| open < 2 || opening::lines(k) == 0) {
             self.inline(k, out);
         }
         out.push_str("</w:p>");
@@ -583,7 +614,7 @@ impl<'a> Out<'a> {
 
 /// Word reads a run's properties only in its own order.
 fn order_rpr(p: &str) -> String {
-    const ORDER: [&str; 14] = ["<w:rStyle", "<w:rFonts", "<w:b/>", "<w:bCs", "<w:i/>", "<w:iCs", "<w:strike", "<w:color", "<w:sz ", "<w:szCs", "<w:u ", "<w:shd", "<w:vertAlign", "<w:rtl"];
+    const ORDER: [&str; 15] = ["<w:rStyle", "<w:rFonts", "<w:b/>", "<w:bCs", "<w:i/>", "<w:iCs", "<w:strike", "<w:color", "<w:position", "<w:sz ", "<w:szCs", "<w:u ", "<w:shd", "<w:vertAlign", "<w:rtl"];
     let parts: Vec<&str> = p.split_inclusive("/>").collect();
     let mut out = String::with_capacity(p.len());
     for o in ORDER {
@@ -678,7 +709,7 @@ fn styles_xml(styles: &Value, font: &str, size: f64) -> String {
         match d.get("align").and_then(|v| v.as_str()).unwrap_or("") {
             "left" => p.push_str("<w:jc w:val=\"right\"/>"),
             "center" => p.push_str("<w:jc w:val=\"center\"/>"),
-            "justify" => p.push_str("<w:jc w:val=\"both\"/>"),
+            "justify" | "last" => p.push_str("<w:jc w:val=\"both\"/>"),
             "right" => p.push_str("<w:jc w:val=\"left\"/>"),
             _ => {}
         }
@@ -791,7 +822,7 @@ const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2
 
 /// The whole .docx of a document's kept text.
 pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f64) -> Result<Vec<u8>> {
-    let pm = pm_doc(body);
+    let pm = &opening::mark_words(body);
     let null = Value::Null;
     let styles = body.get("styles").unwrap_or(&null);
     // which text goes where
@@ -865,7 +896,7 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
     let (foot_fmt, end_fmt) = (fmt_of(Slot::Foot), fmt_of(Slot::End));
     let pars: Vec<&Value> = streams.iter().filter(|s| s.kind == "par").map(|s| s.node).collect();
     let after: Vec<(&Value, &str)> = streams.iter().skip(1).filter(|s| s.slot == Slot::Listed && s.kind != "par").map(|s| (s.node, s.kind)).collect();
-    let mut o = Out { db, doc, streams, notes, lemma, label, foot: String::new(), end: String::new(), n_foot: 0, n_end: 0, rels: Vec::new(), media: Vec::new(), lists: Vec::new(), pic: 0, by_chapter, styles, size };
+    let mut o = Out { db, doc, streams, notes, lemma, label, foot: String::new(), end: String::new(), n_foot: 0, n_end: 0, rels: Vec::new(), media: Vec::new(), lists: Vec::new(), pic: 0, by_chapter, styles, size, drop: (0, 0) };
 
     let note_pr = |restart: bool| {
         format!("<w:footnotePr><w:numFmt w:val=\"{foot_fmt}\"/>{0}</w:footnotePr><w:endnotePr><w:numFmt w:val=\"{end_fmt}\"/>{0}</w:endnotePr>", if restart { "<w:numStart w:val=\"1\"/><w:numRestart w:val=\"eachSect\"/>" } else { "" })
@@ -1047,7 +1078,7 @@ pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::docs::{file_put, mine_doc_get, mine_doc_put};
+    use super::super::docs::{file_put, mine_doc_get, mine_doc_put, pm_doc};
     use super::super::docx_in::{mine_docx_read, read};
     use super::*;
     use crate::contract::{args, run};
@@ -1140,6 +1171,41 @@ mod tests {
         assert!(no.contains("אין אפשרות לשמור את הקובץ \"חיבור.docx\""), "{no}");
         assert!(!d.join("חיבור.docx.part").exists());
         assert!(out.join("תפוס").exists());
+    }
+
+    #[test]
+    fn a_large_opening_word_is_words_own_and_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let t = |s: &str| json!({"type": "text", "text": s});
+        let p = |open: Value, align: &str, content: Vec<Value>| json!({"type": "paragraph", "attrs": {"align": align, "style": "", "indent": 0, "open": open}, "content": content});
+        let long = "שורות של טקסט לדוגמה שנמשכות והולכות עד שהפסקה תופסת כמה שורות בעמוד. ".repeat(6);
+        let body = json!({"v": 1, "styles": {"normal": {"name": "רגיל", "line": 1.5, "size": 13, "open": 3}}, "doc": {"type": "doc", "content": [{"type": "stream", "attrs": {"id": "main", "kind": "main"}, "content": [
+            {"type": "heading", "attrs": {"level": 1, "align": "", "style": "", "indent": 0}, "content": [t("פרק ראשון")]},
+            p(Value::Null, "last", vec![json!({"type": "text", "text": "פתי", "marks": [{"type": "strong"}]}), t(&format!("חה של {long}"))]),
+            p(Value::Null, "", vec![t("פסקה שאין לה מילת פתיחה")]),
+            p(json!(1), "", vec![t(&format!("מוגדלת בתוך השורה {long}"))]),
+        ]}]}});
+        let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "ספר", "body": body.to_string()})).unwrap()["id"].as_i64().unwrap();
+        let out = d.join("ספר.docx");
+        mine_doc_docx(d, args(json!({"id": id, "path": out.to_string_lossy()}))).unwrap();
+        let buf = std::fs::read(&out).unwrap();
+        if let Ok(keep) = std::env::var("OK_DOCX_OUT") {
+            std::fs::write(format!("{keep}-open.docx"), &buf).unwrap();
+        }
+        let doc = entry(&buf, "word/document.xml");
+        crate::booktext::Tree::parse(&doc).unwrap();
+        assert_eq!(doc.matches("<w:framePr w:dropCap=\"drop\" w:lines=\"3\"").count(), 1);
+        assert!(doc.contains("<w:jc w:val=\"both\"/>") && doc.contains("<w:sz w:val=\"44\"/>"));
+        let back = mine_docx_read(d, args(json!({"path": out.to_string_lossy()}))).unwrap();
+        let v: Value = serde_json::from_str(&mine_doc_get(d, args(json!({"id": back}))).unwrap().body).unwrap();
+        let main = kids(&kids(pm_doc(&v))[0]);
+        assert_eq!(main.len(), 4, "{main:?}");
+        assert_eq!(main[1]["attrs"]["open"], 3);
+        let mut s = String::new();
+        text_of(&main[1], &mut s);
+        assert!(s.starts_with("פתיחה של שורות"), "{s}");
+        assert!(main[2]["attrs"].get("open").is_none());
     }
 
     #[test]

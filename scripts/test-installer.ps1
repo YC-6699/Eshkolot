@@ -29,10 +29,13 @@ New-Item -ItemType Directory -Force $data | Out-Null
 Set-Content (Join-Path $data 'keep-me.txt') 'settings'
 
 Write-Host '2. installing the current release'
-$rel = Invoke-RestMethod 'https://api.github.com/repos/YC-6699/Eshkolot/releases/latest' -Headers @{ 'User-Agent' = 'installer-test' }
-$asset = $rel.assets | Where-Object { $_.name -like '*-setup.exe' } | Select-Object -First 1
+# from the file the program's own update reads, never GitHub's API: without a key it is rationed by address, and the
+# build machines share theirs (a build failed so, "API rate limit exceeded")
+$latest = Join-Path $env:RUNNER_TEMP 'latest.json'
+Invoke-WebRequest 'https://github.com/YC-6699/Eshkolot/releases/latest/download/latest.json' -OutFile $latest
+$rel = Get-Content $latest -Raw -Encoding utf8 | ConvertFrom-Json
 $cur = Join-Path $env:RUNNER_TEMP 'current-setup.exe'
-Invoke-WebRequest $asset.browser_download_url -OutFile $cur
+Invoke-WebRequest $rel.platforms.'windows-x86_64'.url -OutFile $cur
 Start-Process -Wait -FilePath $cur -ArgumentList '/S'
 $curDir = (Get-ItemProperty "$uninst\$($app.nameEn)").InstallLocation.Trim('"')
 $curExe = Get-ChildItem $curDir -Filter *.exe | Where-Object { $formerExe -contains $_.Name } | Select-Object -First 1
@@ -40,9 +43,9 @@ $pinDir = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User 
 New-Item -ItemType Directory -Force $pinDir | Out-Null
 $pin = Join-Path $pinDir ($app.nameEn + ' (test).lnk')
 if ($curExe) {
-  Write-Host "   $($rel.tag_name) runs $($curExe.Name): pinning it to the taskbar"
+  Write-Host "   $($rel.app_version) runs $($curExe.Name): pinning it to the taskbar"
   $s = $shell.CreateShortcut($pin); $s.TargetPath = $curExe.FullName; $s.Save()
-} else { Write-Host "   $($rel.tag_name) already runs the new file name: no pin to move" }
+} else { Write-Host "   $($rel.app_version) already runs the new file name: no pin to move" }
 
 Write-Host "3. installing the new version ($($app.nameEn), $exe)"
 $new = Get-ChildItem 'target\release\bundle\nsis\*-setup.exe' | Select-Object -First 1

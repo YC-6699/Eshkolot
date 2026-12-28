@@ -472,6 +472,8 @@ declare namespace Reader {
     sideView?: string;
     /** a book opens in a new tab (off only when false) */
     bookNewTab?: boolean;
+    /** a sideways swipe on the touchpad: the side the fingers go to for going back (89-swipe.ts; not set = right) */
+    swipe?: 'right' | 'left' | 'off';
     /** how many places the history keeps */
     histMax?: number | string;
     /** the program opens where it was, or on the home page */
@@ -492,6 +494,8 @@ declare namespace Reader {
     mineNote?: { w?: number; h?: number };
     /** the notebook "הוספה למחברת" adds to: the document's number (76-mine-docs.ts) */
     mineNb?: number;
+    /** how a notebook was printed last: its form, with the places of the sources, ruled lines after each item, and the pages' own measures (80-mine-nb-print.ts) */
+    nbPrint?: { form?: 'cards' | 'sheet'; src?: boolean; lines?: number; page?: object };
     /** the notebooks of the old tool (`nb`) were made documents of the Eshkol (76-mine-docs.ts) */
     nbMoved?: boolean;
     /* the editor of the notebooks and the books the user writes (78-mine-write.ts, ui/src/write) */

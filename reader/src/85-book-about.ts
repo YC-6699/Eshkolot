@@ -81,6 +81,8 @@ async function bkaPackHtml(f: Reader.Book, a: Engine.BookAbout): Promise<string>
   const from = a.text_from.map(e => esc(e.title)).join(', ');
   const src = bkaLink(a.source) || from;
   rows.push(bkaRow('מקור הספר', bkaDots([src, a.edition ? esc(a.edition) : '', src === from ? '' : from])));
+  // a more exact text, served in the place of another library's book (the setting exactTexts)
+  if (a.instead_of) rows.push(bkaRow('נוסח', `מוצג נוסח מדויק יותר, מתוך ${esc(p.name)}`));
   // our own changes of the book, and who made them
   if (a.fixes.length) rows.push(bkaRow('שינויים בספר', `${a.fixes.map(esc).join('; ')} <span class="bkam">(בידי @@APP_NAME@@)</span>`));
 

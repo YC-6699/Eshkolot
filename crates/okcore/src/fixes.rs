@@ -23,13 +23,20 @@
 //! `{work, note, replaces: "<another pack's work id>"}` says that this book is a more exact text of that
 //! book (the owner's setting "שימוש בטקסטים מדוייקים יותר היכן שקיים", `libscan`): the book is never
 //! listed itself, and with the setting on the program serves its text under the other book's name and
-//! place. Kept as the book's extra `replaces`.
+//! place. Kept as the book's extra `replaces`. A list, `replaces: ["<work id>", …]`, says that this book is
+//! the whole of what the other pack holds in part, or under another name: a book of its own then, with its own
+//! name and place, listed instead of all of those with the setting on, and not listed with it off (the extra
+//! `replaces_all`; two keys, as a program older than this one reads `replaces` as one work id).
 //!
 //! `{work, note, split: {level?: 2, titles?: {heading: title}}}` says that the book is several works one
 //! after another (the extra books' "מרדכי על תלמוד בבלי": all the tractates in one book): each heading of
 //! that level becomes a book of its own, in the same place, its work id the book's folder + "/" + its
 //! title (`okpack::split_book`). Splits are applied before every other correction, so a correction, an
 //! order rule or a `replaces` may name the parts by their work ids.
+//!
+//! `{work, note, unlink: true}` takes the book's own line links out of the pack. The links of a pack are served
+//! by the books' titles (`packlinks`), so of two editions of one work that bear one name in one pack (the two of
+//! Rav Saadia's Tafsir in Otzaria) only the one shown first keeps its links: the other's count other lines.
 //!
 //! `links_out: [[title, kind, [line, line there, …], "in"?], …]` (with or without edits) adds line links
 //! from the book to a book of another pack, by that book's title, after the edits (so the lines are the
@@ -70,13 +77,23 @@ pub struct Fix {
     #[serde(default)]
     pub always: bool,
     #[serde(default)]
-    pub replaces: Option<String>,
+    pub unlink: bool,
+    #[serde(default)]
+    pub replaces: Option<Replaces>,
     #[serde(default)]
     pub split: Option<Split>,
     /// links to a book of another pack, `[[title, kind, [line, line there, …], "in"?], …]`, lines from 0
     /// in the corrected text: kept as the book's extra `links_out`, in place of its links to that title
     #[serde(default)]
     pub links_out: Vec<Value>,
+}
+
+/// `replaces`: the one book this one is a more exact text of, or the books it is the whole of.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(untagged)]
+pub enum Replaces {
+    Book(String),
+    Parts(Vec<String>),
 }
 
 /// `split: {level?: 2, titles?: {heading: title}}`: the book is several works one after another, one
@@ -253,7 +270,7 @@ pub fn read_dir(dir: &Path) -> Result<Vec<(String, Fix)>> {
 /// `{applied, moved (the source changed elsewhere in the book), failed: [{file, work, reason}], missing}`.
 pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
     let fixes = read_dir(dir)?;
-    let (mut applied, mut moved, mut failed, mut missing, mut removed, mut replacing, mut linked) = (0, 0, vec![], vec![], 0, 0, 0);
+    let (mut applied, mut moved, mut failed, mut missing, mut removed, mut replacing, mut linked, mut unlinked) = (0, 0, vec![], vec![], 0, 0, 0, 0);
     let mut split = vec![];
     for (file, fix) in &fixes {
         let Some(sp) = &fix.split else { continue };
@@ -267,8 +284,20 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
         if fix.split.is_some() && fix.edits.is_empty() && !fix.remove && fix.replaces.is_none() && fix.links_out.is_empty() {
             continue;
         }
+        if fix.unlink {
+            if crate::okpack::unlink_book(pack, &fix.work)? {
+                unlinked += 1;
+            } else {
+                missing.push(json!({ "file": file, "work": fix.work }));
+            }
+            continue;
+        }
         if let Some(r) = &fix.replaces {
-            if crate::okpack::set_extra(pack, &fix.work, "replaces", &json!(r))? {
+            let (key, of) = match r {
+                Replaces::Book(w) => ("replaces", json!(w)),
+                Replaces::Parts(ws) => ("replaces_all", json!(ws)),
+            };
+            if crate::okpack::set_extra(pack, &fix.work, key, &of)? {
                 replacing += 1;
             } else {
                 missing.push(json!({ "file": file, "work": fix.work }));
@@ -330,10 +359,10 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             }
         }
     }
-    if applied + removed + replacing + linked + split.len() > 0 {
+    if applied + removed + replacing + linked + unlinked + split.len() > 0 {
         crate::okpack::refresh_books_hash(pack)?;
     }
-    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "linked": linked, "split": split, "moved": moved, "failed": failed, "missing": missing }))
+    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "linked": linked, "unlinked": unlinked, "split": split, "moved": moved, "failed": failed, "missing": missing }))
 }
 
 /// Puts a correction's line links into the pack: those to a book of this pack among its own (`own_links`),
@@ -490,10 +519,18 @@ mod trim_tests {
             let id = book_by_work(&p, "w/עלה").unwrap().unwrap().0;
             assert_eq!(book_extra(&p, id, "links_out").unwrap(), json!([["ספר של מאגר אחר", "commentary", [1, 1]]]));
             assert_ne!(crate::okpack::open(&p).unwrap()["meta"]["books_hash"], before);
-            let (l1, l2, ty, _) = crate::packlinks::pair_for(&format!("{}\n{p}", crate::packlinks::PREFIX), &["עלה"], &["רמב\"ם, הלכות שבת"]).unwrap().unwrap();
+            let (l1, l2, ty, _) = crate::packlinks::pair_for(&format!("{}\n{p}", crate::packlinks::PREFIX), &["עלה"], &["רמב\"ם, הלכות שבת"], None, None).unwrap().unwrap();
             let mut got: Vec<(i32, i32)> = l1.into_iter().zip(l2).collect();
             got.sort_unstable();
             assert_eq!((got, ty), (vec![(2, 3), (4, 2)], vec![0, 0]), "relations: {relations}");
+            // and its links taken out again, the book itself stays
+            std::fs::write(fx.join("a.json"), json!({ "work": "w/עלה", "unlink": true }).to_string()).unwrap();
+            let r = apply_dir(&path, &fx).unwrap();
+            assert_eq!((&r["unlinked"], &r["missing"]), (&json!(1), &json!([])));
+            assert!(crate::okpack::book_by_work(&p, "w/עלה").unwrap().is_some());
+            assert_eq!(book_extra(&p, id, "links_out").unwrap(), Value::Null);
+            let left: i64 = rusqlite::Connection::open(&path).unwrap().query_row("SELECT count(*) FROM link_pair", [], |r| r.get(0)).unwrap();
+            assert_eq!(left, 0);
         }
     }
 }

@@ -259,29 +259,6 @@ fn png(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Windows' own dictation (Win+H) into the box that has the focus: the button beside the text of
-/// "כתבו לנו". Windows types the words itself, so nothing is recorded or sent by the program.
-pub fn dictate() -> Result<()> {
-    keys_win_h()
-}
-
-#[cfg(windows)]
-fn keys_win_h() -> Result<()> {
-    use windows::Win32::UI::Input::KeyboardAndMouse::*;
-    let key = |vk: VIRTUAL_KEY, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
-    let seq = [key(VK_LWIN, false), key(VK_H, false), key(VK_H, true), key(VK_LWIN, true)];
-    let n = unsafe { SendInput(&seq, std::mem::size_of::<INPUT>() as i32) };
-    if n as usize != seq.len() {
-        bail!("לא ניתן לפתוח את ההכתבה של Windows");
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn keys_win_h() -> Result<()> {
-    bail!("הכתבה קולית זמינה רק ב־Windows")
-}
-
 /// A picture of the window: a PNG as a `data:` address, and its size in pixels.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "ScreenShot"))]

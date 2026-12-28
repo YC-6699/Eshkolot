@@ -89,9 +89,9 @@ fn a_conversation_from_the_library() {
     ]);
     let st = chat_key(&data, ChatKey { key: " AIzaGoodGood\n".into(), agreed: true }).unwrap();
     assert!(st.key && st.model == "gemini-9-flash" && st.models[0].name == "Gemini 9 Flash");
-    // no key is kept without the terms, and the user's own books are not read until he says so
+    // no key is kept without the terms, and the user's own books are read until he turns it off
     assert!(chat_key(&data, ChatKey { key: "AIzaOther1234".into(), agreed: false }).is_err());
-    assert!(!st.own && reach::library(&data, false).unwrap().books.is_empty());
+    assert!(st.own && !chat_own(&data, ChatOwn { on: false }).unwrap().own && reach::library(&data, false).unwrap().books.is_empty());
     assert!(use_tool(&data, false, "eshkolot_search", &json!({ "query": "נר חנוכה" })).unwrap().contains("לא נמצאו"));
     assert!(use_tool(&data, false, "eshkolot_read", &json!({ "book": "ספרים/הלכה/ספר ההלכות.txt" })).is_err());
     assert!(chat_own(&data, ChatOwn { on: true }).unwrap().own);
@@ -131,7 +131,7 @@ fn a_conversation_from_the_library() {
 
     // the key taken out, the conversation deleted; an id is never a path
     let st = chat_key(&data, ChatKey { key: String::new(), agreed: false }).unwrap();
-    assert!(!st.key && !st.own);
+    assert!(!st.key && st.own);
     assert!(chat_del(&data, id(&chat)).unwrap() && chat_list(&data, Nothing {}).unwrap().is_empty());
     assert!(chat_open(&data, id("../chat")).is_err());
 }
