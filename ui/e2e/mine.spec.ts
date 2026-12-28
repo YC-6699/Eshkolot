@@ -237,6 +237,8 @@ test('a mark follows its words when the book changes; one whose words are gone i
   text[6] = 'כאן נכתב משהו אחר לגמרי.';
   text.splice(10, 0, 'שורה חדשה ראשונה.', 'שורה חדשה שנייה.', 'שורה חדשה שלישית.');
   writeFileSync(file, book('מכתבים', text.join('\n')));
+  // (the book is read again slowly, and the page changes meanwhile: the notes wait for the text of now, never lost from the view)
+  await page.route('**/api/book_open', async r => { await new Promise(done => setTimeout(done, 700)); await r.continue(); });
   await page.evaluate(() => mineRescan(false));
   // the note of line 20 is on its words, three lines further
   await expect(page.locator(`#content [data-i="${was + 3}"] .um.umn`)).toHaveText('אבן 20 וגם');
