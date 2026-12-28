@@ -250,12 +250,9 @@ async function scanLibrary(opts = {}){
   }
   if (cacheNew) IDB.set('titles', cache);
   files.sort((a, b) => a.path.localeCompare(b.path, 'he'));
-  // books hidden by the duplicates tool stay on disk, they are only left out of the program
-  const hid = S.dupHidden || {}; LIB.allFiles = files;
-  const shown = files.filter(f => !hid[f.path]);
-  shown.forEach((f, idx) => f.id = idx);
+  files.forEach((f, idx) => f.id = idx);
   const was = LIB.files;
-  LIB.files = shown; LIB.byPath = new Map(shown.map(f => [f.path, f]));
+  LIB.files = files; LIB.byPath = new Map(files.map(f => [f.path, f]));
   libRenumber(was); // a book's number is its place in this list: what was kept by number goes with its book (09-renumber.ts)
   await prepareLinks();
   buildLinks();
@@ -488,7 +485,6 @@ async function route(){
   if (p.libpage) { ST.bookId = null; markTree(); renderLibPage(); syncTab(); return; }
   if (p.find) { ST.bookId = null; markTree(); renderFind(); syncTab(); return; }
   if (p.sec) { ST.bookId = null; markTree(); renderSection(p.sec); syncTab(); return; }
-  if (p.dups) { ST.bookId = null; markTree(); renderDups(); syncTab(); return; }
   if (p.editor) { go({}, false); return; } // (the edition editor was removed: an old tab of it shows the home page)
   if (!p.p) { ST.bookId = null; renderHome(); return; }
   const f = LIB.byPath.get(p.p);
