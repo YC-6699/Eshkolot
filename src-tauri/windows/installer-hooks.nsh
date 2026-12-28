@@ -157,7 +157,12 @@
     ClearErrors
     ReadRegStr $R7 HKCU "Software\org.aholeikedem.search" "ClockFormatBefore"
     ${IfNot} ${Errors}
-      WriteRegStr HKCU "Control Panel\International" "sTimeFormat" "$R7"
+      ; only while the format still ends with our fillers ('⠀⠀'): one the user set himself meanwhile is not written over
+      ReadRegStr $R6 HKCU "Control Panel\International" "sTimeFormat"
+      StrCpy $R6 $R6 1 -2
+      ${If} $R6 == "${U+2800}"
+        WriteRegStr HKCU "Control Panel\International" "sTimeFormat" "$R7"
+      ${EndIf}
       DeleteRegValue HKCU "Software\org.aholeikedem.search" "ClockFormatBefore"
     ${EndIf}
     ClearErrors

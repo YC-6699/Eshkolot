@@ -145,3 +145,25 @@ fn old_turns_are_sent_as_their_words() {
     let c = contents(&turns);
     assert_eq!(c.iter().map(|c| c["role"].as_str().unwrap_or("raw")).collect::<Vec<_>>(), ["user", "model", "user", "model", "user", "raw", "user"]);
 }
+
+#[test]
+fn the_list_reads_only_the_head_of_a_conversation() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("7.json");
+    // a title that holds the very letters the head ends with
+    let title = r#"מה זה ,"turns":[ כאן"#;
+    let mut c = Chat { id: "7".into(), title: title.into(), at: 7, turns: vec![Turn { q: "א".repeat(9000), ..Default::default() }], ..Default::default() };
+    put(&file, &c).unwrap();
+    let h = head(&file).unwrap();
+    assert_eq!((h.id.as_str(), h.title.as_str(), h.at), ("7", title, 7));
+    // what follows the head is not read: a file cut after it still has its name
+    let whole = std::fs::read(&file).unwrap();
+    std::fs::write(&file, &whole[..5000]).unwrap();
+    assert_eq!(head(&file).unwrap().title, title);
+    // a title longer than the part read
+    c.title = "ארוך ".repeat(2000);
+    put(&file, &c).unwrap();
+    assert_eq!(head(&file).unwrap().title, c.title);
+    std::fs::write(&file, b"{").unwrap();
+    assert!(head(&file).is_none());
+}

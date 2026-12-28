@@ -22,6 +22,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -126,6 +127,29 @@ fn load(data_dir: &Path, id: &str) -> Result<Chat> {
     serde_json::from_slice(&b).map_err(|_| anyhow!("השיחה לא נקראה"))
 }
 
+/// What the list shows of a conversation. It stands at the head of its file (`Chat`'s order), so the list never reads
+/// what was said and what the tools gave.
+#[derive(Deserialize)]
+struct Head {
+    id: String,
+    title: String,
+    at: u64,
+}
+fn head(file: &Path) -> Option<Head> {
+    let mut b = Vec::with_capacity(4096);
+    std::fs::File::open(file).ok()?.take(4096).read_to_end(&mut b).ok()?;
+    // (a quotation mark inside the title is written \", so these letters are never the title's)
+    const TURNS: &[u8] = b",\"turns\":";
+    if let Some(n) = b.windows(TURNS.len()).position(|w| w == TURNS) {
+        b.truncate(n);
+        b.push(b'}');
+        if let Ok(h) = serde_json::from_slice(&b) {
+            return Some(h);
+        }
+    }
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
 /// Everything said so far, as the service takes it. The turn being asked is the last one.
 fn contents(turns: &[Turn]) -> Vec<Value> {
     let mut out = vec![];
@@ -171,6 +195,9 @@ struct Live {
 struct Run {
     stop: AtomicBool,
     live: Mutex<Live>,
+    /// held by whoever writes the conversation's file or ends the turn. Never `runs()`: every `chat_live` waits for
+    /// that one. Taken before `runs()`, never while it is held.
+    file: Mutex<()>,
 }
 impl Run {
     fn stopped(&self) -> bool {
@@ -199,6 +226,11 @@ fn runs() -> &'static Runs {
 }
 fn run_of(data_dir: &Path, id: &str) -> Option<Arc<Run>> {
     runs().lock().get(&(data_dir.to_path_buf(), id.to_string())).cloned()
+}
+
+/// Whether this very turn is still the conversation's; one that was stopped or deleted is not.
+fn runs_still(at: &(PathBuf, String), run: &Arc<Run>) -> bool {
+    runs().lock().get(at).is_some_and(|r| Arc::ptr_eq(r, run))
 }
 
 /// A call of a tool in a few words for the user: what the model is doing now.
@@ -399,8 +431,9 @@ pub(crate) fn chat_list(data_dir: &Path, _: Nothing) -> Result<Vec<ChatRow>> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_string))
-        .filter_map(|id| load(data_dir, &id).ok())
+        .map(|e| e.path())
+        .filter(|f| f.extension().is_some_and(|x| x == "json"))
+        .filter_map(|f| head(&f))
         .map(|c| ChatRow { running: run_of(data_dir, &c.id).is_some(), id: c.id, title: c.title, at: c.at as f64 })
         .collect();
     out.sort_by(|a, b| b.at.total_cmp(&a.at));
@@ -477,7 +510,11 @@ pub(crate) fn chat_ask(data_dir: &Path, a: ChatAsk) -> Result<String> {
     c.turns.push(Turn { q, err: "התוכנה נסגרה לפני שהגיעה תשובה.".into(), ..Default::default() });
     let id = c.id.clone();
     let file = chat_file(data_dir, &id)?;
-    let begun = put(&file, &c).and_then(|_| {
+    let first = {
+        let _file = run.file.lock();
+        put(&file, &c)
+    };
+    let begun = first.and_then(|_| {
         let at = at.clone();
         std::thread::Builder::new().name("ai-chat".into()).spawn(move || {
             crate::rest::used();
@@ -491,10 +528,10 @@ pub(crate) fn chat_ask(data_dir: &Path, a: ChatAsk) -> Result<String> {
                 Ok(Err(_)) | Err(_) => "התשובה נכשלה בגלל תקלה פנימית.".into(),
             };
             // stopped or deleted meanwhile (`chat_stop`): it is not on the list any more, and writes nothing
-            let mut all = runs().lock();
-            if all.get(&at).is_some_and(|r| Arc::ptr_eq(r, &run)) {
+            let _file = run.file.lock();
+            if runs_still(&at, &run) {
                 let _ = put(&file, &c);
-                all.remove(&at);
+                runs().lock().remove(&at);
             }
         })?;
         Ok(())
@@ -525,23 +562,38 @@ pub(crate) fn chat_live(data_dir: &Path, a: ChatId) -> Result<ChatLive> {
 }
 /// `chat_stop`: the turn ends at once for the user; what it still waits for of the service is let go when it comes.
 pub(crate) fn chat_stop(data_dir: &Path, a: ChatId) -> Result<bool> {
-    let mut all = runs().lock();
-    let Some(run) = all.remove(&(data_dir.to_path_buf(), a.id.clone())) else { return Ok(false) };
+    let at = (data_dir.to_path_buf(), a.id.clone());
+    let Some(run) = run_of(data_dir, &a.id) else { return Ok(false) };
+    let _file = run.file.lock();
+    if !runs_still(&at, &run) {
+        return Ok(false); // it was answered (or stopped) at that very moment
+    }
+    // (told while the file is held: the turn, hearing it, waits for the file and finds that it is not on the list)
     run.stop.store(true, Ordering::Relaxed);
-    let mut c = load(data_dir, &a.id)?;
+    let steps = std::mem::take(&mut run.live.lock().steps);
+    let kept = stopped(data_dir, &a.id, steps);
+    // only now: until its file says how it ended, the conversation is still being answered
+    runs().lock().remove(&at);
+    kept.map(|_| true)
+}
+fn stopped(data_dir: &Path, id: &str, steps: Vec<String>) -> Result<()> {
+    let mut c = load(data_dir, id)?;
     if let Some(t) = c.turns.last_mut() {
-        t.steps = std::mem::take(&mut run.live.lock().steps);
+        t.steps = steps;
         t.err = "נעצר.".into();
     }
-    put(&chat_file(data_dir, &a.id)?, &c)?;
-    Ok(true)
+    put(&chat_file(data_dir, id)?, &c)
 }
 /// `chat_del`: the conversation is deleted from this computer.
 pub(crate) fn chat_del(data_dir: &Path, a: ChatId) -> Result<bool> {
     let file = chat_file(data_dir, &a.id)?;
-    if let Some(run) = runs().lock().remove(&(data_dir.to_path_buf(), a.id)) {
-        run.stop.store(true, Ordering::Relaxed);
-    }
+    let run = run_of(data_dir, &a.id);
+    let _file = run.as_ref().map(|r| {
+        let held = r.file.lock();
+        r.stop.store(true, Ordering::Relaxed);
+        held
+    });
+    runs().lock().remove(&(data_dir.to_path_buf(), a.id));
     std::fs::remove_file(file)?;
     Ok(true)
 }
