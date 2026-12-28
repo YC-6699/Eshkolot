@@ -295,6 +295,7 @@ async function otzSummary(path){
   }
   OTZ.stat = { files: r.files, links: r.links, t: r.built || Date.now() };
   otzIndexPairs();
+  glossSet(r.over || []);
   return r;
 }
 // (the line links themselves never come into the window: the engine finds the lines of an opened book, BOOKENG.otzLines, 48-map-engine.js)
