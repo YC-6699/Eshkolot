@@ -241,7 +241,7 @@ window.addEventListener('contextmenu', ev => {
     { t: 'הוספת סימניה', ic: 'bookmark', key: keysHint('bookmark'), run: () => addBookmark() },
     { t: 'חיפוש בספר', ic: 'find', key: keysHint('find'), run: () => findOpen() });
   const pt = t && printTarget(t);   // what stands here can be printed (98-print-places.ts)
-  if (pt) rows.push('-', { t: pt.name, ic: 'printer', key: keysHint('print'), run: pt.run });
+  if (pt) rows.push('-', { t: pt.name, ic: 'printer', key: printTarget(null)?.name === pt.name ? keysHint('print') : '', run: pt.run });
   cpShow(x, y, rows);
 });
 
