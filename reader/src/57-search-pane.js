@@ -34,8 +34,8 @@ function srchRun(){
 }
 
 /* The form, narrow. Every part of it has a place and a height of its own that nothing changes (the owner's rule:
-   nothing on the screen moves because of a click): the kinds of search, the words (the same height in the three
-   kinds), where to search, and the options in one row; what does not count now rests, dimmed, in its place. The form
+   nothing on the screen moves because of a click): the kinds of search, the words (the same height in all
+   the kinds), where to search, and the options in one row; what does not count now rests, dimmed, in its place. The form
    stays at the top, and only the results under it scroll. */
 function spFormHtml(){
   const q = SRCH.q || { mode: 'basic', terms: [{ text: '', pre: true, plene: true, suf: true }], not: '', dist: 5, order: false, notes: false, cats: null };
@@ -48,8 +48,8 @@ function spFormHtml(){
     ? sbFormHtml(q)   // the box, its tags and the example line (92-search-basic.ts)
     : mode === 'adv'
     ? advPaneHtml(q)   // the line in the syntax, and the full window (95-search-adv.ts)
-    : `<textarea id="sPar" placeholder="הדביקו קטע של 4 מילים לפחות: נמצא ציטוטים ומקבילות שלו בכל הספרייה, גם בשינויי נוסח">${esc(q.par || '')}</textarea><div class="spline spparl"><span class="sbexh grow">ציטוטים ומקבילות של הקטע</span><button class="spgo wide" id="sGo">${SRCH.running ? 'עצירה' : 'חיפוש'}</button></div>`;
-  return `<div class="sptop"><div class="spmodes" role="tablist">${[['basic', 'בסיסי'], ['adv', 'מתקדם'], ['par', 'מקבילות']].map(([m, n]) => `<button data-smode="${m}" class="${mode === m && !aiOn() ? 'on' : ''}">${n}</button>`).join('')}${aiTabHtml()}</div><span class="grow"></span><button class="spsmall" id="sClear" title="ניקוי הטופס והתוצאות">ניקוי</button></div>
+    : parPaneHtml(q);   // a passage (מקבילות), the other way of "מתקדם" (95-search-par.ts)
+  return `<div class="sptop"><div class="spmodes" role="tablist">${[['basic', 'בסיסי'], ['adv', 'מתקדם']].map(([m, n]) => `<button data-smode="${m}" class="${(mode === m || (mode === 'par' && m === 'adv')) && !aiOn() ? 'on' : ''}">${n}</button>`).join('')}${aiTabHtml()}</div><span class="grow"></span><button class="spsmall" id="sClear" title="ניקוי הטופס והתוצאות">ניקוי</button></div>
     <div class="spbody ${mode}">${words}</div>
     ${sbScopeHtml(q)}
     <div class="spopts"><label class="spdist${words5 ? '' : ' off'}" title="כמה מילים לכל היותר בין מילה למילה שאחריה">מרחק<input type="number" id="sDist" min="0" max="50" value="${q.dist == null ? 5 : q.dist}" ${words5 ? '' : 'disabled'}></label>${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר שבו הוקלדו', !words5)}${chk('sNotes', q.notes, 'בהערות', 'לחפש גם בהערות השוליים של הספרים', false)}${chk('sHeads', q.heads, 'בכותרות', 'לחפש גם בכותרות שבספרים: שמות פרקים, סימנים וכדומה', mode === 'par')}</div>`;
@@ -79,13 +79,14 @@ function renderSearchPage(run){
   $$('.spopts input', form).forEach(i => i.addEventListener('change', () => { readSearchFormSafe(); sbRerun(); }));
   if ((SRCH.q || {}).mode === 'basic' || !(SRCH.q || {}).mode) sbWire(form); else sbScopeWire(form);
   if ((SRCH.q || {}).mode === 'adv') advPaneWire(form);
+  if (['adv', 'par'].includes((SRCH.q || {}).mode)) parPaneWire(form);
   aiPlace();   // the tab AI, for a user who entered a key (97-ai-chat.ts)
   if (!aiOn()) ($('#sBasic') || $('#sAdvQ') || $('#sPar'))?.focus({ preventScroll: true });
   if (fresh) { srStat(); if ((SRCH.groups && SRCH.groups.size) || SRCH.live) void srRedraw(); }
   if (run) { readSearchForm(); runCorpusSearch(); }
 }
 // the run's button: an icon in the narrow form, a word in the wide one; while a search runs it stops it
-function srchGoIcon(){ const g = $('#sGo'); if (!g) return; if (g.classList.contains('wide')) g.textContent = SRCH.running ? 'עצירה' : 'חיפוש'; else g.innerHTML = ICON(SRCH.running ? 'stop' : 'search'); }
+function srchGoIcon(){ const g = $('#sGo'); if (!g) return; g.innerHTML = ICON(SRCH.running ? 'stop' : 'search'); }
 // every way that opened the search page opens the panel (go, 01-core.js); true = this was such a place
 function srchGo(params){
   if (!(params && params.search && !params.p)) return false;

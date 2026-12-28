@@ -173,13 +173,17 @@ function srGroups(): SrGroup[] {
   for (const [cat, g] of SRCH.groups || new Map<string, Map<number, Reader.SearchHit[]>>()) {
     for (const [id, hits] of g) {
       const f = LIB.files[id]; if (!f || (L && L.books.has(f.path))) continue;
-      const b: SrBook = { id, f, n: hits.length, best: hits.reduce((a, h) => Math.max(a, h.rel || 0, h.score || 0), 0), hits, live: false };
+      const b: SrBook = { id, f, n: hits.length, best: hits.reduce((a, h) => Math.max(a, h.rel || h.score || 0), 0), hits, live: false };
       if (L) extra.push(b); else put(cat, b);
     }
   }
+  // parallels: what only shares a common phrase with the passage goes after all that quotes it
+  let top = 0;
+  if (par) for (const g of cats.values()) for (const b of g) top = Math.max(top, b.best);
+  const weak = (best: number) => Number(best * 2 < top);
   const sortBooks = (books: SrBook[]) => {
     // parallels: the source itself first — a base text (ספרי יסוד) before the books that cite it
-    if (par) books.sort((a, b) => Number(base.has(b.id)) - Number(base.has(a.id)) || b.best - a.best || b.n - a.n || a.id - b.id);
+    if (par) books.sort((a, b) => weak(a.best) - weak(b.best) || Number(base.has(b.id)) - Number(base.has(a.id)) || b.best - a.best || b.n - a.n || a.id - b.id);
     else if (sort === 'rel') books.sort((a, b) => b.best - a.best || b.n - a.n || a.id - b.id);
     else if (sort === 'count') books.sort((a, b) => b.n - a.n || a.id - b.id);
     else if (sort === 'date') books.sort((a, b) => chronoKey(a.f) - chronoKey(b.f) || a.id - b.id);
@@ -187,7 +191,10 @@ function srGroups(): SrGroup[] {
   };
   const out: SrGroup[] = [];
   for (const [cat, books] of cats) { sortBooks(books); out.push({ cat, n: books.reduce((a, b) => a + b.n, 0), books }); }
-  if (par) out.sort((a, b) => srLayer(a.cat) - srLayer(b.cat) || order.indexOf(a.cat) - order.indexOf(b.cat));
+  // (a section where a base text itself has it, before one where only the books on it do: the mishna before a sermon on
+  // the Torah that cites it)
+  const own = (g: SrGroup) => Number(g.books.some(b => base.has(b.id) && !weak(b.best)));
+  if (par) out.sort((a, b) => weak(srBest(a)) - weak(srBest(b)) || own(b) - own(a) || srLayer(a.cat) - srLayer(b.cat) || order.indexOf(a.cat) - order.indexOf(b.cat));
   else if (sort === 'count') out.sort((a, b) => b.n - a.n);
   // the smart search by relevance: the section that holds the best result first, so the lines that have every word as
   // it was typed are met before the other forms and the lines that lack a word
@@ -197,6 +204,8 @@ function srGroups(): SrGroup[] {
   SR.memo = { key, val: out };
   return out;
 }
+/** the best answer in a section */
+function srBest(g: SrGroup): number { return g.books.reduce((a, b) => Math.max(a, b.best), 0); }
 /** the layer of a section of the library, for the parallels (the owner's order, Dec 2026): the verse, the Mishna,
     the Talmud, the Midrash, the Rambam and the Shulchan Aruch, and then the books that cite them */
 function srLayer(cat: string): number {
@@ -217,7 +226,7 @@ function srHitsOf(b: SrBook): Reader.SearchHit[] {
     return out;
   }
   const par = !!(SRCH.q && SRCH.q.mode === 'par');
-  if (par) return b.hits.slice().sort((x, y) => y.score - x.score || x.i - y.i);
+  if (par) return b.hits.slice().sort((x, y) => (y.rel || 0) - (x.rel || 0) || x.i - y.i);
   if ((S.srchSort || 'rel') === 'rel') return b.hits.slice().sort((x, y) => (y.rel || 0) - (x.rel || 0) || x.i - y.i);
   return b.hits.slice().sort((x, y) => x.i - y.i);
 }

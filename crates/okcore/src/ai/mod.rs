@@ -111,6 +111,8 @@ pub struct Library {
     pub by_key: HashMap<String, usize>,
     /// by a name as it may be written (`name_key` of the title and of each other name)
     pub by_name: HashMap<String, Vec<usize>>,
+    /// not all of the library's books are here (`chat/reach.rs`)
+    pub part: bool,
 }
 
 /// A book's name as two writings of it meet: no niqqud, no quotes or other marks, one space between words.
@@ -134,7 +136,7 @@ impl Library {
                 }
             }
         }
-        Library { books, by_key, by_name }
+        Library { books, by_key, by_name, part: false }
     }
     pub fn get(&self, k: &str) -> Option<&Book> {
         self.by_key.get(k).map(|&i| &self.books[i])
@@ -146,6 +148,7 @@ static KEPT: OnceLock<Kept> = OnceLock::new();
 
 /// Nothing was asked for a while (`rest.rs`): the list is given back, and read from its file when asked again.
 pub(crate) fn rest() {
+    chat::rest();
     if let Some(k) = KEPT.get() {
         // only a list that is also on the disk
         k.lock().retain(|d, _| !dir(d).join("library.zst").exists());

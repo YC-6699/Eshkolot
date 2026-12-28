@@ -811,7 +811,7 @@ pub struct Hit {
     /// search); for parallels, the words found.
     pub words: Vec<String>,
     /// How well the line answers the search, for sorting by relevance: the words as they were typed (not only
-    /// by their additions) and close together score higher; for parallels, the words in the parallel.
+    /// by their additions) and close together score higher; for parallels, the passage's words in it, a rare one more.
     pub rel: u32,
 }
 
@@ -819,7 +819,11 @@ pub struct Hit {
 /// letters only (no niqqud, no final forms, ו and י past a word's first letter left out, no spaces, so a word
 /// split or joined otherwise still matches); a pair of neighbouring words that both share (a seed) is extended
 /// letter by letter to each side for as long as the two texts go on alike, a letter added, missing or another
-/// costing a point (`extend`). The line is a parallel when one such stretch holds enough letters (`need`).
+/// costing a point (`extend`). Pieces found so, in the passage's order and near one another in the line, are one
+/// parallel (`Par::chain`): a passage quoted without some of its words is found too. The line is a parallel when it
+/// holds enough letters (`need`); and, besides, a line that has all the passage's words near one another
+/// (`Par::all_words`), for words remembered and not quoted. A parallel of rare words answers better than one of
+/// common phrases (`weights`).
 struct Par {
     /// the passage's words, loose (`loose_w`)
     words: Vec<String>,
@@ -830,7 +834,62 @@ struct Par {
     /// the runs of words that may begin a match, by their first two words → (where the run begins in the
     /// passage, its number of words)
     seeds: HashMap<(String, String), Vec<(usize, usize)>>,
+    /// every two neighbouring words of the passage → where they stand in it: in a line that a seed begins, the other
+    /// pieces it shares with the passage are found by these too
+    pairs: HashMap<(String, String), Vec<usize>>,
+    /// what each word of the passage weighs (a rare word more than a common one); empty: alike
+    weights: Vec<u8>,
     need: i32,
+}
+
+/// A piece the line shares with the passage: its letters in the line and in the passage (from, to), its score, and
+/// whether a seed stands in it (a piece of very common words alone makes no parallel).
+#[derive(Clone, Copy)]
+struct Piece {
+    line: (usize, usize),
+    pass: (usize, usize),
+    score: i32,
+    seed: bool,
+}
+
+/// Parallels: how many letters of the line may stand between two pieces of one parallel (some twenty words), and
+/// what each such break costs.
+const PAR_BREAK: usize = 80;
+const PAR_JOIN: i32 = 2;
+/// Parallels: a line that has all the passage's words, though not one after the other, is found when they stand
+/// within this many words.
+pub const PAR_NEAR: usize = 100;
+
+/// Whether a word that begins at the letter `at` stands, half of it or more, in the letters of `piece` (a piece may
+/// go on a letter or two into the next word, when they happen to be alike).
+fn half_in(at: usize, w: &str, piece: (usize, usize)) -> bool {
+    let n = w.chars().count();
+    let both = (at + n).min(piece.1).saturating_sub(at.max(piece.0));
+    n > 0 && both * 2 >= n
+}
+
+/// Of the places of several words in a line (`pos`, each word's in order), the shortest stretch that holds one of
+/// each: from which place to which.
+pub fn shortest_with_all(pos: &[Vec<usize>]) -> Option<(usize, usize)> {
+    let mut cur = vec![0usize; pos.len()];
+    let mut best: Option<(usize, usize)> = None;
+    loop {
+        let (mut lo, mut hi, mut who) = (usize::MAX, 0, 0);
+        for (i, p) in pos.iter().enumerate() {
+            let Some(&x) = p.get(cur[i]) else { return best };
+            if x < lo {
+                (lo, who) = (x, i);
+            }
+            hi = hi.max(x);
+        }
+        if lo == usize::MAX {
+            return None;
+        }
+        if best.is_none_or(|(a, b)| hi - lo < b - a) {
+            best = Some((lo, hi));
+        }
+        cur[who] += 1;
+    }
 }
 
 /// letters and where each word begins
@@ -899,7 +958,10 @@ impl Par {
         let rev = letters.iter().rev().copied().collect();
         // a short passage need not be matched whole: about two thirds of it, and 12 letters (some three words) at most
         let need = ((letters.len() * 3).div_ceil(5)).min(12) as i32;
-        let mut p = Par { words, letters, rev, start, seeds: HashMap::new(), need };
+        let mut p = Par { words, letters, rev, start, seeds: HashMap::new(), pairs: HashMap::new(), weights: vec![], need };
+        for i in 0..p.words.len().saturating_sub(1) {
+            p.pairs.entry((p.words[i].clone(), p.words[i + 1].clone())).or_default().push(i);
+        }
         let all: Vec<(usize, usize)> = (0..p.words.len().saturating_sub(1)).map(|i| (i, 2)).collect();
         p.seeds_from(&all);
         p
@@ -917,70 +979,146 @@ impl Par {
     fn seed_at(&self, lw: &[String], k: usize, i: usize, n: usize) -> bool {
         k + n <= lw.len() && (2..n).all(|x| lw[k + x] == self.words[i + x])
     }
-    /// The line's words (normalised) that hold a parallel, and how many they are; None when it has none.
-    fn test(&self, nw: &[String]) -> Option<(Vec<usize>, usize)> {
-        let lw: Vec<String> = nw.iter().map(|w| loose_w(w)).collect();
-        let mut seeded = false;
-        for k in 0..lw.len().saturating_sub(1) {
-            if let Some(at) = self.seeds.get(&(lw[k].clone(), lw[k + 1].clone())) {
-                if at.iter().any(|&(i, n)| self.seed_at(&lw, k, i, n)) {
-                    seeded = true;
-                    break;
-                }
-            }
+    /// The pieces the line shares with the passage, by their places in the line; none when no seed stands in it.
+    fn pieces(&self, lw: &[String], ll: &[char], lst: &[usize]) -> Vec<Piece> {
+        let pair = |k: usize| (lw[k].clone(), lw[k + 1].clone());
+        let n = lw.len().saturating_sub(1);
+        let seeds: Vec<bool> = (0..n).map(|k| self.seeds.get(&pair(k)).is_some_and(|at| at.iter().any(|&(i, n)| self.seed_at(lw, k, i, n)))).collect();
+        if !seeds.contains(&true) {
+            return vec![];
         }
-        if !seeded {
-            return None;
-        }
-        let (ll, lst) = letters_of(&lw);
         let lrev: Vec<char> = ll.iter().rev().copied().collect();
-        // the stretches found: line letters [from, to) and their score
-        let mut found: Vec<(usize, usize, i32)> = vec![];
-        for k in 0..lw.len().saturating_sub(1) {
-            let Some(at) = self.seeds.get(&(lw[k].clone(), lw[k + 1].clone())) else { continue };
+        let mut found: Vec<Piece> = vec![];
+        for k in 0..n {
+            let Some(at) = self.pairs.get(&pair(k)) else { continue };
             let ls = lst[k];
-            if found.iter().any(|&(a, b, _)| a <= ls && ls < b) {
+            let inside = found.iter_mut().filter(|p| p.line.0 <= ls && ls < p.line.1);
+            let mut known = false;
+            for p in inside {
+                p.seed |= seeds[k];
+                known = true;
+            }
+            if known {
                 continue;
             }
-            let mut best: Option<(usize, usize, i32)> = None;
-            for &(i, n) in at {
-                if !self.seed_at(&lw, k, i, n) {
-                    continue;
-                }
+            let mut best: Option<Piece> = None;
+            for &i in at {
                 let ps = self.start[i];
-                let sl: usize = self.words[i..i + n].iter().map(|w| w.chars().count()).sum();
-                let (rs, _, rb) = extend(&self.letters[ps + sl..], &ll[ls + sl..]);
-                let (lsc, _, lb) = extend(&self.rev[self.letters.len() - ps..], &lrev[ll.len() - ls..]);
-                let sc = sl as i32 + rs + lsc;
-                if best.is_none_or(|b| sc > b.2) {
-                    best = Some((ls - lb, ls + sl + rb, sc));
+                let sl: usize = self.words[i..i + 2].iter().map(|w| w.chars().count()).sum();
+                let (rs, ra, rb) = extend(&self.letters[ps + sl..], &ll[ls + sl..]);
+                let (lsc, la, lb) = extend(&self.rev[self.letters.len() - ps..], &lrev[ll.len() - ls..]);
+                let score = sl as i32 + rs + lsc;
+                if best.is_none_or(|b| score > b.score) {
+                    best = Some(Piece { line: (ls - lb, ls + sl + rb), pass: (ps - la, ps + sl + ra), score, seed: seeds[k] });
                 }
             }
-            if let Some(b) = best {
-                found.push(b);
+            found.extend(best);
+        }
+        found.sort_by_key(|p| p.line);
+        found
+    }
+    /// The best parallel of the pieces: pieces that follow one another in the passage as in the line, the words
+    /// between them left out, added or changed.
+    fn chain(&self, ps: &[Piece]) -> Option<Vec<Piece>> {
+        // the best chain that ends at each piece: (score, a seed in it, the piece before)
+        let mut end: Vec<(i32, bool, Option<usize>)> = vec![];
+        for (i, p) in ps.iter().enumerate() {
+            let mut b = (p.score, p.seed, None);
+            for (j, q) in ps[..i].iter().enumerate() {
+                if q.line.1 <= p.line.0 + 2 && p.line.0.saturating_sub(q.line.1) <= PAR_BREAK && q.pass.1 <= p.pass.0 + 2 {
+                    let (s, seed) = (end[j].0 + p.score - PAR_JOIN, end[j].1 || p.seed);
+                    if (seed, s) > (b.1, b.0) {
+                        b = (s, seed, Some(j));
+                    }
+                }
+            }
+            end.push(b);
+        }
+        let last = (0..ps.len()).filter(|&i| end[i].1 && end[i].0 >= self.need).max_by_key(|&i| (end[i].0, std::cmp::Reverse(i)))?;
+        let mut out = vec![ps[last]];
+        let mut at = last;
+        while let Some(j) = end[at].2 {
+            out.push(ps[j]);
+            at = j;
+        }
+        out.reverse();
+        Some(out)
+    }
+    fn weight(&self, i: usize) -> u32 {
+        self.weights.get(i).copied().unwrap_or(1).max(1) as u32
+    }
+    /// The places in the line of each of the passage's words, when it has them all near one another in any order, and
+    /// how well it answers: always less than the same words quoted.
+    fn all_words(&self, lw: &[String]) -> Option<(Vec<Vec<usize>>, u32)> {
+        let mut own: Vec<(&String, u32)> = vec![];
+        for (i, w) in self.words.iter().enumerate() {
+            if !own.iter().any(|x| x.0 == w) {
+                own.push((w, self.weight(i)));
             }
         }
-        let good: Vec<&(usize, usize, i32)> = found.iter().filter(|f| f.2 >= self.need).collect();
-        if good.is_empty() {
+        let mut pos: Vec<Vec<usize>> = vec![];
+        for (w, _) in &own {
+            let at: Vec<usize> = (0..lw.len()).filter(|&k| lw[k] == **w).collect();
+            if at.is_empty() {
+                return None;
+            }
+            pos.push(at);
+        }
+        let (a, b) = shortest_with_all(&pos)?;
+        if b - a > PAR_NEAR {
             return None;
         }
-        let mut hits = vec![];
-        let mut most = 0;
-        for &&(a, b, _) in &good {
+        let sum: u32 = own.iter().map(|x| x.1).sum();
+        let rel = sum * 3 + sum * 5 * own.len() as u32 / (b - a + 1) as u32;
+        for p in &mut pos {
+            p.retain(|k| (a..=b).contains(k));
+        }
+        Some((pos, rel))
+    }
+    /// The line's words (normalised) that hold a parallel, how many they are and how well the line answers; None
+    /// when it has none.
+    fn test(&self, nw: &[String]) -> Option<(Vec<usize>, usize, u32)> {
+        let lw: Vec<String> = nw.iter().map(|w| loose_w(w)).collect();
+        let (ll, lst) = letters_of(&lw);
+        let mut left = self.pieces(&lw, &ll, &lst);
+        let mut hits: Vec<usize> = vec![];
+        let (mut most, mut rel) = (0, 0);
+        // (a line may quote the passage more than once)
+        while let Some(c) = self.chain(&left) {
             let mut n = 0;
             for (k, w) in lw.iter().enumerate() {
-                let (s, e) = (lst[k], lst[k] + w.chars().count());
-                if s < b && a < e && !w.is_empty() {
+                if c.iter().any(|p| half_in(lst[k], w, p.line)) {
                     n += 1;
                     if !hits.contains(&k) {
                         hits.push(k);
                     }
                 }
             }
+            let mut r = 0;
+            for (i, w) in self.words.iter().enumerate() {
+                if c.iter().any(|p| half_in(self.start[i], w, p.pass)) {
+                    r += self.weight(i) * 10;
+                }
+            }
             most = most.max(n);
+            rel = rel.max(r.saturating_sub(3 * (c.len() as u32 - 1)));
+            left.retain(|p| !c.iter().any(|q| q.line == p.line));
+        }
+        // a line that has all the words: those the pieces did not reach are marked too, and it answers a little better
+        if let Some((pos, r)) = self.all_words(&lw) {
+            for p in &pos {
+                if !p.iter().any(|k| hits.contains(k)) {
+                    hits.extend(p.first());
+                }
+            }
+            most = most.max(pos.len());
+            rel = rel.max(r) + (0..self.words.len()).map(|i| self.weight(i)).sum::<u32>();
+        }
+        if hits.is_empty() {
+            return None;
         }
         hits.sort_unstable();
-        Some((hits, most))
+        Some((hits, most, rel))
     }
 }
 
@@ -1008,9 +1146,11 @@ impl Search {
     /// Parallels: the runs of the passage's words that may begin a match, as (first word, number of words).
     /// A pair found in very many lines of the library (אמר רבי, את השמים) begins none by itself: a line sharing
     /// only it with the passage is no parallel; it still counts inside a match that a rarer run began.
-    pub fn par_seeds(&mut self, runs: &[(usize, usize)]) {
+    /// `weights`: what each word of the passage weighs (`smart_weights`).
+    pub fn par_seeds(&mut self, runs: &[(usize, usize)], weights: &[u8]) {
         if let Some(p) = self.par.as_mut() {
             p.seeds_from(runs);
+            p.weights = weights.to_vec();
         }
     }
     fn nw_of(&self, w: &str) -> String {
@@ -1033,8 +1173,7 @@ impl Search {
         let (words, sent) = words_of(&plain);
         let nw: Vec<String> = words.iter().map(|w| self.nw_of(w)).collect();
         let (hit, score, rel): (Vec<usize>, usize, u32) = if let Some(p) = &self.par {
-            let (hit, score) = p.test(&nw)?;
-            (hit, score, score as u32)
+            p.test(&nw)?
         } else {
             let pos: Vec<Vec<usize>> = self.terms.iter().map(|t| (0..nw.len()).filter(|&k| t.test(&nw[k])).collect()).collect();
             if pos.iter().filter(|a| !a.is_empty()).count() < self.need() {
@@ -1497,12 +1636,49 @@ mod tests {
         assert!(p.test_line("מאימתי קורין לה כן ולמה").is_none());
         // a seed that the library has in very many lines begins nothing by itself
         let mut q = par("אמר רבי יוחנן משום רבי שמעון בן יוחי");
-        q.par_seeds(&[(2, 4)]);
+        q.par_seeds(&[(2, 4)], &[]);
         assert!(q.test_line("אמר רבי יוחנן הלכה כרבי מאיר").is_none());
         let h = q.test_line("והא אמר רבי יוחנן משום רבי שמעון בן יוחי כל העוסק").unwrap();
         assert_eq!(h.score, 8);
         // but counts inside a parallel that a rarer one began
         assert_eq!(h.words.first().map(String::as_str), Some("אמר"));
+    }
+
+    #[test]
+    fn a_parallel_without_some_of_the_words() {
+        let mishna = "הם אמרו שלשה דברים הוו מתונים בדין והעמידו תלמידים הרבה ועשו סיג לתורה";
+        // words left out in the middle, and words the line does not have: the pieces are one parallel
+        let p = par("הוו מתונים בדין ועשו סיג לתורה");
+        let h = p.test_line(mishna).unwrap();
+        assert_eq!(h.words, vec!["הוו", "מתונים", "בדין", "ועשו", "סיג", "לתורה"]);
+        // pieces in another order are not joined
+        let p = par("סיג לתורה גדולה הוו מתונים");
+        assert!(p.test_line(mishna).is_none());
+        // the words remembered, in another order and not one after the other
+        let p = par("תלמידים סיג דין אמרו");
+        assert!(p.test_line(mishna).is_none());
+        let p = par("סיג תלמידים אמרו דברים");
+        let far = p.test_line(mishna).unwrap();
+        assert_eq!(far.words, vec!["אמרו", "דברים", "תלמידים", "סיג"]);
+        // the same words quoted answer better
+        assert!(p.test_line("סיג תלמידים אמרו דברים").unwrap().rel > far.rel);
+        // too far apart they are no parallel
+        assert!(p.test_line(&format!("אמרו דברים {} תלמידים סיג", "מלה ".repeat(PAR_NEAR + 5))).is_none());
+    }
+
+    #[test]
+    fn common_phrases_answer_less() {
+        let mut p = par("אמר רבי יוחנן משום רבי שמעון תפוח זהב במשכיות כסף");
+        p.par_seeds(&[(2, 2), (3, 2), (6, 2), (7, 2), (8, 2)], &[1, 1, 1, 1, 1, 1, 5, 4, 6, 4]);
+        let common = p.test_line("כך אמר רבי יוחנן משום רבי שמעון בן יוחי").unwrap();
+        let rare = p.test_line("ונאמר תפוח זהב במשכיות כסף דבר דבור על אפניו").unwrap();
+        assert!(common.score > rare.score && rare.rel > common.rel);
+    }
+
+    #[test]
+    fn the_shortest_stretch_of_all_words() {
+        assert_eq!(shortest_with_all(&[vec![1, 20], vec![9, 22], vec![24]]), Some((20, 24)));
+        assert_eq!(shortest_with_all(&[vec![1], vec![]]), None);
     }
 
     #[test]

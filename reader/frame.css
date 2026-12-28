@@ -354,9 +354,9 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .sptop .grow{flex:1}
 .spbody{height:118px;flex:none;display:flex;flex-direction:column;gap:6px;min-height:0}
 .spbody .spq{height:36px;flex:none;box-sizing:border-box}
-.spbody.par #sPar{flex:1;min-height:0;height:auto;resize:none}
-.spparl{height:28px;flex:none;flex-wrap:nowrap}
-.spgo.wide{min-width:74px}
+.spbody.par .parq{flex:1;height:auto;min-height:0}
+.advkrow{height:28px;flex:none;justify-content:space-between}
+.advkrow .advseg button{padding:3px 12px;font-size:12.5px}
 .spbody.adv .advpn{flex:1;min-height:0;overflow:hidden;font:12px/1.5 var(--ui);color:var(--muted)}
 .spopts{display:flex;align-items:center;gap:10px;height:22px;flex:none;flex-wrap:nowrap;overflow:clip;white-space:nowrap;font:12px var(--ui);color:var(--ink)}
 .spopts .off,.spchk.off{opacity:.45;cursor:default}
@@ -370,7 +370,6 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .spq input{flex:1;min-width:0;border:0;background:none;padding:7px 10px;font:15px var(--ui);color:var(--ink);outline:none}
 .spgo{border:0;background:var(--accent);color:#fff;display:grid;place-items:center;width:38px;cursor:pointer}
 .spgo svg{width:17px;height:17px}
-.spgo.wide{width:auto;padding:5px 18px;border-radius:7px;font:13px var(--ui)}
 .spline{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font:12.5px var(--ui);color:var(--ink)}
 .spline .grow{flex:1}
 .spline input[type=number]{width:48px;padding:2px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
@@ -382,7 +381,7 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .spflags{display:flex;gap:10px;font:11.5px var(--ui);color:var(--muted)}
 .spflags label{display:inline-flex;gap:3px;align-items:center;cursor:pointer}
 .spnot{flex:1;min-width:80px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
-#sPar{width:100%;box-sizing:border-box;height:90px;resize:none;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:7px 9px;font:13.5px/1.55 var(--ui)}
+#sPar{flex:1;min-width:0;box-sizing:border-box;resize:none;border:0;outline:0;background:transparent;color:var(--ink);padding:7px 9px;font:13.5px/1.55 var(--ui)}
 .spsmall{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:3px 9px;font:12px var(--ui);color:var(--ink);cursor:pointer}
 .spsmall:hover{background:var(--sel)}
 .spsmall svg{width:14px;height:14px;opacity:.7}
@@ -517,9 +516,9 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .srico:hover:not(:disabled){background:var(--sel);color:var(--ink)}
 .srico.on{background:var(--brandSoft);color:var(--brand)}
 .srico:disabled,.srtools .spsmall:disabled{opacity:.4;cursor:default}
-.srtools .spsmall{flex:none;white-space:nowrap;height:24px}
+.srtools .spsmall{flex:none;white-space:nowrap;height:24px;padding-inline:6px}
 /* (the count of the books changes with every search: the button keeps one width, so its neighbours stay) */
-#srBooksB{width:116px;box-sizing:border-box;overflow:hidden}
+#srBooksB{width:110px;box-sizing:border-box;overflow:hidden}
 .srtools .spsmall.on{background:var(--brandSoft);border-color:var(--brand)}
 .srexp{inset-inline:auto 8px;top:30px;width:190px}
 .srsh input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:3px 8px;font:12.5px var(--ui);outline:none}
@@ -538,7 +537,8 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .srcn.on,.srbk.on{background:var(--brandSoft)}
 .sronly{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:12.5px var(--ui);margin:4px 0 6px}
 .srh{display:flex;align-items:center;gap:4px}
-.srh .srref{flex:1;min-width:0}
+.srh .srref{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srh small{flex:none;font:11.5px var(--ui);color:var(--muted)}
 .srpv{border:0;background:none;color:var(--muted);width:22px;height:20px;display:grid;place-items:center;border-radius:4px;cursor:pointer;padding:0;opacity:0;transition:opacity .1s}
 .sr:hover .srpv,.sr.open .srpv,.srpv:focus{opacity:1}
 .srpv:hover{background:var(--line);color:var(--ink)}
@@ -705,6 +705,10 @@ body #panel #panelbody{padding:8px 22px 22px;line-height:1.55}
 .okdlg h3{margin:0 0 6px;font-size:17px}
 .okdlg p{margin:0 0 14px;font-size:14px;line-height:1.6;white-space:pre-line}
 .okdlg-in{width:100%;margin:0 0 14px}
+.okdlg .okdlg-link{border:0;background:none;padding:0;margin:0 0 12px;color:var(--brand);text-decoration:underline}
+.okdlg-tick{display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:14px;cursor:pointer}
+.okdlg-tick input{accent-color:var(--brand);width:16px;height:16px;margin:0;flex:none}
+.okdlg .okdlg-ok:disabled{opacity:.45;cursor:default}
 .okdlg-btns{display:flex;gap:8px;justify-content:flex-start}
 .okdlg .okdlg-ok.danger{background:#c62828;border-color:#c62828;color:#fff}
 @keyframes dlgPop{from{opacity:0;transform:scale(.97)}}
@@ -1279,6 +1283,15 @@ body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .advtable .advo{padding:3px;border:0}
 .advtable .advo:has(input:checked){background:none}
 .advtable .advaddc{border:0;vertical-align:top}
+/* the passage (מקבילות) stands in the words' place, which keeps its size */
+.advhead .advseg{width:max-content;margin:8px 0 2px}
+.advbody{flex:1;min-height:0;display:grid}
+.advbody>*{grid-area:1/1;min-height:0;min-width:0;display:flex;flex-direction:column}
+.advwin:not(.ispar) .advpar,.advwin.ispar .advwordsw,.advwin.ispar .advsay{visibility:hidden}
+.advpar{padding:4px 30px 12px}
+.advpar textarea{flex:1;min-height:150px;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:10px 14px;font:17px/1.6 var(--font)}
+.advpar textarea:focus{outline:2px solid color-mix(in srgb,var(--brand) 40%,transparent);border-color:var(--brand)}
+.advpar p{margin:8px 0 0;color:var(--muted);font-size:13px}
 .advfoot{display:flex;align-items:center;gap:14px;padding:12px 30px 18px;border-top:1px solid var(--line);font-size:13px}
 .advscope{flex:1;min-width:0;display:flex;align-items:center;gap:8px;color:var(--muted)}
 .advscope>span{flex:none}

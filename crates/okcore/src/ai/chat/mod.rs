@@ -2,7 +2,7 @@
 //! model of Google's, by the user's OWN key (entered in the settings; the program carries none), which answers from
 //! the library through the very tools of the connector (`tools.rs`: reading only).
 //!
-//! The parts: `gemini.rs` the service, `key.rs` where the key is kept, `said.rs` the links and quotations of an
+//! The parts: `gemini.rs` the service, `key.rs` where the key is kept, `reach.rs` which books it may read, `said.rs` the links and quotations of an
 //! answer, `chat.md` the guidance; here the conversations (`<data>/ai/chats/<id>.json`, on this computer only) and
 //! the turn: the model asks for tools, gets their texts, and so on until it answers in words. A turn runs in the
 //! background; the window asks how it stands (`chat_live`) only while one runs.
@@ -12,6 +12,7 @@
 
 mod gemini;
 mod key;
+mod reach;
 mod said;
 
 use crate::contract::Nothing;
@@ -39,6 +40,10 @@ pub fn ready(data_dir: &Path) -> bool {
     key::has(data_dir)
 }
 
+pub(super) fn rest() {
+    reach::rest();
+}
+
 fn tools() -> Value {
     // the guidance is already in the conversation
     super::mcp::tools().as_array().into_iter().flatten().filter(|t| t["name"] != "eshkolot_guide").cloned().collect()
@@ -53,6 +58,12 @@ fn system() -> String {
 struct Conf {
     model: String,
     models: Vec<Model>,
+    /// the user agreed to the service's terms (his age, what it does with what is sent) before his key was kept
+    #[serde(default)]
+    agreed: bool,
+    /// the user's own books are read too (`reach.rs`)
+    #[serde(default)]
+    own: bool,
 }
 fn conf_file(data_dir: &Path) -> PathBuf {
     super::dir(data_dir).join("chat.json")
@@ -203,8 +214,8 @@ fn step_of(tool: &str, a: &Value) -> String {
 }
 
 /// One tool → its text, or why it failed (the model reads it and tries otherwise).
-fn use_tool(data_dir: &Path, name: &str, args: &Value) -> std::result::Result<String, String> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::tools::call(data_dir, name, args))) {
+fn use_tool(data_dir: &Path, own: bool, name: &str, args: &Value) -> std::result::Result<String, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::tools::call_in(data_dir, &*reach::library(data_dir, own)?, name, args))) {
         Ok(Ok(t)) => Ok(t),
         Ok(Err(e)) => Err(format!("{e:#}")),
         Err(_) => Err("הכלי נכשל בגלל תקלה פנימית".into()),
@@ -214,6 +225,7 @@ fn use_tool(data_dir: &Path, name: &str, args: &Value) -> std::result::Result<St
 /// The turn itself: `turns`' last one is filled.
 fn turn(data_dir: &Path, key: &str, model: &str, turns: &mut [Turn], links: &mut Vec<String>, run: &Run) -> std::result::Result<(), Fail> {
     let (system, tools) = (system(), tools());
+    let own = conf(data_dir).own;
     let mut said = contents(turns);
     let first = said.len();
     let read_before: String = turns.iter().map(|t| said::plain(&format!("{} {}", t.q, t.a))).collect::<Vec<_>>().join(" | ");
@@ -248,7 +260,7 @@ fn turn(data_dir: &Path, key: &str, model: &str, turns: &mut [Turn], links: &mut
         run.live.lock().steps.extend(calls.iter().map(|(n, a, _)| step_of(n, a)));
         // tools asked for together are used together
         let texts: Vec<std::result::Result<String, String>> = std::thread::scope(|s| {
-            let all: Vec<_> = calls.iter().map(|(n, a, _)| s.spawn(move || use_tool(data_dir, n, a))).collect();
+            let all: Vec<_> = calls.iter().map(|(n, a, _)| s.spawn(move || use_tool(data_dir, own, n, a))).collect();
             all.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("הכלי נכשל".into()))).collect()
         });
         if run.stopped() {
@@ -289,10 +301,12 @@ pub struct ChatStatus {
     key: bool,
     model: String,
     models: Vec<Model>,
+    /// the user's own books are read too, not only the open libraries
+    own: bool,
 }
 fn status(data_dir: &Path) -> ChatStatus {
     let c = conf(data_dir);
-    ChatStatus { key: key::has(data_dir), model: c.model, models: c.models }
+    ChatStatus { key: key::has(data_dir), model: c.model, models: c.models, own: c.own }
 }
 /// `chat_status`
 pub(crate) fn chat_status(data_dir: &Path, _: Nothing) -> Result<ChatStatus> {
@@ -304,13 +318,22 @@ pub(crate) fn chat_status(data_dir: &Path, _: Nothing) -> Result<ChatStatus> {
 pub struct ChatKey {
     /// '' = the key kept is taken out
     key: String,
+    /// the user agreed to the service's terms; without it no key is kept
+    #[serde(default)]
+    agreed: bool,
 }
 /// `chat_key`: a key is tried with the service (its list of models) before it is kept.
 pub(crate) fn chat_key(data_dir: &Path, a: ChatKey) -> Result<ChatStatus> {
     if a.key.trim().is_empty() {
         key::set(data_dir, None)?;
         super::unnote(data_dir);
+        // whoever enters a key next agrees and chooses for himself
+        let c = Conf { agreed: false, own: false, ..conf(data_dir) };
+        put(&conf_file(data_dir), &c)?;
         return Ok(status(data_dir));
+    }
+    if !a.agreed {
+        return Err(anyhow!("לפני שמירת מפתח יש לאשר את התנאים."));
     }
     let k = key::clean(&a.key)?;
     let models = gemini::models(&k)?;
@@ -322,6 +345,7 @@ pub(crate) fn chat_key(data_dir: &Path, a: ChatKey) -> Result<ChatStatus> {
         c.model = gemini::usual(&models);
     }
     c.models = models;
+    c.agreed = true;
     put(&conf_file(data_dir), &c)?;
     key::set(data_dir, Some(&k))?;
     super::note_last(data_dir);
@@ -340,6 +364,19 @@ pub(crate) fn chat_model(data_dir: &Path, a: ChatModelArgs) -> Result<ChatStatus
         return Err(anyhow!("המודל אינו ברשימה"));
     }
     c.model = a.model;
+    put(&conf_file(data_dir), &c)?;
+    Ok(status(data_dir))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatOwn {
+    on: bool,
+}
+/// `chat_own`: whether the user's own books are read (and so sent) too.
+pub(crate) fn chat_own(data_dir: &Path, a: ChatOwn) -> Result<ChatStatus> {
+    let mut c = conf(data_dir);
+    c.own = a.on;
     put(&conf_file(data_dir), &c)?;
     Ok(status(data_dir))
 }
@@ -416,7 +453,10 @@ pub(crate) fn chat_ask(data_dir: &Path, a: ChatAsk) -> Result<String> {
         return Err(anyhow!("אין שאלה"));
     }
     let key = key::get(data_dir).ok_or_else(|| anyhow!("אין מפתח. מכניסים אותו בהגדרות ← חיפוש ← חיבור ל־AI."))?;
-    let model = conf(data_dir).model;
+    let Conf { model, agreed, .. } = conf(data_dir);
+    if !agreed {
+        return Err(anyhow!("יש לאשר תחילה את התנאים: הגדרות ← חיפוש ← חיבור ל־AI, להסיר את המפתח ולהכניס אותו שוב."));
+    }
     let mut c = if a.id.is_empty() { Chat { id: now().to_string(), title: q.split_whitespace().take(12).collect::<Vec<_>>().join(" "), ..Default::default() } } else { load(data_dir, &a.id)? };
     let run = Arc::new(Run::default());
     let at = (data_dir.to_path_buf(), c.id.clone());

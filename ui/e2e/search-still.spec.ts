@@ -107,7 +107,7 @@ test('typing searches at once, and nothing of the panel moves for any click', as
   await step('the order', async () => { await page.locator('#srSort').selectOption('lib'); }, RESULTS);
   // the three kinds of search have one height: the rows under them stay
   await step('the advanced line', () => page.locator('[data-smode=adv]').click(), /^#sGo\|/);
-  await step('parallels', () => page.locator('[data-smode=par]').click(), /^#sGo\|/);
+  await step('parallels', () => page.locator('.spform [data-advk=par]').click(), /^#sGo\|/);
   await step('back to words', () => page.locator('[data-smode=basic]').click(), /^#sGo\|/);
   // the results stayed on the screen through the changes of the form
   await expect(page.locator('#sMain .sr').first()).toBeVisible();
