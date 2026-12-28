@@ -28,6 +28,10 @@ async function start(page: Page, packs: string[] = []) {
   await page.goto('/index.html?desk=1');
   await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'בראשית'));
 }
+// the engine keeps the folder for the search in files: the tests after these begin with none
+test.afterEach(async ({ page }) => {
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+});
 async function openBook(page: Page, m: string, own = true) {
   await page.evaluate(([m, own]) => { const f = LIB.files.find(x => x.title === 'בראשית' && !x.pack === own); if (f) go({ p: f.path, u: 0, m }); }, [m, own] as const);
   await expect(page.locator('#view')).toContainText('ברא');

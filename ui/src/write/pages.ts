@@ -23,14 +23,13 @@ export interface PagesOf {
   styles: Record<string, StyleDef>;
   /** the font of the text where the styles name none */
   font: string;
-  /** "החיבור" / "המחברת", and the words of the way back */
+  /** "החיבור" */
   what: string;
-  back: string;
   closed(): void;
-  /** the pages stand inside this element, in the place of the texts, and not over the whole page */
-  host?: HTMLElement;
-  /** what sets the pages and sends them out is drawn here, a pane beside them, and not in a bar over them; `more` = HTML put after it */
-  side?: HTMLElement;
+  /** the pages stand inside this element, in the place of the texts */
+  host: HTMLElement;
+  /** what sets the pages and sends them out is drawn here, a pane beside them; `more` = HTML put after it */
+  side: HTMLElement;
   more?: string;
   /** gets the way to close the pages from outside */
   handle?: { close?: () => void };
@@ -542,38 +541,28 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   const box = el('div');
   box.id = 'wpages';
   const opt = (v: string, t: string, cur: string): string => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
-  const side = of.side ?? null;
-  const lab = (t: string, tip: string, inner: string): string => `<label${side ? ' class="wfld"' : ''}${tip ? ` title="${esc(tip)}"` : ''}>${side ? `<span>${t}</span>` : t}${inner}</label>`;
+  const side = of.side;
+  const lab = (t: string, tip: string, inner: string): string => `<label class="wfld"${tip ? ` title="${esc(tip)}"` : ''}><span>${t}</span>${inner}</label>`;
   const fields =
     lab('דף', '', `<select data-k="paper">${Object.entries(PAPERS).map(([k, p]) => opt(k, p.name, conf.paper)).join('')}</select>`) +
     lab('אותיות', 'גודל האותיות של הטקסט הראשי, בנקודות', `<input type="number" data-k="size" min="7" max="30" step="0.5" value="${conf.size}">`) +
     lab('הערות', 'גודל האותיות של ההערות והפירוש שמתחת לטקסט, בנקודות', `<input type="number" data-k="nsize" min="6" max="24" step="0.5" value="${conf.nsize}">`) +
-    lab(side ? 'טורי הטקסט' : 'טורי טקסט', 'הטקסט הראשי בטור אחד או בשני טורים. רק בעמודים: בזמן הכתיבה הוא תמיד טור אחד.', `<select data-k="mcols">${opt('1', 'אחד', String(conf.mcols))}${opt('2', 'שניים', String(conf.mcols))}</select>`) +
-    lab(side ? 'טורי ההערות' : 'טורים', 'ההערות והפירוש שמתחת לטקסט, בטור אחד או בשניים', `<select data-k="cols">${opt('1', 'אחד', String(conf.cols))}${opt('2', 'שניים', String(conf.cols))}</select>`) +
+    lab('טורי הטקסט', 'הטקסט הראשי בטור אחד או בשני טורים. רק בעמודים: בזמן הכתיבה הוא תמיד טור אחד.', `<select data-k="mcols">${opt('1', 'אחד', String(conf.mcols))}${opt('2', 'שניים', String(conf.mcols))}</select>`) +
+    lab('טורי ההערות', 'ההערות והפירוש שמתחת לטקסט, בטור אחד או בשניים', `<select data-k="cols">${opt('1', 'אחד', String(conf.cols))}${opt('2', 'שניים', String(conf.cols))}</select>`) +
     lab('שוליים', 'השוליים שבצדי הדף, במילימטרים', `<input type="number" data-k="side" min="5" max="60" value="${conf.side}">`) +
     lab('כריכה', 'תוספת לשוליים בצד שבו כורכים את הדפים, במילימטרים. היא קיימת רק בעמודים המודפסים, לא בזמן הכתיבה.', `<input type="number" data-k="bind" min="0" max="40" value="${conf.bind}">`) +
-    lab(side ? 'צדי ההדפסה' : '', 'בהדפסה דו־צדדית הצד של הכריכה מתחלף מעמוד לעמוד: בעמוד הראשון מימין, בשני משמאל. בהדפסה על צד אחד הוא תמיד מימין.', `<select data-k="one" aria-label="צדי ההדפסה">${opt('', 'דו־צדדי', conf.one ? '1' : '')}${opt('1', 'צד אחד', conf.one ? '1' : '')}</select>`) +
+    lab('צדי ההדפסה', 'בהדפסה דו־צדדית הצד של הכריכה מתחלף מעמוד לעמוד: בעמוד הראשון מימין, בשני משמאל. בהדפסה על צד אחד הוא תמיד מימין.', `<select data-k="one" aria-label="צדי ההדפסה">${opt('', 'דו־צדדי', conf.one ? '1' : '')}${opt('1', 'צד אחד', conf.one ? '1' : '')}</select>`) +
     lab('מספרי עמודים', '', `<select data-k="nums">${opt('heb', 'באותיות', conf.nums)}${opt('num', 'בספרות', conf.nums)}${opt('none', 'בלי', conf.nums)}</select>`) +
     `<label class="wchk" title="שורה בראש כל עמוד: שם ${of.what} ושם הפרק"><input type="checkbox" data-k="head"${conf.head ? ' checked' : ''}>כותרת עמוד</label>`;
   const outs = `<button type="button" class="wb" data-out="pdf" title="שמירת העמודים כקובץ PDF">${icon('file')}<span>שמירה כ־PDF</span></button>
       <button type="button" class="wb pri" data-out="print" title="הדפסה">${icon('printer')}<span>הדפסה</span></button>`;
   const viewHtml = `<div class="wpgview" id="wpgView" tabindex="0"><style id="wpgCss"></style><div class="wpg wpgpages" id="wpgPages"></div></div>
     <div class="wpg wpgmeasure" id="wpgHost" aria-hidden="true"></div>`;
-  if (side) {
-    side.innerHTML = `<div class="wpgside"><div class="wpgouts">${outs}</div><span class="wpgcount" id="wpgCount"></span><h4>הדף</h4><div class="wpgfields">${fields}</div>${of.more ?? ''}</div>`;
-    box.innerHTML = viewHtml;
-    box.classList.add('inwork');
-  } else
-    box.innerHTML = `<div class="wpgbar">
-      <button type="button" class="wb" data-x title="${of.back} (Esc)">${icon('next')}<span>${of.back}</span></button>
-      <span class="wsep"></span>
-      ${fields}
-      <span class="wpgcount" id="wpgCount"></span>
-      ${outs}
-    </div>
-    ${viewHtml}`;
-  (of.host ?? document.body).appendChild(box);
-  const form: HTMLElement = side ?? box;
+  side.innerHTML = `<div class="wpgside"><div class="wpgouts">${outs}</div><span class="wpgcount" id="wpgCount"></span><h4>הדף</h4><div class="wpgfields">${fields}</div>${of.more ?? ''}</div>`;
+  box.innerHTML = viewHtml;
+  box.classList.add('inwork');
+  of.host.appendChild(box);
+  const form = side;
   const view = $('#wpgView', box);
   const pagesEl = $('#wpgPages', box);
   const host = $('#wpgHost', box);
@@ -620,7 +609,7 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   const close = (): void => {
     run++;
     window.removeEventListener('resize', fit);
-    ro?.disconnect();
+    ro.disconnect();
     box.remove();
     of.closed();
   };
@@ -641,7 +630,6 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   });
   form.addEventListener('click', (ev) => {
     const t = ev.target instanceof Element ? ev.target : null;
-    if (t?.closest('[data-x]')) return close();
     const out = t?.closest<HTMLElement>('[data-out]')?.dataset['out'];
     if (!out || !made || box.classList.contains('busy')) return;
     ev.stopPropagation();
@@ -656,8 +644,8 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     }
   });
   window.addEventListener('resize', fit);
-  const ro = side ? new ResizeObserver(fit) : null;
-  ro?.observe(view);
+  const ro = new ResizeObserver(fit);
+  ro.observe(view);
   view.focus();
   void layout();
 }
