@@ -448,10 +448,12 @@ pub fn bridge(data_dir: &Path, input: impl BufRead, mut output: impl Write, star
     };
     for line in input.lines() {
         let line = line?;
+        // a Windows program may begin what it writes with a byte order mark, which is no part of the message
+        let line = line.trim_start_matches('\u{feff}');
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(answer) = mcp::handle(&line, &call) {
+        if let Some(answer) = mcp::handle(line, &call) {
             output.write_all(answer.as_bytes())?;
             output.write_all(b"\n")?;
             output.flush()?;
@@ -486,6 +488,16 @@ mod tests {
         // one an installer that was stopped left behind
         note.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(600)).unwrap();
         assert!(!updating(d.path()));
+    }
+
+    #[test]
+    fn a_byte_order_mark_before_the_first_message_is_no_part_of_it() {
+        let d = tempfile::tempdir().unwrap();
+        let mut out = Vec::new();
+        bridge(d.path(), "\u{feff}{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n".as_bytes(), &mut out, &|| panic!("a ping starts nothing")).unwrap();
+        let a: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(a["id"], 1);
+        assert!(a["result"].is_object());
     }
 
     #[test]

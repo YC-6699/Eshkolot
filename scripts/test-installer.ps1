@@ -82,7 +82,10 @@ else {
   function Ping($n) {
     try { $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":' + $n + ',"method":"ping"}'); $p.StandardInput.Flush() } catch { return $false }
     $t = $p.StandardOutput.ReadLineAsync()
-    return ($t.Wait(15000) -and $t.Result -match ('"id":' + $n))
+    if (-not $t.Wait(15000)) { Write-Host "   ping ${n}: no answer in 15 seconds"; return $false }
+    if ($t.Result -match ('"id":' + $n)) { return $true }
+    Write-Host "   ping ${n}: answered '$($t.Result)'"
+    return $false
   }
   if (-not (Ping 1)) { $bad += 'the bridge for AI programs does not answer' }
   Start-Process -Wait -FilePath $new.FullName -ArgumentList '/S'
