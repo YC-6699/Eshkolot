@@ -2138,7 +2138,11 @@ declare namespace Engine {
   /**
    * the file to write
    */
-  path: string, from: string, to: string, job?: number | null, q?: string | null, kind?: number | null, };
+  path: string, from: string, to: string, job?: number | null, q?: string | null, kind?: number | null,
+  /**
+   * the VAT to add under the sum, in percent: only where the whole sum is shekels
+   */
+  vat?: number | null, };
   type WorkGap = { from: number, to: number, };
   type WorkGapArgs = { from: number, to: number, };
   type WorkGapDone = {

@@ -1245,6 +1245,10 @@ pub(crate) struct ExportArgs {
     #[serde(default, deserialize_with = "lenient::int")]
     #[cfg_attr(test, ts(optional = nullable))]
     kind: Option<i64>,
+    /// the VAT to add under the sum, in percent: only where the whole sum is shekels
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    vat: Option<f64>,
 }
 fn clock(minutes: i64) -> String {
     format!("{}:{:02}", minutes.rem_euclid(1440) / 60, minutes.rem_euclid(60))
@@ -1312,11 +1316,19 @@ pub(crate) fn work_export(data: &Path, a: ExportArgs) -> Result<usize> {
     if d.bill != d.ms {
         sheet.write_number_with_format(row, 14, d.bill as f64 / DAY_MS as f64, &hours)?;
     }
+    let records = row as usize - 1;
+    if let Some(vat) = a.vat.filter(|v| *v > 0.0 && *v <= 100.0 && d.other.is_empty() && d.pay > 0.0) {
+        let sum = (d.pay * vat).round() / 100.0;
+        sheet.write_string_with_format(row + 1, 5, format!("מע\"מ {vat}%"), &head)?;
+        sheet.write_number_with_format(row + 1, 11, sum, &money)?;
+        sheet.write_string_with_format(row + 2, 5, "סך הכול כולל מע\"מ", &head)?;
+        sheet.write_number_with_format(row + 2, 11, d.pay + sum, &money)?;
+    }
     let out = Path::new(&a.path);
     let part = out.with_extension("xlsx.part");
     book.save(&part)?;
     crate::mine::put_file(&part, out)?;
-    Ok(row as usize - 1)
+    Ok(records)
 }
 
 #[cfg(test)]

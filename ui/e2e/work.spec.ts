@@ -342,6 +342,23 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   await expect(rep.locator('table.recs > tbody > tr.sum')).toContainText('440');
   await expect(rep.locator('table.acct tr.sum')).toContainText('נותר לתשלום');
   await expect(rep.locator('table.pays tr')).toHaveCount(1);
+  // VAT and signature lines: offered only once a rate is set, added under the sum, the choice kept for the client
+  await expect(page.locator('#wrpVatL')).toBeHidden();
+  await page.evaluate(() => { S.workVat = 18; save(); });
+  await page.locator('#wrpJob').dispatchEvent('change');
+  await expect(page.locator('#wrpVatL')).toBeVisible();
+  await expect(page.locator('#wrpVat')).toBeChecked();
+  await page.locator('#wrpSign').check();
+  await page.evaluate(() => { document.querySelector('#repCopy')?.remove(); WRPRINT.last = null; });
+  await page.locator('#wrpPrint').click();
+  await page.locator('.okdlg-ok').click();
+  await expect(async () => { expect(await page.evaluate(() => WRPRINT.last?.how ?? '')).toBe('print'); }).toPass();
+  await expect(rep.locator('tr.vat')).toContainText('79.20');
+  await expect(rep.locator('tr.sum.tot')).toContainText('519.20');
+  await expect(rep.locator('div.sign span')).toHaveCount(2);
+  await page.locator('#wrpVat').uncheck();
+  expect(await page.evaluate(() => Object.values(S.workVatOff ?? {}))).toEqual([true]);
+  await shot(page, 'work-report-vat');
   // for the preview: the report itself as a PDF file, long enough to run over several sheets
   if (process.env.OK_SHOTS) {
     const { book } = { book: (await api(request, 'work_jobs')).find(j => j.name === 'שולחן ערוך')?.id ?? 0 };
@@ -352,7 +369,7 @@ test('money: what each client owes and paid, a payment made and taken back, and 
     }
     await page.evaluate(async client => {
       const n = new Date(), iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const r = await wkReportHtml({ job: client, from: iso(new Date(n.getFullYear(), n.getMonth() - 1, 1)), to: iso(n), pay: true, balance: true });
+      const r = await wkReportHtml({ job: client, from: iso(new Date(n.getFullYear(), n.getMonth() - 1, 1)), to: iso(n), pay: true, balance: true, vat: 18, sign: true });
       const box = document.createElement('div');
       box.id = 'wrPrintBox'; box.className = 'wpg';
       box.innerHTML = `<style>${r.css}\n@page{size:210mm 297mm;margin:0}</style>${r.html}`;
