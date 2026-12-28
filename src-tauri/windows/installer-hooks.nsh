@@ -64,13 +64,22 @@
 
 ; The bridge of the user's AI program (src-tauri/src/bin/ai-bridge.rs) may be running, and closing it would show the
 ; user an error there. Windows lets a running file be renamed, so it is moved aside and goes on; what was moved
-; aside before and is not running any more is deleted.
+; aside before and is not running any more is deleted. One that could not be moved (another program holds the file)
+; is closed, or the new file could not take its place.
+!macro OK_BRIDGE_CLOSE
+  nsExec::Exec 'taskkill /F /IM ai-bridge.exe'
+  Sleep 400
+  Delete "$INSTDIR\ai-bridge-*.old"
+!macroend
 !macro OK_BRIDGE_ASIDE
   Delete "$INSTDIR\ai-bridge-*.old"
   ${If} ${FileExists} "$INSTDIR\ai-bridge.exe"
     System::Call 'kernel32::GetTickCount() i .R7'
     Rename "$INSTDIR\ai-bridge.exe" "$INSTDIR\ai-bridge-$R7.old"
     Delete "$INSTDIR\ai-bridge-*.old"
+    ${If} ${FileExists} "$INSTDIR\ai-bridge.exe"
+      !insertmacro OK_BRIDGE_CLOSE
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -152,8 +161,11 @@
   ; the program leaves the list of the AI program it was connected to (okcore's ai/install.rs), while its file is here
   ${If} $UpdateMode <> 1
     nsExec::Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --ai-remove'
+    ; nothing is left for a running bridge to ask, and its file would keep the folder from being deleted
+    !insertmacro OK_BRIDGE_CLOSE
+  ${Else}
+    !insertmacro OK_BRIDGE_ASIDE
   ${EndIf}
-  !insertmacro OK_BRIDGE_ASIDE
 !macroend
 
 ; the uninstaller removes the Start menu entry made above (not on an update)

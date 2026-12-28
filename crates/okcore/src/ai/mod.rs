@@ -392,8 +392,8 @@ fn updating(data_dir: &Path) -> bool {
 }
 
 /// Asks the host for a tool. `start`: starts the program (with no window) when no host answers; it is then
-/// waited for.
-fn ask_host(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn Fn()) -> Result<String> {
+/// waited for. It says `false` when there is no program to start any more (it was uninstalled): told at once.
+fn ask_host(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn Fn() -> bool) -> Result<String> {
     let once = || -> Result<String> {
         let at: HostAt = serde_json::from_slice(&std::fs::read(dir(data_dir).join("host.json"))?)?;
         let conn = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], at.port)), std::time::Duration::from_secs(2))?;
@@ -422,7 +422,9 @@ fn ask_host(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn F
         // never while the program's file is being replaced; and once more when the one started did not come up (the
         // installer closed it). A start beside a running program does nothing.
         if !updating(data_dir) && started.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(20)) {
-            start();
+            if !start() {
+                return Err(anyhow!("{} אינה מותקנת במחשב הזה.", app_name()));
+            }
             started = Some(std::time::Instant::now());
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -438,7 +440,7 @@ pub(crate) const FAILED: &str = "\u{1}failed\u{1}";
 
 /// The bridge: reads the protocol's messages from `input`, a line each, and writes the answers to `output`
 /// (the process's standard streams). It ends when the input does.
-pub fn bridge(data_dir: &Path, input: impl BufRead, mut output: impl Write, start: &dyn Fn()) -> Result<()> {
+pub fn bridge(data_dir: &Path, input: impl BufRead, mut output: impl Write, start: &dyn Fn() -> bool) -> Result<()> {
     let call = |tool: &str, args: &serde_json::Value| {
         // turned off in the program's settings: said at once, and no program is started
         if !is_on(data_dir) {
@@ -498,6 +500,15 @@ mod tests {
         let a: serde_json::Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(a["id"], 1);
         assert!(a["result"].is_object());
+    }
+
+    #[test]
+    fn a_program_that_was_uninstalled_is_told_at_once() {
+        let d = tempfile::tempdir().unwrap();
+        let t0 = std::time::Instant::now();
+        let e = ask_host(d.path(), "eshkolot_guide", &serde_json::json!({}), &|| false).unwrap_err();
+        assert!(e.to_string().contains("אינה מותקנת"));
+        assert!(t0.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]

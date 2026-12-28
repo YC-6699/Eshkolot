@@ -27,7 +27,7 @@ fn main() {
     // on that data folder; it never starts one itself
     if args.get(1).map(|a| a.as_str()) == Some("--mcp") {
         let data = args.get(2).cloned().unwrap_or_else(|| "devdata".into());
-        let _ = okcore::ai::bridge(std::path::Path::new(&data), std::io::stdin().lock(), std::io::stdout().lock(), &|| {});
+        let _ = okcore::ai::bridge(std::path::Path::new(&data), std::io::stdin().lock(), std::io::stdout().lock(), &|| true);
         return;
     }
     let data = args.get(1).cloned().unwrap_or_else(|| "devdata".into());
