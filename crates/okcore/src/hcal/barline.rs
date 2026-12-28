@@ -60,6 +60,8 @@ pub struct Lines {
 pub const PARTS: [&str; 4] = ["weekday", "event", "hour", "civil"];
 /// How it is written: the hour with its seconds
 pub const WITH_SECONDS: &str = "seconds";
+/// How it is written: the hour of twelve, with AM / PM after it
+pub const TWELVE: &str = "twelve";
 pub const PARTS_DEF: [&str; 2] = ["weekday", "event"];
 
 /// The festival, fast or special day of rd, else the week's portion
@@ -85,10 +87,12 @@ pub fn lines(rd: i64, civil: i64, hms: (u32, u32, u32), parts: &[String], o: &Op
     let top: Vec<String> = wd.into_iter().chain(ev).collect();
     let (y, m, d) = greg_from_fixed(civil);
     let (hy, hm, hd) = hebrew_from_fixed(rd);
+    // the hour of twelve as Windows writes it: no zero before it, AM / PM after it
+    let (h, half) = if on(TWELVE) { (format!("{}", (hms.0 + 11) % 12 + 1), if hms.0 < 12 { " AM" } else { " PM" }) } else { (format!("{:02}", hms.0), "") };
     let hour = match (on("hour"), on(WITH_SECONDS)) {
         (false, _) => String::new(),
-        (true, false) => format!("{:02}:{:02}", hms.0, hms.1),
-        (true, true) => format!("{:02}:{:02}:{:02}", hms.0, hms.1, hms.2),
+        (true, false) => format!("{h}:{:02}{half}", hms.1),
+        (true, true) => format!("{h}:{:02}:{:02}{half}", hms.1, hms.2),
     };
     Lines { heb: [format!("{} {} {}", o.day(hd), month_name(hy, hm), year_label(hy, false)), top.join(" · ")], clock: [hour, if on("civil") { format!("{d:02}/{m:02}/{y}") } else { String::new() }] }
 }
@@ -265,6 +269,9 @@ mod tests {
         let l = lines(fri, fri, (7, 5, 9), &v(&["hour", WITH_SECONDS]), &Opts { plain_day: true, ..o() });
         assert_eq!((l.heb[0].as_str(), l.clock[0].as_str()), ("טו טבת תשפ\"ז", "07:05:09"));
         assert_eq!(lines(fri, fri, (7, 5, 9), &v(&[WITH_SECONDS]), &o()).clock[0], "");
+        // the hour of twelve, with the seconds too
+        let h = |hms, p: &[&str]| lines(fri, fri, hms, &v(p), &o()).clock[0].clone();
+        assert_eq!((h((19, 29, 4), &["hour", TWELVE]), h((0, 5, 9), &["hour", TWELVE, WITH_SECONDS]), h((12, 0, 0), &["hour", TWELVE]), h((7, 5, 9), &[TWELVE])), ("7:29 PM".into(), "12:05:09 AM".into(), "12:00 PM".into(), String::new()));
         // the Shabbat that blesses the month: without the molad
         let mev = on_or_before(6, fixed_from_hebrew(5787, 11, 1) - 1);
         assert!(!lines(mev, mev, (7, 5, 9), &v(&PARTS_DEF), &o()).heb[1].contains("המולד") && !tip(mev, &o()).contains("המולד"));
@@ -311,12 +318,13 @@ mod tests {
     #[test]
     fn the_text_is_drawn_sharp() {
         let fri = fixed_from_greg(2026, 12, 28);
-        let l = lines(fri, fri, (6, 9, 30), &v(&PARTS), &o());
-        for k in [1.0f32, 1.25, 1.5, 2.0] {
-            let (tw, th) = bar_measure(&l, 9.0, k);
+        // as it is by default, and with the hour of twelve and its seconds
+        let both = [lines(fri, fri, (6, 9, 30), &v(&PARTS), &o()), lines(fri, fri, (19, 29, 30), &v(&["weekday", "event", "hour", "civil", TWELVE, WITH_SECONDS]), &o())];
+        for (l, k) in both.iter().flat_map(|l| [1.0f32, 1.25, 1.5, 2.0].map(|k| (l, k))) {
+            let (tw, th) = bar_measure(l, 9.0, k);
             let (w, h) = (tw as usize + (2.0 * BAR_PAD * k) as usize, (48.0 * k) as usize);
             assert!(th as usize <= h);
-            let p = bar_picture(&l, 9.0, k, w, h, paint::Align::Right, false);
+            let p = bar_picture(l, 9.0, k, w, h, paint::Align::Right, false);
             assert_eq!(p.cov.len(), w * h);
             // full ink in both columns, and nothing in the room at the sides
             assert!(p.cov.iter().enumerate().any(|(i, c)| *c == 255 && (p.heb.0..p.heb.1).contains(&(i % w))));
@@ -327,7 +335,7 @@ mod tests {
                     let (bg, ink) = if dark { (0x202020u32, 0xffffffu32) } else { (0xdcdcdc, 0x1c1c1c) };
                     let mix = |c: u8, sh: u32| (((ink >> sh) & 0xff) * c as u32 + ((bg >> sh) & 0xff) * (255 - c as u32)) / 255;
                     let g = paint::Canvas { w, h, k, px: p.cov.iter().map(|c| (mix(*c, 16) << 16) | (mix(*c, 8) << 8) | mix(*c, 0)).collect() };
-                    flyview::save_png(&g, &dir.join(format!("bar-{}-{k}.png", if dark { "dark" } else { "light" })));
+                    flyview::save_png(&g, &dir.join(format!("bar-{}-{k}{}.png", if dark { "dark" } else { "light" }, if l.clock[0].ends_with('M') { "-12" } else { "" })));
                 }
             }
         }

@@ -6,7 +6,7 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayOver, trayParts, traySize, traySecs, trayTurn, dayPlain, flyCal, alerts (73-cal-alerts.ts)}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, luach, luachOff, round, zm, shabEnd, learn, hide, walled, tray, trayStyle, trayPos, trayClock, trayOver, trayParts, traySize, traySecs, trayH12, trayTurn, dayPlain, flyCal, alerts (73-cal-alerts.ts)}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
    on and told the place by calTraySync(); ON by default, as an icon (the owner's choice, Dec 16 2026). The date's own
    menu (a right click) hides it, and then the setting is off (false) until the user turns it on again.
@@ -126,7 +126,7 @@ async function calShow(host){
   if (!$('#calRoot', host)) {
     host.innerHTML = `<div id="calRoot">
       <div class="calbar">
-        <div class="calnav"><button class="calbtn" id="calNext" title="הבא">${ICON('next')}</button><h2 id="calTitle"></h2><button class="calbtn" id="calPrev" title="הקודם">${ICON('prev')}</button>
+        <div class="calnav"><button class="calbtn" id="calPrev" title="הקודם">${ICON('prev')}</button><h2 id="calTitle"></h2><button class="calbtn" id="calNext" title="הבא">${ICON('next')}</button>
           <button class="calpill" id="calToday">היום</button></div>
         <div class="calseg" id="calViews">${[['hm', 'חודש עברי'], ['gm', 'חודש לועזי'], ['year', 'שנה'], ['list', 'מועדי השנה']].map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('')}</div>
         <div class="caltools">
@@ -138,7 +138,7 @@ async function calShow(host){
       </div>
       <div class="calbody"><div class="calmain" id="calMain"></div><aside class="calside" id="calSide"></aside></div>
     </div>`;
-    // in a right-to-left page "next" points left: the arrows are named by what they do
+    // as everywhere in the program: the previous one at the right, pointing right, the next at the left, pointing left
     $('#calPrev').onclick = () => calStep(-1);
     $('#calNext').onclick = () => calStep(1);
     $('#calToday').onclick = () => calJump(calToday());
@@ -455,7 +455,7 @@ async function calTraySync(){
   const c = calSet(), p = calPlace();
   const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), turn: p ? calTurn() : 'midnight', lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
-    style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true && c.trayOver !== true, over: c.trayOver === true, size: c.traySize || 'normal', secs: c.traySecs === true, ...calTold(),
+    style: c.trayStyle || 'icon', pos: calTrayPosSent(), parts: calParts(), clock: c.trayClock === true && c.trayOver !== true, over: c.trayOver === true, size: c.traySize || 'normal', secs: c.traySecs === true, h12: c.trayH12 === true, ...calTold(),
     // the small calendar that comes up from the date shows what the calendar's own settings say
     minhag: c.minhag || 'sef', place_name: p ? p.name || '' : '', ...calWant(),
     fly: c.flyCal || 'both', events: TOOLS.on('cal') ? calEvents() : [], alerts: TOOLS.on('cal') ? calAlerts() : [], day_alert: calDayAlert() } }).then(r => {
@@ -545,6 +545,7 @@ function calSettings(){
             wire: el => $$('input', el).forEach(i => i.onchange = () => { calSet().trayParts = $$('input', el).filter(x => x.checked).map(x => x.dataset.id); calAfter(); }) },
           cv('seg', 'traySize', 'גודל הטקסט', 'בשורת משימות נמוכה הטקסט קטן לפי המקום', { opts: [['small', 'קטן'], ['normal', 'רגיל'], ['large', 'גדול']], get: () => calSet().traySize || 'normal' }),
           cv('toggle', 'traySecs', 'שעון עם שניות', 'כשהשעה כתובה בטקסט', { get: () => calSet().traySecs === true }),
+          cv('toggle', 'trayH12', 'שעון של 12 שעות', 'השעה עם AM או PM אחריה, כשהיא כתובה בטקסט', { get: () => calSet().trayH12 === true }),
         ] : []),
         cv('seg', 'flyCal', 'הלוח הקטן', 'הלוח שנפתח בלחיצה על התאריך: חודשים עבריים עם התאריך הלועזי, עבריים בלבד, או חודשים לועזיים', { opts: [['both', 'עברי ולועזי'], ['hebrew', 'עברי'], ['civil', 'לועזי']], get: () => calSet().flyCal || 'both' }),
       ] : []),
@@ -556,7 +557,7 @@ function calSettings(){
 
 const calStyle = document.createElement('style');
 calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;font-family:var(--ui);color:var(--ink)}
-#calRoot .calbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--line)}
+#calRoot .calbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 18px;padding-inline-end:62px;border-bottom:1px solid var(--line)}
 #calRoot .calnav{display:flex;align-items:center;gap:6px}
 #calRoot .calnav h2{margin:0;min-width:200px;text-align:center;font:700 22px var(--ui);color:var(--brand)}
 #calRoot .calnav h2 small{display:block;font:400 13px var(--ui);color:var(--muted)}
