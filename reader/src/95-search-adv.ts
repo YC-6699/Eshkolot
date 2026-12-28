@@ -18,7 +18,9 @@ const ADV: {
   notes: string[];
   gen: number;
   t: number;
-} = { el: null, sx: { words: [], range: '', within: 0 }, text: '', q: null, notes: [], gen: 0, t: 0 };
+  /** where to search, as chosen in the window: the search takes it when it runs, a window closed leaves all as it was */
+  where: Reader.Search;
+} = { el: null, sx: { words: [], range: '', within: 0 }, text: '', q: null, notes: [], gen: 0, t: 0, where: {} };
 
 /** a text that uses the syntax: marks before or after a word, patterns, distances, a range before the words */
 function advIsSyntax(text: string): boolean {
@@ -94,6 +96,7 @@ function advReadForm(q: Reader.Search): void {
 function advOpen(text?: string): void {
   if (ADV.el) { advClose(); }
   const q = SRCH.q;
+  ADV.where = Object.assign({}, q || {});
   const start = text != null ? text : q ? (q.mode === 'adv' ? q.adv || '' : (q.terms || []).map(t => t.text).join(' ')) : '';
   const bg = document.createElement('div'); bg.className = 'updwin-bg advbg';
   bg.innerHTML = `<div class="updwin advwin" role="dialog" aria-modal="true" aria-label="חיפוש מתקדם"><button class="updx" title="סגירה (Esc)" aria-label="סגירה">${ICON('close')}</button>
@@ -112,8 +115,7 @@ function advOpen(text?: string): void {
         <label><input type="radio" name="advR" value="within">כולן בתוך <input type="number" id="advWithin" min="1" max="99" value="5"> מילים, בכל סדר</label></div></div>
     <div class="advwords" id="advWords"></div>
     <div class="advfoot"><label class="spchk"><input type="checkbox" id="advNotesToo" ${q && q.notes ? 'checked' : ''}>גם בהערות השוליים</label>
-      <span class="advscope">${esc(q ? (q.scope ? 'איפה לחפש: ' + (q.scopeName || '') : searchPickLabel(q)) : 'בכל הספרייה')}</span>
-      <span class="grow"></span><button class="advgo" id="advGo">${ICON('search')}חיפוש</button></div></div>`;
+      <div class="advscope"><span>איפה לחפש:</span><div id="advWhere"></div></div><button class="advgo" id="advGo">${ICON('search')}חיפוש</button></div></div>`;
   bg.addEventListener('mousedown', e => { if (e.target === bg) advClose(); });
   document.body.appendChild(bg); ADV.el = bg;
   need(bg.querySelector<HTMLButtonElement>('.updx'), 'the close button').onclick = () => advClose();
@@ -129,16 +131,33 @@ function advOpen(text?: string): void {
   const wi = need($<HTMLInputElement>('#advWithin', bg), '#advWithin');
   wi.addEventListener('input', () => { const r = $<HTMLInputElement>('input[name=advR][value=within]', bg); if (r) r.checked = true; advRangeSet(); });
   need($<HTMLButtonElement>('#advGo', bg), '#advGo').onclick = () => advRun();
+  advWhere();
   advParse(start).then(() => { advWords(); advRangeShow(); advNotes(); });
   advWords(); advRangeShow();
   line.focus(); line.setSelectionRange(line.value.length, line.value.length);
 }
+/** where to search: the panel's own row (92-search-basic.ts), here about the window's choice */
+function advWhere(): void {
+  const host = $('#advWhere'); if (!host) return;
+  host.innerHTML = sbScopeHtml(ADV.where, 'advCats');
+  need($<HTMLButtonElement>('#advCats', host), '#advCats').onclick = () => openCatPicker({ q: ADV.where, done: () => { advWhere(); const line = $<HTMLInputElement>('#advQ'); if (line) line.focus(); } });
+  $$<HTMLButtonElement>('[data-scope]', host).forEach(b => b.onclick = () => { if (b.dataset.scope) sbScope(ADV.where, b.dataset.scope); advWhere(); });
+}
 function advClose(): void {
+  if (ADV.el && $('#panelbody.pkbody')) closePanel();   // the choice of books opened from here
   clearTimeout(ADV.t);
   if (ADV.el) ADV.el.remove();
   ADV.el = null;
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && ADV.el) { e.stopPropagation(); e.preventDefault(); advClose(); } }, true);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !ADV.el) return;
+  e.stopPropagation(); e.preventDefault();
+  // the choice of books stands over the window: its list closes first, then it, and only then the window
+  const drop = $('#panel.open #pkDrop');
+  if (drop && !drop.hidden) drop.hidden = true;
+  else if ($('#panel.open')) closePanel();
+  else advClose();
+}, true);
 
 function advNotes(): void {
   const n = $('#advNotes'); if (!n) return;
@@ -176,24 +195,21 @@ function advWords(): void {
   const byGaps = !ADV.sx.range && !ADV.sx.within;
   // the positive word after this one: a distance stands between them
   const next = (i: number) => { const w = words[i]; if (!w || w.neg) return false; return words.slice(i + 1).some(x => !x.neg); };
-  const gapHtml = (w: Engine.SearchWord, i: number) => `<span class="advgap" title="איפה המילה הבאה: מספר המילים אחרי המילה הזאת (1 = מיד אחריה; מספר שלילי = לפניה)">
-      <input type="number" class="advlo" data-i="${i}" value="${w.lo}" min="-99" max="99" aria-label="מרחק מינימלי">–<input type="number" class="advhi" data-i="${i}" value="${w.hi}" min="-99" max="99" aria-label="מרחק מקסימלי"></span>`;
   const gapName = (w: Engine.SearchWord) => w.lo === 1 && w.hi === 1 ? 'מיד אחריה' : w.lo >= 1 ? `${w.lo} עד ${w.hi} מילים אחריה` : w.hi <= -1 ? `${-w.hi} עד ${-w.lo} מילים לפניה` : `עד ${Math.max(-w.lo, w.hi)} מילים לפניה או אחריה`;
-  const wordIn = (w: Engine.SearchWord, i: number) => `<input class="advw" data-i="${i}" value="${esc(w.w)}" placeholder="מילה ${i + 1}" autocomplete="off" spellcheck="false" aria-label="מילה ${i + 1}">`;
+  const gapHtml = (w: Engine.SearchWord, i: number) => `<input type="number" class="advgap" data-i="${i}" value="${advGap(w)}" min="-99" max="99" aria-label="המרחק עד המילה הבאה" title="${esc('המילה הבאה: ' + gapName(w))}. 1 = מיד אחריה, 3 = עד 3 מילים אחריה, מספר שלילי = לפניה">`;
+  const wordIn = (w: Engine.SearchWord, i: number) => `<span class="advwb"><input class="advw" data-i="${i}" value="${esc(w.w)}" placeholder="מילה ${i + 1}" autocomplete="off" spellcheck="false" aria-label="מילה ${i + 1}"><button class="advx" data-rm="${i}" tabindex="-1" title="הסרת המילה" aria-label="הסרת המילה">${ICON('close')}</button></span>`;
   const chk = (w: Engine.SearchWord, i: number, o: typeof ADV_OPTS[number], label: boolean) => `<label class="advo ${o[0] === 'neg' ? 'neg' : ''}" title="${esc(o[2])} · Alt+${o[3].slice(3)}"><input type="checkbox" data-i="${i}" data-o="${o[0]}" ${w[o[0]] ? 'checked' : ''}>${label ? o[1] : ''}</label>`;
   if (view === 'list') {
     host.innerHTML = `<div class="advlist">${words.map((w, i) => `<div class="advrow ${w.neg ? 'isneg' : ''}" data-i="${i}">
-        <span class="advn">${i + 1}</span>${wordIn(w, i)}<span class="advopts">${ADV_OPTS.map(o => chk(w, i, o, true)).join('')}</span>
-        <button class="advx" data-rm="${i}" title="הסרת המילה" aria-label="הסרת המילה">${ICON('close')}</button></div>
-      ${byGaps && next(i) ? `<div class="advbetween">המילה הבאה: ${gapHtml(w, i)}<span class="advgn">${esc(gapName(w))}</span></div>` : ''}`).join('')}</div>
+        <span class="advn">${i + 1}</span>${wordIn(w, i)}<span class="advopts">${ADV_OPTS.map(o => chk(w, i, o, true)).join('')}</span></div>
+      ${byGaps && next(i) ? `<div class="advbetween">מרחק עד המילה הבאה: ${gapHtml(w, i)}<span class="advgn">${esc(gapName(w))}</span></div>` : ''}`).join('')}</div>
       <button class="spsmall advadd" id="advAdd">${ICON('plus')}מילה נוספת</button>`;
   } else {
     const col = (f: (w: Engine.SearchWord, i: number) => string) => words.map((w, i) => `<td class="${w.neg ? 'isneg' : ''}">${f(w, i)}</td>`).join('');
     host.innerHTML = `<div class="advtablew"><table class="advtable"><tbody>
-      <tr><th>מילה</th>${col(wordIn)}<td class="advaddc" rowspan="${ADV_OPTS.length + 3}"><button class="spsmall advadd" id="advAdd" title="מילה נוספת">${ICON('plus')}</button></td></tr>
+      <tr><th>מילה</th>${col(wordIn)}<td class="advaddc" rowspan="${ADV_OPTS.length + 2}"><button class="spsmall advadd" id="advAdd" title="מילה נוספת">${ICON('plus')}</button></td></tr>
       ${ADV_OPTS.map(o => `<tr><th title="${esc(o[2])}">${o[1]}</th>${col((w, i) => chk(w, i, o, false))}</tr>`).join('')}
-      <tr><th title="איפה המילה הבאה">המילה הבאה</th>${col((w, i) => byGaps && next(i) ? gapHtml(w, i) : '')}</tr>
-      <tr><th></th>${col((_, i) => `<button class="advx" data-rm="${i}" title="הסרת המילה" aria-label="הסרת המילה">${ICON('close')}</button>`)}</tr>
+      <tr class="advgaps"><th title="עד כמה מילים מכל מילה עד המילה שאחריה">מרחק בין המילים</th>${col((w, i) => byGaps && next(i) ? gapHtml(w, i) : '')}</tr>
     </tbody></table></div>`;
   }
   advWordsWire(host);
@@ -219,15 +235,20 @@ function advWordsWire(host: HTMLElement): void {
     const w = words[at(c)]; const o = c.dataset.o; if (!w || !o) return;
     advOpt(w, o, c.checked); advWords(); advChanged();
   });
-  $$<HTMLInputElement>('.advlo, .advhi', host).forEach(n => n.addEventListener('change', () => {
+  $$<HTMLInputElement>('.advgap', host).forEach(n => n.addEventListener('change', () => {
     const w = words[at(n)]; if (!w) return;
-    const v = Math.max(-99, Math.min(99, Math.round(+n.value || 1)));
-    if (n.classList.contains('advlo')) w.lo = v; else w.hi = v;
-    if (w.lo > w.hi) { const t = w.lo; w.lo = w.hi; w.hi = t; }   // [4:1] is [1:4]
+    advGapSet(w, Math.max(-99, Math.min(99, Math.round(+n.value || 1))));
     advWords(); advChanged();
   }));
   $$<HTMLButtonElement>('[data-rm]', host).forEach(b => b.onclick = () => { words.splice(+(b.dataset.rm || 0), 1); advWords(); advChanged(); });
   const add = $<HTMLButtonElement>('#advAdd', host); if (add) add.onclick = () => { words.push(advWord('')); advWords(); advFocus(words.length - 1); };
+}
+/** the distance to the next word in one number: up to how many words after this one; below zero = before it. (A
+    distance of two ends, [2:4], is written in the line; the box shows its far end.) */
+function advGap(w: Engine.SearchWord): number { return w.hi >= 1 ? Math.max(w.hi, -w.lo) : w.lo; }
+function advGapSet(w: Engine.SearchWord, n: number): void {
+  if (n < 0) { w.lo = n; w.hi = -1; }
+  else { w.lo = w.lo < 0 && w.hi > 0 ? -n : 1; w.hi = n; }   // on either side of the word, as it was: [-3:3]
 }
 function advOpt(w: Engine.SearchWord, o: string, on: boolean): void {
   if (o === 'pre') w.pre = on; else if (o === 'suf') w.suf = on; else if (o === 'plene') w.plene = on; else if (o === 'approx') w.approx = on; else if (o === 'neg') w.neg = on;
@@ -268,6 +289,8 @@ async function advRun(): Promise<void> {
   const was = SRCH.q;
   const q: Reader.Search = Object.assign({}, was || {}, { mode: 'adv', adv: ADV.text, eq, terms: eq.terms.map(t => ({ text: t.text })) });
   const nt = $<HTMLInputElement>('#advNotesToo'); q.notes = !!(nt && nt.checked);
+  const { pick, sets, cats, scope, scopeName } = ADV.where;
+  Object.assign(q, { pick, sets, cats, scope, scopeName });
   SRCH.q = q; S.lastSearch = q; save();
   advClose();
   renderSearchPage(true);

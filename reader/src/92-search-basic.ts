@@ -96,12 +96,12 @@ function sbAddHtml(q: Reader.Search): string {
 }
 /** the scope row: where to search (67-search-pick.js) and the ready buttons — always the same three, the two that are
     about the open book resting while no book is open */
-function sbScopeHtml(q: Reader.Search): string {
+function sbScopeHtml(q: Reader.Search, id = 'sCats'): string {
   const f = sbBook();
   const dir = f ? f.dirs[f.dirs.length - 1] : '';
   const btn = (k: string, name: string, tip: string, off: boolean) => `<button class="sbscope ${q.scope === k ? 'on' : ''}" data-scope="${k}" title="${esc(tip)}" ${off ? 'disabled' : ''}>${esc(name)}</button>`;
   const label = q.scope ? 'איפה לחפש: ' + (q.scopeName || '') : searchPickLabel(q);
-  return `<div class="spline sppick"><button class="spsmall" id="sCats" title="${esc(label)}. לחיצה: בחירת הספרים והמאגרים לחיפוש">${ICON('library')}<span>${esc(label.replace(/^איפה לחפש: /, ''))}</span>${ICON('chev')}</button>
+  return `<div class="spline sppick"><button class="spsmall spcats" id="${id}" title="${esc(label)}. לחיצה: בחירת הספרים והמאגרים לחיפוש">${ICON('library')}<span>${esc(label.replace(/^איפה לחפש: /, ''))}</span>${ICON('chev')}</button>
     ${btn('book', 'הספר', f ? `רק ב"${f.title}" ובמפרשים שלו` : 'רק בספר הפתוח ובמפרשים שלו (כשספר פתוח)', !f)}${btn('folder', 'התיקייה', f && dir ? `רק בתיקייה "${dir}"` : 'רק בתיקייה של הספר הפתוח (כשספר פתוח)', !f || !dir)}${btn('tanakh', 'תנ"ך', 'רק בתנ"ך, והתוצאות כרשימת פסוקים (קונקורדנציה)', false)}</div>`;
 }
 /** the book the scope buttons are about: the one open in the tab shown */
@@ -321,7 +321,7 @@ function sbDropPaint(): void {
     const out = smart && SB.drop.has(sbBare(b.dataset.w || ''));
     if (out === b.classList.contains('out')) return;
     b.classList.toggle('out', out);
-    if (out) { b.dataset.t = b.title; b.title = 'מילת שאלה או קישור: החיפוש החכם מחפש בלעדיה'; } else if (b.dataset.t) b.title = b.dataset.t;
+    if (out) { b.dataset.t = tipOf(b); b.title = 'מילת שאלה או קישור: החיפוש החכם מחפש בלעדיה'; } else if (b.dataset.t) b.title = b.dataset.t;
   });
 }
 /** the line over the results that says what was searched instead of what was typed */

@@ -17,6 +17,10 @@ fn main() {
     if std::env::var_os("OK_FEEDBACK_TO").is_none() {
         std::env::set_var("OK_FEEDBACK_TO", "http://127.0.0.1:9/feedback");
     }
+    // nor does its chat reach the real service (ai/chat/gemini.rs), with whatever key
+    if std::env::var_os("OK_GEMINI_URL").is_none() {
+        std::env::set_var("OK_GEMINI_URL", "http://127.0.0.1:9");
+    }
     // a page in a browser reads its own clipboard: the engine's is the program's, beside WebView2 (clip_read)
     okcore::platform::CLIPBOARD_IN_WINDOW.store(true, std::sync::atomic::Ordering::Relaxed);
     // `devserver --mcp <datadir>`: the bridge an AI program starts (ai/mod.rs), asking a test server that runs

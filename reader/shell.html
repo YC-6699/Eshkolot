@@ -263,6 +263,21 @@ body.eshshas .mg2:not(.inline) #baseText:not(.grid) .v{display:inline}
 body.eshshas .plain>.ph2:not(:first-child){display:inline;font-family:var(--ui);font-size:.62em;font-weight:normal;color:var(--brand2,var(--gold));margin:0 .35em;vertical-align:.2em}
 body.eshshas.shaskt .plain>.ph2:not(:first-child):has(+p:not(:has(>.es-kj))){display:block;margin:.8em 0 -.3em}
 /* MAM's introduction (okcore mamintro.rs): its tables */
+/* a table of a book: each row is a line of the book, and the rows stand together (45-book-rich.ts) */
+.wtb{display:grid;border:1px solid var(--line,#ccc);border-width:1px 0 0 1px;font-size:.95em;line-height:1.5;text-align:start;text-align-last:auto}
+.wtb.more{border-top:0}
+.wtb .wtd{display:block;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line,#ccc);border-width:0 1px 1px 0;padding:.25em .55em}
+.wtb .wth{background:var(--brandSoft,#eef4f6);font-weight:bold}
+.plain>p:has(>.wtb),.plain.flow>p:has(>.wtb),.base.flow .v:has(>.wtb),.base .v:has(>.wtb){display:block;margin-block:0;padding-block:0}
+:is(.plain>p,.base .v):has(>.wtb:not(.more)){margin-top:.6em}
+.plain.flow>p:has(>.wtb)::after{content:none}
+.mgl:has(>.wtb)+br{display:none}
+/* a picture of a book: its words stay for the copying and the search, and are seen only when it cannot be had */
+.docpic{display:inline-block;max-width:100%;vertical-align:middle;color:var(--muted);font-size:.85em}
+.docpic.wait,.docpic.have{font-size:0;line-height:0}
+.docpic.wait{background:var(--box);border-radius:4px}
+.docpic img{display:block;width:100%;height:100%;object-fit:contain;background:#fff}
+.docpic.have{cursor:zoom-in}
 table.mamtbl{border-collapse:collapse;margin:.6em 0;font-size:.92em;max-width:100%}
 table.mamtbl td,table.mamtbl th{border:1px solid var(--line,#ccc);padding:.25em .5em;vertical-align:top}
 table.mamtbl th{background:var(--brandSoft,#eef4f6)}

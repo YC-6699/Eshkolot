@@ -5,6 +5,7 @@
 //! This is the reader's own converters (reader/src/05-word-pdf.js, 06-converters.js), moved here.
 //! Converted texts are kept on the disk (`<data>/booktext`), so each file is converted once.
 
+use crate::bookrich;
 use crate::contract::lenient;
 use crate::extract;
 use crate::hebnum::{esc, gem, heb, js_space, js_trim, parse_heading, strip_tags};
@@ -229,7 +230,7 @@ fn cache_path(data_dir: &Path, path: &Path) -> PathBuf {
 fn file_sig(path: &Path) -> Result<String> {
     let m = std::fs::metadata(path).with_context(|| format!("הקובץ לא נמצא: {}", path.display()))?;
     let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
-    Ok(format!("OKBT{VER}{}{}|{}|{mt}|{}", extract::pdf_mark(path), ocr_mark(path), m.len(), path.display()))
+    Ok(format!("OKBT{VER}{}{}{}|{}|{mt}|{}", extract::pdf_mark(path), ocr_mark(path), crate::bookrich::mark(path), m.len(), path.display()))
 }
 
 fn read_cache(cp: &Path, sig: &str) -> Option<BookText> {
@@ -436,11 +437,13 @@ re!(br_cut, r"^\s*\[[א-ת]{1,3}\]\s+");
 /// מסכת / פרק / משנה in plain lines become headings.
 pub fn structurize(lines: &[String], title: &str) -> String {
     let mut out = vec![format!("<h1>{}</h1>", esc(title))];
-    let perek_lines = lines.iter().filter(|l| perek_line().is_match(&plain(l))).count();
-    let br_lines = lines.iter().filter(|l| br_line().is_match(&plain(l))).count();
+    // a row of a table (bookrich.rs) is a row whatever is written in it: never a heading, nor a mishna's number
+    let row = |l: &str| l.starts_with("<table");
+    let perek_lines = lines.iter().filter(|l| !row(l)).filter(|l| perek_line().is_match(&plain(l))).count();
+    let br_lines = lines.iter().filter(|l| !row(l)).filter(|l| br_line().is_match(&plain(l))).count();
     // bracketed letters count as mishna numbers only if each chapter starts again from [א]
     let (mut starts, mut starts_a, mut after_perek) = (0usize, 0usize, false);
-    for l in lines {
+    for l in lines.iter().filter(|l| !row(l)) {
         let t = plain(l);
         if perek_start().is_match(&t) {
             after_perek = true;
@@ -469,6 +472,10 @@ pub fn structurize(lines: &[String], title: &str) -> String {
     };
     for l0 in lines {
         let mut l = l0.clone();
+        if row(&l) {
+            push(&mut out, &mut pending, l);
+            continue;
+        }
         if h_open_i().is_match(&l) {
             let ht = plain(&l);
             if !struct_heading().is_match(&ht) {
@@ -828,7 +835,6 @@ re!(heading_style, r"heading\s*([0-9])|כותרת\s*([0-9])");
 /// Word (docx): headings by their style or outline level, bold runs kept.
 pub fn docx_to_text(buf: &[u8], name: &str) -> Result<String> {
     let xml = zip_entry(buf, "word/document.xml")?.ok_or_else(|| anyhow!("לא נמצא תוכן במסמך"))?;
-    let wn = |l: &'static str| move |n: &Node| n.w && n.local == l;
     let mut style_name: std::collections::HashMap<String, String> = Default::default();
     if let Ok(Some(sx)) = zip_entry(buf, "word/styles.xml") {
         if let Ok(st) = Tree::parse(&sx) {
@@ -846,12 +852,67 @@ pub fn docx_to_text(buf: &[u8], name: &str) -> Result<String> {
         }
     }
     let d = Tree::parse(&xml)?;
-    let mut out = vec![format!("<h1>{}</h1>", esc(name))];
-    let mut ps = vec![];
-    d.desc(0, &wn("p"), &mut ps);
-    for p in ps {
+    let mut w = Docx { d: &d, style_name, rels: bookrich::docx_rels(buf), out: vec![format!("<h1>{}</h1>", esc(name))] };
+    w.blocks(0);
+    Ok(w.out.join("\n"))
+}
+
+/// A Word file being written as a book.
+struct Docx<'a> {
+    d: &'a Tree,
+    style_name: std::collections::HashMap<String, String>,
+    /// its pictures, by the numbers the drawings name
+    rels: std::collections::HashMap<String, String>,
+    out: Vec<String>,
+}
+
+/// Is it an element of this name in Word's main namespace?
+fn wn(l: &'static str) -> impl Fn(&Node) -> bool {
+    move |n: &Node| n.w && n.local == l
+}
+
+impl<'a> Docx<'a> {
+    /// The paragraphs and tables under an element, in their order.
+    fn blocks(&mut self, n: usize) {
+        let d: &'a Tree = self.d;
+        for k in &d.nodes[n].kids {
+            let Kid::El(c) = k else { continue };
+            let c = *c;
+            if wn("tbl")(&d.nodes[c]) {
+                if let Some(rows) = self.table(c) {
+                    self.out.extend(rows);
+                    continue;
+                }
+            } else if wn("p")(&d.nodes[c]) {
+                let (lvl, html, pics) = self.para(c);
+                match lvl {
+                    Some(l) if l <= 5.0 => {
+                        if !js_trim(&html).is_empty() {
+                            let h = ((l + 2.0) as i64).min(6);
+                            self.out.push(format!("<h{h}>{}</h{h}>", strip_tags(&html)));
+                        }
+                        // a picture inside a heading stands under it
+                        if !pics.is_empty() {
+                            self.out.push(pics);
+                        }
+                    }
+                    _ => {
+                        let line = html + &pics;
+                        if !js_trim(&line).is_empty() {
+                            self.out.push(line);
+                        }
+                    }
+                }
+            }
+            self.blocks(c);
+        }
+    }
+
+    /// A paragraph: the level of its heading, its words and its pictures.
+    fn para(&self, p: usize) -> (Option<f64>, String, String) {
+        let d = self.d;
         let sid = d.first(p, &wn("pStyle")).and_then(|x| d.attr(x, "w:val")).unwrap_or("").to_string();
-        let sname = style_name.get(&sid).cloned().unwrap_or_else(|| sid.to_lowercase());
+        let sname = self.style_name.get(&sid).cloned().unwrap_or_else(|| sid.to_lowercase());
         let ol = d.first(p, &wn("outlineLvl"));
         let lvl: Option<f64> = if let Some(hm) = heading_style().captures(&sname) {
             hm.get(1).or(hm.get(2)).and_then(|x| x.as_str().parse::<f64>().ok())
@@ -866,7 +927,10 @@ pub fn docx_to_text(buf: &[u8], name: &str) -> Result<String> {
                 }
             })
         };
-        let mut html = String::new();
+        let heading = lvl.is_some_and(|l| l <= 5.0);
+        let (mut html, mut pics) = (String::new(), String::new());
+        // the pictures of this paragraph: a drawing may be written twice, for an older Word too
+        let mut seen: Vec<String> = vec![];
         let mut runs = vec![];
         d.desc(p, &wn("r"), &mut runs);
         for r in runs {
@@ -880,7 +944,14 @@ pub fn docx_to_text(buf: &[u8], name: &str) -> Result<String> {
                             t.push_str(&esc(&s));
                         }
                         "tab" => t.push(' '),
-                        "br" => t.push_str("<br>"),
+                        // (the space parts the words: a line's words are read without its tags)
+                        "br" => t.push_str("<br> "),
+                        "drawing" | "pict" | "object" | "AlternateContent" => {
+                            if let Some((place, w, h)) = bookrich::docx_pic(d, *c, &self.rels).filter(|x| !seen.contains(&x.0)) {
+                                (if heading { &mut pics } else { &mut t }).push_str(&bookrich::pic(&place, w, h));
+                                seen.push(place);
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -897,23 +968,76 @@ pub fn docx_to_text(buf: &[u8], name: &str) -> Result<String> {
                 html.push_str(&t);
             }
         }
-        if js_trim(&html).is_empty() {
-            continue;
-        }
-        match lvl {
-            Some(l) if l <= 5.0 => {
-                let h = ((l + 2.0) as i64).min(6);
-                out.push(format!("<h{h}>{}</h{h}>", strip_tags(&html)));
-            }
-            _ => out.push(html),
-        }
+        (lvl, html, pics)
     }
-    Ok(out.join("\n"))
+
+    /// A table as lines, a row a line; None when it only lays the page out (one column, or the book's headings
+    /// inside it), and its paragraphs are then read as any others.
+    fn table(&self, tbl: usize) -> Option<Vec<String>> {
+        let d = self.d;
+        let mut trs = vec![];
+        bookrich::under(d, tbl, "tr", &mut trs);
+        // each cell with the column it begins at, and whether it goes on with the one above it
+        let mut rows: Vec<Vec<(usize, Option<bool>, bookrich::Cell)>> = vec![];
+        for tr in trs {
+            let mut tcs = vec![];
+            bookrich::under(d, tr, "tc", &mut tcs);
+            let head = d.nodes[tr].kids.iter().any(|k| matches!(k, Kid::El(c) if wn("trPr")(&d.nodes[*c]) && d.first(*c, &wn("tblHeader")).is_some()));
+            let (mut col, mut row) = (0, vec![]);
+            for tc in tcs {
+                let pr = d.nodes[tc].kids.iter().find_map(|k| match k {
+                    Kid::El(c) if wn("tcPr")(&d.nodes[*c]) => Some(*c),
+                    _ => None,
+                });
+                let span = pr.and_then(|p| d.first(p, &wn("gridSpan"))).and_then(|g| d.attr(g, "w:val")).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 100);
+                let merged = pr.and_then(|p| d.first(p, &wn("vMerge"))).map(|v| d.attr(v, "w:val") == Some("restart"));
+                let mut ps = vec![];
+                d.desc(tc, &wn("p"), &mut ps);
+                let mut parts = vec![];
+                for p in ps {
+                    let (lvl, html, pics) = self.para(p);
+                    if lvl.is_some_and(|l| l <= 5.0) && !js_trim(&html).is_empty() {
+                        return None;
+                    }
+                    let line = html + &pics;
+                    if !js_trim(&line).is_empty() {
+                        parts.push(line);
+                    }
+                }
+                row.push((col, merged, bookrich::Cell { html: parts.join("<br> "), span, rows: 1, head }));
+                col += span;
+            }
+            rows.push(row);
+        }
+        if rows.iter().all(|r| r.len() <= 1) {
+            return None;
+        }
+        for r in 0..rows.len() {
+            for c in 0..rows[r].len() {
+                if rows[r][c].1 == Some(true) {
+                    let col = rows[r][c].0;
+                    let more = rows[r + 1..].iter().take_while(|next| next.iter().any(|x| x.0 == col && x.1 == Some(false))).count();
+                    rows[r][c].2.rows = 1 + more;
+                }
+            }
+        }
+        let cells: Vec<Vec<bookrich::Cell>> = rows.into_iter().map(|r| r.into_iter().filter(|c| c.1 != Some(false)).map(|c| c.2).collect()).collect();
+        let mut grid = vec![];
+        if let Some(g) = d.nodes[tbl].kids.iter().find_map(|k| match k {
+            Kid::El(c) if wn("tblGrid")(&d.nodes[*c]) => Some(*c),
+            _ => None,
+        }) {
+            bookrich::under(d, g, "gridCol", &mut grid);
+        }
+        let cols: Vec<f64> = grid.iter().map(|g| d.attr(*g, "w:w").and_then(|v| v.parse().ok()).unwrap_or(0.0)).collect();
+        Some(bookrich::table_lines(&cells, &cols))
+    }
 }
 
 re!(ws_run, r"\s+");
+re!(pic_marks, "\u{4}([^\u{5}]*)\u{5}([^\u{5}]*)\u{5}([^\u{6}]*)\u{6}");
 re!(note_marks, "\u{1}([^\u{2}]*)\u{2}([^\u{3}]*)\u{3}");
-re!(note_strip, "[\u{1}-\u{3}][^\u{3}]*\u{3}?");
+re!(note_strip, "\u{4}[^\u{6}]*\u{6}|[\u{1}-\u{3}][^\u{3}]*\u{3}?");
 
 /// ODT: headings by their outline level, footnotes kept as the reader shows them.
 fn odt_lines(buf: &[u8]) -> Result<Vec<String>> {
@@ -932,6 +1056,12 @@ fn odt_lines(buf: &[u8]) -> Result<Vec<String>> {
                             s.extend(std::iter::repeat_n(' ', k.min(1000)));
                         }
                         "tab" | "line-break" => s.push(' '),
+                        // a picture: its place in the file and its size, made a tag once the words are escaped (`fin`)
+                        "frame" if d.first(c, &|n: &Node| n.local == "image" && n.attrs.iter().any(|a| a.0 == "xlink:href")).is_some() => {
+                            let img = d.first(c, &|n: &Node| n.local == "image" && n.attrs.iter().any(|a| a.0 == "xlink:href"));
+                            let href = img.and_then(|i| d.attr(i, "xlink:href")).unwrap_or("").trim_start_matches("./");
+                            s.push_str(&format!("\u{4}{href}\u{5}{}\u{5}{}\u{6}", bookrich::odt_px(d.attr(c, "svg:width")), bookrich::odt_px(d.attr(c, "svg:height"))));
+                        }
                         "note" => {
                             if let Some(b) = d.first(c, &|n: &Node| n.local == "note-body") {
                                 let cit = d.first(c, &|n: &Node| n.local == "note-citation").map(|x| {
@@ -956,9 +1086,40 @@ fn odt_lines(buf: &[u8]) -> Result<Vec<String>> {
     let fin = |t: &str| -> String {
         let t = ws_run().replace_all(t, " ");
         let e = esc(js_trim(&t));
-        note_marks().replace_all(&e, "<sup class=\"footnote-marker\">$1</sup><i class=\"footnote\">$2</i>").into_owned()
+        let e = note_marks().replace_all(&e, "<sup class=\"footnote-marker\">$1</sup><i class=\"footnote\">$2</i>");
+        let px = |s: &str| s.parse::<f64>().unwrap_or(0.0);
+        // (the place was escaped with the words: `pic` escapes it by itself)
+        pic_marks().replace_all(&e, |m: &regex::Captures| bookrich::pic(&unescape(&m[1]), px(&m[2]), px(&m[3]))).into_owned()
     };
     let mut out = vec![];
+    /// a table, as `Docx::table`
+    fn table(d: &Tree, tbl: usize, fin: &dyn Fn(&str) -> String) -> Option<Vec<String>> {
+        let mut trs = vec![];
+        bookrich::under(d, tbl, "table-row", &mut trs);
+        let num = |n: usize, k: &str| d.attr(n, k).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 1000);
+        let mut rows = vec![];
+        for tr in trs {
+            let mut tcs = vec![];
+            bookrich::under(d, tr, "table-cell", &mut tcs);
+            let mut row = vec![];
+            for tc in tcs {
+                if d.first(tc, &|n: &Node| n.local == "h").is_some() {
+                    return None;
+                }
+                let mut ps = vec![];
+                d.desc(tc, &|n: &Node| n.local == "p", &mut ps);
+                let html = ps.iter().map(|p| fin(&txt(d, *p))).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("<br> ");
+                let cell = bookrich::Cell { html, span: num(tc, "table:number-columns-spanned"), rows: num(tc, "table:number-rows-spanned"), head: false };
+                // empty cells side by side are written once, with how many they are
+                row.extend(std::iter::repeat_n(cell, num(tc, "table:number-columns-repeated").min(50)));
+            }
+            rows.push(row);
+        }
+        if rows.iter().all(|r| r.len() <= 1) {
+            return None;
+        }
+        Some(bookrich::table_lines(&rows, &[]))
+    }
     fn walk(d: &Tree, n: usize, out: &mut Vec<String>, fin: &dyn Fn(&str) -> String) {
         for k in &d.nodes[n].kids {
             if let Kid::El(c) = k {
@@ -984,6 +1145,10 @@ fn odt_lines(buf: &[u8]) -> Result<Vec<String>> {
                             out.push(t);
                         }
                     }
+                    "table" => match table(d, c, fin) {
+                        Some(rows) => out.extend(rows),
+                        None => walk(d, c, out, fin),
+                    },
                     _ => walk(d, c, out, fin),
                 }
             }
