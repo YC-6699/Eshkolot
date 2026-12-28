@@ -428,3 +428,88 @@ test('the bookmarks and the favourites are listed in the Eshkol, and one taken a
   await page.locator('.mkk .mkrow').first().click();
   await expect(page.locator('#navrow')).toContainText(book);
 });
+
+const LONG = 'משפט מילוי לניסיון של פסקה ארוכה בתוכנה. '.repeat(14).trim();
+/** a chapter whose paragraphs show a large opening word and a last line in the middle */
+function openings() {
+  const h = (s: string, id: string) => ({ type: 'heading', attrs: { level: 1, align: '', style: '', indent: 0, id }, content: [t(s)] });
+  return { v: 1, doc: { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [h('פרק ראשון', 'h1'), p([t('פתיחה של פרק. ' + LONG)]), p([t('המשך של הפרק. ' + LONG)]), h('פרק שני', 'h2'), p([t('ועוד פתיחה. ' + LONG)])] }] } };
+}
+/** the paragraph's lines, and its opening word, as they are on the screen */
+const lines = (fr: FrameLocator, sel: string) => fr.locator(sel).evaluate(el => {
+  const word = el.querySelector('.wopen');
+  const r = document.createRange();
+  const rows: { top: number; left: number; right: number }[] = [];
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.parentElement?.closest('.wopen')) continue;
+    r.selectNodeContents(n);
+    for (const q of r.getClientRects()) {
+      const last = rows[rows.length - 1];
+      if (q.width < 1) continue;
+      if (last && Math.abs(last.top - q.top) < 3) { last.left = Math.min(last.left, q.left); last.right = Math.max(last.right, q.right); } else rows.push({ top: q.top, left: q.left, right: q.right });
+    }
+  }
+  const b = el.getBoundingClientRect(), o = word?.getBoundingClientRect();
+  return { rows, box: { left: b.left, right: b.right }, word: word && o ? { text: word.textContent, left: o.left, height: o.height } : null, lh: rows[1] && rows[0] ? rows[1].top - rows[0].top : 0 };
+});
+
+test('a large opening word and a last line in the middle are seen while writing, by the paragraph or by its style, and so on the pages, with a margin for the binding there alone', async ({ page, request }) => {
+  await start(page);
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'חיבור עם פתיחות', body: JSON.stringify(openings()) });
+  await page.evaluate(id => writeOpen(id, 'חיבור עם פתיחות'), made.id);
+  const fr = await editor(page);
+  const P = '.ProseMirror > section.ws-main > p';
+  await expect(fr.locator('.wopen')).toHaveCount(0);
+  // three lines high, for the paragraph the cursor is in: the text stands beside it, and the fourth line is full again
+  await fr.locator(P).nth(0).click();
+  await fr.locator('#wbar [data-c="open"]').click();
+  await fr.getByText('בגובה שלוש שורות').click();
+  await expect(fr.locator('.wopen')).toHaveText(['פתיחה']);
+  const one = await lines(fr, `${P} >> nth=0`);
+  expect(one.word?.height).toBeGreaterThan(one.lh * 2.8);
+  expect(one.word?.height).toBeLessThan(one.lh * 3.05);
+  for (const row of one.rows.slice(0, 3)) expect(row.right).toBeLessThanOrEqual((one.word?.left ?? 0) + 1);
+  expect(one.rows[3]?.right).toBeGreaterThan(one.box.right - 3);
+  // Enter inside it: only the part that begins the paragraph keeps it
+  await saved(request, made.id, '"open":3');
+  await words(fr, 0, 3, 3);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(fr.locator(P)).toHaveCount(4);
+  await expect(fr.locator('.wopen')).toHaveCount(1);
+  await page.keyboard.press('Control+z');
+  await expect(fr.locator(P)).toHaveCount(3);
+  // the last line in the middle: the others keep both sides
+  await fr.locator(P).nth(0).click();
+  await fr.locator('#wbar [data-c="al-last"]').click();
+  const mid = await lines(fr, `${P} >> nth=0`);
+  const last = mid.rows[mid.rows.length - 1];
+  expect(Math.abs((last?.left ?? 0) - mid.box.left - (mid.box.right - (last?.right ?? 0)))).toBeLessThan(4);
+  expect(mid.rows[4]?.left).toBeLessThan(mid.box.left + 3);
+  // of itself at the head of every chapter: the style's, so the second chapter has it too and the paragraph between has not
+  await fr.locator('#wbar [data-c="open"]').click();
+  await fr.getByText('בתחילת כל פרק, מעצמה').click();
+  await expect(fr.locator('.wopen')).toHaveText(['פתיחה', 'ועוד']);
+  // one paragraph without it
+  await fr.locator(P).nth(2).click();
+  await fr.locator('#wbar [data-c="open"]').click();
+  await fr.getByText('בלי', { exact: true }).click();
+  await expect(fr.locator('.wopen')).toHaveText(['פתיחה']);
+  await saved(request, made.id, '"align":"last"');
+  // on the pages the same, and there the binding's side: the right on the first page
+  await fr.locator('#wbar [data-c="more"]').click();
+  await fr.getByText('תצוגת עמודים', { exact: false }).first().click();
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpgPages .wopen')).toHaveText(['פתיחה']);
+  const pads = () => fr.locator('#wpgPages .wpg-page').evaluateAll(els => els.map(e => { const c = getComputedStyle(e); return [Math.round(parseFloat(c.paddingRight) / 96 * 25.4), Math.round(parseFloat(c.paddingLeft) / 96 * 25.4)]; }));
+  expect((await pads())[0]).toEqual([24, 24]);
+  await fr.locator('#wpages [data-k="paper"]').selectOption('a5');
+  await fr.locator('#wpages [data-k="size"]').fill('20');
+  await fr.locator('#wpages [data-k="bind"]').fill('10');
+  await fr.locator('#wpages [data-k="bind"]').blur();
+  await expect(async () => { const all = await pads(); expect(all.length).toBeGreaterThan(1); expect(all.slice(0, 2)).toEqual([[34, 24], [24, 34]]); }).toPass({ timeout: 30000 });
+  await fr.locator('#wpages [data-k="one"]').selectOption('1');
+  await expect(async () => { expect((await pads()).slice(0, 2)).toEqual([[34, 24], [34, 24]]); }).toPass({ timeout: 30000 });
+  await saved(request, made.id, '"bind":10');
+});

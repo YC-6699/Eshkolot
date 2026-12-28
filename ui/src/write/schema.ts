@@ -19,8 +19,11 @@ export type StreamKind = 'main' | 'notes' | 'dh' | 'par' | 'free';
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const align = (el: HTMLElement): string => {
   const a = el.style.textAlign || el.getAttribute('align') || '';
+  if (a === 'justify' && el.style.textAlignLast === 'center') return 'last';
   return a === 'center' || a === 'left' || a === 'justify' || a === 'right' ? a : '';
 };
+/** the side a paragraph's lines keep to, as declarations of a style sheet; `last` = both sides, the last line in the middle */
+export const alignCss = (a: string): string => (a === 'last' ? 'text-align:justify;text-align-last:center' : `text-align:${a.replace(/[^a-z]/g, '')};text-align-last:auto`);
 /** What a paragraph has of its own over its style (a Word file's paragraph that is not as the others of its style):
  *  the space before and after it (em), the height of its lines, the indent of its first line (em). */
 export interface BlockFmt {
@@ -71,7 +74,7 @@ function blockAttrs(a: Attrs, more: Record<string, string> = {}): Record<string,
   if (a['style']) cls.push('st-' + str(a['style']));
   if (cls.length) out['class'] = cls.join(' ');
   const css: string[] = [];
-  if (a['align']) css.push('text-align:' + str(a['align']));
+  if (a['align']) css.push(alignCss(str(a['align'])));
   if (a['indent']) css.push('margin-inline-start:' + Number(a['indent']) * 2 + 'em');
   const fmt = fmtOf(a['fmt']);
   if (fmt) {
@@ -79,6 +82,7 @@ function blockAttrs(a: Attrs, more: Record<string, string> = {}): Record<string,
     out['data-fmt'] = JSON.stringify(fmt);
   }
   if (css.length) out['style'] = css.join(';');
+  if (typeof a['open'] === 'number') out['data-open'] = String(a['open']);
   if (a['id']) out['data-pid'] = str(a['id']);
   if (a['of']) out['data-of'] = str(a['of']);
   if (a['ln'] !== null && a['ln'] !== undefined) out['data-ln'] = String(a['ln']);
@@ -125,8 +129,9 @@ const nodes: Record<string, NodeSpec> = {
   paragraph: {
     group: 'block',
     content: 'inline*',
-    attrs: blockDefaults,
-    parseDOM: [{ tag: 'p', getAttrs: blockFromDom }],
+    /** `open` = its opening word, large: how many lines high (opening.ts); null = as its style says */
+    attrs: { ...blockDefaults, open: { default: null } },
+    parseDOM: [{ tag: 'p', getAttrs: (el) => ({ ...blockFromDom(el), open: el.dataset['open'] ? Number(el.dataset['open']) || 0 : null }) }],
     toDOM: (n): DOMOutputSpec => ['p', blockAttrs(n.attrs), 0],
   },
   heading: {
