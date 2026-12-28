@@ -411,6 +411,39 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 #srchPane .srref{font-size:12px}
 #srchPane .kwic{font-size:12.5px}
 
+/* ---- the tab AI (97-ai-chat.ts): the conversation in the place of the form's rows and the results ---- */
+#srchPane.ai #spBooks{flex:none}
+#srchPane.ai .spform>:not(.sptop),#srchPane.ai .srside,#srchPane.ai .srwhere,#srchPane.ai #sClear,#srchPane.ai #sExt{display:none}
+#aiPane{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;font:14px/1.6 var(--ui);color:var(--ink)}
+.aihead{display:flex;align-items:center;gap:6px;padding:4px 12px;flex:none;border-bottom:1px solid var(--line);font:12.5px var(--ui);color:var(--muted)}
+.aihead .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aimsgs{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:10px 12px;user-select:text;overflow-wrap:anywhere}
+.aiempty{color:var(--muted);padding:14px 4px;text-align:center}
+.aiq{background:var(--brandSoft);border-radius:10px;padding:7px 11px;margin:14px 0 8px;white-space:pre-wrap}
+.aiq:first-child{margin-top:0}
+.aia p,.aia ul,.aia ol,.aia blockquote{margin:0 0 8px}
+.aia ul,.aia ol{padding-inline-start:20px}
+.aia h4{margin:12px 0 4px;font:600 14.5px var(--ui);color:var(--accent)}
+.aia blockquote{border-inline-start:2px solid var(--brand2);padding-inline-start:10px;font-family:var(--font);font-size:16px}
+.ailink{color:var(--accent);cursor:pointer;border-bottom:1px dotted currentColor}
+.ailink:hover{border-bottom-style:solid}
+.aisteps{font:12px/1.7 var(--ui);color:var(--muted);margin:0 0 8px}
+.aisteps summary{cursor:pointer}
+.aiwait{font:12.5px var(--ui);color:var(--muted)}
+.aibad,.aierr{font:12.5px/1.6 var(--ui);border:1px solid var(--brand2);border-radius:8px;padding:6px 10px;margin:4px 0 8px}
+.aitools{margin-bottom:8px}
+.aifoot{flex:none;display:flex;margin:8px 12px 0;border:1px solid var(--line);border-radius:8px;background:var(--bg);overflow:hidden}
+.aifoot:focus-within{border-color:var(--accent2)}
+.aifoot textarea{flex:1;min-width:0;border:0;background:none;resize:none;outline:none;padding:7px 10px;font:14px/1.5 var(--ui);color:var(--ink)}
+.ainote{flex:none;padding:4px 12px 8px;font:11px var(--ui);color:var(--muted);text-align:center}
+#aiListPop{position:absolute;top:36px;inset-inline:8px;max-height:60%;overflow:auto;z-index:6;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px;outline:none;scrollbar-width:thin}
+.aiold{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer}
+.aiold:hover{background:var(--sel)}
+.aiold span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aiold small{color:var(--muted)}
+.aiold button{border:0;background:none;color:var(--muted);width:22px;height:22px;display:grid;place-items:center;cursor:pointer;padding:0}
+.aiold button svg{width:13px;height:13px}
+
 /* ---- the basic box of the search (92-search-basic.ts) ---- */
 .sbq{position:relative;overflow:visible;align-items:stretch}
 .sbq input{padding-inline:4px}

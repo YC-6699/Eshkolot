@@ -13,6 +13,7 @@
 //!   process the AI program starts (`<program> --mcp`), which speaks the protocol on its standard streams and
 //!   asks the host for each tool; there is ONE engine on a data folder, so the bridge never opens one itself,
 //!   and starts the program (with no window) when it is not running.
+//! - `chat/` — the conversation inside the program, by the user's own key: the same tools, asked here.
 //! - `install.rs` — writing the server into the AI program's own list of local servers, at the user's click.
 //!
 //! The library's list: the engine knows the books' text and index, but their names and order are the window's
@@ -20,6 +21,7 @@
 //! only while the feature is turned on — kept in `<data>/ai/library.zst`, so the tools answer also when the
 //! program was started by the bridge with no window.
 
+pub mod chat;
 pub mod install;
 pub mod mcp;
 pub mod text;
@@ -47,19 +49,30 @@ pub fn set_on(data_dir: &Path, on: bool) -> Result<()> {
     if on {
         std::fs::create_dir_all(&d)?;
         std::fs::write(d.join("on"), "1")?;
-        // the list the window gave last, when there is one
-        if let Ok(c) = crate::corpus::get(data_dir) {
-            if let Some(a) = c.last_list() {
-                note(data_dir, &a, true);
-            }
-        }
+        note_last(data_dir);
     } else {
         let _ = std::fs::remove_file(d.join("on"));
-        let _ = std::fs::remove_file(d.join("library.zst"));
-        let _ = std::fs::remove_file(d.join("library.count"));
-        KEPT.get_or_init(Default::default).lock().remove(data_dir);
+        unnote(data_dir);
     }
     Ok(())
+}
+/// The list the window gave last, when there is one, is noted now (the feature, or the chat, was just turned on).
+fn note_last(data_dir: &Path) {
+    if let Ok(c) = crate::corpus::get(data_dir) {
+        if let Some(a) = c.last_list() {
+            note(data_dir, &a, true);
+        }
+    }
+}
+/// The list is let go, unless the connection or the chat still needs it.
+fn unnote(data_dir: &Path) {
+    if is_on(data_dir) || chat::ready(data_dir) {
+        return;
+    }
+    let d = dir(data_dir);
+    let _ = std::fs::remove_file(d.join("library.zst"));
+    let _ = std::fs::remove_file(d.join("library.count"));
+    KEPT.get_or_init(Default::default).lock().remove(data_dir);
 }
 
 /// A book of the library, as the tools name and read it.
@@ -140,9 +153,9 @@ pub(crate) fn rest() {
 }
 
 /// The window synced the search's books (`corpus_sync`): their list, with the names the last scan gave them.
-/// Kept only while the feature is on (`force`: it is being turned on now).
+/// Kept only while the feature is on, or a key of the chat is there (`force`: it is being turned on now).
 pub(crate) fn note(data_dir: &Path, a: &SyncArgs, force: bool) {
-    if !force && !is_on(data_dir) {
+    if !force && !is_on(data_dir) && !chat::ready(data_dir) {
         return;
     }
     let scan = crate::libscan::latest();
