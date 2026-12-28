@@ -661,3 +661,28 @@ test('the day order: a seder with its hours and days, kept by a mark or by the c
   await page.click('#wkUndo button');
   await expect(page.locator('.wksd')).toHaveCount(2);
 });
+
+test('Esc in the tool\'s settings closes only the settings, and the month arrows point away from the month', async ({ page }) => {
+  await start(page);
+  await open(page, 'log');
+  // the previous month is at the right (the page is right to left) with an arrow to the right, the next at the left
+  const dir = async (id: string) => page.evaluate(i => {
+    const b = document.querySelector('#' + i), t = document.querySelector('.wkmonth b');
+    if (!b || !t) return '';
+    const path = b.querySelector('svg')?.innerHTML ?? '';
+    const tip = /m15 6-6 6 6 6/.test(path) ? 'left' : /m9 6 6 6-6 6/.test(path) ? 'right' : '?';
+    return (b.getBoundingClientRect().left > t.getBoundingClientRect().left ? 'right' : 'left') + ':' + tip;
+  }, id);
+  expect(await dir('wkPrev')).toBe('right:right');
+  expect(await dir('wkNext')).toBe('left:left');
+  // the tool's settings come down over the tool; Esc takes them up and the tool is still there
+  await page.locator('#wkSet').click();
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  await expect(page.locator('body')).toHaveClass(/tool-open/);
+  await expect(page.locator('#toolSheet .wk')).toBeVisible();
+  // and the next Esc closes the tool
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/tool-open/);
+});

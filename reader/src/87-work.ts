@@ -474,7 +474,7 @@ function wkMonthStep(by: number): void {
   WK.month = wkIso(new Date(need(y, 'year'), need(m, 'month') - 1 + by, 1)).slice(0, 7);
 }
 const wkMonthNav = (title: string): string =>
-  `<div class="wkmonth"><button class="wkib" id="wkPrev" title="החודש הקודם">${ICON('next')}</button><b>${esc(title)}</b><button class="wkib" id="wkNext" title="החודש הבא">${ICON('prev')}</button></div>`;
+  `<div class="wkmonth"><button class="wkib" id="wkPrev" title="החודש הקודם">${ICON('prev')}</button><b>${esc(title)}</b><button class="wkib" id="wkNext" title="החודש הבא">${ICON('next')}</button></div>`;
 function wkWireMonth(): void {
   need($('#wkPrev'), '#wkPrev').onclick = () => { wkMonthStep(-1); wkRedraw(false); };
   need($('#wkNext'), '#wkNext').onclick = () => { wkMonthStep(1); wkRedraw(false); };
