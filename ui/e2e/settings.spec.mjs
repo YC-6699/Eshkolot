@@ -233,6 +233,7 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   await expect(page.locator('#okSet .setbody h2')).toHaveText('אודות');
   await expect(page.locator('#okSet .setbody .setcard').first().locator('.abcard .abmain')).toBeVisible();
   await expect(page.locator('#okSet .abcard [data-absite]')).toContainText('מכון אהלי קדם');
+  await expect(page.locator('#okSet .abcard > .aboutcredit')).toHaveText('מילון ראשי התיבות נבנה בעזרת נתונים של ספריא.');
   await expect(page.locator('#okSet .setbody').getByText('אתר אשכולות')).toHaveCount(0);
   // no Rashi switch: Noto Rashi Hebrew is a font of the commentaries' list
   expect(await page.evaluate(() => setSections().some(s => setAllRows(s).some(x => x.row.k === 'rashi')))).toBe(false);
