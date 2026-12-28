@@ -207,6 +207,7 @@ body:is(.theme-dark,.theme-brown,.theme-navy,.theme-slate){--esGr:#8a6a3e}
 /* מבנה הסוגיה (88-sugya.ts): a side panel at the text's start, the text beside it */
 #stage{position:relative}
 #sgPanel{position:absolute;right:0;bottom:0;width:290px;z-index:6;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);font-family:var(--ui);box-shadow:-2px 0 8px rgba(0,0,0,.04)}
+body.sgslide #stage{overflow:clip}
 body.sgopen #stage>#main{margin-right:290px}
 body:not(.eshshas) #sgPanel{display:none}
 body:not(.eshshas).sgopen #stage>#main{margin-right:0}
