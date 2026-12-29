@@ -133,6 +133,16 @@ test('around the text: every text in a window of its own, a translation beside t
   await page.locator('#baseText .v', { hasText: 'יהי אור' }).click();
   await expect(page.locator('#mg2cb .mgc.tile').first()).toHaveAttribute('data-tr', '1');
   expect((await keys())[0]).toBe(k0[0]);
+  // the windows right of the text, in several columns: placed again they stay as they are
+  await page.evaluate(() => { S.mgSideAt = 'right'; S.mgSideW = 30; S.mgOrder = {}; save(); rerender(); });
+  await page.locator('#baseText .v', { hasText: 'יהי אור' }).click();
+  await expect(page.locator('#mg2cb .mgc.tile')).toHaveCount(3);
+  await expect(page.locator('#mg2 .mg2more.loading')).toHaveCount(0);
+  const lay = () => page.evaluate(() => { mgRetile(); return [...document.querySelectorAll('#mg2cb > .mgcols > .mgcol')].map(c => [...c.querySelectorAll('.mgc.tile')].map(t => t.dataset.key).join('|')).join('/'); });
+  const l0 = await lay();
+  expect(l0.split('/').length).toBeGreaterThan(1);
+  expect(await lay()).toBe(l0); expect(await lay()).toBe(l0);
+  await page.evaluate(() => { S.mgSideAt = 'left'; delete S.mgSideW; save(); });
   await page.evaluate(() => { delete S.mgPos; save(); rerender(); });
   // the width beside the text keeps its place
   const g = await page.locator('#mg2vgut').boundingBox();

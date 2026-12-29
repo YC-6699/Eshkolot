@@ -19,7 +19,7 @@ function tabFsGeneral(){
   if (was && was !== now) (S.tabs || []).forEach(t => { delete t.fs; delete t.cfs; });
 }
 function bookFsApply(){
-  const d = bookFsOf(), r = document.documentElement.style, t = tabFsOf();
+  const d = bookFsOf(), r = document.documentElement.style, t = S.bookZoom ? undefined : tabFsOf();   // (with a size for each book, the book's own)
   r.setProperty('--fs', Math.max(12, Math.min(44, t && t.fs ? t.fs : S.fs + d)) + 'px');
   // (the commentaries follow the text's size, unless their own size was changed in this book: 87-text-zoom.ts)
   r.setProperty('--cfs', Math.max(11, Math.min(34, t && t.cfs ? t.cfs : S.cfs + (bookCfsOf() ?? d * 0.75))) + 'px');
@@ -27,7 +27,8 @@ function bookFsApply(){
 {
   const step = (d, all) => function(){
     const f = ST.bookId != null && LIB.files[ST.bookId], t = tabFsOf();
-    if (!f || (ST.mode === 'pdf' && $('.pdfv'))) return all.call(this);
+    if (ST.mode === 'pdf' && $('.pdfv')) return all.call(this);
+    if (!f) return;   // (no book in this tab: nothing would be seen, and a change of the general size sends every tab back to it)
     if (!S.bookZoom) {
       // this tab alone
       if (!t) return all.call(this);

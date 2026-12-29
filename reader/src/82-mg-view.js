@@ -786,10 +786,17 @@ function mgTiles(boxes, parts){
 }
 // the parts changed size (a line between them dragged, the window resized): the windows already drawn are placed
 // again as they are — never drawn anew, which with eighty commentaries took seconds and lost where each was scrolled
+// the windows of a part in the order of the plan: its columns as they are in the page, or turned round where the plan
+// turned them (the windows right of the text, `mgPlan`'s `flip`) — read as they lie there, every placing gave another order
+function mgTilesIn(b){
+  const mg = $('#mg2'), flip = !!mg && !!b && b.id === 'mg2cb' && mg.classList.contains('onR') && !mg.classList.contains('below');
+  const cols = b ? $$(':scope > .mgcols > .mgcol', b) : [];
+  return (flip ? cols.reverse() : cols).flatMap(c => $$(':scope > .mgc.tile', c));
+}
 function mgRetile(){
   const mg = $('#mg2'), box = $('#mg2cb'), low = $('#mg2cb2'); if (!mg || !box || MG.inline) return;
   const boxes = mg.classList.contains('around') && !mg.classList.contains('nolow') && low ? [box, low] : [box];
-  const tiles = [box, low].filter(Boolean).flatMap(b => $$(':scope > .mgcols > .mgcol > .mgc.tile', b));
+  const tiles = [box, low].filter(Boolean).flatMap(mgTilesIn);
   if (!tiles.length) return;
   const around = boxes.length > 1;
   const parts = tiles.map(el => ({ key: el.dataset.key, el, sz: +el.dataset.sz || 300, tr: el.dataset.tr === '1', where: around ? (el.dataset.tr === '1' ? 'side' : (S.mgWhere || {})[el.dataset.key] || el.dataset.w || '') : '' }));
@@ -836,10 +843,10 @@ function mgDnD(){
 function mgMove(key, region, before, after){
   const corp = corpusOf(MG.f); S.mgOrder = S.mgOrder || {};
   // the order as shown now, and after it the commentaries not shown on this place, as they were
-  const shown = [...$$('#mg2cb .mgc.tile'), ...$$('#mg2cb2 .mgc.tile')].map(t => t.dataset.key);
+  const shown = [...mgTilesIn($('#mg2cb')), ...mgTilesIn($('#mg2cb2'))].map(t => t.dataset.key);
   const list = shown.concat((S.mgOrder[corp] || []).filter(k => !shown.includes(k))).filter(k => k !== key);
   let i = before ? list.indexOf(before) : after ? list.indexOf(after) + 1 : -1;
-  if (i < 0) { const reg = $$(`#${region === 'below' ? 'mg2cb2' : 'mg2cb'} .mgc.tile`).map(t => t.dataset.key).filter(k => k !== key); i = reg.length ? list.indexOf(reg[reg.length - 1]) + 1 : list.length; }
+  if (i < 0) { const reg = mgTilesIn($(region === 'below' ? '#mg2cb2' : '#mg2cb')).map(t => t.dataset.key).filter(k => k !== key); i = reg.length ? list.indexOf(reg[reg.length - 1]) + 1 : list.length; }
   list.splice(i, 0, key);
   S.mgOrder[corp] = list;
   // a translation the user placed stays where he put it, and so does one he put another window before

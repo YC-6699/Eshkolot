@@ -399,6 +399,8 @@ function render(html, opt = {}){
   // the maqaf that joins two words is part of the cantillation (the owner's rule): it is hidden with it, a space in its place
   const maqaf = !S.teamim && TEAMIM1.test(html);
   // a weekday's reading is written "[לוי]" in the source: the label has a frame of its own, so the brackets go (the owner's wish)
+  // (a petucha / setuma: its text stays for a copy, unseen; the letter is drawn by the style at the size of its place)
+  if (html.indexOf('mam-spi-') >= 0) html = html.replace(/(<span class="mam-spi-(?:pe|samekh)">)([^<]*)(<\/span>)/g, '$1<i>$2</i>$3');
   if (html.indexOf('mam-aliyah') >= 0) html = html.replace(/(class="mam-aliyah" data-a=")\[([^"\]]*)\]/g, '$1$2');
   tpl.innerHTML = html;
   const walk = (el) => {

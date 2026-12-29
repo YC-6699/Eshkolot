@@ -159,8 +159,9 @@ body.eshtnk .vnt:not(.vnb){font-size:.8em}
 body.eshtnk .mgc .vnt{font-size:inherit}
 /* MAM's marks of the open and closed portions, {פ} {ס}, as small as the verse number (the owner's wish), and hidden with the setting of those marks */
 /* the same look as a verse's number and a little apart from it: the letter alone, no braces, in the brand's blue-green (the owner's wish, Dec 28 2026); the braces stay in the text for a copy */
-.mam-spi-pe,.mam-spi-samekh{font-size:0;user-select:none}
-.mam-spi-pe::before,.mam-spi-samekh::before{font-size:calc(var(--fs)*.74);color:var(--brand);margin:0 .55em}
+.mam-spi-pe,.mam-spi-samekh{font-size:.74em;user-select:none}
+.mam-spi-pe>i,.mam-spi-samekh>i{font-size:0}
+.mam-spi-pe::before,.mam-spi-samekh::before{color:var(--brand);margin:0 .55em}
 .mam-spi-pe::before{content:"פ"}
 .mam-spi-samekh::before{content:"ס"}
 body.nopar .mam-spi-pe,body.nopar .mam-spi-samekh{display:none}
