@@ -1,5 +1,5 @@
-"""The narration of a training video, by an open speech model that runs here (Chatterbox Multilingual, MIT; its own built-in voice,
-no real person's): python scripts/video-voice.py <id> <out folder> samples <variant> | full <variant> <takes> <n>/<of>
+"""The narration of a training video, by an open speech model that runs here (Chatterbox Multilingual, MIT). The
+reader, videos/voice/reader.flac, was made from the model's own built-in voice, made lower: no real person's voice is copied: python scripts/video-voice.py <id> <out folder> samples <variant> | full <variant> <takes> <n>/<of>
 
 samples: the first two parts said in one of the ways (VARIANTS), to choose by. full: a WAV for the parts of videos/<id>.json, every
 <of>th of them from the <n>th: the workflow makes the shares side by side, each on a machine of its own.
@@ -20,6 +20,8 @@ if not re.fullmatch(r"[\w-]+", vid): sys.exit("a video's id is letters, digits a
 parts = json.loads((Path(__file__).parent.parent / "videos" / f"{vid}.json").read_text("utf8"))["parts"]
 out.mkdir(parents=True, exist_ok=True)
 tts = ChatterboxMultilingualTTS.from_pretrained("cpu")
+reader = Path(__file__).parent.parent / "videos" / "voice" / "reader.flac"  # the reader of all the videos: the model's own voice, made lower
+if reader.exists(): tts.prepare_conditionals(str(reader))
 ear = WhisperModel("ivrit-ai/whisper-large-v3-turbo-ct2", device="cpu", compute_type="int8")
 letters = lambda s: " ".join(re.sub(r"[^א-ת ]", " ", re.sub("[\u0591-\u05c7]", "", s)).split())
 
@@ -43,7 +45,7 @@ def say(part, variant, takes, seed0=1):
         like = difflib.SequenceMatcher(None, letters(part["say"]).replace(" ", ""), letters(heard).replace(" ", ""), autojunk=False).ratio()
         print(f"{part['id']} {variant} {seed}: {like:.3f} {len(x) / tts.sr:.1f}s {heard}", flush=True)
         if best is None or like > best[0]: best = (like, x, heard, seed)
-        if like > .985: break
+        if like > .995: break
     return best
 
 
