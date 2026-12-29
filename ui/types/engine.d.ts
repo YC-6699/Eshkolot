@@ -738,7 +738,12 @@ declare namespace Engine {
    * up to 5 pictures, each a `data:` address or plain base64
    */
   images?: Array<string> | null, };
-  type FeedbackSent = { ok: boolean, number?: number, queued?: boolean, error?: string, };
+  type FeedbackSent = { ok: boolean, number?: number, queued?: boolean, error?: string,
+  /**
+   * kept though there is a connection: something answered, but not the server's "taken" (a filter's page, the
+   * server busy or stopped), so the user is not told that he has no internet
+   */
+  answered?: boolean, };
   type FindArgs = {
   /**
    * words to find in the notes and in the words they were written on
