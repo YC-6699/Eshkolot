@@ -422,6 +422,29 @@ fn scope(lib: &Library, items: &[String]) -> Result<Option<Vec<String>>> {
     Ok(Some(keys))
 }
 
+/// What was searched, when nothing was found in the books chosen: that their text is there and was read, so "nothing
+/// found" is told apart from a book that has no text or is not in the index yet.
+fn searched(data_dir: &Path, lib: &Library, keys: &[String]) -> String {
+    let missing: Vec<&str> = crate::corpus::not_indexed(data_dir, keys).into_iter().map(|k| lib.get(k).map_or(k, |b| b.title.as_str())).collect();
+    if !missing.is_empty() {
+        let names = missing.iter().take(8).copied().collect::<Vec<_>>().join(", ");
+        return format!(
+            "שים לב: {} מתוך {} הספרים שנבחרו אינם באינדקס החיפוש (אין להם טקסט, או שעוד לא נכנסו אליו), ולכן לא נבדקו: {names}{}. בהם אי אפשר להסיק שאין התאמה.",
+            num(missing.len() as u64),
+            num(keys.len() as u64),
+            if missing.len() > 8 { ", …" } else { "" }
+        );
+    }
+    match keys {
+        [k] => {
+            let Some(b) = lib.get(k) else { return String::new() };
+            let lines = parsed(data_dir, b).map(|p| p.e.iter().filter(|e| e.h.is_none()).count()).unwrap_or(0);
+            format!("הטקסט של \"{}\" קיים בספרייה ונבדק כולו ({} שורות): המילים אינן בו בצורה שחופשה.", b.title, num(lines as u64))
+        }
+        _ => format!("כל {} הספרים שנבחרו נמצאים באינדקס ונבדקו.", num(keys.len() as u64)),
+    }
+}
+
 fn search(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     let query = text_of(a, "query");
     if query.is_empty() {
@@ -475,6 +498,7 @@ fn search(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     let scoped = only.is_some();
     // a part of the library is searched as such: the index holds the whole of it
     let only = only.or_else(|| lib.part.then(|| lib.books.iter().map(|b| b.k.clone()).collect()));
+    let asked = if scoped { only.clone().unwrap_or_default() } else { vec![] };
     let hits = crate::corpus::hits_for(data_dir, q, only)?;
     if let Some(e) = &hits.error {
         bail!("החיפוש לא בוצע: {e}");
@@ -491,6 +515,9 @@ fn search(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
         let _ = writeln!(out, "לא נמצאו תוצאות לחיפוש \"{query}\" ({mode_name}){}.", if scoped { " בספרים שנבחרו" } else { "" });
         for n in &notes {
             let _ = writeln!(out, "{n}");
+        }
+        if scoped {
+            let _ = writeln!(out, "{}", searched(data_dir, lib, &asked));
         }
         let _ = writeln!(out, "הצעות: פחות מילים, מילה נרדפת או כתיב אחר, mode אחר (smart מוצא גם נטיות ושורה שחסרה בה מילה), או בלי ההגבלה in.");
         return Ok(out);
@@ -663,6 +690,10 @@ fn contents(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
         let _ = writeln!(out, "(אין כותרות בספר; {} שורות. לקריאה: eshkolot_read)", p.e.len());
         return Ok(out);
     }
+    let find = text_of(a, "find");
+    if !find.is_empty() {
+        return Ok(headings_named(out, &heads, &find));
+    }
     // as deep as fits: the deepest level whose list is not too long
     let max = 160;
     let levels: Vec<u8> = {
@@ -696,6 +727,38 @@ fn contents(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     }
     let _ = writeln!(out, "לקריאה: eshkolot_read עם book ו־line של הכותרת.");
     Ok(out)
+}
+
+/// The headings that have the words asked for, whole and side by side ("קצו" is not "תקצו"), each with the headings
+/// over it: the way to one siman of a book of many hundreds.
+fn headings_named(mut out: String, heads: &[(u8, usize, String)], find: &str) -> String {
+    const MOST: usize = 60;
+    let want = tokens(find);
+    let mut over: Vec<&(u8, usize, String)> = vec![];
+    let mut n = 0;
+    for h in heads {
+        while over.last().is_some_and(|o| o.0 >= h.0) {
+            over.pop();
+        }
+        let words = tokens(&h.2);
+        if !want.is_empty() && words.windows(want.len()).any(|w| w == want) {
+            n += 1;
+            if n <= MOST {
+                let path = over.iter().map(|o| o.2.as_str()).chain([h.2.as_str()]).collect::<Vec<_>>().join(" › ");
+                let _ = writeln!(out, "{path} | line: {}", h.1);
+            }
+        }
+        over.push(h);
+    }
+    if n == 0 {
+        let _ = writeln!(out, "אין בספר כותרת עם \"{find}\" (מתוך {} כותרות). אפשר לנסות מספר אחר או מילה אחרת מהכותרת, או את התוכן בלי find.", num(heads.len() as u64));
+        return out;
+    }
+    if n > MOST {
+        let _ = writeln!(out, "(מוצגות {MOST} מתוך {} כותרות; כדאי לדייק את find)", num(n as u64));
+    }
+    let _ = writeln!(out, "לקריאה: eshkolot_read עם book ו־line של הכותרת.");
+    out
 }
 
 // ---------------------------------------------------------------- eshkolot_reference
@@ -1153,6 +1216,12 @@ pub(crate) mod tests {
         assert!(ask("eshkolot_reference", json!({ "ref": "ההלכות סימן א" })).is_err());
         let none = ask("eshkolot_search", json!({ "query": "אבגדהוז", "mode": "exact" })).unwrap();
         assert!(none.contains("לא נמצאו תוצאות"), "{none}");
+        assert!(!none.contains("נבדק"), "{none}");
+        // nothing found in a book chosen: its text is there, and was read
+        let none = ask("eshkolot_search", json!({ "query": "אבגדהוז", "mode": "exact", "in": ["ספר ההלכות"] })).unwrap();
+        assert!(none.contains("הטקסט של \"ספר ההלכות\" קיים בספרייה ונבדק כולו (3 שורות)"), "{none}");
+        let none = ask("eshkolot_search", json!({ "query": "אבגדהוז", "mode": "exact", "in": ["מקרא", "הלכה"] })).unwrap();
+        assert!(none.contains("כל 2 הספרים שנבחרו נמצאים באינדקס"), "{none}");
         // paging has an end, said to the AI: a far page would read every book found
         assert!(ask("eshkolot_search", json!({ "query": "אור", "offset": MAX_OFFSET })).is_ok());
         let e = ask("eshkolot_search", json!({ "query": "אור", "offset": MAX_OFFSET + 1 })).unwrap_err().to_string();
@@ -1170,6 +1239,11 @@ pub(crate) mod tests {
         // the contents, and a reference: a verse of the Torah, a seif of a siman
         let c = ask("eshkolot_contents", json!({ "book": "ספר ההלכות" })).unwrap();
         assert!(c.contains("סימן א | line: 1") && c.contains("סימן ב | line: 4"), "{c}");
+        // one siman by its number, a whole word of the heading
+        let c = ask("eshkolot_contents", json!({ "book": "ספר ההלכות", "find": "סימן ב" })).unwrap();
+        assert!(c.contains("סימן ב | line: 4") && !c.contains("line: 1"), "{c}");
+        let c = ask("eshkolot_contents", json!({ "book": "ספר ההלכות", "find": "ימן" })).unwrap();
+        assert!(c.contains("אין בספר כותרת"), "{c}");
         let r = ask("eshkolot_reference", json!({ "ref": "(בראשית א, ג)" })).unwrap();
         assert!(r.contains("line: 4") && r.contains("[4] (ג) ויאמר אלהים יהי אור ויהי־אור") && !r.contains("[5]"), "{r}");
         let r = ask("eshkolot_reference", json!({ "ref": "ספר ההלכות סימן א סעיף ב" })).unwrap();
