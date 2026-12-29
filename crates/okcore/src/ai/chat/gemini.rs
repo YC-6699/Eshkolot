@@ -299,7 +299,7 @@ mod tests {
     fn a_tool_with_no_arguments_has_no_parameters() {
         let d = declarations(&super::super::tools());
         let d = d.as_array().unwrap();
-        assert_eq!(d.len(), 8);
+        assert_eq!(d.len(), 9);
         for t in d {
             assert!(t.get("parameters").is_none_or(|p| !p["properties"].as_object().unwrap().is_empty()), "{t}");
         }

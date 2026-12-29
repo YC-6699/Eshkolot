@@ -3,7 +3,7 @@
 //! number, which the other tools take.
 
 use super::text::{cut, plain, snippet};
-use super::{Book, Library};
+use super::{period, place, Book, Library};
 use crate::bookparse::{Addr, Parsed};
 use crate::hebnum::Val;
 use crate::rsearch::{Gap, QueryIn, TermIn};
@@ -30,6 +30,7 @@ pub fn call_in(data_dir: &Path, lib: &Library, tool: &str, a: &Value) -> Result<
         "eshkolot_read" => read(data_dir, lib, a),
         "eshkolot_contents" => contents(data_dir, lib, a),
         "eshkolot_reference" => reference(data_dir, lib, a),
+        "eshkolot_check_refs" => super::check::run(data_dir, lib, a),
         "eshkolot_links" => links(data_dir, lib, a),
         "eshkolot_cited_by" => cited_by(data_dir, lib, a),
         _ => bail!("אין כלי בשם {tool}"),
@@ -194,7 +195,7 @@ fn book_arg<'a>(lib: &'a Library, a: &Value) -> Result<&'a Book> {
 
 /// Of several books of one name (the same book in several pools), the one to read: the library אשכולות' own
 /// text, then Otzaria's, then the first in the library's order.
-fn prefer(lib: &Library, list: &[usize]) -> Option<usize> {
+pub(super) fn prefer(lib: &Library, list: &[usize]) -> Option<usize> {
     let rank = |i: &usize| match lib.books[*i].pack.as_str() {
         "eshkolot" => 0,
         "otzaria" => 1,
@@ -204,13 +205,13 @@ fn prefer(lib: &Library, list: &[usize]) -> Option<usize> {
     list.iter().min_by_key(|i| (rank(i), **i)).copied()
 }
 
-fn parsed(data_dir: &Path, b: &Book) -> Result<Arc<Parsed>> {
+pub(super) fn parsed(data_dir: &Path, b: &Book) -> Result<Arc<Parsed>> {
     crate::bookmap::book_of(data_dir, &b.book_src(), &b.title).map_err(|e| anyhow!("הספר \"{}\" לא נקרא: {e}", b.title))
 }
 
 /// The link that opens a place in the program (`87-book-links.ts`): only a pack's book has one.
 /// Without the title (`t`): the user sees the address itself, so it is kept short, and the window reads the name from `w`.
-fn link(b: &Book, line: Option<usize>) -> Option<String> {
+pub(super) fn link(b: &Book, line: Option<usize>) -> Option<String> {
     if b.pack.is_empty() || b.work.is_empty() {
         return None;
     }
@@ -249,7 +250,7 @@ fn heads_over(p: &Parsed, at: usize) -> Vec<String> {
 }
 
 /// A line's place as it is told: the headings over it, without the book's own name at their head.
-fn place_of(p: &Parsed, at: usize, b: &Book) -> String {
+pub(super) fn place_of(p: &Parsed, at: usize, b: &Book) -> String {
     let mut heads = heads_over(p, at);
     if heads.first().is_some_and(|h| super::name_key(h) == super::name_key(&b.title)) {
         heads.remove(0);
@@ -258,7 +259,7 @@ fn place_of(p: &Parsed, at: usize, b: &Book) -> String {
 }
 
 /// The words of a text around the first of `needles` found in it, about `n` letters of them.
-fn around(text: &str, needles: &[&str], n: usize) -> String {
+pub(super) fn around(text: &str, needles: &[&str], n: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= n {
         return text.to_string();
@@ -341,22 +342,67 @@ fn library(lib: &Library, a: &Value) -> Result<String> {
 
 // ---------------------------------------------------------------- eshkolot_find_book
 
+/// A book in a list: its name, who wrote it and when, its folder and its `book`.
+fn book_line(b: &Book) -> String {
+    let who = if b.authors.is_empty() { String::new() } else { format!(" — {}", b.authors.join(", ")) };
+    let when = if b.era == 0 { String::new() } else { format!(" ({})", period::name(b)) };
+    format!("- {}{who}{when} — {} | book: {}", b.title, b.folder(), b.k)
+}
+
 fn find_book(lib: &Library, a: &Value) -> Result<String> {
-    let name = text_of(a, "name");
-    if name.is_empty() {
-        bail!("חסר הפרמטר name");
+    let (name, author) = (text_of(a, "name"), text_of(a, "author"));
+    if name.is_empty() && author.is_empty() {
+        bail!("חסר הפרמטר name (שם הספר) או author (שם המחבר)");
     }
-    let max = num_of(a, "limit").unwrap_or(20).clamp(1, 100) as usize;
-    let found = books_named(lib, &name, max);
-    if found.is_empty() {
-        return Ok(format!("לא נמצא בספרייה ספר ששמו מתאים ל\"{name}\". כדאי לנסות שם קצר יותר או כתיב אחר, או לדפדף ב־eshkolot_library."));
+    let max = num_of(a, "limit").unwrap_or(if name.is_empty() { 60 } else { 20 }).clamp(1, 300) as usize;
+    let mut out = String::new();
+    if author.is_empty() {
+        let found = books_named(lib, &name, max);
+        if found.is_empty() {
+            let who = period::authors(lib, &name);
+            if !who.names.is_empty() && who.by_book.is_none() {
+                return Ok(format!("לא נמצא בספרייה ספר בשם \"{name}\", אבל יש בה ספרים של {}. לרשימתם: author במקום name.", who.names.join(" · ")));
+            }
+            return Ok(format!("לא נמצא בספרייה ספר ששמו מתאים ל\"{name}\". כדאי לנסות שם קצר יותר או כתיב אחר, או לדפדף ב־eshkolot_library."));
+        }
+        let _ = writeln!(out, "ספרים ששמם מתאים ל\"{name}\":");
+        for (_, i) in found {
+            let _ = writeln!(out, "{}", book_line(&lib.books[i]));
+        }
+        return Ok(out);
     }
-    let mut out = format!("ספרים ששמם מתאים ל\"{name}\":\n");
-    for (_, i) in found {
-        let b = &lib.books[i];
-        let _ = writeln!(out, "- {} — {} | book: {}", b.title, b.folder(), b.k);
+    let who = period::authors_or_why(lib, &author)?;
+    let mut list: Vec<&Book> = lib.books.iter().filter(|b| by_one_of(b, &who.names)).collect();
+    if !name.is_empty() {
+        let named: HashSet<usize> = books_named(lib, &name, usize::MAX).into_iter().map(|x| x.1).collect();
+        list.retain(|b| lib.by_key.get(&b.k).is_some_and(|i| named.contains(i)));
     }
+    if let Some(b) = &who.by_book {
+        let _ = writeln!(out, "(המחבר זוהה לפי ספרו \"{b}\")");
+    }
+    // one person is one line; a name that several bear is told apart
+    let count = |n: &String| list.iter().filter(|b| b.authors.contains(n)).count();
+    if who.names.len() > 1 {
+        let _ = writeln!(out, "השם \"{author}\" מתאים לכמה מחברים: {}. לספרי אחד מהם: author עם שמו המלא.", who.names.iter().take(20).map(|n| format!("{n} ({})", count(n))).collect::<Vec<_>>().join(" · "));
+    }
+    let _ = writeln!(
+        out,
+        "{} ספרים של {} בספרייה{}, לפי סדר הספרייה:",
+        num(list.len() as u64),
+        if who.names.len() == 1 { who.names[0].as_str() } else { "מחברים אלה" },
+        if name.is_empty() { String::new() } else { format!(" ששמם מתאים ל\"{name}\"") }
+    );
+    for b in list.iter().take(max) {
+        let _ = writeln!(out, "{}", book_line(b));
+    }
+    if list.len() > max {
+        let _ = writeln!(out, "(ועוד {}; אפשר להגדיל את limit)", list.len() - max);
+    }
+    let _ = writeln!(out, "(לא לכל ספר בספרייה רשום מחבר, ולכן ייתכנו ספרים נוספים.)");
     Ok(out)
+}
+fn by_one_of(b: &Book, names: &[String]) -> bool {
+    b.authors.iter().any(|x| names.contains(x))
 }
 
 // ---------------------------------------------------------------- eshkolot_search
@@ -469,9 +515,29 @@ fn search(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
         bail!("אפשר לדפדף עד offset={MAX_OFFSET}. כדי להגיע לתוצאות אחרות יש לצמצם את החיפוש: מילים נוספות, או הגבלה למדור או לספר (in).");
     }
     let per_book = num_of(a, "per_book").unwrap_or(2).clamp(1, 30) as u32;
-    let by_library = text_of(a, "sort") == "library";
-    let only = scope(lib, &list_of(a, "in"))?;
+    let sort = match text_of(a, "sort").as_str() {
+        "library" => Sort::Library,
+        "period" => Sort::Period,
+        _ => Sort::Best,
+    };
+    let mut only = scope(lib, &list_of(a, "in"))?;
     let mut notes: Vec<String> = vec![];
+    // of some periods, or of an author
+    let periods = period::asked_all(&list_of(a, "period"))?;
+    let author = text_of(a, "author");
+    let who = if author.is_empty() { None } else { Some(period::authors_or_why(lib, &author)?) };
+    if !periods.is_empty() || who.is_some() {
+        let inside: Option<HashSet<String>> = only.map(|v| v.into_iter().collect());
+        let fits = |b: &&Book| (periods.is_empty() || periods.contains(&b.era)) && who.as_ref().is_none_or(|w| by_one_of(b, &w.names)) && inside.as_ref().is_none_or(|s| s.contains(&b.k));
+        let keys: Vec<String> = lib.books.iter().filter(fits).map(|b| b.k.clone()).collect();
+        if keys.is_empty() {
+            bail!("אין בספרייה ספרים שמתאימים לכל ההגבלות יחד (in, period, author).");
+        }
+        if let Some(w) = &who {
+            notes.push(format!("חיפוש בספרי {} ({} ספרים)", w.names.join(" · "), num(keys.len() as u64)));
+        }
+        only = Some(keys);
+    }
     let term = |w: &str, add: bool, stem: bool| TermIn { text: w.to_string(), pre: add, plene: add, suf: add, approx: false, stem, less: vec![] };
     let mut q = match mode {
         "syntax" => {
@@ -502,10 +568,8 @@ fn search(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     // a part of the library is searched as such: the index holds the whole of it
     let only = only.or_else(|| lib.part.then(|| lib.books.iter().map(|b| b.k.clone()).collect()));
     let asked = if scoped { only.clone().unwrap_or_default() } else { vec![] };
-    let hits = crate::corpus::hits_for(data_dir, q, only)?;
-    if let Some(e) = &hits.error {
-        bail!("החיפוש לא בוצע: {e}");
-    }
+    let (hits, found) = crate::corpus::hits_for(data_dir, &q, only.clone()).map_err(|e| anyhow!("החיפוש לא בוצע: {e}"))?;
+    let smart = mode == "smart";
     let mode_name = match mode {
         "smart" => "חכם",
         "words" => "מילים עם תוספות",
@@ -527,34 +591,48 @@ fn search(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     }
     // the books in the library's own order (the order of the generations inside each section)
     let place = |k: &str| lib.by_key.get(k).copied().unwrap_or(usize::MAX);
-    let mut books = hits.books.clone();
-    if by_library {
-        books.sort_by_key(|b| place(&b.k));
+    let in_scope = if scoped { " (בספרים שנבחרו)" } else { "" };
+    let by_period = sort == Sort::Period && periods.len() != 1;
+    let (list, more) = if by_period {
+        if offset > 0 {
+            bail!("ב־sort=period אין offset: לתוצאות נוספות מתקופה אחת יש לתת period עם שמה (למשל period=[\"ראשונים\"]), ואז offset.");
+        }
+        (vec![], false)
     } else {
-        books.sort_by(|x, y| y.best.cmp(&x.best).then(place(&x.k).cmp(&place(&y.k))));
-    }
-    // enough books to fill the page asked for, whatever each gives
-    let need = offset + limit;
-    let take = books.len().min(need.max(8));
-    let want: Vec<(String, u32, u32, bool)> = books[..take].iter().map(|b| (b.k.clone(), 0, per_book, true)).collect();
-    let rows = crate::corpus::rows_for(data_dir, &hits.id, &want)?;
-    let mut list = rows.rows;
-    if by_library {
-        list.sort_by(|x, y| place(&x.k).cmp(&place(&y.k)).then(x.l.cmp(&y.l)));
+        let mut books = hits.books.clone();
+        match sort {
+            Sort::Library => books.sort_by_key(|b| place(&b.k)),
+            Sort::Best => books.sort_by(|x, y| y.best.cmp(&x.best).then(place(&x.k).cmp(&place(&y.k)))),
+            Sort::Period => books.sort_by_key(|b| early_first(lib, smart, &b.k, b.best, 0)),
+        }
+        // enough books to fill the page asked for, whatever each gives
+        let take = books.len().min((offset + limit).max(8));
+        let want: Vec<(String, u32)> = books[..take].iter().map(|b| (b.k.clone(), per_book)).collect();
+        let mut list = crate::corpus::rows_for(data_dir, &found, &want)?;
+        match sort {
+            Sort::Library => list.sort_by(|x, y| place(&x.k).cmp(&place(&y.k)).then(x.l.cmp(&y.l))),
+            Sort::Best => list.sort_by(|x, y| y.rel.cmp(&x.rel).then(place(&x.k).cmp(&place(&y.k))).then(x.l.cmp(&y.l))),
+            Sort::Period => list.sort_by_key(|r| early_first(lib, smart, &r.k, r.rel, r.l)),
+        }
+        let more = list.len() > offset + limit || books.len() > take;
+        (list.into_iter().skip(offset).take(limit).collect(), more)
+    };
+    if by_period {
+        let _ = writeln!(out, "חיפוש \"{query}\" ({mode_name}): {} שורות ב־{} ספרים{in_scope}, לפי תקופות: המוקדמות תחילה, ובכל תקופה המתאימות ביותר.", num(hits.total), num(hits.books.len() as u64));
     } else {
-        list.sort_by(|x, y| y.rel.cmp(&x.rel).then(place(&x.k).cmp(&place(&y.k))).then(x.l.cmp(&y.l)));
+        let _ = writeln!(
+            out,
+            "חיפוש \"{query}\" ({mode_name}): {} שורות ב־{} ספרים{in_scope}. מוצגות {}–{}, {}.",
+            num(hits.total),
+            num(hits.books.len() as u64),
+            offset + 1,
+            offset + list.len(),
+            match sort {
+                Sort::Library => "לפי סדר הספרייה",
+                _ => "הטובות ביותר תחילה, ובין שוות לפי סדר הספרייה",
+            }
+        );
     }
-    let shown: Vec<_> = list.iter().skip(offset).take(limit).collect();
-    let _ = writeln!(
-        out,
-        "חיפוש \"{query}\" ({mode_name}): {} שורות ב־{} ספרים{}. מוצגות {}–{}, {}.",
-        num(hits.total),
-        num(hits.books.len() as u64),
-        if scoped { " (בספרים שנבחרו)" } else { "" },
-        offset + 1,
-        offset + shown.len(),
-        if by_library { "לפי סדר הספרייה" } else { "הטובות ביותר תחילה, ובין שוות לפי סדר הספרייה" }
-    );
     for n in &notes {
         let _ = writeln!(out, "{n}");
     }
@@ -591,37 +669,153 @@ fn search(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     if hits.legacy {
         let _ = writeln!(out, "(חלק מהמאגרים עוד לא עודכנו לאינדקס החדש ואינם בתוצאות אלה)");
     }
-    let in_book: HashMap<&str, u32> = hits.books.iter().map(|b| (b.k.as_str(), b.n)).collect();
-    let words_n = hits.forms.len();
-    for (i, r) in shown.iter().enumerate() {
-        let b = lib.get(&r.k);
-        let title = b.map(|b| b.title.as_str()).unwrap_or(&r.k);
-        let folder = b.map(|b| b.folder()).unwrap_or("");
-        let _ = writeln!(out, "\n{}. {title}{}{}", offset + i + 1, if r.r.is_empty() { String::new() } else { format!(", {}", r.r) }, if folder.is_empty() { String::new() } else { format!(" [{folder}]") });
-        let lacks = r.words.iter().filter(|w| w.is_empty()).count();
-        let n = in_book.get(r.k.as_str()).copied().unwrap_or(0);
-        let _ = writeln!(
-            out,
-            "   book: {} | line: {}{}{}",
-            r.k,
-            r.l,
-            if n > 1 { format!(" | {} תוצאות בספר", num(n as u64)) } else { String::new() },
-            if lacks > 0 && words_n > 0 { format!(" | נמצאו {} מתוך {} המילים", words_n.saturating_sub(lacks), words_n) } else { String::new() }
-        );
-        let _ = writeln!(out, "   {}", cut(&snippet(&r.snip), 700));
-    }
-    let more = list.len() > offset + shown.len() || books.len() > take;
-    let _ = writeln!(out);
-    if more {
-        let next = offset + shown.len();
-        if next <= MAX_OFFSET {
-            let _ = writeln!(out, "יש תוצאות נוספות: offset={next}.");
-        } else {
-            let _ = writeln!(out, "יש תוצאות נוספות, אבל הדפדוף מסתיים כאן. כדי להגיע אליהן יש לצמצם את החיפוש: מילים נוספות, או הגבלה למדור או לספר (in).");
+    if by_period {
+        write_periods(&mut out, data_dir, lib, &Periods { q: &q, smart, only: only.as_deref(), limit, per_book, periods: &periods }, &hits, &found)?;
+    } else {
+        for (i, r) in list.iter().enumerate() {
+            write_row(&mut out, lib, r, offset + i + 1, &hits);
+        }
+        let _ = writeln!(out);
+        if more {
+            let next = offset + list.len();
+            if next <= MAX_OFFSET {
+                let _ = writeln!(out, "יש תוצאות נוספות: offset={next}.");
+            } else {
+                let _ = writeln!(out, "יש תוצאות נוספות, אבל הדפדוף מסתיים כאן. כדי להגיע אליהן יש לצמצם את החיפוש: מילים נוספות, או הגבלה למדור או לספר (in).");
+            }
         }
     }
     let _ = writeln!(out, "הקטע המוצג הוא רק סביבת המילים. לפני ציטוט או מסקנה יש לקרוא את המקום ב־eshkolot_read (book, line).");
     Ok(out)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sort {
+    Best,
+    Library,
+    Period,
+}
+
+/// A result as it is written: its book, place and period, the values the other tools take, and the words around.
+fn write_row(out: &mut String, lib: &Library, r: &crate::corpus::Row, n: usize, hits: &crate::corpus::Hits) {
+    let b = lib.get(&r.k);
+    let title = b.map(|b| b.title.as_str()).unwrap_or(&r.k);
+    let mut of: Vec<&str> = b.map(|b| b.folder()).filter(|f| !f.is_empty()).into_iter().collect();
+    of.extend(b.filter(|b| b.era > 0).map(period::name));
+    let _ = writeln!(out, "\n{n}. {title}{}{}", if r.r.is_empty() { String::new() } else { format!(", {}", r.r) }, if of.is_empty() { String::new() } else { format!(" [{}]", of.join(" · ")) });
+    let words_n = hits.forms.len();
+    let lacks = r.words.iter().filter(|w| w.is_empty()).count();
+    let in_book = hits.books.iter().find(|b| b.k == r.k).map_or(0, |b| b.n);
+    let _ = writeln!(
+        out,
+        "   book: {} | line: {}{}{}",
+        r.k,
+        r.l,
+        if in_book > 1 { format!(" | {} תוצאות בספר", num(in_book as u64)) } else { String::new() },
+        if lacks > 0 && words_n > 0 { format!(" | נמצאו {} מתוך {} המילים", words_n.saturating_sub(lacks), words_n) } else { String::new() }
+    );
+    let _ = writeln!(out, "   {}", cut(&snippet(&r.snip), 700));
+}
+
+// ---------------------------------------------------------------- the results by their periods
+
+/// How well a line answers, in a few steps: a line of an early book comes before a line of a later one that answers
+/// as well, not only before one that answers the very same. (`rel` of the smart search: 150 and more = every word as
+/// it was typed or by the additions, and the tens over it tell how near one another they stand.)
+fn step_of(smart: bool, rel: u8) -> u8 {
+    match (smart, rel) {
+        (true, 180..) => 3,
+        (true, 150..) => 2,
+        (true, 100..) => 1,
+        (true, _) => 0,
+        (false, r) => r / 8,
+    }
+}
+type Early = (std::cmp::Reverse<u8>, (u8, u8), usize, u64);
+fn early_first(lib: &Library, smart: bool, k: &str, rel: u8, line: u64) -> Early {
+    let at = lib.by_key.get(k).copied().unwrap_or(usize::MAX);
+    (std::cmp::Reverse(step_of(smart, rel)), lib.books.get(at).map_or((u8::MAX, 0), period::rank), at, line)
+}
+
+struct Periods<'a> {
+    q: &'a QueryIn,
+    smart: bool,
+    only: Option<&'a [String]>,
+    limit: usize,
+    per_book: u32,
+    periods: &'a [u8],
+}
+
+/// The best lines of every period, the early ones first, and whether an early source has the words at all.
+fn write_periods(out: &mut String, data_dir: &Path, lib: &Library, a: &Periods, hits: &crate::corpus::Hits, found: &Arc<crate::corpus::Found>) -> Result<()> {
+    use crate::corpus::{Found, Hits, HitsBook, Row};
+    let era = |k: &str| lib.get(k).map_or(0, |b| b.era);
+    let early = |e: u8| e == 1 || e == period::CHAZAL;
+    // plenty of lines have every word, so those that lack one were left out: among the early sources they are not
+    let near: Option<(Hits, Arc<Found>)> = if hits.whole {
+        let inside: Option<HashSet<&str>> = a.only.map(|v| v.iter().map(String::as_str).collect());
+        let keys: Vec<String> = lib.books.iter().filter(|b| early(b.era) && inside.as_ref().is_none_or(|s| s.contains(b.k.as_str()))).map(|b| b.k.clone()).collect();
+        if keys.is_empty() {
+            None
+        } else {
+            crate::corpus::hits_for(data_dir, a.q, Some(keys)).ok()
+        }
+    } else {
+        None
+    };
+    let mut groups: BTreeMap<(bool, u8), Vec<&HitsBook>> = BTreeMap::new();
+    for b in hits.books.iter().filter(|b| !(near.is_some() && early(era(&b.k)))).chain(near.iter().flat_map(|n| &n.0.books)) {
+        let e = era(&b.k);
+        groups.entry((e == 0, e)).or_default().push(b);
+    }
+    // the periods found share the page, the Sages with more of it
+    let share = (a.limit / groups.len().max(1)).max(2);
+    let mut told_all = false;
+    let mut n = 0;
+    let mut early_out: Vec<(u8, bool, bool)> = vec![];
+    let mut body = String::new();
+    for ((_, e), books) in &mut groups {
+        let (hits, found) = near.as_ref().filter(|_| early(*e)).map_or((hits, found), |x| (&x.0, &x.1));
+        let quota = if *e == period::CHAZAL { share + share / 2 + 1 } else { share };
+        books.sort_by_key(|b| early_first(lib, a.smart, &b.k, b.best, 0));
+        let want: Vec<(String, u32)> = books.iter().take(quota * 2 + 2).map(|b| (b.k.clone(), a.per_book)).collect();
+        let mut rows = crate::corpus::rows_for(data_dir, found, &want)?;
+        rows.sort_by_key(|r| early_first(lib, a.smart, &r.k, r.rel, r.l));
+        // one place of a book that is in two of the pools is one source
+        let mut seen: HashMap<(String, String), String> = HashMap::new();
+        rows.retain(|r| {
+            let title = lib.get(&r.k).map(|b| super::name_key(&b.title)).unwrap_or_default();
+            r.r.is_empty() || *seen.entry((title, r.r.clone())).or_insert_with(|| r.k.clone()) == r.k
+        });
+        let full = |r: &Row| r.words.iter().all(|w| !w.is_empty()) && (!a.smart || r.rel >= 150);
+        if early(*e) {
+            early_out.push((*e, true, rows.iter().any(full)));
+        }
+        let lines: u64 = books.iter().map(|b| b.n as u64).sum();
+        let shown = rows.len().min(quota);
+        let _ = writeln!(body, "\n=== {}: {} שורות ב־{} ספרים{}", period::PERIODS[*e as usize], num(lines), num(books.len() as u64), if lines > shown as u64 { format!(" (מוצגות {shown})") } else { String::new() });
+        told_all |= lines > shown as u64;
+        for r in rows.iter().take(quota) {
+            n += 1;
+            write_row(&mut body, lib, r, n, hits);
+        }
+    }
+    // what an answer to "what is the source" stands on: said outright, never left to be guessed
+    let asked: Vec<u8> = [1, period::CHAZAL].into_iter().filter(|e| a.periods.is_empty() || a.periods.contains(e)).collect();
+    if a.only.is_none_or(|v| v.iter().any(|k| early(era(k)))) && !asked.is_empty() {
+        let names = asked.iter().map(|&e| period::PERIODS[e as usize]).collect::<Vec<_>>().join(" וב");
+        if early_out.is_empty() {
+            let _ = writeln!(out, "מקור קדום: לא נמצאה ב{names} שורה מתאימה לחיפוש הזה. אין לייחס להם את הלשון בלי חיפוש נוסף בלשון אחרת.");
+        } else if !early_out.iter().any(|x| x.2) {
+            let _ = writeln!(out, "מקור קדום: ב{names} אין שורה שיש בה את כל המילים כפי שנכתבו; השורות המובאות משם חלקיות או בנטייה אחרת, ויש לקרוא אותן לפני שמייחסים להן את העניין.");
+        }
+    }
+    out.push_str(&body);
+    let _ = writeln!(out);
+    if told_all {
+        let _ = writeln!(out, "לעוד תוצאות מתקופה אחת: period עם שמה (למשל period=[\"ראשונים\"]), ו־offset.");
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- eshkolot_read
@@ -766,142 +960,34 @@ fn headings_named(mut out: String, heads: &[(u8, usize, String)], find: &str) ->
 
 // ---------------------------------------------------------------- eshkolot_reference
 
-/// A place's numbers in a book → its entry. A place is the numbers of the headings over a line (`addr`: the
-/// chapter; a daf's side as 2·daf, +1 for the second) and the line's own number under them (`ord`: the verse,
-/// the mishna, the seif). `v` = 0: the heading itself.
-fn entry_of_place(p: &Parsed, u: i64, v: i64) -> Option<usize> {
-    let last = |e: &crate::bookparse::Entry| match &e.addr {
-        Addr::List(l) => match l.last() {
-            Some(Val::N(n)) => Some((*n, l.len())),
-            _ => None,
-        },
-        _ => None,
-    };
-    let fits = |e: &crate::bookparse::Entry, one: bool| last(e).is_some_and(|(n, len)| n == u && (!one || len == 1));
-    for one in [true, false] {
-        let found = if v > 0 { p.e.iter().position(|e| e.h.is_none() && e.ord == Some(v) && fits(e, one)) } else { p.e.iter().position(|e| fits(e, one)) };
-        if found.is_some() {
-            return found;
-        }
-    }
-    None
-}
-
-/// A number as books write it: letters (א, כ"ג, תרמט) or digits; a daf's side may follow it (ב. ב:).
-fn number_of(tok: &str) -> Option<i64> {
-    let t = tok.trim_matches(|c: char| matches!(c, ',' | '.' | ':' | ';' | '(' | ')' | '[' | ']'));
-    if let Ok(n) = t.parse::<i64>() {
-        return (n > 0).then_some(n);
-    }
-    let letters: String = t.chars().filter(|c| !matches!(c, '"' | '\'' | '״' | '׳')).collect();
-    if letters.is_empty() || letters.chars().count() > 4 || !letters.chars().all(|c| ('א'..='ת').contains(&c)) {
-        return None;
-    }
-    crate::hebnum::gem(&letters).filter(|g| *g > 0).map(|g| g as i64)
-}
-
-/// "שולחן ערוך אורח חיים סימן תרמט סעיף ב" → the book's name and the numbers written after it (one or two).
-fn name_and_numbers(lib: &Library, text: &str) -> Option<(usize, Vec<i64>)> {
-    const WORDS: [&str; 16] = ["סימן", "סי'", "סי׳", "סעיף", "פרק", "פסוק", "משנה", "הלכה", "דף", "אות", "ס'", "פ'", "הל'", "מצוה", "שורש", "שער"];
-    let toks: Vec<&str> = text.split_whitespace().collect();
-    // the most numbers first: "אורח חיים תרמט ב" is the book and two numbers, never a book named with a number
-    for take in [2usize, 1] {
-        let mut nums: Vec<i64> = vec![];
-        let mut at = toks.len();
-        while at > 0 && nums.len() < take {
-            let t = toks[at - 1];
-            if WORDS.contains(&t.trim_matches(',')) {
-                at -= 1;
-                continue;
-            }
-            match number_of(t) {
-                Some(n) => nums.push(n),
-                None => break,
-            }
-            at -= 1;
-        }
-        while at > 0 && WORDS.contains(&toks[at - 1].trim_matches(',')) {
-            at -= 1;
-        }
-        if nums.len() < take || at == 0 {
-            continue;
-        }
-        nums.reverse();
-        let name = toks[..at].join(" ");
-        let found = books_named(lib, name.trim_end_matches(','), 6);
-        let Some(&(top, i)) = found.first() else { continue };
-        let same: Vec<usize> = found.iter().filter(|x| x.0 / 100 == top / 100).map(|x| x.1).collect();
-        // only the name itself, or the base text it is short for: a reference never opens a book that merely
-        // holds the words
-        if top / 100 >= 95 {
-            return Some((prefer(lib, &same).unwrap_or(i), nums));
-        }
-    }
-    None
-}
-
 fn reference(data_dir: &Path, lib: &Library, a: &Value) -> Result<String> {
     let text = text_of(a, "ref");
     if text.is_empty() {
-        bail!("חסר הפרמטר ref, למשל: בראשית א, ג · ברכות ב. · שבת לא:");
+        bail!("חסר הפרמטר ref, למשל: בראשית א, ג · ברכות ב. · רמב\"ם הל' תשובה פ\"ג ה\"ב · משנ\"ב סי' תרעא ס\"ק כ");
     }
-    let inner = text.trim().trim_start_matches('(').trim_end_matches(')').trim();
-    let find = |name: &str| -> Option<String> {
-        // the name as written, then without its first words (ספר בראשית, מסכת ברכות, תלמוד בבלי ברכות)
-        let toks = tokens(name);
-        (0..toks.len()).find_map(|i| {
-            let key = toks[i..].join(" ");
-            let list = lib.by_name.get(&key)?;
-            prefer(lib, list).map(|i| lib.books[i].k.clone())
-        })
-    };
-    let found = crate::refs::of_text(&format!("({inner})"), &find);
-    let none = || {
-        anyhow!("מראה המקום \"{inner}\" לא זוהה. הכלי מכיר שם ספר ואחריו מספרים: פרק ופסוק (בראשית א, ג), מסכת ודף (ברכות ב. / ברכות ב:), סימן וסעיף (שולחן ערוך אורח חיים תרמט, ב), פרק ומשנה. למקומות אחרים: eshkolot_find_book ואז eshkolot_contents.")
-    };
-    // (the book, the heading's number, the line's number under it, a daf)
-    let (b, u, v, daf) = match found.first().and_then(|r| r.as_array()) {
-        Some(r) => {
-            let b = lib.get(r[1].as_str().unwrap_or("")).ok_or_else(none)?;
-            let (u, v) = (r[2].as_i64().unwrap_or(0), r[3].as_i64().unwrap_or(0));
-            (b, u, v, v == 0)
-        }
-        None => {
-            let (i, nums) = name_and_numbers(lib, inner).ok_or_else(none)?;
-            (&lib.books[i], nums[0], nums.get(1).copied().unwrap_or(0), false)
-        }
-    };
-    let p = parsed(data_dir, b)?;
-    let Some(at) = entry_of_place(&p, u, v) else {
-        bail!("הספר \"{}\" נמצא (book: {}), אבל המקום שבמראה המקום לא נמצא בו. אפשר לאתר אותו ב־eshkolot_contents.", b.title, b.k);
-    };
-    // the passage itself and what follows it, up to the next heading of a daf or a chapter
-    // a verse or a seif alone; a heading (a daf's side, a chapter, a siman) to its end
-    let whole = v == 0;
-    let after = num_of(a, "after").unwrap_or(if whole { 60 } else { 0 }).min(200) as usize;
-    let before = num_of(a, "before").unwrap_or(0).min(50) as usize;
+    let at = place::find(lib, &text, &|i| parsed(data_dir, &lib.books[i]))?;
+    let (b, p) = (&lib.books[at.book], &at.parsed);
     let mut out = String::new();
     let _ = writeln!(out, "{}{}", b.title, if b.folder().is_empty() { String::new() } else { format!(" [{}]", b.folder()) });
-    let place = place_of(&p, at, b);
+    let place = place_of(p, at.from, b);
     if !place.is_empty() {
         let _ = writeln!(out, "מקום: {place}");
     }
-    let _ = writeln!(out, "book: {} | line: {}", b.k, p.e[at].raw);
-    if let Some(u) = link(b, Some(p.e[at].raw)) {
+    let _ = writeln!(out, "book: {} | line: {}", b.k, p.e[at.from].raw);
+    if let Some(u) = link(b, Some(p.e[at.from].raw)) {
         let _ = writeln!(out, "קישור לפתיחה בתוכנה (להביא גלוי, בבלוק קוד משלו): {u}");
     }
-    let _ = writeln!(out);
-    let from = at.saturating_sub(before);
-    let mut to = (at + after + 1).min(p.e.len());
-    if whole && num_of(a, "after").is_none() {
-        // it ends where the next heading of its level (or above it) begins
-        let level = p.e[at].h.unwrap_or(u8::MAX);
-        if let Some(next) = p.e.iter().enumerate().skip(at + 1).find(|(_, e)| e.h.is_some_and(|h| h <= level)).map(|x| x.0) {
-            to = to.min(next);
-        }
+    if at.whole_book {
+        let _ = writeln!(out, "(במראה המקום לא נכתב מקום בספר; זו תחילת הספר)");
     }
-    let _ = daf;
-    let end = write_lines(&mut out, &p, from, to, flag_of(a, "niqqud"), 24_000);
+    let _ = writeln!(out);
+    let before = num_of(a, "before").unwrap_or(0).min(50) as usize;
+    // the passage to its end: a verse or a seif alone, a daf's side, a chapter, a siman whole
+    let to = match num_of(a, "after") {
+        Some(n) => at.from + n.min(200) as usize + 1,
+        None => at.to.min(at.from + if at.whole_book { 12 } else { 61 }),
+    };
+    let end = write_lines(&mut out, p, at.from.saturating_sub(before), to.min(p.e.len()), flag_of(a, "niqqud"), 24_000);
     if end < p.e.len() {
         let _ = writeln!(out, "\nלהמשך הקריאה: eshkolot_read עם line={}.", p.e[end].raw);
     }
@@ -1215,8 +1301,10 @@ pub(crate) mod tests {
         assert!(s.contains("בראשית, פרק א") && !s.contains("ספר ההלכות"), "{s}");
         let e = ask("eshkolot_search", json!({ "query": "אור", "in": ["אין כזאת"] })).unwrap_err().to_string();
         assert!(e.contains("המדורים הראשיים: מקרא, הלכה"), "{e}");
-        // a book's short name opens the book only when it is the name itself
-        assert!(ask("eshkolot_reference", json!({ "ref": "ההלכות סימן א" })).is_err());
+        // a reference opens a book only by its own name, never one that holds the words written, nor the book of a
+        // place whose commentator is named and is not here
+        assert!(ask("eshkolot_reference", json!({ "ref": "קיצור ההלכות סימן א" })).is_err());
+        assert!(ask("eshkolot_reference", json!({ "ref": "רש\"י בראשית א, א" })).is_err());
         let none = ask("eshkolot_search", json!({ "query": "אבגדהוז", "mode": "exact" })).unwrap();
         assert!(none.contains("לא נמצאו תוצאות"), "{none}");
         assert!(!none.contains("נבדק"), "{none}");
@@ -1269,12 +1357,6 @@ pub(crate) mod tests {
 
     #[test]
     fn numbers_and_names() {
-        assert_eq!(number_of("תרמט"), Some(649));
-        assert_eq!(number_of("כ\"ג,"), Some(23));
-        assert_eq!(number_of("ב."), Some(2));
-        assert_eq!(number_of("12"), Some(12));
-        assert_eq!(number_of("שלחן"), None);
-        assert_eq!(number_of("ערוך"), None);
         assert_eq!(finals("שאינ"), "שאין");
         assert_eq!(num(1234567), "1,234,567");
         assert_eq!(around("אבג דהו זחט יכל מנס עפצ קרש", &["מנס"], 12), "… יכל מנס עפצ …".to_string());

@@ -7,6 +7,8 @@
 //! - `mcp.rs` — the protocol (JSON-RPC, a line a message), and the tools' list with their descriptions, which is
 //!   how the AI knows what it may ask; it needs no engine.
 //! - `tools.rs` — what each tool does, over the engine's own search and books.
+//! - `period.rs` — a book's period and authors; `place.rs` — a reference as people write it, and the passage it
+//!   means; `check.rs` — the references and quotations of a text, checked one by one.
 //! - `guide.md` — the guidance the AI reads (the server's instructions, and the tool `eshkolot_guide`).
 //! - here: the library's list as the engine keeps it for the tools ([`Library`]), the *host* — the running
 //!   program answers the tools on a local socket ([`host_start`]) — and the *bridge* ([`bridge`]): the small
@@ -22,8 +24,11 @@
 //! program was started by the bridge with no window.
 
 pub mod chat;
+pub mod check;
 pub mod install;
 pub mod mcp;
+pub mod period;
+pub mod place;
 pub mod text;
 pub mod tools;
 
@@ -91,7 +96,15 @@ pub struct Book {
     /// the pack's name as the user knows it
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub pool: String,
+    /// when it was written (`period::PERIODS`, 0 = not known) and by whom, as the library tells
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub era: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
     pub src: Source,
+}
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 impl Book {
@@ -176,6 +189,8 @@ pub(crate) fn note(data_dir: &Path, a: &SyncArgs, force: bool) {
                 work: e.map(|e| e.work.clone()).unwrap_or_default(),
                 pack: e.map(|e| e.pack.clone()).unwrap_or_default(),
                 pool: String::new(),
+                era: 0,
+                authors: vec![],
                 src: b.src.clone(),
             }
         })
@@ -206,6 +221,7 @@ pub(crate) fn note(data_dir: &Path, a: &SyncArgs, force: bool) {
             }
         }
     }
+    period::fill(&mut books);
     // written as text and compressed, never kept as a tree of values (a library is tens of thousands of books)
     if let Ok(text) = serde_json::to_vec(&books) {
         if let Ok(small) = zstd::bulk::compress(&text, 3) {
@@ -245,7 +261,11 @@ pub fn library(data_dir: &Path) -> Result<Arc<Library>> {
     let none = || anyhow!("רשימת הספרים של הספרייה עוד לא נשמרה. יש לפתוח את {} פעם אחת (עם החיבור ל־AI מופעל בהגדרות) ולנסות שוב.", app_name());
     let small = std::fs::read(dir(data_dir).join("library.zst")).map_err(|_| none())?;
     let text = zstd::decode_all(&small[..]).map_err(|_| none())?;
-    let books: Vec<Book> = serde_json::from_slice(&text).map_err(|_| none())?;
+    let mut books: Vec<Book> = serde_json::from_slice(&text).map_err(|_| none())?;
+    // a list kept by a version that did not note the periods
+    if books.iter().all(|b| b.era == 0) {
+        period::fill(&mut books);
+    }
     let l = Arc::new(Library::of(books));
     KEPT.get_or_init(Default::default).lock().insert(data_dir.to_path_buf(), l.clone());
     Ok(l)

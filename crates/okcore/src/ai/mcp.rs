@@ -52,7 +52,9 @@ pub fn tools() -> Value {
                 "limit": { "type": "integer", "description": "How many results to return (default 15, at most 60)." },
                 "offset": { "type": "integer", "description": "Skip this many results (for the next page; at most 500: to reach other results narrow the search instead)." },
                 "per_book": { "type": "integer", "description": "At most this many results from one book (default 2, at most 30). Raise it when searching inside one book." },
-                "sort": { "type": "string", "enum": ["relevance", "library"], "description": "relevance (default): the best lines first. library: in the library's own order, which inside a section is the order of the generations." },
+                "sort": { "type": "string", "enum": ["relevance", "library", "period"], "description": "relevance (default): the best lines first. period: the best lines of each period, the earliest first (Tanakh, the Sages, Geonim, Rishonim, Acharonim, contemporary), and a plain statement when no early source has the words; use it for \"what is the source of…\" and \"who was the first to say…\". library: in the library's own order, which inside a section is the order of the generations." },
+                "period": { "type": "array", "items": { "type": "string", "enum": ["תנ\"ך", "חז\"ל", "גאונים", "ראשונים", "אחרונים", "מחברי זמננו"] }, "description": "Only books of these periods." },
+                "author": { "type": "string", "description": "Only the books of this author, by any of the names people use (\"החיד\"א\", \"רבי עקיבא איגר\")." },
                 "notes": { "type": "boolean", "description": "Search also inside the books' footnotes." },
                 "headings": { "type": "boolean", "description": "Search the books' headings instead of their text." }
             }),
@@ -74,7 +76,7 @@ pub fn tools() -> Value {
         tool(
             "eshkolot_reference",
             "פתיחת מראה מקום",
-            "Open a written reference and read the passage: a book with chapter and verse (\"בראשית א, ג\", \"תהלים קיט, יח\"), or a tractate with daf and side (\"ברכות ב.\", \"שבת לא:\", \"בבא מציעא נט ע\\\"ב\"). Returns the text, its `book` and `line`, and a link. For other kinds of places (siman and seif, a halakha of the Rambam) find the book with eshkolot_find_book and the heading with eshkolot_contents.",
+            "Open a written reference and read the passage, as references are written in books, abbreviations included: chapter and verse (\"בראשית א, ג\"), daf and side (\"ברכות ב.\", \"ב\"מ נט ע\\\"ב\"), a halakha of the Rambam (\"רמב\\\"ם הל' תשובה פ\\\"ג ה\\\"ב\"), siman, seif and seif katan (\"שו\\\"ע או\\\"ח סי' תרמט ס\\\"ב\", \"משנ\\\"ב תרעא ס\\\"ק כ\"), a commentary on a place (\"רש\\\"י ברכות ב. ד\\\"ה מאימתי\"). Returns the text, its `book` and `line`, and a link. When it does not know the book or the place it says so; then find the book with eshkolot_find_book and the heading with eshkolot_contents. For a list of references use eshkolot_check_refs.",
             json!({
                 "ref": { "type": "string", "description": "The reference in Hebrew, as it is written in books." },
                 "before": { "type": "integer", "description": "Lines to read before the place (default 0)." },
@@ -82,6 +84,18 @@ pub fn tools() -> Value {
                 "niqqud": { "type": "boolean", "description": "Keep the niqqud." }
             }),
             &["ref"],
+        ),
+        tool(
+            "eshkolot_check_refs",
+            "בדיקת מראי מקומות וציטוטים",
+            "Check the references and quotations of a text (an article, a chapter, a source sheet) against the library, many in one call: whether each place exists, and whether the quoted words are there. For each: exact; in other words (with the source's own words); not at that place (and where in the library the words were found); or the reference was not recognised. It compares words only: whether the source really says what is claimed in its name you must read and judge yourself.",
+            json!({
+                "items": { "type": "array", "description": "The references, in the order of the text; at most 40 in a call.", "items": { "type": "object", "properties": {
+                    "ref": { "type": "string", "description": "The reference as it is written in the text, with the name of the book in full or in its usual abbreviation (\"שם\" must be replaced by the book it stands for)." },
+                    "quote": { "type": "string", "description": "The words quoted from it, if any, exactly as in the text; … where words were left out." }
+                }, "required": ["ref"] } }
+            }),
+            &["items"],
         ),
         tool(
             "eshkolot_links",
@@ -123,13 +137,14 @@ pub fn tools() -> Value {
         ),
         tool(
             "eshkolot_find_book",
-            "איתור ספר לפי שמו",
-            "Find books of the library by name (also part of a name, an older name, or a name without quotes): returns each book's name, its folder and its `book` value. Use it to check whether the user's library has a book, and to get the `book` value the other tools take.",
+            "איתור ספר לפי שמו או מחברו",
+            "Find books of the library by name (also part of a name, an older name, or a name without quotes), or all the books of an author: returns each book's name, author, period, folder and `book` value. Use it to check whether the user's library has a book, to list what an author wrote, and to get the `book` value the other tools take. Give `name`, `author` or both.",
             json!({
                 "name": { "type": "string", "description": "The book's name, or some words of it, in Hebrew." },
-                "limit": { "type": "integer", "description": "How many to return (default 20)." }
+                "author": { "type": "string", "description": "The author, by any of the names people use: \"החיד\"א\", \"חיים יוסף דוד אזולאי\", \"בעל החפץ חיים\"." },
+                "limit": { "type": "integer", "description": "How many to return (default 20; 60 for an author)." }
             }),
-            &["name"],
+            &[],
         ),
         tool(
             "eshkolot_library",
