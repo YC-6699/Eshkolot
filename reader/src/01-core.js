@@ -78,6 +78,7 @@ function applySettings(){
   frameApply();
   r.setProperty('--pageW', S.pageW === 'a4' ? '21cm' : S.pageW === 'cm' ? Math.max(8, Math.min(80, +S.pageCm || 21)) + 'cm' : 'none');
   if (YK.frame) ykLookSoon();        // the open lesson tool takes the new theme and fonts (71-yk.js)
+  if (WR.frames.size) wrLookAll();   // and so does every book that is being written (78-mine-write.ts)
   tabFsGeneral(); bookFsApply();     // a tab, and a book, with a size of letters of its own keeps it (81-book-view.js)
 }
 

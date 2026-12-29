@@ -16,6 +16,12 @@ export interface ViewConf {
 }
 export const viewDefaults = (): ViewConf => ({ sideW: 36, lowH: 32 });
 
+/** the strip of the ground around a text's sheet (#wscroll in write.css has the same), and between two panes in a row */
+const STRIP = 12;
+/** the main text's own margin at its sides (.ProseMirror in write.css), and the room between two texts side by side */
+const SIDE = 44;
+const GAP = 68;
+
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const q = (id: string): string => id.replace(/["\\]/g, '');
 
@@ -103,18 +109,31 @@ export class Layout {
     this.gLow.style.bottom = lowH - 3 + 'px';
     this.gLow.style.left = sideW + 'px';
     let css = `.ProseMirror{grid-template-columns:repeat(${cols.length},minmax(0,1fr))}`;
-    if (cols.length > 1) css += '.ProseMirror{max-width:none}';
+    if (cols.length > 1) {
+      // texts side by side are rows of one grid, so the strip that parts them into sheets is drawn in their ground
+      const n = cols.length;
+      const stops = ['var(--paper) 0'];
+      for (let k = 1; k < n; k++) {
+        const at = (d: number): string => `calc((100% - ${2 * SIDE + GAP * (n - 1)}px) * ${k / n} + ${SIDE + GAP * (k - 0.5) + d}px)`;
+        const [a, b] = [at(-STRIP / 2), at(STRIP / 2)];
+        const [a1, b1] = [at(-STRIP / 2 - 1), at(STRIP / 2 + 1)];
+        stops.push(`var(--paper) ${a1}`, `var(--line) ${a1}`, `var(--line) ${a}`, `var(--bg) ${a}`, `var(--bg) ${b}`, `var(--line) ${b}`, `var(--line) ${b1}`, `var(--paper) ${b1}`);
+      }
+      css += `.ProseMirror{max-width:none;column-gap:${GAP}px;background:linear-gradient(to left,${stops.join(',')})}`;
+    }
     cols.forEach((s, n) => {
       css += `.ProseMirror>section[data-id="${q(s.id)}"]>*{grid-column:${n + 1}}`;
     });
     side.forEach((s, n) => {
       const h = r.height / side.length;
-      css += `.ProseMirror>section[data-id="${q(s.id)}"]{left:${Math.round(r.left)}px;top:${Math.round(r.top + n * h)}px;width:${sideW - 4}px;height:${Math.round(h)}px}`;
+      const [a, b] = [n ? STRIP / 2 : STRIP, n < side.length - 1 ? STRIP / 2 : STRIP];
+      css += `.ProseMirror>section[data-id="${q(s.id)}"]{left:${Math.round(r.left + STRIP)}px;top:${Math.round(r.top + n * h + a)}px;width:${sideW - 3 - 2 * STRIP}px;height:${Math.round(h - a - b)}px}`;
     });
     low.forEach((s, n) => {
       const w = (r.width - sideW) / low.length;
       // the first of them at the right, as the text is read
-      css += `.ProseMirror>section[data-id="${q(s.id)}"]{left:${Math.round(r.left + sideW + (low.length - 1 - n) * w)}px;top:${Math.round(r.bottom - lowH + 4)}px;width:${Math.round(w)}px;height:${lowH - 4}px}`;
+      const [a, b] = [n < low.length - 1 ? STRIP / 2 : STRIP, n ? STRIP / 2 : STRIP];
+      css += `.ProseMirror>section[data-id="${q(s.id)}"]{left:${Math.round(r.left + sideW + (low.length - 1 - n) * w + a)}px;top:${Math.round(r.bottom - lowH + 3 + STRIP)}px;width:${Math.round(w - a - b)}px;height:${lowH - 3 - 2 * STRIP}px}`;
     });
     for (const s of ss) {
       const font = str(s.node.attrs['font']);

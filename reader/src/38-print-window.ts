@@ -342,7 +342,8 @@ function printOpen(job: PrintJob): Promise<boolean> {
       making = false; q('#printWin .prw').classList.remove('busy');
       draw();
     };
-    const again = (): void => { clearTimeout(tm); making = !doc; draw(); tm = window.setTimeout(() => { void make(); }, 160); };
+    // the run under way ends here: its pages are of the choices before, and must never be offered for printing
+    const again = (): void => { clearTimeout(tm); run++; making = !doc; draw(); tm = window.setTimeout(() => { void make(); }, 160); };
 
     /* ---------- the choices ---------- */
     const rowHtml = (r: PrintRow): string => {

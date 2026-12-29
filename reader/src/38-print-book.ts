@@ -93,7 +93,10 @@ async function printBook(): Promise<void> {
   const b = await loadBook(printId(f), { quiet: true });
   if (!b || !b.units.length) { toast('אין בספר הזה מה להדפיס'); return; }
   const kidsOf = (l: (Reader.Book | undefined)[]): Reader.Book[] => l.filter((k): k is Reader.Book => !!k);
-  const all = kidsOf(mgAll(f, b)), shown: Reader.Book[] = ST.mode === 'mg' || ST.mode === 'one' || ST.mode === 'dbl' ? kidsOf(mgSelKids(f, b)) : [];
+  const all = kidsOf(mgAll(f, b)), beside = ST.mode === 'mg' || ST.mode === 'one' || ST.mode === 'dbl';
+  // the commentaries of the view as it is now; in the view of the text alone, those the user chose for this book
+  const mine = kidsOf(mgSelKids(f, b)).filter(k => all.includes(k)), shown = beside ? mine : [];
+  const now = { name: beside ? 'התצוגה הנוכחית' : 'המפרשים שבחרתי', ids: mine.map(k => printId(k)) };
   const parts = printParts(f, b), shas = eshShasBook(f);
   const at = Math.min(ST.unit, b.units.length - 1), here = b.units[at]?.start ?? 0;
   let part = 0;
@@ -122,7 +125,7 @@ async function printBook(): Promise<void> {
         { id: 'to', name: 'עד', kind: 'select', val: String(h.to), opts, set: v => { h.to = Number(v); if (h.from > h.to) h.from = h.to; } });
       if (h.what === 'sel') return rows;
       if (all.length) {
-        rows.push({ id: 'coms', name: '', kind: 'part', draw: (box, again) => printComs(box, all, h.coms, again) });
+        rows.push({ id: 'coms', name: '', kind: 'part', draw: (box, again) => printComs(box, all, h.coms, now, again) });
         if (h.coms.size) rows.push({ id: 'at', name: 'מקום המפרשים', kind: 'select', val: h.at, opts: [['foot', 'מתחת לטקסט'], ['after', 'אחרי כל קטע'], ['end', 'בסוף, כל מפרש לבדו']], set: v => { h.at = v; keep(); } });
       }
       if (hasNotes) rows.push({ id: 'notes', name: 'הערות', kind: 'check', val: h.notes, set: v => { h.notes = v === '1'; keep(); } });
@@ -140,13 +143,15 @@ function printChosen(title: string, c: { text: string; cite: string }): PrintFlo
   let parts: PrintAtom[] | null = printAtoms(c.text.split(/\r?\n/).filter(l => l.trim()).map(l => `<p>${esc(l)}</p>`).join('') + (c.cite ? `<p style="font-size:.85em;color:#555">${esc(c.cite)}</p>` : ''));
   return { title, css: PRINT_BOOK_CSS, next: async () => { const p = parts; parts = null; return p; } };
 }
-/** the commentaries, folded: how many are chosen; open, a search and a tick each */
-function printComs(box: HTMLElement, all: Reader.Book[], on: Set<number>, again: () => void): void {
+/** the commentaries, folded: how many are chosen; open, a search and a tick each, and one button for those of the
+    view as it is now (the owner's request, Dec 28 2026) */
+function printComs(box: HTMLElement, all: Reader.Book[], on: Set<number>, now: { name: string; ids: number[] }, again: () => void): void {
   const names = all.filter(k => on.has(printId(k))).map((k): string => mgLab(k));
-  const say = !names.length ? 'בלי מפרשים' : names.length < 3 ? names.join(', ') : `${names.length} מפרשים`;
+  const isNow = (): boolean => now.ids.length > 0 && on.size === now.ids.length && now.ids.every(k => on.has(k));
+  const say = !names.length ? 'בלי מפרשים' : isNow() ? `${now.name} (${names.length})` : names.length < 3 ? names.join(', ') : `${names.length} מפרשים`;
   box.innerHTML = `<div class="prrow"><span>מפרשים</span><button class="prcoms" aria-expanded="false" title="${esc(names.join(', '))}"><span>${esc(say)}</span>${ICON('chev')}</button></div>
     <div class="prcomp" hidden>${all.length > 8 ? '<input type="search" placeholder="חיפוש מפרש" aria-label="חיפוש מפרש">' : ''}<div class="prcoml"></div>
-    <div class="prcomf"><button data-q="none">ניקוי</button><button class="pri" data-q="ok">אישור</button></div></div>`;
+    <div class="prcomf">${now.ids.length ? `<button data-q="now" title="${esc(all.filter(k => now.ids.includes(printId(k))).map((k): string => mgLab(k)).join(', '))}">${esc(now.name)}</button>` : ''}<button data-q="none">ניקוי</button><button class="pri" data-q="ok">אישור</button></div></div>`;
   const pane = need($('.prcomp', box), 'the commentaries'), list = need($('.prcoml', box), 'the list'), bt = need($('.prcoms', box), 'the button');
   const was = [...on].join();
   const draw = (): void => {
@@ -155,13 +160,16 @@ function printComs(box: HTMLElement, all: Reader.Book[], on: Set<number>, again:
     // those chosen stand first
     l.sort((a, c) => Number(on.has(printId(c))) - Number(on.has(printId(a))));
     list.innerHTML = l.map(k => `<label><input type="checkbox" value="${printId(k)}"${on.has(printId(k)) ? ' checked' : ''}><span>${esc(mgLab(k))}</span></label>`).join('');
-    $$<HTMLInputElement>('input', list).forEach(c => { c.onchange = () => { if (c.checked) on.add(Number(c.value)); else on.delete(Number(c.value)); }; });
+    const nb = $('[data-q=now]', box);
+    const mark = (): void => { nb?.setAttribute('aria-pressed', String(isNow())); };
+    mark();
+    $$<HTMLInputElement>('input', list).forEach(c => { c.onchange = () => { if (c.checked) on.add(Number(c.value)); else on.delete(Number(c.value)); mark(); }; });
   };
   const shut = (): void => { pane.hidden = true; bt.setAttribute('aria-expanded', 'false'); if ([...on].join() !== was) again(); };
   bt.onclick = () => { if (!pane.hidden) { shut(); return; } pane.hidden = false; bt.setAttribute('aria-expanded', 'true'); draw(); $<HTMLInputElement>('input[type=search]', box)?.focus(); };
   const s = $<HTMLInputElement>('input[type=search]', box);
   if (s) s.oninput = draw;
-  $$('[data-q]', box).forEach(x => { x.onclick = () => { if (x.dataset['q'] === 'none') { on.clear(); draw(); } else shut(); }; });
+  $$('[data-q]', box).forEach(x => { x.onclick = () => { if (x.dataset['q'] === 'none') { on.clear(); draw(); } else if (x.dataset['q'] === 'now') { on.clear(); now.ids.forEach(k => on.add(k)); draw(); } else shut(); }; });
 }
 
 /** The text and what is chosen beside it, a unit at a time. */

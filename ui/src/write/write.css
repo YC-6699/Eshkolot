@@ -13,7 +13,7 @@
 @font-face{font-family:"Tanakh Eshkolot";font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/TanakhEshkolot-Medium.ttf) format("truetype")}
 @font-face{font-family:"Tanakh Eshkolot";font-style:normal;font-weight:700;font-display:swap;src:url(/fonts/TanakhEshkolot-Bold.ttf) format("truetype")}
 
-:root{--bg:#fff;--ink:#1c1c1c;--muted:#6b6b6b;--line:#dcdcdc;--top:#f1f5f6;--sel:#e8eef0;--hov:#eef2f3;--brand:#005873;--brand2:#b2834b;--brandSoft:#e3eff2;--pri:#005873;--priInk:#fff;--ui:"Noto Sans Hebrew",system-ui,sans-serif;
+:root{--bg:#f3f4f6;--paper:#fff;--ink:#1c1c1c;--muted:#6b6b6b;--line:#dcdcdc;--top:#f1f5f6;--sel:#e8eef0;--hov:#eef2f3;--brand:#005873;--brand2:#b2834b;--brandSoft:#e3eff2;--pri:#005873;--priInk:#fff;--ui:"Noto Sans Hebrew",system-ui,sans-serif;
   --wfont:"Frank Ruehl CLM";--wsize:18px;--wnfont:var(--wfont);--wnsize:88%;--wwidth:none;--wbrand:var(--brand);--whot:color-mix(in srgb,var(--brand2) 30%,transparent);--whot2:color-mix(in srgb,var(--brand2) 12%,transparent)}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -178,19 +178,20 @@ body{--wedge:color-mix(in srgb,var(--ink) 30%,var(--bg))}
 
 /* ---------- the texts ---------- */
 #wstage{position:relative;flex:1;min-height:0}
-#wscroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
-.ProseMirror{display:grid;grid-template-columns:minmax(0,1fr);column-gap:34px;align-content:start;min-height:100%;max-width:var(--wwidth);margin:0 auto;padding:26px 44px 40vh;outline:0;font-family:var(--wfont),"Noto Serif Hebrew",serif;font-size:var(--wsize);line-height:1.6;white-space:pre-wrap;word-wrap:break-word;caret-color:var(--brand)}
+/* every text is a sheet on the tab's own ground, as a book is shown in the reader, with a thinner strip around it: the
+   main text, a text side by side (the strip between them is drawn by layout.ts) and the notes alike (the owner's wish,
+   Dec 28 and 29 2026: notes are a text too, and must not feel like something else) */
+#wscroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;padding:12px}
+.ProseMirror{display:grid;grid-template-columns:minmax(0,1fr);column-gap:34px;align-content:start;min-height:100%;max-width:var(--wwidth);margin:0 auto;padding:26px 44px 40vh;background:var(--paper);border:1px solid var(--line);border-radius:10px;outline:0;font-family:var(--wfont),"Noto Serif Hebrew",serif;font-size:var(--wsize);line-height:1.6;white-space:pre-wrap;word-wrap:break-word;caret-color:var(--brand)}
 .ProseMirror>section.ws[data-at="col"]{display:contents}
-.ProseMirror>section.ws-par>*{border-inline-start:1px solid var(--line);padding-inline-start:16px;margin-inline-start:-17px}
-.ProseMirror>section.ws[data-at="side"],.ProseMirror>section.ws[data-at="below"]{position:fixed;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 30px;background:var(--bg);font-family:var(--wnfont),"Noto Serif Hebrew",serif;font-size:var(--wnsize);line-height:1.5;z-index:2}
-.ProseMirror>section.ws[data-at="side"]{border-inline-end:0}
-.ProseMirror>section.ws[data-at="side"]::before,.ProseMirror>section.ws[data-at="below"]::before{content:attr(data-name);position:sticky;top:0;display:block;margin:0 -16px 8px;padding:5px 16px 4px;background:var(--top);border-bottom:1px solid var(--line);font:600 12px var(--ui);color:var(--brand);z-index:1}
+.ProseMirror>section.ws[data-at="side"],.ProseMirror>section.ws[data-at="below"]{position:fixed;overflow-y:auto;overscroll-behavior:contain;padding:0 22px 30px;background:var(--paper);border:1px solid var(--line);border-radius:10px;font-family:var(--wnfont),"Noto Serif Hebrew",serif;font-size:var(--wnsize);line-height:1.5;z-index:2}
+.ProseMirror>section.ws[data-at="side"]::before,.ProseMirror>section.ws[data-at="below"]::before{content:attr(data-name);position:sticky;top:0;display:block;margin:0 -22px 10px;padding:7px 22px 5px;background:var(--paper);border-bottom:1px solid var(--line);font:600 12px var(--ui);color:var(--brand);z-index:1}
 .ProseMirror>section.ws-free{font-size:var(--wsize)}
 .ProseMirror section.ws.locked>*{caret-color:var(--muted)}
-.wgut{position:absolute;z-index:3;background:var(--wedge)}
-.wgut:hover,.wgut.on{background:var(--brand)}
-.wgut-side{top:0;bottom:0;width:5px;cursor:col-resize;border-inline:2px solid var(--bg)}
-.wgut-low{right:0;height:5px;cursor:row-resize;border-block:2px solid var(--bg)}
+.wgut{position:absolute;z-index:3;background-color:var(--wedge)}
+.wgut:hover,.wgut.on{background-color:var(--brand)}
+.wgut-side{top:0;bottom:0;width:5px;cursor:col-resize;border-inline:2px solid transparent;background-clip:padding-box}
+.wgut-low{right:0;height:5px;cursor:row-resize;border-block:2px solid transparent;background-clip:padding-box}
 
 .ProseMirror p{margin:0 0 .55em;min-height:1.6em}
 .ProseMirror h1,.ProseMirror h2,.ProseMirror h3,.ProseMirror h4{margin:.9em 0 .45em;line-height:1.3;color:var(--ink);font-weight:700}

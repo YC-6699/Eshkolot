@@ -132,6 +132,31 @@ test('Enter in a box never prints; a commentary that may not be exported takes t
   await expect(dlg).toBeVisible();
 });
 
+test('the commentaries of the view as it is now are chosen by one button', async ({ page }) => {
+  await start(page);
+  await openBook(page, 'mg');
+  await expect.poll(() => page.evaluate(() => document.querySelectorAll('#mg2 .mgc').length)).toBeGreaterThan(0);
+  await page.keyboard.press('Control+p');
+  const dlg = page.locator('#printWin'), coms = dlg.locator('#prR-coms'), now = coms.locator('[data-q=now]');
+  await expect(coms.locator('.prcoms')).toHaveText('התצוגה הנוכחית (1)');
+  await coms.locator('.prcoms').click();
+  await expect(now).toHaveAttribute('aria-pressed', 'true');
+  await coms.locator('[data-q=none]').click();
+  await expect(now).toHaveAttribute('aria-pressed', 'false');
+  await expect(coms.locator('input:checked')).toHaveCount(0);
+  await now.click();
+  await expect(coms.locator('input:checked')).toHaveCount(1);
+  await coms.locator('[data-q=ok]').click();
+  await expect(coms.locator('.prcoms')).toHaveText('התצוגה הנוכחית (1)');
+  await page.keyboard.press('Escape');
+  // the text alone is shown: nothing is chosen, and those the user chose are one click away
+  await openBook(page, 'plain');
+  await page.keyboard.press('Control+p');
+  await expect(coms.locator('.prcoms')).toHaveText('בלי מפרשים');
+  await coms.locator('.prcoms').click();
+  await expect(now).toHaveText('המפרשים שבחרתי');
+});
+
 test('a tab that is no book prints nothing of the search beside it', async ({ page }) => {
   await start(page);
   await openBook(page, 'plain');
@@ -218,4 +243,31 @@ test('the search results are printed from the export list, and a comparison as i
   await page.keyboard.press('Control+p');
   expect(await pages(page)).toContain('מול');
   expect(await page.locator('#prCopy ins').count()).toBeGreaterThan(0);
+});
+
+test('a choice changed while the pages are being made: the pages of before are never offered for printing', async ({ page }) => {
+  await start(page);
+  const r = await page.evaluate(async () => {
+    const free: (() => void)[] = [];
+    let word = 'ישן';
+    void printOpen({
+      title: 'בדיקה',
+      rows: () => [{ id: 'w', name: 'מילה', kind: 'check', val: word === 'חדש', set: v => { word = v ? 'חדש' : 'ישן'; } }],
+      sheets: async () => { const w = word; await new Promise<void>(ok => free.push(ok)); return { css: '', html: `<div class="wpg-page">${w}</div>`, w: 210, h: 297 }; },
+    });
+    const until = async (n: number) => { while (free.length < n) await new Promise(ok => setTimeout(ok, 10)); };
+    await until(1);
+    document.querySelector<HTMLInputElement>('#prR-w')?.click();
+    // the first pages come right after the change, before the new ones are begun
+    free[0]?.();
+    await new Promise(ok => setTimeout(ok, 30));
+    const go = document.querySelector<HTMLButtonElement>('#prGo');
+    const between = { busy: PRINTW.busy, off: go?.disabled };
+    await until(2);
+    free[1]?.();
+    return between;
+  });
+  expect(r).toEqual({ busy: true, off: true });
+  await expect.poll(() => page.evaluate(() => PRINTW.busy)).toBe(false);
+  expect(await pages(page)).toContain('חדש');
 });
