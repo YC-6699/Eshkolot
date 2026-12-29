@@ -644,6 +644,35 @@ pub(crate) fn book_around(data_dir: &Path, a: AroundArgs) -> Result<BookAround> 
     Ok(BookAround { lines, heads: heads.into_iter().map(|(_, t)| t).collect() })
 }
 
+/// `text_locate`: where a passage stands in a book (the tool השוואת נוסחים: words chosen or pasted against a book of
+/// the library, and a chapter against a book whose chapters have other names).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "TextLocateArgs"))]
+pub(crate) struct LocateArgs {
+    c: BookIn,
+    /// the passage's words
+    text: String,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct TextLocate {
+    /// the first and the last entry of the book that hold the passage; none when the book does not hold it
+    from: Option<usize>,
+    to: Option<usize>,
+    /// how much of the passage was found there, 0–1
+    part: f32,
+}
+
+pub(crate) fn text_locate(data_dir: &Path, a: LocateArgs) -> Result<TextLocate> {
+    let c = book(data_dir, &a.c)?;
+    let pars: Vec<Option<String>> = c.e.iter().map(|e| if e.h.is_some() { None } else { Some(crate::rsearch::plain_of(&e.html, false)) }).collect();
+    Ok(match crate::synopsis::locate(&a.text, &pars) {
+        Some((from, to, part)) => TextLocate { from: Some(from), to: Some(to), part },
+        None => TextLocate { from: None, to: None, part: 0.0 },
+    })
+}
+
 /// `book_lines`: { c: a book (source + title), idx: [entry, …] } → { n: its number of entries, lines: [[entry, the
 /// entry as book_open gives it], …], biling } — only the lines a commentary says on the chapter at hand, so the
 /// window need not receive the whole book to show it beside another (תצוגת טקסטים מרובים); `biling` = the book

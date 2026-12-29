@@ -367,6 +367,24 @@ declare namespace Engine {
   unread: Array<string>, };
   type ClipImage = { here: boolean, b64: string | null, };
   type ClipText = { here: boolean, text: string | null, };
+  type CmpCol = {
+  /**
+   * The words of every text at this place, the first text's first; a text may have several, or none.
+   */
+  w: Array<string>,
+  /**
+   * The kind of each: 0 the same, 1 the same word written otherwise, 2 another word, 3 lacking, 4 added.
+   */
+  k: Array<number>,
+  /**
+   * The texts (by number) that begin a new paragraph at this place, inside the row.
+   */
+  p?: Array<number>, };
+  type CmpRow = {
+  /**
+   * No text differs here.
+   */
+  same: boolean, cols: Array<CmpCol>, };
   type CorpusBook = { k: string, } & ({ db: string, id: number, n?: number | null, } | { pack: string, id: number, h?: string | null, } | { p: string, });
   type CorpusFindArgs = { q: SearchQuery,
   /**
@@ -1941,23 +1959,6 @@ declare namespace Engine {
    */
   auto?: boolean | null, note?: string | null, };
   type SettingsText = { text: string, };
-  type TextCompareArgs = {
-  /**
-   * The paragraphs of the two texts.
-   */
-  a: Array<string>, b: Array<string>,
-  /**
-   * Niqqud, cantillation and punctuation are no difference.
-   */
-  ignore?: boolean | null,
-  /**
-   * Full and defective spelling are no difference.
-   */
-  plene?: boolean | null,
-  /**
-   * `b` is already row against row with `a` (a book whose lines are linked to these): each row alone.
-   */
-  aligned?: boolean | null, };
   type TextGrepArgs = {
   /**
    * the books to search, in order (one that is no book is passed over, and counted)
@@ -1967,6 +1968,81 @@ declare namespace Engine {
    * at most so many lines (3000), in about so many milliseconds (250)
    */
   max?: number | null, ms?: number | null, };
+  type TextLocate = {
+  /**
+   * the first and the last entry of the book that hold the passage; none when the book does not hold it
+   */
+  from: number | null, to: number | null,
+  /**
+   * how much of the passage was found there, 0–1
+   */
+  part: number, };
+  type TextLocateArgs = { c: BookRef,
+  /**
+   * the passage's words
+   */
+  text: string, };
+  type TextsCompare = {
+  /**
+   * The places that differ, words side by side counted once.
+   */
+  changes: number,
+  /**
+   * Of every text, how many of the first text's words it has as they are, in thousandths (the first: 1000).
+   */
+  alike: Array<number>, rows: Array<CmpRow>, };
+  type TextsCompareArgs = {
+  /**
+   * The paragraphs of every text; all are compared with the first.
+   */
+  texts: Array<Array<string>>,
+  /**
+   * The texts (by number) that already stand row against row with the first (a book whose lines are linked to
+   * its lines): each row is compared alone.
+   */
+  aligned?: Array<number> | null,
+  /**
+   * Niqqud, cantillation and punctuation are no difference.
+   */
+  ignore?: boolean | null,
+  /**
+   * Full and defective spelling are no difference.
+   */
+  plene?: boolean | null,
+  /**
+   * A word written short and an acronym against its words are no difference.
+   */
+  abbr?: boolean | null, };
+  type TextsExportArgs = {
+  /**
+   * The file to write.
+   */
+  path: string,
+  /**
+   * The texts' names, in their order.
+   */
+  names: Array<string>,
+  /**
+   * The paragraphs of every text; all are compared with the first.
+   */
+  texts: Array<Array<string>>,
+  /**
+   * The texts (by number) that already stand row against row with the first (a book whose lines are linked to
+   * its lines): each row is compared alone.
+   */
+  aligned?: Array<number> | null,
+  /**
+   * Niqqud, cantillation and punctuation are no difference.
+   */
+  ignore?: boolean | null,
+  /**
+   * Full and defective spelling are no difference.
+   */
+  plene?: boolean | null,
+  /**
+   * A word written short and an acronym against its words are no difference.
+   */
+  abbr?: boolean | null, };
   type TouchArgs = { which: string, path: string,
   /**
    * into the list (the default) or out of it
@@ -3130,8 +3206,10 @@ declare namespace Engine {
     status: { args: Nothing; answer: Progress };
     stop: { args: Nothing; answer: boolean };
     text: { args: OfPath; answer: string };
-    text_compare: { args: TextCompareArgs; answer: Untyped };
     text_grep: { args: TextGrepArgs; answer: Untyped };
+    text_locate: { args: TextLocateArgs; answer: TextLocate };
+    texts_compare: { args: TextsCompareArgs; answer: TextsCompare };
+    texts_compare_xlsx: { args: TextsExportArgs; answer: null };
     touch: { args: TouchArgs; answer: boolean };
     user_all: { args: Nothing; answer: UserAll };
     user_put: { args: UserPut; answer: UserKept };

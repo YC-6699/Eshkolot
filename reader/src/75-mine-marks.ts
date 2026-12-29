@@ -201,7 +201,7 @@ function umLater(): void { if (!UM.raf) UM.raf = requestAnimationFrame(() => { U
 function umScan(): void {
   if (ST.bookId == null || !UM.books) return;
   const f = LIB.files[ST.bookId]; if (!f) return;
-  const plainView = !['par', 'syn', 'cmp', 'pdf'].includes(String(ST.mode));
+  const plainView = !['par', 'syn', 'pdf'].includes(String(ST.mode));
   if (plainView && (UM.books.has(f.path) || umTmpOf(f.path))) umDrawBook(f, $$(UM_LINES).filter(el => !el.closest('.mgc')), 'i');
   for (const box of $$('#content .mgc[data-cid]')) {
     const c = LIB.files[+need(box.dataset['cid'], 'a book')];

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// השוואת נוסחים (03-compare.js): the book against any other text of the library; the engine's text_compare
+// השוואת נוסחים (86-compare-tool.ts): two texts, each a book's part or words; the engine's texts_compare
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
 const dir = join(lib.base, 'השוואה');
@@ -29,12 +29,19 @@ async function openLibrary(page) {
   await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.title === 'ספר המידות').length === 2);
 }
 
-test('compare a book with another edition: chosen from the library, two columns or one text, only the differences, next difference', async ({ page }) => {
+const mainBook = page => page.evaluate(() => LIB.files.find(f => f.title === 'ספר המידות' && !/מהדורה נוספת/.test(f.path)).path);
+
+test('the tool from the book: this chapter against another edition, two columns or one text, only the differences, next difference', async ({ page }) => {
   await openLibrary(page);
-  const p = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר המידות' && !/מהדורה נוספת/.test(f.path)).path);
-  await page.evaluate(p => go({ p, u: 0, m: 'cmp' }), p);
-  // nothing chosen yet: the chooser is in the page, the book of the same name suggested
-  const box = page.locator('.cmpin');
+  const p = await mainBook(page);
+  await page.evaluate(p => go({ p, u: 0, m: 'plain' }), p);
+  await expect(page.locator('#content')).toContainText('פרק א');
+  await page.locator('#bMore5').click();
+  await page.locator('#barMore #bCmp5').click();
+  // a tab of the tool; the book's chapter is the first text, and the second is chosen in the page: the book of the same name suggested
+  await expect(page).toHaveURL(/#cmpt=/);
+  await expect(page.locator('.cmptpick[data-k="a"]')).toContainText('ספר המידות');
+  const box = page.locator('.cmptin');
   await expect(box.locator('.mgpgh')).toHaveText(['נוסחים ומהדורות של הספר']);
   await expect(box.locator('.cmpr')).toHaveCount(1);
   // the library by name
@@ -43,20 +50,20 @@ test('compare a book with another edition: chosen from the library, two columns 
   await box.locator('.cmpq').fill('');
   await box.locator('.cmpfix .cmpr').click();
 
-  // two columns: the rows are this book's lines; the other edition's words stand against them
+  // two columns: the rows are the first text's lines; the other edition's words stand against them
   const rows = page.locator('#cmpBody tr[data-r]');
   await expect(rows).toHaveCount(3);
-  await expect(page.locator('#cmpPick')).toContainText('ספר המידות');
+  await expect(page.locator('.cmptpick[data-k="b"]')).toContainText('ספר המידות');
   // niqqud ignored by default: הַחֲסִידוּת is the same word; ושורש / ושרש is not
   await expect(rows.nth(0).locator('td.a del')).toHaveText(['ושורש']);
   await expect(rows.nth(0).locator('td.b ins')).toHaveText(['ושרש']);
-  // the other edition's words go to the row of the words they stand against, its own lines kept apart
   await expect(rows.nth(1).locator('td.b')).toContainText('שיתברר');
   await expect(rows.nth(1).locator('td.b br')).toHaveCount(1);
   await expect(rows.nth(1).locator('td.b ins')).toHaveText(['כל']);
   await expect(rows.nth(2)).toHaveClass(/same/);
   await expect(page.locator('#cmpN')).toHaveText('2 הבדלים ב־2 שורות מתוך 3');
-  expect(await page.evaluate(() => S.cmpWith[LIB.files[ST.bookId].path])).toMatch(/מהדורה נוספת/);
+  expect(await page.evaluate(p => S.cmpWith[p], p)).toMatch(/מהדורה נוספת/);
+  await expect(page.locator('.tab.cur')).toContainText('מול');
 
   // full spelling ignored too: ושורש = ושרש
   await page.locator('#cmpOpt').click();
@@ -85,24 +92,81 @@ test('compare a book with another edition: chosen from the library, two columns 
   await expect(page.locator('#cmpBody .cmp5u p').first().locator('del')).toHaveText(['ושורש']);
   await expect(page.locator('#cmpBody .cmp5u p').first().locator('ins')).toHaveText(['ושרש']);
 
-  // the next chapter: the other edition's chapter of the same name
+  // another chapter of the first text: the other edition's chapter of the same name follows it
   await page.evaluate(() => { S.cmpOnly = false; S.cmpView = 'two'; save(); });
-  await page.evaluate(p => go({ p, u: 1, m: 'cmp' }), p);
+  await page.locator('.cmptu[data-k="a"] select').selectOption('1');
   await expect(rows).toHaveCount(2);
-  await expect(page.locator('#cmpU')).toHaveValue('1');
+  await expect(page.locator('.cmptu[data-k="b"] select')).toHaveValue('1');
   await expect(rows.nth(1).locator('td.b ins')).toHaveText(['ובעניניו']);
   // another chapter of the other text, chosen by hand
-  await page.locator('#cmpU').selectOption('0');
-  await expect(page.locator('#cmpU')).toHaveValue('0');
+  await page.locator('.cmptu[data-k="b"] select').selectOption('0');
+  await expect(page.locator('.cmptu[data-k="b"] select')).toHaveValue('0');
   await expect(rows.nth(0).locator('td.b')).toContainText('יסוד');
 
-  // the chooser in the header: the recent comparison is offered again
-  await page.locator('#cmpPick').click();
-  await expect(page.locator('.cmppop .cmpr')).toHaveCount(1);
-  await page.locator('.cmppop .cmpq').fill('אחר לגמרי');
-  await page.locator('.cmppop .cmphits .cmpr').click();
-  await expect(page.locator('#cmpPick')).toContainText('ספר אחר לגמרי');
+  // the sides change places
+  await page.locator('#cmptSwap').click();
+  await expect(page.locator('.cmptu[data-k="a"] select')).toHaveValue('0');
+  await expect(rows.nth(0).locator('td.a')).toContainText('יסוד');
+
+  // the chooser in the header: the recent comparison is offered, and any book of the library by its name
+  await page.locator('.cmptpick[data-k="b"]').click();
+  await page.locator('.cmptpop .cmpq').fill('אחר לגמרי');
+  await page.locator('.cmptpop .cmphits .cmpr').click();
+  await expect(page.locator('.cmptpick[data-k="b"]')).toContainText('ספר אחר לגמרי');
   await expect(page.locator('#cmpBody td.b ins').first()).toBeVisible();
+
+  // the comparison is its tab's: after a reload it is there again
+  await page.reload();
+  await expect(page.locator('.cmptpick[data-k="b"]')).toContainText('ספר אחר לגמרי');
+  await expect(page.locator('#cmpBody td.b ins').first()).toBeVisible();
+});
+
+test('words chosen in a book against words chosen elsewhere, and against a text that is pasted', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'ספר המידות'));
+  const p = await mainBook(page);
+  const other = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר המידות' && /מהדורה נוספת/.test(f.path)).path);
+  const pick = async words => {
+    const line = page.locator('#content p', { hasText: words }).first();
+    await expect(line).toBeVisible();
+    await line.evaluate(el => { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+    await line.click({ button: 'right' });
+  };
+  await page.evaluate(p => go({ p, u: 0, m: 'plain' }), p);
+  await pick('הוא שיתברר');
+  await expect(page.locator('#ctx [data-a="cmpsel2"]')).toHaveCount(0);
+  await page.locator('#ctx [data-a="cmpsel"]').click();
+  // the words are the first text, named by their place; the second is still to be chosen
+  await expect(page).toHaveURL(/#cmpt=/);
+  await expect(page.locator('.cmptpick[data-k="a"]')).toContainText('ספר המידות');
+  await expect(page.locator('.cmptnote')).toContainText('השוואה לקטע שסימנתי');
+  // a text pasted
+  await page.locator('.cmptin .cmptta').fill('הוא שיתברר ויתאמת אצל כל אדם');
+  await page.locator('.cmptin .cmptok').click();
+  const rows = page.locator('#cmpBody tr[data-r]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0).locator('td.b ins')).toHaveText(['כל', 'אדם']);
+  await expect(rows.nth(0).locator('td.a del')).toHaveText(['האדם']);
+
+  // a new comparison from chosen words; words chosen in the other edition are its second text
+  await page.evaluate(p => openInNewTab({ p, u: 0, m: 'plain' }), p);
+  await pick('הוא שיתברר');
+  await page.locator('#ctx [data-a="cmpsel"]').click();
+  await expect(page).toHaveURL(/#cmpt=/);
+  await page.evaluate(p => openInNewTab({ p, u: 0, m: 'plain' }), other);
+  await pick('ויתאמת אצל כל');
+  await page.locator('#ctx [data-a="cmpsel2"]').click();
+  await expect(page).toHaveURL(/#cmpt=/);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0).locator('td.b ins')).toHaveText(['כל']);
+  await expect(rows.nth(0).locator('td.a del')).toHaveText(['הוא', 'שיתברר']);
+
+  // words against a book: the engine finds where they stand in it (the second chapter), and only that part is compared
+  await page.evaluate(p => cmptStart({ kind: 'text', text: 'שיהיה אדם נזהר במעשיו', label: 'טקסט שהודבק' }, { kind: 'book', path: p }), p);
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator('.cmptu[data-k="b"] select')).toHaveValue('1');
+  await expect(rows.nth(0).locator('td.b')).toHaveText('שיהיה האדם נזהר במעשיו');
+  await expect(rows.nth(0).locator('td.b ins')).toHaveText(['האדם']);
 });
 
 test("a text book has no contents button beside it (only the PDF viewer has a side panel), and the menu has no row of the contents", async ({ page }) => {
@@ -116,20 +180,14 @@ test("a text book has no contents button beside it (only the PDF viewer has a si
   await expect(page.locator('#barMore .bt:visible', { hasText: 'תוכן עניינים' })).toHaveCount(0);
 });
 
-test('the comparison is a view of this tab alone: another book of the same section opens as usual', async ({ page }) => {
+test('a place of an older version that named the comparison as a view opens the book as usual', async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'ספר המידות'));
-  const [p, other] = await page.evaluate(() => [
-    LIB.files.find(f => f.title === 'ספר המידות' && !/מהדורה נוספת/.test(f.path)).path,
-    LIB.files.find(f => f.title === 'ספר המידות' && /מהדורה נוספת/.test(f.path)).path]);
-  await page.evaluate(p => go({ p, u: 0, m: 'plain' }), p);
-  await expect(page.locator('#content')).toContainText('פרק א');
-  await page.locator('#bMore5').click();
-  await page.locator('#barMore [data-mode="cmp"]').click();
-  await expect(page.locator('#cmpPick')).toBeVisible();
-  expect(await page.evaluate(() => Object.values(S.mode))).not.toContain('cmp');
-  await page.evaluate(p => go({ p, u: 0 }), other);
-  await expect(page.locator('#content')).toContainText('פרק א');
-  await expect(page.locator('#cmpPick')).toHaveCount(0);
+  const p = await mainBook(page);
+  await page.evaluate(p => go({ p, u: 0, m: 'cmp' }), p);
+  await expect(page.locator('#content')).toContainText('יסוד החסידות');
   expect(await page.evaluate(() => ST.mode)).not.toBe('cmp');
+  expect(await page.evaluate(() => Object.values(S.mode))).not.toContain('cmp');
+  // the tool is in the tools' list
+  expect(await page.evaluate(() => TOOLS.list.some(t => t.id === 'compare'))).toBe(true);
 });
