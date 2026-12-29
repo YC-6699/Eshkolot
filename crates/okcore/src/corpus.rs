@@ -2207,11 +2207,22 @@ pub(crate) fn corpus_rows(data_dir: &Path, a: RowsArgs) -> Result<Rows> {
 pub(crate) fn hits_for(data_dir: &Path, q: rsearch::QueryIn, only: Option<Vec<String>>) -> Result<Hits> {
     corpus_hits(data_dir, HitsArgs { q, skip: None, only })
 }
-/// Of these books, those a search does not reach: with no text, or not in the index yet.
+/// Is the book reached by a search of words: in the index, and not in a pack index of the format before (`old`:
+/// those packs' ids), which `corpus_hits` leaves out.
+fn searched_book(b: &Book, old: &[String]) -> bool {
+    match b.state {
+        State::Ok | State::Conv => true,
+        State::Ready => b.cov.as_ref().is_some_and(|(pack, _)| !old.contains(pack)),
+        State::Pending | State::Skip => false,
+    }
+}
+/// Of these books, those a search of words does not reach: with no text, not in the index yet, or in a pack whose
+/// index is still of the format before.
 pub(crate) fn not_indexed<'a>(data_dir: &Path, keys: &'a [String]) -> Vec<&'a str> {
     let Ok(c) = get(data_dir) else { return vec![] };
+    let old: Vec<String> = c.legacy().iter().map(|x| x.id.clone()).collect();
     let bs = c.books.read();
-    keys.iter().filter(|k| !bs.by_key.get(*k).is_some_and(|b| matches!(b.state, State::Ok | State::Conv | State::Ready))).map(String::as_str).collect()
+    keys.iter().filter(|k| !bs.by_key.get(*k).is_some_and(|b| searched_book(b, &old))).map(String::as_str).collect()
 }
 /// `want`: (book, from, how many, the best first).
 pub(crate) fn rows_for(data_dir: &Path, id: &str, want: &[(String, u32, u32, bool)]) -> Result<Rows> {
@@ -2676,6 +2687,16 @@ impl SegmentCollector for LinesSeg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_book_of_an_older_pack_index_is_not_said_to_be_searched() {
+        let book = |state, cov: Option<(String, u64)>| Book { ord: 1, src: Source::File { p: "א.txt".into() }, sig: String::new(), state, cov };
+        let old = vec!["old".to_string()];
+        assert!(searched_book(&book(State::Ok, None), &old));
+        assert!(searched_book(&book(State::Ready, Some(("new".into(), 1))), &old));
+        assert!(!searched_book(&book(State::Ready, Some(("old".into(), 1))), &old));
+        assert!(!searched_book(&book(State::Pending, None), &old) && !searched_book(&book(State::Skip, None), &old));
+    }
 
     #[test]
     fn words_like_the_reader() {

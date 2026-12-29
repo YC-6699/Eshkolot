@@ -429,7 +429,7 @@ fn searched(data_dir: &Path, lib: &Library, keys: &[String]) -> String {
     if !missing.is_empty() {
         let names = missing.iter().take(8).copied().collect::<Vec<_>>().join(", ");
         return format!(
-            "שים לב: {} מתוך {} הספרים שנבחרו אינם באינדקס החיפוש (אין להם טקסט, או שעוד לא נכנסו אליו), ולכן לא נבדקו: {names}{}. בהם אי אפשר להסיק שאין התאמה.",
+            "שים לב: {} מתוך {} הספרים שנבחרו אינם באינדקס החיפוש (אין להם טקסט, או שהאינדקס שלהם עוד לא מוכן או לא עודכן), ולכן לא נבדקו: {names}{}. בהם אי אפשר להסיק שאין התאמה.",
             num(missing.len() as u64),
             num(keys.len() as u64),
             if missing.len() > 8 { ", …" } else { "" }
@@ -439,6 +439,9 @@ fn searched(data_dir: &Path, lib: &Library, keys: &[String]) -> String {
         [k] => {
             let Some(b) = lib.get(k) else { return String::new() };
             let lines = parsed(data_dir, b).map(|p| p.e.iter().filter(|e| e.h.is_none()).count()).unwrap_or(0);
+            if lines == 0 {
+                return format!("הטקסט של \"{}\" לא נקרא עכשיו, ולכן אי אפשר להסיק שאין בו התאמה.", b.title);
+            }
             format!("הטקסט של \"{}\" קיים בספרייה ונבדק כולו ({} שורות): המילים אינן בו בצורה שחופשה.", b.title, num(lines as u64))
         }
         _ => format!("כל {} הספרים שנבחרו נמצאים באינדקס ונבדקו.", num(keys.len() as u64)),
@@ -1222,6 +1225,10 @@ pub(crate) mod tests {
         assert!(none.contains("הטקסט של \"ספר ההלכות\" קיים בספרייה ונבדק כולו (3 שורות)"), "{none}");
         let none = ask("eshkolot_search", json!({ "query": "אבגדהוז", "mode": "exact", "in": ["מקרא", "הלכה"] })).unwrap();
         assert!(none.contains("כל 2 הספרים שנבחרו נמצאים באינדקס"), "{none}");
+        // a book the index does not hold is never said to have been searched
+        let l = crate::ai::library(&data).unwrap();
+        let t = searched(&data, &l, &["אין.txt".to_string()]);
+        assert!(t.contains("אינם באינדקס") && !t.contains("נבדק כולו"), "{t}");
         // paging has an end, said to the AI: a far page would read every book found
         assert!(ask("eshkolot_search", json!({ "query": "אור", "offset": MAX_OFFSET })).is_ok());
         let e = ask("eshkolot_search", json!({ "query": "אור", "offset": MAX_OFFSET + 1 })).unwrap_err().to_string();
