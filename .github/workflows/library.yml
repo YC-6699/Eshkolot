@@ -96,13 +96,15 @@ jobs:
           # repository, as its checkout comes later
           if [ "$ID" = otzaria ]; then
             t=$(gh api "repos/$REPO/contents/eshkolot-library?ref=${{ inputs.app_ref || 'main' }}" --jq '.[] | select(.name == "fixes") | .sha' 2>/dev/null || true)
+            # and its own books, the glosses printed on the daf (eshkolot-library/books)
+            esb=$(gh api "repos/$REPO/contents/eshkolot-library?ref=${{ inputs.app_ref || 'main' }}" --jq '.[] | select(.name == "books") | .sha' 2>/dev/null | cut -c1-8 || true)
             # only once a released program shows them (its 85-eshkolot-shas.ts; an older one would also give the lesson tool
             # this text): the release named latest holds the commit that brought the folder in
             if [ -n "$t" ]; then
               first=$(gh api "repos/$REPO/commits?path=eshkolot-library/fixes&per_page=100" --jq '.[-1].sha')
               latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
               st=$(gh api "repos/$REPO/compare/$first...$latest" --jq .status 2>/dev/null || echo none)
-              if [ "$st" = ahead ] || [ "$st" = identical ]; then v="$v+esh-$(echo "$t" | cut -c1-8)"; echo "ESH=1" >> $GITHUB_ENV
+              if [ "$st" = ahead ] || [ "$st" = identical ]; then v="$v+esh-$(echo "$t" | cut -c1-8)$esb"; echo "ESH=1" >> $GITHUB_ENV
               else echo "the Bavli of אשכולות waits for a release of the program after $first (latest: $latest, $st)"; fi
             fi
           fi
@@ -225,6 +227,8 @@ jobs:
               done
               if [ -n "$(ls -A esh-out)" ]; then $RUNNER_TEMP/packtool fixes eshkolot.okpack esh-out; fi
               rm -rf esh-out
+              # and its own books: the glosses printed on the daf (eshkolot-library/books, okcore ownbooks.rs)
+              if [ -d app/eshkolot-library/books ]; then $RUNNER_TEMP/packtool books eshkolot.okpack app/eshkolot-library/books; fi
             fi
             # the library's own order (order/order.json, made from the order editor): applied again at every build,
             # so an update from the source never undoes it; one file serves every pack

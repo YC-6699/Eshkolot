@@ -20,3 +20,9 @@ lesson tool would take this text), and only then are they part of the pack's sou
 
 `library.yml` takes into the pack every tractate that has a file here (`--like` with each file's `work`).
 Made with `packtool fix-make <otzaria pack> 'otzaria:תלמוד בבלי/סדר זרעים/ברכות' <corrected.txt> <note>`.
+
+- `books/<bach|gra>-<tractate>.json` – books of our own (okcore `ownbooks.rs`, `packtool books`): הגהות הב"ח and הגהות הגר"א
+  on the Bavli as printed on the daf, typed letter by letter from the page (Dec 2026), the words the glossator changes in
+  bold. Each gloss is linked to its line, its letter stands before the very word it speaks of in the Gemara (`fixes/`), and in
+  Otzaria's Rashi and Tosafot (corrections on the branch `library`), and the word anchors (`span.es-an`, `b` / `a`) name it by
+  its line in the book: so a change of a book's lines must be made together with the anchors in `fixes/`.

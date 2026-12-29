@@ -24,6 +24,9 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
+/// In a book's extra `about`: a book of our own (`ownbooks.rs`), which `all` of the library's file does not speak of.
+pub(crate) const OWN: &str = "own";
+
 /// A source of texts (a digital library) as the library's `about/sources.json` describes it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -440,9 +443,12 @@ pub fn apply(pack: &Path, dir: &Path) -> Result<ApplyReport> {
     let tx = conn.unchecked_transaction()?;
     let mut each: Vec<(String, Value)> = vec![];
     if let Some(all) = own["all"].as_object().filter(|a| !a.is_empty()) {
-        let mut st = tx.prepare("SELECT work FROM book ORDER BY id")?;
-        let works: Vec<String> = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        each.extend(works.into_iter().map(|w| (w, Value::Object(all.clone()))));
+        // a book of our own says of itself what it is (`ownbooks.rs`)
+        let mut st = tx.prepare("SELECT b.work, x.data FROM book b LEFT JOIN book_extra x ON x.book = b.id AND x.key = 'about' ORDER BY b.id")?;
+        let rows: Vec<(String, Option<Vec<u8>>)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let own_book = |d: &Option<Vec<u8>>| d.as_ref().is_some_and(|d| unzip_json(d).is_ok_and(|v| v[OWN] == true));
+        let works = rows.into_iter().filter(|r| !own_book(&r.1)).map(|r| r.0);
+        each.extend(works.map(|w| (w, Value::Object(all.clone()))));
     }
     for (work, v) in own["books"].as_object().into_iter().flatten() {
         each.push((work.clone(), v.clone()));

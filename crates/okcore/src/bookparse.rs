@@ -128,6 +128,14 @@ fn numbered_lines(e: &[Entry], text_lines: usize) -> bool {
     with > 3 && with * 100 >= text_lines * 95 && (back <= 5 || back * 200 <= with) && fresh * 10 >= heads * 9
 }
 
+/// The number of the first of these lines was already written under its heading: is it a second series, or a verse or
+/// two whose number the book wrote twice by mistake? After a mistake the count goes on, within two lines, past the
+/// last number written.
+fn begins_anew(rest: &[Entry], seen: &HashSet<i64>, last: i64) -> bool {
+    let next = rest.iter().take_while(|x| x.h.is_none()).filter_map(|x| written(&x.html)).skip(1).take(2);
+    !next.into_iter().any(|n| n > last && !seen.contains(&n))
+}
+
 fn val_str(v: &Val) -> String {
     match v {
         Val::N(n) => n.to_string(),
@@ -350,7 +358,7 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
         if use_brackets || use_written {
             let n = if use_written { written(&e[idx].html) } else { brackets().captures(&e[idx].html).and_then(|bm| gem(&bm[1])).map(|g| g as i64) };
             if let Some(n) = n {
-                if use_written && !anew && n < last_br && seen.contains(&n) {
+                if use_written && !anew && n < last_br && seen.contains(&n) && begins_anew(&e[idx..], &seen, last_br) {
                     anew = true;
                     ord = seen.iter().copied().max().unwrap_or(ord);
                 }
@@ -436,6 +444,8 @@ mod tests {
         assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ג) מלה\n<b>(ד)</b> מלה\n(ו) מלה\n(ז) מלה"), [1, 2, 3, 4, 6, 7]);
         // a series that begins anew under one heading goes on by the order of the lines; a verse moved from its place keeps its number
         assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n(ד) מלה\n(ג) מלה\n(<b>ה)</b> מלה\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ב) מלה"), [1, 2, 4, 3, 5, 6, 7, 2]);
+        // a verse or two whose number the book wrote twice by mistake keep it, and the count goes on as it is written
+        assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n(ג) מלה\n(ב) מלה\n(ג) מלה\n(ה) מלה\n(ו) מלה"), [1, 2, 3, 2, 3, 5, 6]);
         // marks that run on from chapter to chapter are no verses
         assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ג) מלה\n(ד) מלה\n<h2>פרק ג</h2>\n(ה) מלה\n<h2>פרק ד</h2>\n(ו) מלה"), [1, 2, 1, 2, 1, 1]);
         // a book where only some lines have one is counted by its lines
