@@ -44,6 +44,7 @@ pub mod okorder;
 pub mod okpack;
 pub mod otzdb;
 pub mod otzlinks;
+pub mod ownbooks;
 pub mod packfolder;
 pub mod packget;
 pub mod packindex;

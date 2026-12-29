@@ -236,6 +236,11 @@ fn main() -> Result<()> {
                 bail!("some of the editors' sheva/dagesh choices found no place (mam_sds_choices.json)");
             }
         }
+        // the library אשכולות's own books (eshkolot-library/books, okcore ownbooks.rs)
+        Some("books") => {
+            let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: books <pack> <folder of books, .json>") };
+            println!("{{\"books\": {}}}", okcore::ownbooks::apply(&PathBuf::from(p), &PathBuf::from(d))?);
+        }
         Some("fix-make") => {
             let (Some(p), Some(w), Some(f)) = (args.get(1), args.get(2), args.get(3)) else { bail!("usage: fix-make <pack> <work id> <corrected text file> [note]") };
             let fix = okcore::fixes::make_for(p, w, &std::fs::read_to_string(f)?, args.get(4).map(String::as_str).unwrap_or(""))?;
