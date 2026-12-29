@@ -138,3 +138,30 @@ test('a comparison kept with a name: listed, opened, renamed, taken off with its
   await page.locator('#umUndo button').click();
   await expect.poll(() => page.evaluate(`S.cmpJobs.find(j => j.id === 'k1').name`)).toBe('שם אחר');
 });
+
+test('a long text is kept by the engine: the settings hold only its key, and it is forgotten with its comparison', async ({ page, request }) => {
+  await reader(page);
+  const long = Array.from({ length: 400 }, (_, i) => `שורה מספר ${i} של הנוסח הראשון`).join('\n');
+  const key: string = await page.evaluate(`(() => {
+    const long = ${JSON.stringify(long)};
+    S.cmpView = 'cols'; S.cmpOnly = false;
+    cmptStart({ kind: 'text', text: long, label: 'ארוך' }, { kind: 'text', text: long.replace('מספר 7 ', 'מספר שבע '), label: 'קצר' });
+    const a = S.cmpJobs[0].a;
+    return a.text === undefined ? a.tk || '' : '';
+  })()`);
+  expect(key).toMatch(/^cmp:/);
+  await expect(page.locator('#cmpBody [data-r="7"]')).toContainText('שבע');
+  // the settings as they are saved hold no letter of it
+  const saved = await page.evaluate(() => localStorage.getItem('ohalei-kedem') ?? '');
+  expect(saved).toContain(key);
+  expect(saved).not.toContain('שורה מספר 399');
+  const kept = async (): Promise<Record<string, string>> => (await (await request.post('/api/user_texts', { data: { ks: [key] } })).json()) as Record<string, string>;
+  await expect.poll(async () => (await kept())[key]).toBe(long);
+  // the window opened again asks the engine for the words
+  await page.reload();
+  await page.waitForFunction('LIB.ready && LIB.files.length > 0');
+  await expect(page.locator('#cmpBody [data-r="399"]')).toContainText('שורה מספר 399');
+  // the text replaced by another: the engine forgets the old one
+  await page.evaluate(`{ const j = S.cmpJobs[0]; cmptSet(j, 0, { kind: 'text', text: 'קצר מאוד', label: 'חדש' }); }`);
+  await expect.poll(async () => Object.keys(await kept()).length).toBe(0);
+});

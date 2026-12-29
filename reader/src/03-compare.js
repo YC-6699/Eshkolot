@@ -30,14 +30,14 @@ function cmpWith(f){
 /** @param {Reader.Book | null} f the book of the other side, when there is one: its editions are offered first */
 function cmpChooserHtml(f){
   const sug = f ? cmpSuggest(f) : [], rec = (S.cmpRecent || []).map(p => LIB.byPath.get(p)).filter(g => g && (!f || g.id !== f.id) && !sug.includes(g));
-  const row = g => `<button class="cmpr" data-g="${g.id}" title="${esc(placeTip(g))}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`;
+  const row = g => `<button class="cmpr" data-g="${esc(g.path)}" title="${esc(placeTip(g))}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`;
   const grp = (h, l) => l.length ? `<div class="mgpg"><div class="mgpgh">${h}</div>${l.map(row).join('')}</div>` : '';
   return `<input type="search" class="mgps cmpq" placeholder="חיפוש ספר בספרייה לפי שם" aria-label="חיפוש ספר בספרייה">
     <div class="mgpl cmpl"><div class="cmpfix">${grp('נוסחים ומהדורות של הספר', sug)}${grp('השוואות אחרונות', rec)}${sug.length || rec.length ? '' : '<div class="cmpno">כתבו את שם הספר שאליו תרצו להשוות.</div>'}</div><div class="cmphits"></div></div>`;
 }
 /** @param {Element} el @param {Reader.Book | null} f @param {(g: Reader.Book) => void} chosen */
 function cmpChooserWire(el, f, chosen){
-  el.addEventListener('click', e => { const x = e.target.closest('[data-g]'); if (x) chosen(LIB.files[+x.dataset.g]); });
+  el.addEventListener('click', e => { const x = e.target.closest('[data-g]'); const g = x && LIB.byPath.get(x.dataset.g); if (g) chosen(g); });
   const q = $('.cmpq', el), hits = $('.cmphits', el), fix = $('.cmpfix', el);
   let tm = 0;
   q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => {
@@ -48,7 +48,7 @@ function cmpChooserWire(el, f, chosen){
     const l = [];
     for (const g of LIB.files) { if (f && g.id === f.id || !shown(g)) continue; const h = norm((g.title || g.name) + ' ' + (g.label || '')); if (ts.every(t => h.includes(t))) { l.push([h.startsWith(ts[0]) ? 0 : 1, (g.title || '').length, g]); if (l.length > 600) break; } }
     l.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    hits.innerHTML = l.length ? `<div class="mgpg"><div class="mgpgh">בספרייה</div>${l.slice(0, 80).map(([, , g]) => `<button class="cmpr" data-g="${g.id}" title="${esc(placeTip(g))}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`).join('')}</div>` : '<div class="cmpno">לא נמצא ספר בשם הזה.</div>';
+    hits.innerHTML = l.length ? `<div class="mgpg"><div class="mgpgh">בספרייה</div>${l.slice(0, 80).map(([, , g]) => `<button class="cmpr" data-g="${esc(g.path)}" title="${esc(placeTip(g))}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`).join('')}</div>` : '<div class="cmpno">לא נמצא ספר בשם הזה.</div>';
   }, 120); };
 }
 // a line's words: without the verse number written before it, "(א)", and the edition marks {פ} {ס}

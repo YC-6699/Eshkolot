@@ -1184,7 +1184,7 @@ body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .cmpae{display:inline-block;margin-inline-end:1.1em}
 .cmpae b{font-weight:600;color:var(--ink)}
 .cmpae i{font:normal 12px var(--ui);color:var(--muted)}
-.cmp5w .cmpw{padding:6px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent);border-radius:6px}
+.cmp5w .cmpw{content-visibility:auto;contain-intrinsic-size:auto 6em;padding:6px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent);border-radius:6px}
 .cmp5w .cmpw.cur{background:var(--brandSoft)}
 .cmp5w .cmpw>.n{display:block;margin:0 0 2px}
 .cmpwt{border-collapse:collapse;margin:0 0 .55em;font-size:.86em;line-height:1.45;white-space:nowrap}

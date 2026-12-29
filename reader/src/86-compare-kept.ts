@@ -53,3 +53,22 @@ function cmptSelAdd(si: { text: string }): void {
   const sides = cmptSides(j); sides.push(s);
   cmptPut(j, sides); cmptKeep(j); cmptGo(j.id); cmptRedraw();
 }
+
+/* the long texts of the comparisons in a settings file (59-settings-backup.js): the comparisons themselves are a part
+   of the settings, which hold only the texts' keys. A backup the program keeps needs none of them, as the engine has
+   them; a file the user carries to another computer holds the texts themselves. */
+BK_EXTRA.push({
+  id: 'cmp', name: 'טקסטים שהודבקו להשוואת נוסחים', def: true,
+  d: 'הטקסטים הארוכים שהדבקתם בכלי השוואת נוסחים',
+  make: async (local: boolean) => {
+    const ks = [...cmptTextKeys()];
+    if (local || !ks.length) return null;
+    const texts = await DESK.call('user_texts', { ks });
+    return Object.keys(texts).length ? { texts } : null;
+  },
+  count: (v: { texts?: Record<string, string> } | null) => (v && v.texts && typeof v.texts === 'object' ? Object.keys(v.texts).length : 0),
+  apply: async (v: { texts?: Record<string, string> } | null) => {
+    if (!v || !v.texts || typeof v.texts !== 'object') return;
+    for (const [k, t] of Object.entries(v.texts)) if (typeof t === 'string') await DESK.call('user_text_put', { k, v: t });
+  },
+});

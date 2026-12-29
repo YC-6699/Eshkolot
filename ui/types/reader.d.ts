@@ -1052,7 +1052,6 @@ declare namespace Reader {
     pg?: number | null;
   }
 
-  /** A view shown in a tab of its own (an entry of `TABVIEWS`, 10-navigation.js): a tool's tab. */
   /** One of the two texts of a comparison (86-compare-tool.ts): a part of a book of the library, or words (pasted, or
       chosen in a book: then `path` and `at` say where they were taken from). */
   interface CmpSide {
@@ -1061,8 +1060,10 @@ declare namespace Reader {
     path?: string;
     /** the book's unit compared; not set = the one that stands against the other text */
     u?: number;
-    /** the words themselves, a paragraph a line */
+    /** the words themselves, a paragraph a line (a short text; a long one is kept by the engine, `tk`) */
     text?: string;
+    /** the key of a long text the engine keeps (`user_text_put`), in place of `text` */
+    tk?: string;
     /** what the words are called at the head of their column */
     label?: string;
     /** the line of `path` the words were chosen in */
@@ -1077,6 +1078,7 @@ declare namespace Reader {
     name?: string;
   }
 
+  /** A view shown in a tab of its own (an entry of `TABVIEWS`, 10-navigation.js): a tool's tab. */
   interface TabView {
     /** its parameter of the place: `#yk=1` → 'yk' */
     key: string;

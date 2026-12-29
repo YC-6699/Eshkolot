@@ -6,6 +6,11 @@
 //! keys that changed here (`user_put`). At start (`user_all`) the newer of the two wins: the window's
 //! copy, or — when the window's storage was lost — this one, which the window then puts back.
 //! The values are the window's JSON text, kept as they came.
+//!
+//! A long text of the user's own — a passage pasted into the tool השוואת נוסחים — is NOT a part of the settings: the
+//! window's storage holds a few million letters in all, and the settings are written whole at every change. Such a
+//! text is kept here by a key (`user_text_put`, table `texts`), the settings hold only the key, and the window asks
+//! for it when it is needed (`user_texts`). `user_all` never reads them.
 use anyhow::Result;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -23,7 +28,8 @@ fn open(data: &Path) -> Result<Connection> {
     db.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
          CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL);
-         CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS texts(k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL);",
     )?;
     Ok(db)
 }
@@ -115,6 +121,62 @@ pub fn put(data: &Path, a: &Put) -> Result<Kept> {
     Ok(Kept { t: stamp(&db), n })
 }
 
+/// A long text of the user's own, kept by its key.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct UserTextPut<'a> {
+    k: &'a str,
+    /// the text itself
+    v: &'a str,
+}
+
+/// The longest text kept, in bytes: what is beyond it is refused, never cut silently.
+const TEXT_MAX: usize = 4 << 20;
+
+/// Keeps a text under its key (in place of the one it had) → how many bytes it is.
+pub(crate) fn user_text_put(data: &Path, a: UserTextPut) -> Result<u64> {
+    anyhow::ensure!(!a.k.is_empty() && a.k.len() <= 80, "מפתח הטקסט אינו תקין");
+    anyhow::ensure!(a.v.len() <= TEXT_MAX, "הטקסט ארוך מדי");
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let db = open(data)?;
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    db.execute("INSERT INTO texts(k, v, t) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t", params![a.k, a.v, t])?;
+    Ok(a.v.len() as u64)
+}
+
+/// The keys of some kept texts.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct UserTextKeys {
+    ks: Vec<String>,
+}
+
+/// The texts kept under these keys (a key with none is left out).
+pub(crate) fn user_texts(data: &Path, a: UserTextKeys) -> Result<std::collections::BTreeMap<String, String>> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let db = open(data)?;
+    let mut st = db.prepare("SELECT v FROM texts WHERE k = ?1")?;
+    let mut out = std::collections::BTreeMap::new();
+    for k in a.ks {
+        if let Ok(v) = st.query_row(params![k], |r| r.get::<_, String>(0)) {
+            out.insert(k, v);
+        }
+    }
+    Ok(out)
+}
+
+/// Forgets the texts of these keys → how many there were.
+pub(crate) fn user_text_del(data: &Path, a: UserTextKeys) -> Result<u64> {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let db = open(data)?;
+    let mut st = db.prepare("DELETE FROM texts WHERE k = ?1")?;
+    let mut n = 0;
+    for k in &a.ks {
+        n += st.execute(params![k])? as u64;
+    }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +195,30 @@ mod tests {
         let r = put(&d, json!({ "t": 12, "set": { "theme": "\"dark\"" }, "replace": true }));
         assert_eq!(r, Kept { t: 12, n: 1 });
         assert_eq!(all(&d), json!({ "t": 12, "data": { "theme": "\"dark\"" } }));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    #[test]
+    fn a_long_text_is_kept_apart_from_the_settings() {
+        let d = std::env::temp_dir().join(format!("ok-store-texts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let put_text = |k: &str, v: &str| user_text_put(&d, UserTextPut { k, v });
+        let keys = |ks: &[&str]| UserTextKeys { ks: ks.iter().map(|k| k.to_string()).collect() };
+        let long = "אמר רבי \"שלום\"\n".repeat(20000);
+        assert_eq!(put_text("cmp:a", &long).unwrap(), long.len() as u64);
+        put_text("cmp:b", "ב").unwrap();
+        put_text("cmp:b", "בב").unwrap();
+        let got = user_texts(&d, keys(&["cmp:a", "cmp:b", "cmp:none"])).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got["cmp:a"], long);
+        assert_eq!(got["cmp:b"], "בב");
+        // the settings never carry them, and replacing the settings leaves them
+        assert_eq!(serde_json::to_value(all(&d).unwrap()).unwrap(), json!({ "t": 0, "data": {} }));
+        put(&d, &serde_json::from_value(json!({ "t": 3, "set": { "fs": "22" }, "replace": true })).unwrap()).unwrap();
+        assert_eq!(user_texts(&d, keys(&["cmp:b"])).unwrap().len(), 1);
+        assert!(put_text("", "x").is_err());
+        assert!(put_text("big", &"x".repeat(TEXT_MAX + 1)).is_err());
+        assert_eq!(user_text_del(&d, keys(&["cmp:a", "cmp:none"])).unwrap(), 1);
+        assert!(user_texts(&d, keys(&["cmp:a"])).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 }
