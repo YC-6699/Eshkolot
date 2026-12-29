@@ -1,6 +1,8 @@
 /* =====================================================================
-   The book's menu ⋯ (the owner's design, Dec 2026): only פתיחה בלשונית
-   חדשה, חיפוש בספר, הוספת סימניה, and ONE item "ייצוא" whose arrow opens
+   The book's menu ⋯ (the owner's design, Dec 2026): what is done with the
+   book itself. A new tab is in the tab's own right click, a bookmark in the
+   right click on the text it marks (the owner's decision, Dec 29 2026).
+   The ways out of the book are ONE item, "ייצוא", whose arrow opens
    ייצוא PDF (a PDF book: its very pages copied out, all or some, with its
    table of contents — never printed again), הדפסה, ייצוא לטקסט. The PDF
    viewer's own ⋯ (36-pdf-viewer.js, pdfMoreMenu) has the same "ייצוא".

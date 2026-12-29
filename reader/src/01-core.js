@@ -595,10 +595,8 @@ function barBuild(f, b){
     ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}
     <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא</button>
     <button class="bt" id="bNav" title="ניווט מהיר: ספר ← פרק ← פסוק (G)">${ICON('compass')}</button>
-    <button class="bt" id="bNewWin" title="פתח בלשונית חדשה">${ICON('plus')}</button>
     <button class="bt" id="bToc" title="תוכן עניינים">תוכן</button>
     <button class="bt" id="bFind" title="חיפוש בספר זה">בספר</button>
-    <button class="bt" id="bMark" title="הוסף סימניה">${ICON('bookmark')}</button>
     <button class="bt" id="bPrint" title="הדפסה">${ICON('printer')}</button>`;
   $('#view').innerHTML = ''; $('#view').appendChild(bar);
   const c = document.createElement('div'); c.id = 'content'; $('#view').appendChild(c);
@@ -609,10 +607,9 @@ function barBuild(f, b){
   if ($('#bParent')) $('#bParent').onclick = () => openParentAt(f, b);
   $('#bToc').onclick = () => openToc(f, b);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
-  $('#bNav').onclick = () => basePanel(); $('#bNewWin').onclick = () => openInNewTab(place());
+  $('#bNav').onclick = () => basePanel();
   bar.insertAdjacentHTML('beforeend', breadcrumbsHtml(f, b)); wireCrumbs(f);
   $('#bFind').onclick = () => findOpen();   // the bar over the page (94-find-bar.ts)
-  $('#bMark').onclick = () => addBookmark();
   $('#bPrint').onclick = () => printHere();
 }
 function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(pdfStepPage(d)); return; } const b = CACHE.get(ST.bookId); if (!b) return; const u = ST.unit + d; if (u < 0 || u >= b.units.length) return; go(place({ u, k: null, l: null })); $('#main').scrollTop = 0; }
