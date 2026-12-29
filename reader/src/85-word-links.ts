@@ -104,7 +104,7 @@ function wlPaint(box: Element, words: string[], spans: [number, number][]): Elem
 }
 
 /** The engine's last answer for a whole verse, kept while the verse and what stands on it are the same: with a hundred
-    commentaries open asking takes up to half a second, and the next word of that verse needs nothing new. */
+    commentaries open asking takes a while, and the next word of that verse needs nothing new. */
 const WLINKS_KEPT: { b: WlBook | null; key: string; r: Promise<Engine.WordLinks> | null } = { b: null, key: '', r: null };
 
 /** What the engine finds for a verse: the books asked (`only`: one of them), each with its passages on it. */
@@ -146,14 +146,23 @@ async function wlAsk(i: number, only?: number): Promise<{ ids: number[]; r: Engi
   return { ids, r: await r };
 }
 
+/** Puts into a window the piece that has a line of its commentary, where it still waits to be seen (`mgLazy`). */
+function wlFill(art: Element, ci: number): void {
+  for (const z of Array.from(art.querySelectorAll<HTMLElement>('.mgz'))) {
+    const x: [number, string][] | undefined = MGZ.lines.get(Number(z.dataset['z']));
+    if (x?.some(l => l[0] === ci)) mgFill(z);
+  }
+}
 /** Marks the passages of the word chosen in their windows, each brought to the top of its own window's words. */
 function wlShow(): void {
+  // every window is marked, then all are measured, then scrolled: a hundred windows are laid out once and not a hundred times
+  const seen: { first: Element; tb: Element }[] = [];
   for (const art of Array.from(document.querySelectorAll<HTMLElement>('#mg2 .mgc[data-cid]'))) {
     const mine = WLINKS.marks.filter(m => String(m.id) === art.dataset['cid']);
     let first: Element | null = null;
     for (const m of mine) {
       const sel = `.mgl[data-ci="${m.ci}"]`;
-      if (!art.querySelector(sel) && !art.classList.contains('mgin')) art.querySelectorAll('.mgz').forEach(mgFill);
+      if (!art.querySelector(sel) && !art.classList.contains('mgin')) wlFill(art, m.ci);
       const p = art.querySelector(sel);
       if (!p) continue;
       if (m.own == null || !m.words) { const w = wlMarkPassage(p, m.part); first = first || w; }
@@ -161,10 +170,13 @@ function wlShow(): void {
     }
     // only the window's own words are scrolled: with many windows the page itself must stay where it is
     const tb = art.querySelector('.mgtb');
-    if (!first || !tb || art.matches('.mgin,.wide')) continue;
-    const r = first.getBoundingClientRect(), t = tb.getBoundingClientRect();
-    if (r.top < t.top || r.bottom > t.bottom) tb.scrollTop += r.top - t.top - 6;
+    if (first && tb && !art.matches('.mgin,.wide')) seen.push({ first, tb });
   }
+  const by = seen.map(({ first, tb }) => {
+    const r = first.getBoundingClientRect(), t = tb.getBoundingClientRect();
+    return r.top < t.top || r.bottom > t.bottom ? r.top - t.top - 6 : 0;
+  });
+  seen.forEach(({ tb }, n) => { if (by[n]) tb.scrollTop += by[n] ?? 0; });
 }
 
 /** Where a passage that is a part of its line begins and ends in what is drawn. */
@@ -278,6 +290,14 @@ function wlClick(ev: MouseEvent): void {
   }
   else if (k >= 0) void wlWord(Number(box.dataset['i']), us, k);
 }
+/** The mouse goes down on the verse: the engine is asked already, and has mostly answered when the click comes. */
+function wlAhead(ev: PointerEvent): void {
+  const t = ev.target;
+  if (ev.button || !(t instanceof Element) || !wlOn() || MG.f && glossOn(MG.f).length || t.closest('a,sup,button')) return;
+  const box = document.querySelector('#mg2') && t.closest<HTMLElement>('#baseText .v[data-i]');
+  if (box) wlAsk(Number(box.dataset['i'])).catch(() => { /* (the click asks again) */ });
+}
+document.addEventListener('pointerdown', wlAhead, true);
 document.addEventListener('click', wlClickFirst, true);
 document.addEventListener('click', wlClick);
 

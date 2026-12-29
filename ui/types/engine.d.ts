@@ -904,6 +904,10 @@ declare namespace Engine {
   max?: number | null, ms?: number | null, };
   type GlossLinksArgs = {
   /**
+   * the title of the commentary spoken of: a targum is known by it
+   */
+  title: string,
+  /**
    * the lines of the commentary spoken of: those on the verse, and the others of its chapter
    */
   lines: Array<WordLine>,

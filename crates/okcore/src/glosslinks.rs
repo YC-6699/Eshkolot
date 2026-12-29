@@ -9,6 +9,11 @@
 //! verse, a stop, and then Rashi's own words (<b>בראשית. אלא מהחדש הזה.</b>), or words with כו' between them. So the
 //! opening is taken in pieces, and each is laid along the text (`along`): the words must be there in their order, and
 //! enough of them. A passage whose words are not surely there is linked to nothing, or goes on with the one before.
+//!
+//! Two kinds say it themselves in another way. A targum's commentator writes the verse's words and the targum's after
+//! them (<b>שהם, בורלא,</b>; <b>אל עין משפט</b> תרגם אונקלוס <b>למישר פילוג דינא</b>): only the second are looked for
+//! (`translated`). And notes by their letters: the text of Ibn Ezra holds the very places of the notes of מחוקקי
+//! יהודה (`marks`), so each is linked to the word its mark stands after, and nothing is looked for in its words.
 
 use crate::wordlinks::*;
 use anyhow::Result;
@@ -88,6 +93,65 @@ fn head(html: &str) -> Head {
     }
     pieces.truncate(6);
     Head { pieces, bold }
+}
+
+/// What a passage of a commentary on a targum speaks of: the words of the targum, without those of the verse before them.
+fn translated(html: &str) -> Vec<Head> {
+    static BOLD: OnceLock<Regex> = OnceLock::new();
+    static SAYS: OnceLock<Regex> = OnceLock::new();
+    let h = text(html);
+    let bold = re(&BOLD, r"(?s)<b>(.*?)</b>");
+    let quoted = |toks: Vec<Tok>| Head { pieces: vec![Piece { toks, etc: false, open: false, lead: false }], bold: true };
+    // … תרגם אונקלוס <b>…</b>
+    let says = re(&SAYS, r#"(?:^|\s)ו?(?:ת["״]א|ת['׳]|תרגו?ם|תרגומו|או?נקלו[סם])[\s.,:'׳]*$"#);
+    for m in bold.captures_iter(&h) {
+        let (Some(all), Some(own)) = (m.get(0), m.get(1)) else { continue };
+        let before = plain(&h[..all.start()]);
+        if before.chars().count() > SAID_BY {
+            break;
+        }
+        let toks = letters(&plain(own.as_str()));
+        if says.is_match(&before) && !toks.is_empty() {
+            return vec![quoted(toks)];
+        }
+    }
+    let first = head(html);
+    let own = bold.captures(&h).filter(|m| first.bold && letters(&plain(&h[..m.get(0).map_or(0, |x| x.start())])).is_empty());
+    let Some(own) = own else { return vec![first] };
+    let parts: Vec<Vec<Tok>> = plain(&own[1]).split([',', '.', ':']).map(letters).filter(|p| !p.is_empty()).collect();
+    match parts.len() {
+        0 | 1 => vec![first],
+        // words of the verse and of the targum by turns
+        n if n % 2 == 0 => parts.into_iter().skip(1).step_by(2).map(quoted).collect(),
+        _ => parts.into_iter().skip(1).map(quoted).collect(),
+    }
+}
+/// How far into a passage the targum's words may still be what it opens with (letters).
+const SAID_BY: usize = 160;
+
+/// By what name the places of a book's notes are marked inside the text they are on.
+fn marked_as(title: &str) -> Option<&'static str> {
+    [("יהל אור", "Yahel Ohr"), ("קרני אור", "Karnei Ohr")].iter().find(|x| title.contains(x.0)).map(|x| x.1)
+}
+/// A note's number as it is written, in letters or in digits, with the star of a note added between two.
+fn number(s: &str) -> Option<(u32, bool)> {
+    let of = |c: char| "אבגדהוזחט".chars().chain("יכלמנסעפצ".chars()).chain("קרשת".chars()).position(|x| x == fin(c)).map(|p| (p as u32 % 9 + 1) * 10u32.pow(p as u32 / 9));
+    let n: Option<u32> = if s.starts_with(|c: char| c.is_ascii_digit()) { s.trim_end_matches('*').parse().ok() } else { s.chars().filter(|c| !matches!(c, '*' | '"' | '״' | '\'' | '׳')).map(of).sum() };
+    n.filter(|&n| n > 0).map(|n| (n, s.ends_with('*')))
+}
+/// The places in a line of the text where the notes of a book are marked: a note's number, and the word it is after.
+fn marks(html: &str, by: &str) -> Vec<((u32, bool), usize)> {
+    static MARK: OnceLock<Regex> = OnceLock::new();
+    static NO: OnceLock<Regex> = OnceLock::new();
+    let h = text(html);
+    let no = re(&NO, r#"data-(?:label|order)="([^"]*)""#);
+    let all = re(&MARK, r#"<i data-commentator="([^"]*)"([^>]*)>"#).captures_iter(&h).filter(|m| m[1].contains(by));
+    all.filter_map(|m| Some((number(&no.captures(&m[2])?[1])?, letters(&plain(&h[..m.get(0)?.start()])).len().saturating_sub(1)))).collect()
+}
+/// The number a note begins with: (קיד), [ד], 12).
+fn numbered(html: &str) -> Option<(u32, bool)> {
+    static NO: OnceLock<Regex> = OnceLock::new();
+    number(&re(&NO, r#"^\s*[(\[]?\s*((?:[א-ת]["״]?){1,4}\*?|\d{1,4}\*?)\s*[)\]]"#).captures(&plain(html))?[1])
 }
 
 /// Do the words at the head of a passage belong to the commentator himself (ונ"ל, וא"ת)? It then
@@ -297,6 +361,8 @@ pub(crate) fn opening_places(html: &str, p: &Paras) -> Vec<usize> {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GlossLinksArgs"))]
 pub(crate) struct Args {
+    /// the title of the commentary spoken of: a targum is known by it
+    title: String,
     /// the lines of the commentary spoken of: those on the verse, and the others of its chapter
     lines: Vec<LineIn>,
     /// the lines on the verse, by their numbers (`i`)
@@ -305,9 +371,38 @@ pub(crate) struct Args {
     books: Vec<BookIn>,
 }
 
+/// The notes of a book whose places are marked in the text, each on the word before its mark. The verse's marks (`at`)
+/// and its notes must be the same ones: the notes on another text of the commentary (Ibn Ezra's short one on Exodus)
+/// bear numbers too. Then a note whose mark is on another verse of the chapter is linked to it there.
+fn by_marks(b: &BookIn, by: &str, a: &Args, out: &mut BookWords) -> Vec<usize> {
+    type Marked = ((u32, bool), usize, usize);
+    let of = |own: bool| -> Vec<Marked> { a.lines.iter().filter(|l| a.at.contains(&l.i) == own).flat_map(|l| marks(&l.html, by).into_iter().map(|(no, w)| (no, l.i, w))).collect() };
+    let once = |v: &[Marked], no| v.iter().filter(|m| m.0 == no).count() == 1;
+    let there = of(true);
+    let notes: Vec<_> = b.rows.iter().filter_map(|r| Some((numbered(&r.html)?, r.i))).collect();
+    let both = there.iter().filter(|m| notes.iter().any(|n| n.0 == m.0)).count();
+    let (few, many) = (there.len().min(notes.len()), there.len().max(notes.len()));
+    if few == 0 || both * 10 < few * 9 || both < 4 && both * 10 < many * 9 {
+        return vec![];
+    }
+    let mut far = vec![];
+    let rest = if both < notes.len() { of(false) } else { vec![] };
+    for (no, c) in notes {
+        let here = once(&there, no).then_some(&there).or_else(|| (there.iter().all(|m| m.0 != no) && once(&rest, no)).then_some(&rest));
+        if let Some(&(_, i, w)) = here.and_then(|v| v.iter().find(|m| m.0 == no)) {
+            out.links.push(WordLink { c, i, s: w, e: w, own: None, part: None });
+            if !a.at.contains(&i) {
+                far.push(i);
+            }
+        }
+    }
+    far
+}
+
 /// `gloss_links`: the words of a commentary (Rashi) that each passage of the commentaries on it speaks of; the answer is
 /// as that of `word_links`, `i` being a line of the commentary spoken of.
 pub(crate) fn gloss_links(_: &Path, a: Args) -> Result<WordLinks> {
+    let targum = crate::wordtargum::word_for_word(&a.title).is_some();
     let own: Vec<&LineIn> = a.lines.iter().filter(|l| a.at.contains(&l.i)).collect();
     let each: Vec<Base> = own.iter().map(|l| base_of(&l.html)).collect();
     // the lines of the verse are looked in as one
@@ -327,7 +422,21 @@ pub(crate) fn gloss_links(_: &Path, a: Args) -> Result<WordLinks> {
         let mut at: Vec<(usize, Vec<Place>)> = vec![];
         let mut runs: Vec<Vec<(usize, usize, usize)>> = vec![vec![]; b.rows.len()];
         let mut on = vec![false; b.rows.len()];
+        if let Some(by) = marked_as(&b.title) {
+            for i in by_marks(b, by, &a, &mut out) {
+                if let Some(l) = a.lines.iter().find(|l| l.i == i).filter(|_| !far.iter().any(|x| x.i == i)) {
+                    far.push(LineWords { i, words: base_of(&l.html).words });
+                }
+            }
+            books.push(out);
+            continue;
+        }
         for (n, r) in b.rows.iter().enumerate() {
+            if targum {
+                at.extend(translated(&r.html).iter().map(|h| (n, places(h, &all))).filter(|x| !x.1.is_empty()));
+                on[n] = !at.iter().any(|x| x.0 == n) && speaks(&r.html);
+                continue;
+            }
             let h = head(&r.html);
             let ps = places(&h, &all);
             if !ps.is_empty() {
@@ -385,10 +494,13 @@ mod tests {
 
     /// The words of Rashi that each of `gloss` is linked to, `rashi` being his lines on the verse.
     fn found(rashi: &[&str], gloss: &[&str]) -> Vec<String> {
+        found_in("רש\"י על בראשית", rashi, "מזרחי", gloss)
+    }
+    fn found_in(base: &str, rashi: &[&str], title: &str, gloss: &[&str]) -> Vec<String> {
         let lines: Vec<_> = rashi.iter().enumerate().map(|(i, h)| json!({ "i": i, "html": h })).collect();
         let rows: Vec<_> = gloss.iter().enumerate().map(|(i, h)| json!({ "i": i, "html": h })).collect();
         let at: Vec<usize> = (0..rashi.len()).collect();
-        let a = crate::contract::args(json!({ "lines": lines, "at": at, "books": [{ "title": "מזרחי", "rows": rows }] }));
+        let a = crate::contract::args(json!({ "title": base, "lines": lines, "at": at, "books": [{ "title": title, "rows": rows }] }));
         let r = gloss_links(Path::new(""), a).unwrap();
         (0..gloss.len()).map(|c| r.books[0].links.iter().filter(|l| l.c == c).map(|l| r.lines.iter().find(|x| x.i == l.i).unwrap().words[l.s..=l.e].join(" ")).collect::<Vec<_>>().join(" | ")).collect()
     }
@@ -421,5 +533,30 @@ mod tests {
     fn a_place_is_kept_by_the_line_it_is_in() {
         let r = found(&["<b>פרו.</b> לשון פרי", "<b>ורבו.</b> אם לא אמר אלא פרו היה אחד מוליד אחד ולא יותר"], &["פרו לשון פרי כלומר עשו פירות", "<b>ורבו. אם לא אמר אלא פרו.</b> פי'"]);
         assert_eq!(r, ["פרו לשון פרי", "ורבו אם לא אמר אלא פרו"]);
+    }
+
+    #[test]
+    fn a_commentary_on_a_targum_is_linked_to_the_words_of_the_targum() {
+        let onkelos = "(יא) וַהֲוָה כַּד קָרִיב לְמֵיעַל לְמִצְרַיִם וַאֲמַר לְשָׂרַי אִתְּתֵיהּ הָא כְעַן יְדַעִית אֲרֵי אִתְּתָא שַׁפִּירַת חֵיזוּ אָתְּ";
+        let r = found_in(
+            "תרגום אונקלוס על בראשית",
+            &[onkelos],
+            "נתינה לגר",
+            &["<b>יפת מראה, שפירת חיזו.</b> ולקמן ת' יאיא בחזוא", "<b>ויהי כאשר הקריב, והוה כד קריב, לבוא, למיעל.</b> כדרכו", "<b>הנה נא</b> תרגם אונקלוס <b>הא כען</b>. עיין רמב\"ן", "<b>אל שרי, ואמר לאברם.</b> ט\"ס"],
+        );
+        assert_eq!(r, ["שפירת חיזו", "והוה כד קריב | למיעל", "הא כען", ""]);
+    }
+
+    #[test]
+    fn notes_are_linked_by_their_marks_in_the_text() {
+        let mark = |n: &str| format!("<i data-commentator=\"Mechokekei Yehudah; Yahel Ohr\" data-label=\"{n}\"></i>");
+        let first = format!("<b>ואלה,</b> טעם הוי\"ו{} בעבור שהזכיר (ברא' נ כב){} הזכיר כי אחיו", mark("ד"), mark("ה*"));
+        let second = format!("ופרו ורבו{}", mark("טו"));
+        let title = "מחוקקי יהודה יהל אור";
+        let notes = ["(ד) כי הוי\"ו נוספת", "(ה*) שם", "(ט\"ו) הזכיר כי אחיו"];
+        assert_eq!(found_in("אבן עזרא על שמות", &[&first, &second], title, &notes), ["הויו", "שהזכיר", "ורבו"]);
+        // the notes on another text, and a text with no marks: nothing is guessed from their words
+        assert_eq!(found_in("אבן עזרא על שמות", &[&first, &second], title, &["(א) בעבור שהזכיר הזכיר כי אחיו", "(ד) כן"]), ["", ""]);
+        assert_eq!(found_in("אבן עזרא על שמות", &["בעבור שהזכיר הזכיר כי אחיו"], title, &["(א) בעבור שהזכיר הזכיר כי אחיו"]), [""]);
     }
 }
