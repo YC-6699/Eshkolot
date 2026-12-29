@@ -5,9 +5,6 @@
 name: video-voice
 
 on:
-  push:
-    branches: [claude/project-thread-kak0jv]
-    paths: [scripts/video-voice.py, .github/workflows/video-voice.yml]
   workflow_dispatch:
     inputs:
       video:
@@ -37,7 +34,7 @@ jobs:
           if [ "${WHAT%% *}" = full ]; then echo "jobs=$(jq -cn --arg w "$WHAT" '[range(1;13) | "\($w) \(.)/12"]')" >> "$GITHUB_OUTPUT"
           else echo 'jobs=["samples a","samples b","samples c","samples d","samples e"]' >> "$GITHUB_OUTPUT"; fi
         env:
-          WHAT: ${{ inputs.what || 'full c 6' }}
+          WHAT: ${{ inputs.what || 'samples' }}
   voice:
     needs: plan
     strategy:
