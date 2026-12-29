@@ -37,7 +37,7 @@ jobs:
           if [ "${WHAT%% *}" = full ]; then echo "jobs=$(jq -cn --arg w "$WHAT" '[range(1;7) | "\($w) \(.)/6"]')" >> "$GITHUB_OUTPUT"
           else echo 'jobs=["samples a","samples b","samples c","samples d","samples e"]' >> "$GITHUB_OUTPUT"; fi
         env:
-          WHAT: ${{ inputs.what || 'samples' }}
+          WHAT: ${{ inputs.what || 'full c 5' }}
   voice:
     needs: plan
     strategy:
