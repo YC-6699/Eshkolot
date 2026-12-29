@@ -1,6 +1,6 @@
 # The narration of the training videos (videos/<id>.json), by an open speech model that runs on this machine itself:
-# scripts/video-voice.py. No key and no outside service. The sound files are kept only as the run's artifacts "voice-<n>";
-# nothing is published. The video itself is made from them by scripts/video.mjs.
+# scripts/video-voice.py. No key and no outside service. The sound files are committed beside the video they belong to,
+# videos/voice/<id>/, on the branch the run was started from (never main); scripts/video.mjs makes the video from them.
 # Started by hand (or by Claude through the API): Actions → video-voice → Run workflow.
 name: video-voice
 
@@ -20,7 +20,7 @@ on:
         required: true
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: video-voice-${{ github.ref }}
@@ -67,3 +67,23 @@ jobs:
         with:
           name: voice-${{ strategy.job-index }}
           path: voice
+  keep:
+    needs: voice
+    if: github.ref_name != 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: voice-*
+          merge-multiple: true
+          path: /tmp/voice
+      - run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          to="videos/voice/$VIDEO"; mkdir -p "$to"
+          for f in /tmp/voice/*.wav; do ffmpeg -v error -y -i "$f" -c:a libopus -b:a 64k "$to/$(basename "$f" .wav).opus"; done
+          jq -s 'add' /tmp/voice/report-*.json > "$to/report.json"
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$to"; git commit -m "The narration of the video $VIDEO"; git pull --rebase -q; git push
+        env:
+          VIDEO: ${{ inputs.video || '01-intro' }}

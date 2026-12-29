@@ -1,5 +1,5 @@
 /* Makes a training video of videos/<id>.{json,js}: node scripts/video.mjs <id> <work folder> [--at 3,8.5,…]
-   The pictures are drawn by the page (render(t)), a frame at a time; the narration is <work>/voice/<part id>.wav, when it is there
+   The pictures are drawn by the page (render(t)), a frame at a time; the narration is videos/voice/<id>/<part id>.opus, when it is there
    (.github/workflows/video-voice.yml makes it), and then every part lasts as long as its words. --at: only pictures of those moments
    (or --at parts: one for every part), for looking at. */
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -12,7 +12,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'), [id, work] = process.argv.slice(2), FPS = 30;
 const only = process.argv.includes('--at') ? process.argv[process.argv.indexOf('--at') + 1] : '';
 const def = JSON.parse(readFileSync(join(root, 'videos', id + '.json'), 'utf8')); mkdirSync(work, { recursive: true });
-const wav = p => join(work, 'voice', p.id + '.wav');
+const wav = p => join(root, 'videos', 'voice', id, p.id + '.opus');
 let t = 0; const voiced = def.parts.every(p => existsSync(wav(p)));
 const parts = def.parts.map(p => { const said = voiced ? +execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', wav(p)]) : p.say.split(/\s+/).length / 2.15;
   const q = { id: p.id, cap: p.cap, start: t, dur: Math.max(3, said + .9) }; t += q.dur; return q; });
