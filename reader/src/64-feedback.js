@@ -67,7 +67,7 @@ function feedbackPanel(){
   p.innerHTML = `<div class="fbwin" role="dialog" aria-label="כתבו לנו"><button class="fbx" id="fbX" title="סגירה (Esc)">${ICON('close')}</button>
     <div class="fbbody">
       <h2>נשמח לשמוע מכם</h2>
-      <p class="fblead">נתקלתם בתקלה? חסר לכם משהו? יש לכם רעיון? כתבו לנו במילים שלכם. כל הודעה עוזרת לנו לשפר את @@APP_NAME@@.</p>
+      <p class="fblead">נתקלתם בתקלה? חסר לכם משהו? יש לכם רעיון? כתבו לנו. כל הודעה עוזרת לנו לשפר את @@APP_NAME@@.</p>
       <p class="fblead">אנחנו קוראים כל תגובה וכל בקשה, רק שלפעמים עוברים כמה ימים עד שאנחנו משיבים.</p>
       <div class="fbseg" role="radiogroup">${FB_KINDS.map(([k, n]) => `<button data-k="${k}" role="radio">${n}</button>`).join('')}</div>
       <textarea class="fbin" id="fbText"></textarea>
