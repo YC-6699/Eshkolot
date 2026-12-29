@@ -160,6 +160,26 @@ fn otzar(q: &QueryIn) -> Line {
     Line { text: words.join(" "), notes, adjacent, prefixes: terms.iter().any(|t| t.pre || t.stem) }
 }
 
+/// The version of the Responsa Project, by its folder's name (`ResponsaCD31`).
+fn responsa_version(exe: &Path) -> u32 {
+    let dir = exe.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    dir.strip_prefix("responsacd").map(|r| r.chars().take_while(char::is_ascii_digit).collect::<String>()).and_then(|d| d.parse().ok()).unwrap_or(0)
+}
+/// The line as this version reads it: version 31 takes a distance with its larger end first, `[3:1]`, and refuses
+/// the other way round.
+fn for_version(text: &str, version: u32) -> String {
+    if version != 31 {
+        return text.to_string();
+    }
+    text.split(' ')
+        .map(|w| match w.strip_prefix('[').and_then(|r| r.strip_suffix(']')).and_then(|r| r.split_once(':')) {
+            Some((a, b)) => format!("[{b}:{a}]"),
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// The search as `prog` is asked it.
 pub fn line(prog: Prog, q: &QueryIn) -> Line {
     match prog {
@@ -248,13 +268,16 @@ pub struct Sent {
 /// `ext_search_send`: the search typed into the program. The line is put on the clipboard first, so whatever
 /// happens the user has it.
 pub(crate) fn ext_search_send(_: &Path, a: ExtSearchArgs) -> Result<Sent> {
-    let l = line(a.prog, &a.q);
+    let mut l = line(a.prog, &a.q);
     if l.text.trim().is_empty() {
         bail!("אין מילים לחיפוש");
     }
     let Some(exe) = find(a.prog) else {
         bail!("{} אינה מותקנת במחשב הזה", name_of(a.prog));
     };
+    if a.prog == Prog::Responsa {
+        l.text = for_version(&l.text, responsa_version(&exe));
+    }
     #[cfg(windows)]
     {
         let why = win::send(a.prog, &exe, &l).err().map(|e| e.to_string());
@@ -271,6 +294,14 @@ pub(crate) fn ext_search_send(_: &Path, a: ExtSearchArgs) -> Result<Sent> {
 mod tests {
     use super::*;
     use crate::rsearch::Gap;
+
+    #[test]
+    fn a_distance_as_the_installed_version_reads_it() {
+        let v = |d: &str| responsa_version(&Path::new("x").join(d).join("responsa.exe"));
+        assert_eq!((v("ResponsaCD31"), v("ResponsaCD25"), v("ResponsaCD29Plus"), v("Other")), (31, 25, 29, 0));
+        assert_eq!(for_version("#נר [-3:3] (עץ/אילן) [1:4] פרי -#רע", 31), "#נר [3:-3] (עץ/אילן) [4:1] פרי -#רע");
+        assert_eq!(for_version("#נר [1:4] פרי", 34), "#נר [1:4] פרי");
+    }
 
     fn t(text: &str) -> TermIn {
         TermIn { text: text.into(), pre: false, plene: false, suf: false, approx: false, stem: false, less: vec![] }

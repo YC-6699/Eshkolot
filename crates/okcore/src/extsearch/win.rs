@@ -60,13 +60,14 @@ fn find_responsa() -> Option<PathBuf> {
         let Some(root) = std::env::var_os(var) else { continue };
         let Ok(dir) = std::fs::read_dir(root) else { continue };
         for e in dir.flatten() {
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            let Some(rest) = name.strip_prefix("responsacd") else { continue };
+            if !e.file_name().to_string_lossy().to_lowercase().starts_with("responsacd") {
+                continue;
+            }
             let exe = e.path().join("responsa.exe");
             if !exe.is_file() {
                 continue;
             }
-            let ver: u32 = rest.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0);
+            let ver = super::responsa_version(&exe);
             if best.as_ref().is_none_or(|(v, _)| ver > *v) {
                 best = Some((ver, exe));
             }
@@ -279,19 +280,23 @@ fn wait_for<T>(secs: u64, mut f: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
+/// The seconds the Responsa Project is given to show a search window: it goes on as soon as the window is there.
+const RESPONSA_WAIT: u64 = 25;
+
 fn responsa(exe: &Path, line: &Line) -> Result<()> {
     let main = bring(Prog::Responsa, exe)?;
     let mut dlg = responsa_dialog(exe);
     if dlg.is_none() {
         unsafe { PostMessageW(Some(main), WM_COMMAND, WPARAM(responsa_command(main)), LPARAM(0)) }?;
-        dlg = wait_for(8, || responsa_dialog(exe));
+        // (its newer versions take up to a quarter of a minute to show it)
+        dlg = wait_for(RESPONSA_WAIT, || responsa_dialog(exe));
     }
     let Some((mut win, title)) = dlg else { bail!("חלון החיפוש של פרויקט השו\"ת לא נפתח") };
     if title != RESPONSA_ADV {
         // the kinds of search are buttons at the dialog's side; each shows a dialog of its own
         let to = unsafe { GetDlgItem(Some(win), RESPONSA_TO_ADV) }.map_err(|_| anyhow!("לא נמצא המעבר לחיפוש המתקדם"))?;
         unsafe { PostMessageW(Some(to), BM_CLICK, WPARAM(0), LPARAM(0)) }?;
-        let adv = wait_for(5, || responsa_dialog(exe).filter(|(_, t)| t == RESPONSA_ADV));
+        let adv = wait_for(RESPONSA_WAIT, || responsa_dialog(exe).filter(|(_, t)| t == RESPONSA_ADV));
         let Some((w, _)) = adv else { bail!("החיפוש המתקדם של פרויקט השו\"ת לא נפתח") };
         win = w;
     }

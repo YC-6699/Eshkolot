@@ -13,7 +13,7 @@
 mod gemini;
 mod key;
 mod reach;
-mod said;
+pub(super) mod said;
 
 use crate::contract::Nothing;
 use anyhow::{anyhow, Result};
@@ -247,7 +247,9 @@ fn step_of(tool: &str, a: &Value) -> String {
         "eshkolot_links" => format!("המפרשים: {}", book()),
         "eshkolot_cited_by" => format!("מי מביא: {}", book()),
         "eshkolot_contents" => format!("תוכן העניינים: {}", book()),
+        "eshkolot_find_book" if s("name").is_empty() => format!("ספרי המחבר: {}", s("author")),
         "eshkolot_find_book" => format!("איתור ספר: {}", s("name")),
+        "eshkolot_check_refs" => format!("בדיקת מראי מקומות: {}", a["items"].as_array().map_or(0, |v| v.len())),
         _ => "מבט על הספרייה".into(),
     }
 }

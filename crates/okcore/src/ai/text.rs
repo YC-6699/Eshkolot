@@ -46,6 +46,15 @@ pub fn plain(html: &str, niqqud: bool) -> String {
     out.trim_end().to_string()
 }
 
+/// The line's own words, without the notes that stand inside it.
+pub fn bare(html: &str) -> String {
+    if html.contains("footnote") {
+        plain(&note_re().replace_all(html, " "), false)
+    } else {
+        plain(html, false)
+    }
+}
+
 /// A search result's words around, the words found between ** … **.
 pub fn snippet(snip: &str) -> String {
     plain(&snip.replace("<mark>", "\u{2}").replace("</mark>", "\u{3}"), false).replace(['\u{2}', '\u{3}'], "**")

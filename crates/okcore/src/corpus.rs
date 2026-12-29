@@ -2178,17 +2178,7 @@ pub(crate) fn corpus_hits(data_dir: &Path, a: HitsArgs) -> Result<Hits> {
     let c = get(data_dir)?;
     let legacy = !c.legacy().is_empty();
     Ok(match c.found(&a.q, a.skip, a.only) {
-        Ok(f) => Hits {
-            id: f.id.clone(),
-            total: f.total,
-            books: f.books.iter().map(|b| HitsBook { k: b.k.clone(), n: b.n, best: b.best }).collect(),
-            forms: f.forms.clone(),
-            legacy,
-            whole: f.q.whole,
-            abbr: f.abbr.clone(),
-            ms: t0.elapsed().as_millis() as u64,
-            error: None,
-        },
+        Ok(f) => Hits { legacy, ms: t0.elapsed().as_millis() as u64, ..f.told() },
         Err(e) => Hits { id: String::new(), total: 0, books: vec![], forms: vec![], legacy, whole: false, abbr: vec![], ms: 0, error: Some(e.to_string()) },
     })
 }
@@ -2203,9 +2193,12 @@ pub(crate) fn corpus_rows(data_dir: &Path, a: RowsArgs) -> Result<Rows> {
     }
 }
 
-/// `corpus_hits` and `corpus_rows` for the engine's own use (the tools of the user's AI program, ai/tools.rs).
-pub(crate) fn hits_for(data_dir: &Path, q: rsearch::QueryIn, only: Option<Vec<String>>) -> Result<Hits> {
-    corpus_hits(data_dir, HitsArgs { q, skip: None, only })
+/// `corpus_hits` and `corpus_rows` for the engine's own use (the tools of the user's AI program, ai/tools.rs): the
+/// answer itself is held by whoever asked, as an AI asks several searches at once and only a few answers are kept.
+pub(crate) fn hits_for(data_dir: &Path, q: &rsearch::QueryIn, only: Option<Vec<String>>) -> Result<(Hits, Arc<Found>)> {
+    let c = get(data_dir)?;
+    let f = c.found(q, None, only)?;
+    Ok((Hits { legacy: !c.legacy().is_empty(), ..f.told() }, f))
 }
 /// Is the book reached by a search of words: in the index, and not in a pack index of the format before (`old`:
 /// those packs' ids), which `corpus_hits` leaves out.
@@ -2224,10 +2217,10 @@ pub(crate) fn not_indexed<'a>(data_dir: &Path, keys: &'a [String]) -> Vec<&'a st
     let bs = c.books.read();
     keys.iter().filter(|k| !bs.by_key.get(*k).is_some_and(|b| searched_book(b, &old))).map(String::as_str).collect()
 }
-/// `want`: (book, from, how many, the best first).
-pub(crate) fn rows_for(data_dir: &Path, id: &str, want: &[(String, u32, u32, bool)]) -> Result<Rows> {
-    let want = want.iter().map(|(k, from, n, rel)| RowsWant { k: k.clone(), from: *from, n: *n, by: if *rel { "rel".into() } else { String::new() } }).collect();
-    corpus_rows(data_dir, RowsArgs { id: id.to_string(), want })
+/// `want`: (book, how many of its best results).
+pub(crate) fn rows_for(data_dir: &Path, f: &Found, want: &[(String, u32)]) -> Result<Vec<Row>> {
+    let want: Vec<RowsWant> = want.iter().map(|(k, n)| RowsWant { k: k.clone(), from: 0, n: *n, by: "rel".into() }).collect();
+    Ok(get(data_dir)?.rows(f, &want)?.rows)
 }
 
 /// a line found: its document (the searcher, the part of the index, the document) and how well it answers
@@ -2263,6 +2256,22 @@ pub(crate) struct Found {
     /// the other wordings of the search (`abbr.rs`), and those of them that were searched
     abbr: Vec<crate::abbr::Site>,
     also: Vec<crate::abbr::Variant>,
+}
+impl Found {
+    /// The answer as it is told: how many lines, and in which books.
+    fn told(&self) -> Hits {
+        Hits {
+            id: self.id.clone(),
+            total: self.total,
+            books: self.books.iter().map(|b| HitsBook { k: b.k.clone(), n: b.n, best: b.best }).collect(),
+            forms: self.forms.clone(),
+            legacy: false,
+            whole: self.q.whole,
+            abbr: self.abbr.clone(),
+            ms: 0,
+            error: None,
+        }
+    }
 }
 /// More lines than this are counted, book by book, but not kept (a word found in millions of lines).
 const KEEP_HITS: usize = 2_000_000;
