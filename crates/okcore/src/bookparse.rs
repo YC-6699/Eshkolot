@@ -95,6 +95,38 @@ fn brackets() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"^\s*\[([א-ת]{1,3})\]").unwrap())
 }
 
+/// A line that opens with a number of its own, "(ג)": the verse as the book itself writes it.
+fn written(html: &str) -> Option<i64> {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| Regex::new(r#"^\s*(?:<[^>]+>\s*)*\(([א-ת]{1,3}|[א-ת]{1,2}["'׳״][א-ת]?)\)"#).unwrap());
+    r.captures(html).and_then(|c| gem(&c[1])).map(|g| g as i64)
+}
+
+/// Do the numbers written at the head of the lines count the lines of every chapter? Then a line's number is the
+/// one written, not its place: the Peshitta has no verse for the title of a psalm, and its first line is "(ב)" or
+/// "(ג)". Only a book numbered so throughout, whose numbers begin anew at each heading and go up — a commentary
+/// whose marks run on from chapter to chapter counts something else, and stays by the order of its lines.
+fn numbered_lines(e: &[Entry], text_lines: usize) -> bool {
+    let (mut with, mut back, mut heads, mut fresh) = (0usize, 0usize, 0usize, 0usize);
+    let mut prev: Option<i64> = None;
+    for x in e {
+        if x.h.is_some() {
+            prev = None;
+        } else if let Some(n) = written(&x.html) {
+            with += 1;
+            match prev {
+                None => {
+                    heads += 1;
+                    fresh += usize::from(n <= 3);
+                }
+                Some(p) => back += usize::from(n < p),
+            }
+            prev = Some(n);
+        }
+    }
+    with > 3 && with * 100 >= text_lines * 95 && (back <= 5 || back * 200 <= with) && fresh * 10 >= heads * 9
+}
+
 fn val_str(v: &Val) -> String {
     match v {
         Val::N(n) => n.to_string(),
@@ -218,6 +250,7 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
     }
     let addr_levels: Vec<usize> = levels.iter().copied().filter(|&lv| dom[lv].is_some()).collect();
     let use_brackets = bracket_lines as f64 > 0.15 * text_lines as f64 && bracket_lines > 3;
+    let use_written = !use_brackets && numbered_lines(&e, text_lines);
     // cur[lv]: None = not set, Some(None) = set to nothing, Some(Some(v)) = a value
     let mut cur: [Option<Option<Val>>; 7] = Default::default();
     let mut cur_end: [Option<Val>; 7] = Default::default();
@@ -309,11 +342,10 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
             continue;
         }
         // a line of text
-        if use_brackets {
-            if let Some(bm) = brackets().captures(&e[idx].html) {
-                if let Some(g) = gem(&bm[1]) {
-                    last_br = g as i64;
-                }
+        if use_brackets || use_written {
+            let n = if use_written { written(&e[idx].html) } else { brackets().captures(&e[idx].html).and_then(|bm| gem(&bm[1])).map(|g| g as i64) };
+            if let Some(n) = n {
+                last_br = n;
             }
             if last_br != 0 {
                 ord = last_br;
@@ -386,6 +418,16 @@ mod tests {
         assert_eq!(b["E"][5]["addr"], json!([2]));
         assert_eq!(b["E"][5]["ord"], 1);
         assert!(b["E"][0].get("addr").is_none());
+    }
+    #[test]
+    fn the_numbers_written_in_the_book_count_its_verses() {
+        let ords = |t: &str| parse_book(t, "ספר").e.iter().filter(|e| e.h.is_none()).map(|e| e.ord.unwrap()).collect::<Vec<_>>();
+        // a psalm whose title is no verse, a line with no number of its own, and a verse in its other place
+        assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ג) מלה\n<b>(ד)</b> מלה\n(ו) מלה\n(ז) מלה"), [1, 2, 3, 4, 6, 7]);
+        // marks that run on from chapter to chapter are no verses
+        assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ג) מלה\n(ד) מלה\n<h2>פרק ג</h2>\n(ה) מלה\n<h2>פרק ד</h2>\n(ו) מלה"), [1, 2, 1, 2, 1, 1]);
+        // a book where only some lines have one is counted by its lines
+        assert_eq!(ords("<h2>פרק א</h2>\n(ב) מלה\nמלה\n(ד) מלה\n(ה) מלה\n(ו) מלה"), [1, 2, 3, 4, 5]);
     }
     #[test]
     fn talmud_dafim() {
