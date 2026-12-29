@@ -138,7 +138,7 @@ pub struct Undecided {
 }
 
 pub fn apply(pack: &Path, list: &Value) -> Result<Report> {
-    let list = List::read(list);
+    let mut list = List::read(list);
     crate::okpack::forget(pack);
     let mut conn = Connection::open(pack)?;
     let tx = conn.transaction()?;
@@ -148,6 +148,16 @@ pub fn apply(pack: &Path, list: &Value) -> Result<Report> {
         let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
         v
     };
+    // a book of our own says itself what it comments on (`ownbooks.rs`)
+    for (id, work, _) in &books {
+        if list.of.contains_key(work) {
+            continue;
+        }
+        let d: Option<Vec<u8>> = tx.query_row("SELECT data FROM book_extra WHERE book = ?1 AND key = ?2", params![id, crate::ownbooks::BASE], |r| r.get(0)).optional()?;
+        if let Some(b) = d.map(|d| unzip_json(&d)).transpose()?.as_ref().and_then(|b| b.as_str()) {
+            list.of.insert(work.clone(), (Some(b.to_string()), vec![b.to_string()]));
+        }
+    }
     for (id, work, _) in &books {
         let Some((one, _)) = list.of.get(work) else { continue };
         rep.commentaries += 1;

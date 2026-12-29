@@ -83,5 +83,15 @@ test('a gloss\'s letter stands at its word only while the commentaries\' marks a
   expect(on.drawn).toContain('ב');
   expect(await shown(false)).toEqual({ text: 'אחת שתים שלש', drawn: '', gloss: on.gloss });
   expect(on.gloss).toContain('ב');
+  // a gloss of the הגר"א has its letter in square brackets, as on the daf
+  const gra = await page.evaluate(() => {
+    const p = document.createElement('p');
+    p.innerHTML = '<span class="refmk" data-b="הגר&quot;א" data-n="ב"></span>שתים';
+    document.body.append(p);
+    const m = p.querySelector('.refmk'), c = m ? getComputedStyle(m, '::before').content : '';
+    p.remove();
+    return c.replace(/["\s]/g, '');
+  });
+  expect(gra).toBe('[ב]');
   await page.evaluate('S.refMarks = true, save()');
 });

@@ -196,6 +196,7 @@ body:is(.theme-dark,.theme-brown,.theme-navy,.theme-slate){--esAn:#6b5a1e}
 ::highlight(wl-part){background-color:var(--brandSoft)}
 ::highlight(es-gr){text-decoration:underline;text-decoration-color:var(--esGr);text-decoration-thickness:1.5px;text-underline-offset:.3em}
 .refmk::before{content:"(" attr(data-n) ")";font-size:.62em;font-weight:normal;font-family:var(--ui);color:var(--accent);vertical-align:.25em;margin-left:.2em;unicode-bidi:isolate}
+.refmk[data-b='הגר"א']::before{content:"[" attr(data-n) "]"}
 .refmk[data-n="°"]::before{content:"°";font-size:.85em;vertical-align:.1em;margin-left:0}
 .es-grw{text-decoration:underline 1.5px var(--esGr);text-underline-offset:.3em}
 ::highlight(es-nm){color:var(--brand)}
