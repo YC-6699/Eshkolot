@@ -29,13 +29,16 @@ test('a report kept without a connection is sent when the connection comes back'
     await expect(page.locator('#fbp')).toHaveCount(0);
     await expect(page.locator('#toast')).toContainText('כשיהיה חיבור');
   };
+  // a try is over only when the window has the answers and has set the next one: until then the clock must not go on
+  const over = () => expect.poll(() => page.evaluate('FBW.busy')).toBe(false);
   await send();
   // still no connection: tried, and it goes on waiting
   await page.clock.runFor(31_000);
   await expect.poll(() => flushes).toBe(1);
+  await over();
   expect(waiting).toBe(1);
   // hours without a connection: still tried every two minutes, so it goes out minutes after the connection
-  for (let i = 0; i < 20; i++) { const n = flushes; await page.clock.runFor(121_000); await expect.poll(() => flushes).toBeGreaterThan(n); }
+  for (let i = 0; i < 20; i++) { const n = flushes; await page.clock.runFor(121_000); await expect.poll(() => flushes).toBeGreaterThan(n); await over(); }
   expect(waiting).toBe(1);
   // the connection is back: sent a few seconds later, not at the next start
   up = true;
@@ -44,12 +47,14 @@ test('a report kept without a connection is sent when the connection comes back'
   await page.clock.runFor(4000);
   await expect.poll(() => waiting).toBe(0);
   await expect(page.locator('#toast')).toContainText('נשלחה');
+  await over();
   // and where Windows says nothing of the connection, the next try sends it
   up = false;
   await send();
   up = true;
   await page.clock.runFor(31_000);
   await expect.poll(() => waiting).toBe(0);
+  await over();
   const n = flushes;
   await page.clock.runFor(3600_000);
   expect(flushes).toBe(n);
