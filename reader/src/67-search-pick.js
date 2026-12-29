@@ -115,8 +115,8 @@ function openCatPicker(on){
     const o = open.has(d.key);
     return `<div class="pkrow pkdir ${o ? 'open' : ''}" role="treeitem" aria-expanded="${o}" style="--d:${depth}" data-key="${esc(d.key)}"><button class="pktw" data-tw="${esc(d.key)}" aria-label="${o ? 'סגירה' : 'פתיחה'}">${ICON('chev')}</button><input type="checkbox" data-dk="${esc(d.key)}"><span class="pkl" data-tw="${esc(d.key)}">${esc(d.label)}</span> <small>(${paths.length.toLocaleString()})</small></div>${o ? `<div class="pkkids">${kidsHtml(d.key, depth + 1)}</div>` : ''}`;
   };
-  const rowFile = (f, depth) => `<label class="pkrow pkfile" role="treeitem" style="--d:${depth}"><input type="checkbox" data-fp="${esc(f.path)}"> <span class="pkl">${esc(f.title)}</span></label>`;
-  const kidsHtml = (key, depth) => { const k = key === '' ? pickTop() : pickKids(key); return k.dirs.map(d => rowDir(d, depth)).join('') + k.files.filter(f => f.supported).map(f => rowFile(f, depth)).join(''); };
+  const rowFile = (f, depth, label) => `<label class="pkrow pkfile" role="treeitem"${label ? ` title="${esc(f.title)}"` : ''} style="--d:${depth}"><input type="checkbox" data-fp="${esc(f.path)}"> <span class="pkl">${esc(label || f.title)}</span></label>`;
+  const kidsHtml = (key, depth) => { const k = key === '' ? pickTop() : pickKids(key), short = shortKids(key, k.files); return k.dirs.map(d => rowDir(d, depth)).join('') + k.files.filter(f => f.supported).map(f => rowFile(f, depth, short.get(f))).join(''); };
   // every checkbox on the screen shows the choice as it is now
   const refresh = () => {
     for (const c of $$('[data-dk]', body)) { const st = stateOf(pickFilesUnder(c.dataset.dk)); c.checked = st === 2; c.indeterminate = st === 1; }

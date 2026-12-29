@@ -111,10 +111,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#crPop'
 // what lies in one step of the library: folders open inside the list, books open
 function crPop(anchor, parentKey, curKey, f, trail){
   trail = trail || [];
-  const k = libKids(parentKey);
+  const k = libKids(parentKey), short = shortKids(parentKey, k.files);
   const back = trail.length ? `<button class="crit crback" data-back="1">${ICON('prev')}<span>${esc(trail[trail.length - 1].label)}</span></button>` : '';
   const html = back + k.dirs.map((d, i) => `<button class="crit dir ${d.key === curKey ? 'on' : ''}" data-d="${i}">${ICON('folder')}<span>${esc(d.label)}</span>${ICON('next', 'go')}</button>`).join('')
-    + k.files.map((x, i) => `<button class="crit ${f && x.id === f.id ? 'on' : ''}" data-f="${i}">${ICON('book')}<span>${esc(x.title)}</span></button>`).join('')
+    + k.files.map((x, i) => `<button class="crit ${f && x.id === f.id ? 'on' : ''}" data-f="${i}"${short.has(x) ? ` title="${esc(x.title)}"` : ''}>${ICON('book')}<span>${esc(short.get(x) || x.title)}</span></button>`).join('')
     || '<div class="crnone">ריק</div>';
   const p = crOpen(anchor, html);
   $$('[data-d]', p).forEach(x => x.onclick = () => { const d = k.dirs[+x.dataset.d]; crPop(anchor, d.key, null, f, trail.concat([{ label: x.textContent, key: parentKey }])); });

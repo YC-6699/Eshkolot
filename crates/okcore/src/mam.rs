@@ -404,7 +404,7 @@ pub fn apply(pack: &Path, dir: &Path) -> Result<Value> {
                     if changed.is_empty() {
                         return Ok(None);
                     }
-                    Ok(Some(crate::fixes::Applied { map: (0..lines.len()).map(Some).collect(), lines: new, changed }))
+                    Ok(Some(crate::fixes::Applied { map: (0..lines.len()).map(Some).collect(), lines: new, changed, pieces: Default::default() }))
                 }
                 Err(e) => {
                     why = Some(e.to_string());

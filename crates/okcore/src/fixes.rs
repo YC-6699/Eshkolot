@@ -34,6 +34,10 @@
 //! title (`okpack::split_book`). Splits are applied before every other correction, so a correction, an
 //! order rule or a `replaces` may name the parts by their work ids.
 //!
+//! `{work, note, divide: {mark, commentaries}}` divides a book whose lines are each a whole siman into paragraphs at the
+//! marks its source put inside them, and puts its commentaries' links on the very paragraph (`divide.rs`: the Tur).
+//! It is done before everything else, the splits too, so the parts of a book divided and split have its paragraphs.
+//!
 //! `{work, note, unlink: true}` takes the book's own line links out of the pack. The links of a pack are served
 //! by the books' titles (`packlinks`), so of two editions of one work that bear one name in one pack (the two of
 //! Rav Saadia's Tafsir in Otzaria) only the one shown first keeps its links: the other's count other lines.
@@ -82,6 +86,8 @@ pub struct Fix {
     pub replaces: Option<Replaces>,
     #[serde(default)]
     pub split: Option<Split>,
+    #[serde(default)]
+    pub divide: Option<crate::divide::Divide>,
     /// links to a book of another pack, `[[title, kind, [line, line there, …], "in"?], …]`, lines from 0
     /// in the corrected text: kept as the book's extra `links_out`, in place of its links to that title
     #[serde(default)]
@@ -116,6 +122,9 @@ pub struct Applied {
     pub lines: Vec<String>,
     pub map: Vec<Option<usize>>,
     pub changed: HashSet<usize>,
+    /// old lines that were cut in pieces (`divide.rs`): the letters of the line's text before each piece, and the
+    /// new line it is, so what counts letters inside the line goes to its own piece
+    pub pieces: HashMap<usize, Vec<(usize, usize)>>,
 }
 
 fn find(lines: &[String], e: &Edit) -> Option<usize> {
@@ -183,7 +192,7 @@ pub fn apply(lines: &[String], edits: &[Edit]) -> Result<Applied> {
         out.push(lines[i].clone());
         i += 1;
     }
-    Ok(Applied { lines: out, map, changed })
+    Ok(Applied { lines: out, map, changed, pieces: HashMap::new() })
 }
 
 /// The edits that turn `old` into `new` (a corrected copy of the whole book), for a correction file. An
@@ -271,6 +280,14 @@ pub fn read_dir(dir: &Path) -> Result<Vec<(String, Fix)>> {
 pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
     let fixes = read_dir(dir)?;
     let (mut applied, mut moved, mut failed, mut missing, mut removed, mut replacing, mut linked, mut unlinked) = (0, 0, vec![], vec![], 0, 0, 0, 0);
+    let mut divided = vec![];
+    for (file, fix) in &fixes {
+        let Some(d) = &fix.divide else { continue };
+        match crate::divide::divide_book(pack, &fix.work, d)? {
+            None => missing.push(json!({ "file": file, "work": fix.work })),
+            Some(told) => divided.push(json!({ "work": fix.work, "told": told })),
+        }
+    }
     let mut split = vec![];
     for (file, fix) in &fixes {
         let Some(sp) = &fix.split else { continue };
@@ -281,7 +298,7 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
         }
     }
     for (file, fix) in fixes {
-        if fix.split.is_some() && fix.edits.is_empty() && !fix.remove && fix.replaces.is_none() && fix.links_out.is_empty() {
+        if (fix.split.is_some() || fix.divide.is_some()) && fix.edits.is_empty() && !fix.remove && fix.replaces.is_none() && fix.links_out.is_empty() {
             continue;
         }
         if fix.unlink {
@@ -359,10 +376,10 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             }
         }
     }
-    if applied + removed + replacing + linked + unlinked + split.len() > 0 {
+    if applied + removed + replacing + linked + unlinked + split.len() + divided.len() > 0 {
         crate::okpack::refresh_books_hash(pack)?;
     }
-    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "linked": linked, "unlinked": unlinked, "split": split, "moved": moved, "failed": failed, "missing": missing }))
+    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "linked": linked, "unlinked": unlinked, "split": split, "divided": divided, "moved": moved, "failed": failed, "missing": missing }))
 }
 
 /// Puts a correction's line links into the pack: those to a book of this pack among its own (`own_links`),

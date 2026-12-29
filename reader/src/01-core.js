@@ -628,12 +628,23 @@ function comKey(label){
 }
 /** @param {Reader.Book} f */
 function childMetas(f){ return f.versions.concat(f.children).map(id => LIB.files[id]); }
+/* Whose commentaries are chosen together: one choice for a whole corpus, but in the halacha each of the three codes has
+   its own, as their commentaries are other books: a choice made on the Shulchan Aruch left the Tur with none. */
+/** @param {Reader.Book} f */
+function selCorp(f){ const c = corpusOf(f), m = c === 'הלכה' ? /^(ארבעה טורים|שולחן ערוך|משנה תורה), /.exec(f.title || '') : null; return m ? m[1] : c; }
+/** The names of the commentaries chosen for this book (kept from now on). @param {Reader.Book} f @returns {string[]} */
+function selNames(f){
+  const c = selCorp(f), all = S.sel[corpusOf(f)] || [];
+  // (the choice made while the halacha had one for all of it goes on where it names any of this book's commentaries)
+  return S.sel[c] || (S.sel[c] = childMetas(f).some(k => all.includes(comKey(k.label))) ? all.slice() : defaultSel(f));
+}
 /** @param {Reader.Book} f */
 function defaultSel(f){
   const kids = childMetas(f); const corp = corpusOf(f);
   const pref = corp === 'תנך' ? ['תרגום אונקלוס','תרגום יונתן','רש"י','אבן עזרא','רמב"ן','רד"ק','ספורנו','מצודות']
     : corp === 'משנה' ? ['ברטנורא','רמב"ם','תוספות יום טוב','כתב יד קאופמן','משנת ארץ ישראל']
-    : corp === 'בבלי' ? ['רש"י','תוספות','ביאור שטיינזלץ'] : [];
+    : corp === 'בבלי' ? ['רש"י','תוספות','ביאור שטיינזלץ']
+    : selCorp(f) === 'ארבעה טורים' ? ['בית יוסף','דרכי משה','ב"ח'] : [];
   const out = [];
   // the very name first (תוספות, not תוספות רבינו יהודה החסיד), then the largest book of that name
   for (const p of pref) { const np = norm(p); const c = kids.filter(k => norm(k.label).includes(np) && !out.includes(comKey(k.label))).sort((a, b) => (norm(b.label) === np) - (norm(a.label) === np) || (b.size || 0) - (a.size || 0))[0]; if (c) out.push(comKey(c.label)); if (out.length >= 4) break; }
@@ -642,9 +653,7 @@ function defaultSel(f){
 }
 /** @param {Reader.Book} f */
 function selectedKids(f){
-  const corp = corpusOf(f);
-  if (!S.sel[corp]) S.sel[corp] = defaultSel(f);
-  const want = S.sel[corp]; const kids = childMetas(f);
+  const want = selNames(f); const kids = childMetas(f);
   const out = [];
   for (const w of want) { const k = kids.find(c => comKey(c.label) === w); if (k && !out.includes(k)) out.push(k); }
   if (S.sortChrono !== false) out.sort((a, c) => chronoKey(a) - chronoKey(c));
@@ -749,8 +758,7 @@ async function openParentAtEntry(f, b, i){
   const uk = e.addr.slice(0, pb.ud || 1).join('.'); const u = pb.unitOfVal.get(uk) ?? 0;
   let k = null;
   if (pb.depth > 0) { const m = (await mapOntoReady(b, pb)).get(uk) || []; const bl = m.find(x => x.idx.includes(i)); if (bl) k = bl.key.includes('#') ? bl.key : null; }
-  if (!S.sel[corpusOf(p)]) S.sel[corpusOf(p)] = defaultSel(p);
-  const nl = comKey(f.label); if (!S.sel[corpusOf(p)].includes(nl)) { S.sel[corpusOf(p)].unshift(nl); save(); }
+  const nl = comKey(f.label), sel = selNames(p); if (!sel.includes(nl)) { sel.unshift(nl); save(); }
   go({ p: p.path, u, k });
 }
 /** @param {Reader.Book} f */
@@ -926,7 +934,8 @@ function drawTree(){
         h += `<div class="tn dir ${open ? 'open' : ''}" data-dir="${esc(d.path)}" title="${esc(dirTip(d.path))}">${esc(d.name)}</div>`;
         if (open) h += `<div class="kids">${rec(d)}</div>`;
       }
-      for (const f of n.files.slice().sort(treeFileCmp)) h += fileNode(f);
+      const short = shortNames(n.files);
+      for (const f of n.files.slice().sort(treeFileCmp)) h += fileNode(f, false, short.get(f));
       return h;
     };
     tree.innerHTML = rec(LIB.tree || { dirs: new Map(), files: [] });
