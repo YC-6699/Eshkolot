@@ -2207,6 +2207,12 @@ pub(crate) fn corpus_rows(data_dir: &Path, a: RowsArgs) -> Result<Rows> {
 pub(crate) fn hits_for(data_dir: &Path, q: rsearch::QueryIn, only: Option<Vec<String>>) -> Result<Hits> {
     corpus_hits(data_dir, HitsArgs { q, skip: None, only })
 }
+/// Of these books, those a search does not reach: with no text, or not in the index yet.
+pub(crate) fn not_indexed<'a>(data_dir: &Path, keys: &'a [String]) -> Vec<&'a str> {
+    let Ok(c) = get(data_dir) else { return vec![] };
+    let bs = c.books.read();
+    keys.iter().filter(|k| !bs.by_key.get(*k).is_some_and(|b| matches!(b.state, State::Ok | State::Conv | State::Ready))).map(String::as_str).collect()
+}
 /// `want`: (book, from, how many, the best first).
 pub(crate) fn rows_for(data_dir: &Path, id: &str, want: &[(String, u32, u32, bool)]) -> Result<Rows> {
     let want = want.iter().map(|(k, from, n, rel)| RowsWant { k: k.clone(), from: *from, n: *n, by: if *rel { "rel".into() } else { String::new() } }).collect();
