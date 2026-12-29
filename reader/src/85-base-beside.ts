@@ -33,10 +33,35 @@ function baseMap(c: { meta: Reader.Book }, b: BaseBook): Promise<void> {
   if (was) return was;
   // (the engine's own map by the addresses knows only the unit, a whole chapter of verses for each of its lines:
   // it serves only where it is finer than that, as by the line links)
-  if (b.units.some(u => (m.get(u.val) || []).some(x => x.key !== u.val))) return Promise.resolve();
+  if (b.units.some(u => (m.get(u.val) || []).some(x => x.key !== u.val))) {
+    const same = baseMapSame(c.meta.id, b, m);
+    BASEMAPS.set(m, same);
+    return same;
+  }
   const p = baseMapFill(c.meta.id, b, m);
   BASEMAPS.set(m, p);
   return p;
+}
+/** The line links tie a verse to one line of the commentary, often only the first on it (ספורנו, אבן עזרא): in a book of
+    chapters and verses the other lines of that verse are on it too, and those of a verse with no link at all are on the
+    verse of their address. */
+async function baseMapSame(id: number, b: BaseBook, m: Map<string, BaseBlock[]>): Promise<void> {
+  if (b.depth !== 2) return;
+  const text: BaseBook = await loadBook(id, { quiet: true }), at = new Map<string, number>();
+  if (text.depth === 1) text.E.forEach((e, i) => { const key = lineKey(text, e); if (key) at.set(key.replace('#', '.'), i); });
+  for (const u of b.units) {
+    const bls = m.get(u.val), verse = (key: string): string => key.split('#')[0] || key;
+    if (!bls) continue;
+    const on = new Map<string, Set<number>>();
+    for (const x of bls) on.set(verse(x.key), new Set([...on.get(verse(x.key)) || [], ...x.idx]));
+    const more: BaseBlock[] = [];
+    for (let i = u.start; i < u.end; i++) {
+      const l = b.E[i], key = l ? lineKey(b, l) : null, own = key ? at.get(verse(key)) : undefined;
+      const its = key ? on.get(verse(key)) || (own == null ? undefined : [own]) : undefined;
+      if (key && its && !bls.some(covers5(key))) more.push({ key, label: '', idx: [...its].sort((x, y) => x - y) });
+    }
+    if (more.length) m.set(u.val, [...bls, ...more]);
+  }
 }
 async function baseMapFill(id: number, b: BaseBook, m: Map<string, BaseBlock[]>): Promise<void> {
   const text: BaseBook = await loadBook(id, { quiet: true });
