@@ -132,13 +132,56 @@ function wnClose(): void {
   const w = WN.el; if (!w) return; WN.el = null;
   w.classList.add('out'); setTimeout(() => w.remove(), 160);
 }
+/** The window tells of each version from this one on; what came before it is one summary at its end (the owner's
+    wish, Dec 29 2026, as on the site's /news page). The file itself keeps every version. */
+const WN_SINCE = '0.6.0';
+const WN_BEFORE: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['לימוד בספרים', [
+    '**המפרשים מסביב לטקסט:** כל מפרש, תרגום והערה בחלונית משלו, שגוררים לכל מקום ומשנים את גודלה.',
+    '**מפרש אחד:** בין הפסוקים, לצד הטקסט או מתחתיו.',
+    '**השוואת נוסחים:** הפרק מול כל טקסט אחר בספרייה, בשני טורים או בטקסט אחד.',
+    '**"מצוטט ב…" ו"מי מביא":** היכן מובא הפסוק או הדף בשאר הספרים.',
+    '**אודות הספר:** המחבר, המהדורה, מקור הטקסט והרישיון.',
+  ]],
+  ['חיפוש', [
+    '**חיפוש אחד** לספרים ולקבצים שלכם, עם תוצאות תוך כדי הקלדה.',
+    '**מדויק או עם תוספות:** אותיות שימוש, סיומות, וכתיב מלא וחסר.',
+    '**חיפוש מתקדם** בתחביר של בר־אילן, משפחות מילים וחיפושים שמורים.',
+    '**חיפוש מקבילות:** מדביקים קטע ומוצאים היכן הוא מופיע.',
+    '**"איפה לחפש":** מכל הספרייה ועד ספר בודד, ו־Ctrl+F בכל לשונית.',
+  ]],
+  ['ספרי PDF', [
+    '**פתיחה כמעט מיידית** וגלילה חלקה, גם בספרים גדולים.',
+    '**עמוד אחד או שניים,** תמונות עמודים, תוכן עניינים וחיפוש בתוך הקובץ.',
+    '**צילום אזור,** צבעי עמוד, סיבוב ומסך מלא.',
+  ]],
+  ['כלים', [
+    '**ירוץ קורא:** שיעור גמרא על מסך גדול.',
+    '**הכי גרסינן:** נוסחאות הבבלי והרמב"ם בכל עדי הנוסח.',
+    '**לוח שנה:** חגים, פרשה, לימוד יומי וזמני היום, והתאריך העברי ליד השעון.',
+    '**חשבון ושיעורים:** המרת תאריכים, גימטריה, ומידות ושיעורים.',
+    '**מודל בית המקדש** בתלת־ממד.',
+  ]],
+  ['סביבת העבודה', [
+    '**לשוניות ושולחנות עבודה,** שכל אחד מהם שומר את הספרים שפתחתם בו.',
+    '**דף הבית** עם התאריך, הלימוד היומי והספרים האחרונים, ולוח **ספרי יסוד** לפתיחת כל דף בלחיצה.',
+    '**העתקה עם ציון המקור,** הדגשות בצבעים וסימניות, בלחיצה ימנית.',
+    '**קיצורי מקשים לבחירתכם,** ערכות צבעים וגופנים.',
+    '**עדכון אוטומטי,** ו"כתבו לנו" לכל שאלה והצעה.',
+  ]],
+];
+function wnBeforeHtml(): string {
+  const secs = WN_BEFORE.map(([title, items]) => ({ title, items: items.map(text => ({ text, img: '' })) }));
+  return `<section class="wnv wnbefore"><p class="wnk">לפני גרסה 0.6</p><h3>מה כבר היה ב@@APP_NAME@@</h3>
+    <p class="wnl">הגרסאות הראשונות בנו את היסודות. אלה עיקרי היכולות שכבר היו בתוכנה כשיצאה גרסה 0.6, ומאז הן ממשיכות להשתפר.</p>${wnSections({ version: '', date: '', title: '', sections: secs })}</section>`;
+}
 function wnDraw(): void {
   const box = WN.el && WN.el.querySelector<HTMLElement>('.wnlist'); if (!box) return;
   const top = box.scrollTop;
-  box.innerHTML = WN.list.length ? WN.list.map(wnVersionHtml).join('') : '<p class="wnnone">אין כאן עדיין מה להציג.</p>';
+  box.innerHTML = WN.list.filter(v => wnCmp(v.version, WN_SINCE) >= 0).map(wnVersionHtml).join('') + wnBeforeHtml();
   box.scrollTop = top;
 }
-/** The window of the whole history, the newest version first. */
+/** The window of the versions, the newest first, and at its end what was there before them. */
 function openWhatsNew(): void {
   if (WN.el && document.body.contains(WN.el)) return;
   const bg = document.createElement('div'); bg.className = 'updwin-bg';
