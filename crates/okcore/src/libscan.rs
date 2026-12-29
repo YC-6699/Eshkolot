@@ -688,6 +688,13 @@ mod tests {
         crate::contract::run(lib_scan, data_dir, a).unwrap()
     }
 
+    /// The engine keeps only the last few scans, and the tests run side by side: a test that asks for its scan again
+    /// holds this for as long as it runs, so the scans of the other tests never push its own out.
+    fn alone() -> parking_lot::MutexGuard<'static, ()> {
+        static ONE: Mutex<()> = Mutex::new(());
+        ONE.lock()
+    }
+
     #[test]
     fn a_kept_value_comes_back_as_it_was() {
         let v = json!({ "rows": [["חבילות/תנ\"ך/בראשית.txt", "בְּרֵאשִׁית", 1533, "", 0, 7, null, { "mime": "application/pdf", "size": 12345678901u64 }], []], "g0": 0, "ב": [true, false, -3] });
@@ -698,6 +705,7 @@ mod tests {
 
     #[test]
     fn a_scan_of_an_unchanged_library_shares_the_books_of_the_one_before() {
+        let _alone = alone();
         let list = |last: &str| {
             vec![
                 Entry { path: "שורש/א.txt".into(), title: "א".into(), aliases: vec![], work: String::new(), base: String::new(), pack: String::new(), edition: None, fixed: false },
@@ -713,6 +721,7 @@ mod tests {
 
     #[test]
     fn titles_and_paths_like_the_reader() {
+        let _alone = alone();
         assert_eq!(safe_seg("  a/b \\ c  "), "a∕b ∕ c");
         assert_eq!(safe_seg("   "), "ללא שם");
         assert_eq!(title_of_head("x<H1 class=\"t\">ספר <b>טוב</b> </h1>y"), "ספר טוב");
@@ -764,6 +773,7 @@ mod tests {
 
     #[test]
     fn a_more_exact_text_is_served_under_the_other_books_name() {
+        let _alone = alone();
         use crate::okpack::{self, BookIn, PackMeta, Writer};
         let dir = tempfile::tempdir().unwrap();
         let mk = |name: &str, prio: i64, books: &[(&str, &str, &str)]| {
@@ -801,6 +811,7 @@ mod tests {
 
     #[test]
     fn a_whole_book_is_listed_instead_of_its_parts() {
+        let _alone = alone();
         use crate::okpack::{self, BookIn, PackMeta, Writer};
         let dir = tempfile::tempdir().unwrap();
         let mk = |name: &str, prio: i64, books: &[(&str, &str)]| {
@@ -840,6 +851,7 @@ mod tests {
 
     #[test]
     fn a_commentary_whose_base_the_order_names_is_tied_to_that_very_book() {
+        let _alone = alone();
         use crate::okpack::{self, BookIn, PackMeta, Writer};
         let dir = tempfile::tempdir().unwrap();
         let mk = |name: &str, prio: i64, books: &[(&str, &str, &[&str])]| {
@@ -870,6 +882,7 @@ mod tests {
 
     #[test]
     fn a_pack_whose_commentaries_are_a_list_is_not_matched_by_names() {
+        let _alone = alone();
         use crate::okpack::{BookIn, PackMeta, Writer};
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.okpack");
