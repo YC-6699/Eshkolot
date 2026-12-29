@@ -79,3 +79,18 @@ test('at the head of the list under its name; closed it stays closed, and the li
   await page.locator('#baseText .v', { hasText: 'בפרק השני' }).click();
   await expect(win).toContainText('פסוק מספר 2 של');
 });
+
+test('the line links know only the first line on a verse: the others, and a verse with no link, have their verse too', async ({ page }) => {
+  await open(page);
+  // (a map as the line links give it, put in the engine's place)
+  const got = await page.evaluate(`(async () => {
+    const text = LIB.files.find(f => f.title === 'במדבר'), f = ${comm};
+    const E = [[1, 2], [1, 2], [1, 3]].map((addr, i) => ({ addr, ord: i === 1 ? 2 : 1, html: 'קטע' }));
+    const b = { meta: f, depth: 2, units: [{ val: '1', start: 0, end: 3 }], E };
+    const t = await loadBook(text.id, { quiet: true }), v = n => t.E.findIndex(e => lineKey(t, e) === '1#' + n);
+    const m = new Map([['1', [{ key: '1.2#1', label: '', idx: [v(2)] }]]]);
+    await baseMapSame(text.id, b, m);
+    return m.get('1').map(x => [x.key, x.idx.map(i => lineKey(t, t.E[i]))]);
+  })()`);
+  expect(got).toEqual([['1.2#1', ['1#2']], ['1.2#2', ['1#2']], ['1.3#1', ['1#3']]]);
+});

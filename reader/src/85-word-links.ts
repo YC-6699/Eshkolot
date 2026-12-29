@@ -7,7 +7,8 @@
    from the verse and what is written on it. It names a word by its number in the line and gives the line's words, by
    which it is found in what is drawn (`wlPlaces`: vowels or cantillation hidden, a note's mark or a verse's number
    between the words change nothing). A passage whose words are not surely found stays on its verse, as before.
-   A commentary on a commentary (מזרחי on Rashi) is linked to the words of that one alone: 85-gloss-links.ts. */
+   A commentary on a commentary (מזרחי on Rashi) is linked to the words of that one alone: 85-gloss-links.ts.
+   With a commentary open as a book and the verses beside it, the other way round: 85-base-words.ts. */
 
 /** A word drawn on the page: its letters, and where it is. */
 interface WlUnit { t: string; sn: Text; so: number; en: Text; eo: number }
@@ -28,7 +29,7 @@ const WLINKS: { line: number; marks: WlMark[]; n: number } = { line: -1, marks: 
 /** The word under the click, found before anything else hears it (as `ESH_AN_AT`). */
 const WLINKS_AT: { ev: MouseEvent | null; box: HTMLElement | null; us: WlUnit[]; k: number } = { ev: null, box: null, us: [], k: -1 };
 
-const wlOn = (): boolean => !!MG.f && !!MG.b && !document.body.classList.contains('eshshas') && (corpusOf(MG.f) === 'תנך' || glossOn(MG.f).length > 0);
+const wlOn = (): boolean => !!MG.f && !!MG.b && !document.body.classList.contains('eshshas') && (corpusOf(MG.f) === 'תנך' || glossOn(MG.f).length > 0 || !!baseWordsOf());
 
 /** The words drawn in a line: runs between spaces and maqafs that have Hebrew letters, without the notes and numbers. */
 function wlUnits(root: Element): WlUnit[] {
@@ -209,7 +210,16 @@ function wlClear(): void {
 /** A click on a word of the verse: what is written on it. */
 async function wlWord(i: number, us: WlUnit[], k: number): Promise<void> {
   const n = WLINKS.n;
-  if (MG.f && glossOn(MG.f).length) return glossWord(MG.f.id ?? -1, i, us, k);
+  const t = baseWordsOf(), box = WLINKS_AT.box;
+  if (MG.f && (t || glossOn(MG.f).length)) {
+    // a commentary is the book open: what is written on its word, and the words of the verse beside it that it speaks of
+    const [on, its] = await Promise.all([glossMarks(MG.f.id ?? -1, i, us, k), t && box ? baseMarks(t, i, box, us, k) : []]);
+    if (n !== WLINKS.n || !on.length && !its.length) return;
+    WLINKS.line = i;
+    WLINKS.marks = [...on, ...its];
+    wlShow();
+    return;
+  }
   const a = await wlAsk(i);
   if (!a || n !== WLINKS.n) return;
   const line = a.r.lines.find(l => l.i === i);
@@ -285,6 +295,7 @@ function wlClick(ev: MouseEvent): void {
   if (art) {
     const i = wlVerseOf(art), id = Number(art.dataset['cid']);
     if (glossIs(id)) { void glossPassage(id, box); return; }
+    if (baseIs(LIB.files[id])) { const t = baseWordsOf(); if (t && k >= 0) void baseWord(t, i, Number(box.dataset['ci']), us, k); return; }
     void wlPassage(i, id, box, us, k, ev.clientX, ev.clientY);
     if (k >= 0) void glossWord(id, i, us, k, Number(box.dataset['ci']));
   }
@@ -293,7 +304,7 @@ function wlClick(ev: MouseEvent): void {
 /** The mouse goes down on the verse: the engine is asked already, and has mostly answered when the click comes. */
 function wlAhead(ev: PointerEvent): void {
   const t = ev.target;
-  if (ev.button || !(t instanceof Element) || !wlOn() || MG.f && glossOn(MG.f).length || t.closest('a,sup,button')) return;
+  if (ev.button || !(t instanceof Element) || !wlOn() || MG.f && (baseWordsOf() || glossOn(MG.f).length) || t.closest('a,sup,button')) return;
   const box = document.querySelector('#mg2') && t.closest<HTMLElement>('#baseText .v[data-i]');
   if (box) wlAsk(Number(box.dataset['i'])).catch(() => { /* (the click asks again) */ });
 }

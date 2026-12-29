@@ -162,3 +162,38 @@ test('Rashi open by himself, with the commentaries on him beside him', async ({ 
   await page.locator('.mgl', { hasText: 'ולא לשון ריקות' }).click();
   await expect.poll(() => marked(page, 'es-an')).toEqual(['לשון', 'תמה']);
 });
+
+test('a commentary open as a book, with the verses beside it', async ({ page }) => {
+  await open(page);
+  const show = (title: string) => page.evaluate(`{ const f = LIB.files.find(f => f.title === ${JSON.stringify(title)}); S.sel[corpusOf(f)] = glossOn(f).map(k => norm(mgLab(k))); go({ p: f.path, u: 0, m: 'mg' }); }`);
+  await show('רש"י על בראשית');
+  const line = page.locator('#baseText .v', { hasText: 'לשון תמה' });
+  await line.click();
+  const verse = page.locator('#mg2 .mgl', { hasText: 'וָבֹ֔הוּ' });
+  await expect(verse).toBeVisible();
+  // his passage: its words in the verse, and with them what is written on his own word; nothing is painted in his text
+  await word(page, line, 'תמה');
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['תהו', 'ובהו']);
+  await expect(page.locator('.mgl.es-anc')).toHaveText(['לשון תמה. פירוש ולא לשון ריקות', 'תהו ובהו. לשון תמה. עוד בענין']);
+  await expect(page.locator('#baseText .es-anc')).toHaveCount(0);
+  // a word of the verse: his passages on it, and never those of the one who comments on him
+  await word(page, verse, 'תהום');
+  await expect(page.locator('.es-anc')).toHaveText(['על פני תהום. על פני המים']);
+  await expect(page.locator('#baseText .es-anc')).toBeInViewport();
+  // several passages in one line: the one clicked, and the one on the word
+  await show('רמבן על בראשית');
+  const ramban = page.locator('#baseText .v', { hasText: 'שני בקטע' });
+  await ramban.click();
+  await word(page, ramban, 'שני');
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['תהו']);
+  await word(page, verse, 'ובהו');
+  await expect.poll(() => marked(page, 'wl-part')).toEqual(['ובהו - שלישי בקטע']);
+  // Onkelos: word against word, both ways
+  await show('תרגום אונקלוס על בראשית');
+  const targum = page.locator('#baseText .v', { hasText: 'תְהוֹמָא' });
+  await targum.click();
+  await word(page, targum, 'וריקניא');
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['ובהו']);
+  await word(page, verse, 'תהום');
+  await expect.poll(() => marked(page, 'es-an')).toEqual(['תהומא']);
+});

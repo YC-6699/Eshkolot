@@ -125,18 +125,22 @@ async function glossAsk(id: number, i: number, kids: number[]): Promise<{ ids: n
 /** The books shown, by their numbers. */
 const glossShown = (): number[] => MG.kids.flatMap((k: Reader.Book) => k.id ?? []);
 
-/** A click on a word of a commentary (its line `ci`; the text's own line `i` when it is the book open): the passages
-    of the commentaries on it that speak of the word. */
-async function glossWord(id: number, i: number, us: WlUnit[], k: number, ci = i): Promise<void> {
-  const n = WLINKS.n, name = norm(LIB.files[id]?.title || '');
+/** The passages of the commentaries shown on a commentary that speak of a word of it (its line `ci`; the text's own line
+    `i` when it is the book open). */
+async function glossMarks(id: number, i: number, us: WlUnit[], k: number, ci = i): Promise<WlMark[]> {
+  const name = norm(LIB.files[id]?.title || '');
   const kids = glossShown().filter(x => glossOver(x).includes(name));
-  if (!kids.length) return;
-  const a = await glossAsk(id, i, kids);
-  if (!a || n !== WLINKS.n) return;
-  const line = a.r.lines.find(l => l.i === ci), w = line ? wlPlaces(line.words, us).indexOf(k) : -1;
-  if (w < 0) return;
+  const a = kids.length ? await glossAsk(id, i, kids) : null;
+  const line = a?.r.lines.find(l => l.i === ci), w = line ? wlPlaces(line.words, us).indexOf(k) : -1;
+  if (!a || w < 0) return [];
+  return a.r.books.flatMap((b, x) => b.links.filter(l => l.i === ci && l.s <= w && w <= l.e).map(l => ({ id: a.ids[x] ?? -1, ci: l.c })));
+}
+/** A click on a word of a commentary in its window: the passages on it. */
+async function glossWord(id: number, i: number, us: WlUnit[], k: number, ci: number): Promise<void> {
+  const n = WLINKS.n, marks = await glossMarks(id, i, us, k, ci);
+  if (n !== WLINKS.n || !marks.length) return;
   WLINKS.line = i;
-  WLINKS.marks = a.r.books.flatMap((b, x) => b.links.filter(l => l.i === ci && l.s <= w && w <= l.e).map(l => ({ id: a.ids[x] ?? -1, ci: l.c })));
+  WLINKS.marks = marks;
   wlShow();
 }
 
