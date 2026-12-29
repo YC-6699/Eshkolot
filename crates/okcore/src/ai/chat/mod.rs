@@ -59,7 +59,9 @@ fn system() -> String {
 #[serde(default)]
 struct Conf {
     model: String,
+    /// every model of a conversation the key has, as Google told (`gemini::worth` = the ones offered), and when
     models: Vec<Model>,
+    models_at: u64,
     /// the user agreed to the service's terms (his age, what it does with what is sent) before his key was kept
     agreed: bool,
     /// the user's own books are read too (`reach.rs`); so it is until he turns it off
@@ -67,7 +69,7 @@ struct Conf {
 }
 impl Default for Conf {
     fn default() -> Self {
-        Conf { model: String::new(), models: vec![], agreed: false, own: true }
+        Conf { model: String::new(), models: vec![], models_at: 0, agreed: false, own: true }
     }
 }
 fn conf_file(data_dir: &Path) -> PathBuf {
@@ -109,6 +111,7 @@ struct Chat {
     links: Vec<String>,
 }
 
+const MODELS_FOR: u64 = 24 * 60 * 60 * 1000;
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -342,7 +345,7 @@ pub struct ChatStatus {
 }
 fn status(data_dir: &Path) -> ChatStatus {
     let c = conf(data_dir);
-    ChatStatus { key: key::has(data_dir), model: c.model, models: c.models, own: c.own }
+    ChatStatus { key: key::has(data_dir), models: gemini::worth(&c.models, &c.model), model: c.model, own: c.own }
 }
 /// `chat_status`
 pub(crate) fn chat_status(data_dir: &Path, _: Nothing) -> Result<ChatStatus> {
@@ -358,6 +361,26 @@ pub struct ChatKey {
     #[serde(default)]
     agreed: bool,
 }
+/// The list of models is asked for again once a day, after an answer (only one who uses the conversation asks Google
+/// anything): new ones come and old ones go. A model that is gone gives its place to the usual one.
+fn models_again(data_dir: &Path, key: &str) {
+    if now().saturating_sub(conf(data_dir).models_at) < MODELS_FOR {
+        return;
+    }
+    let Ok(models) = gemini::models(key) else { return };
+    // the key may have been taken out or replaced meanwhile
+    if models.is_empty() || key::get(data_dir).as_deref() != Some(key) {
+        return;
+    }
+    let mut c = conf(data_dir);
+    if !models.iter().any(|m| m.id == c.model) {
+        c.model = gemini::usual(&models);
+    }
+    c.models = models;
+    c.models_at = now();
+    let _ = put(&conf_file(data_dir), &c);
+}
+
 /// `chat_key`: a key is tried with the service (its list of models) before it is kept.
 pub(crate) fn chat_key(data_dir: &Path, a: ChatKey) -> Result<ChatStatus> {
     if a.key.trim().is_empty() {
@@ -381,6 +404,7 @@ pub(crate) fn chat_key(data_dir: &Path, a: ChatKey) -> Result<ChatStatus> {
         c.model = gemini::usual(&models);
     }
     c.models = models;
+    c.models_at = now();
     c.agreed = true;
     put(&conf_file(data_dir), &c)?;
     key::set(data_dir, Some(&k))?;
@@ -533,6 +557,8 @@ pub(crate) fn chat_ask(data_dir: &Path, a: ChatAsk) -> Result<String> {
                 let _ = put(&file, &c);
                 runs().lock().remove(&at);
             }
+            drop(_file);
+            models_again(&at.0, &key);
         })?;
         Ok(())
     });

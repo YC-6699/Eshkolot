@@ -326,7 +326,11 @@ declare namespace Engine {
    * waiting for the service's ration: seconds until it is asked again
    */
   wait: number, };
-  type ChatModel = { id: string, name: string, };
+  type ChatModel = { id: string, name: string,
+  /**
+   * it does not answer a free key (`paid`; said anew each time the list is offered)
+   */
+  paid: boolean, };
   type ChatModelArgs = { model: string, };
   type ChatOwn = { on: boolean, };
   type ChatRow = { id: string, title: string, at: number, running: boolean, };
