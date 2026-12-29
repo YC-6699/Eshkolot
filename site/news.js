@@ -88,19 +88,82 @@
     </article>`;
   }
 
+  // The page tells version by version from 0.6 on (the owner's wish, Dec 2026);
+  // what the program could do before it is one summary at the end, written here.
+  // The numbers before 0.5.13 were 5.X.Y, which stands for 0.5.X.
+  const SINCE = 6;
+  const step = (v) => { const [a, b] = String(v).split('.').map(Number); return a === 0 ? b : a; };
+  const BEFORE = [
+    ['לימוד בספרים', 'book', [
+      '**המפרשים מסביב לטקסט:** כל מפרש, תרגום והערה בחלונית משלו, שגוררים לכל מקום ומשנים את גודלה.',
+      '**מפרש אחד:** בין הפסוקים, לצד הטקסט או מתחתיו.',
+      '**השוואת נוסחים:** הפרק מול כל טקסט אחר בספרייה, בשני טורים או בטקסט אחד.',
+      '**"מצוטט ב…" ו"מי מביא":** היכן מובא הפסוק או הדף בשאר הספרים.',
+      '**אודות הספר:** המחבר, המהדורה, מקור הטקסט והרישיון.',
+    ]],
+    ['חיפוש', 'find', [
+      '**חיפוש אחד** לספרים ולקבצים שלכם, עם תוצאות תוך כדי הקלדה.',
+      '**מדויק או עם תוספות:** אותיות שימוש, סיומות, וכתיב מלא וחסר.',
+      '**חיפוש מתקדם** בתחביר של בר־אילן, משפחות מילים וחיפושים שמורים.',
+      '**חיפוש מקבילות:** מדביקים קטע ומוצאים היכן הוא מופיע.',
+      '**"איפה לחפש":** מכל הספרייה ועד ספר בודד, ו־Ctrl+F בכל לשונית.',
+    ]],
+    ['ספרי PDF', 'pdf', [
+      '**פתיחה כמעט מיידית** וגלילה חלקה, גם בספרים גדולים.',
+      '**עמוד אחד או שניים,** תמונות עמודים, תוכן עניינים וחיפוש בתוך הקובץ.',
+      '**צילום אזור,** צבעי עמוד, סיבוב ומסך מלא.',
+    ]],
+    ['כלים', 'tool', [
+      '**ירוץ קורא:** שיעור גמרא על מסך גדול.',
+      '**הכי גרסינן:** נוסחאות הבבלי והרמב"ם בכל עדי הנוסח.',
+      '**לוח שנה:** חגים, פרשה, לימוד יומי וזמני היום, והתאריך העברי ליד השעון.',
+      '**חשבון ושיעורים:** המרת תאריכים, גימטריה, ומידות ושיעורים.',
+      '**מודל בית המקדש** בתלת־ממד.',
+    ]],
+    ['סביבת העבודה', 'desk', [
+      '**לשוניות ושולחנות עבודה,** שכל אחד מהם שומר את הספרים שפתחתם בו.',
+      '**דף הבית** עם התאריך, הלימוד היומי והספרים האחרונים, ולוח **ספרי יסוד** לפתיחת כל דף בלחיצה.',
+      '**העתקה עם ציון המקור,** הדגשות בצבעים וסימניות, בלחיצה ימנית.',
+      '**קיצורי מקשים לבחירתכם,** ערכות צבעים וגופנים.',
+      '**עדכון אוטומטי,** ו"כתבו לנו" לכל שאלה והצעה.',
+    ]],
+  ];
+  const BEFORE_ICONS = {
+    book: '<path d="M12 6.5C10 5 7 4.6 4 5v13c3-.4 6 0 8 1.5 2-1.5 5-1.9 8-1.5V5c-3-.4-6 0-8 1.5zM12 6.5v13"/>',
+    find: '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5 20 20"/>',
+    pdf: '<path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/>',
+    tool: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+    desk: '<path d="M3 5h18v12H3zM3 9h18M9 21h6M12 17v4"/>',
+  };
+  function before() {
+    return `<article class="nw-ver nw-before rv" id="before">
+      <header class="nw-vh">
+        <p class="nw-bk">לפני גרסה 0.6</p>
+        <h2>מה כבר היה באשכולות</h2>
+        <p class="nw-vtitle">הגרסאות הראשונות בנו את היסודות. אלה עיקרי היכולות שכבר היו בתוכנה כשיצאה גרסה 0.6, ומאז הן ממשיכות להשתפר.</p>
+      </header>
+      <div class="nw-bg">${BEFORE.map(([t, ic, items]) => `<section class="nw-sec">
+        <h3><svg viewBox="0 0 24 24" aria-hidden="true">${BEFORE_ICONS[ic]}</svg>${inline(t)}</h3>
+        <ul>${items.map(item).join('')}</ul>
+      </section>`).join('')}</div>
+    </article>`;
+  }
+
   function draw(all) {
-    const vs = (Array.isArray(all) ? all : []).filter((v) => v && v.version);
+    const vs = (Array.isArray(all) ? all : []).filter((v) => v && v.version && step(v.version) >= SINCE);
     if (!vs.length) {
       list.innerHTML = '<p class="nw-state">כאן יופיע כל מה שחדש בתוכנה, מהגרסה הקרובה ואילך.</p>';
       $('.nw-toc').hidden = true;
       return;
     }
-    list.innerHTML = vs.map(version).join('');
-    toc.innerHTML = vs.map((v) => `<li><a href="#${esc(idOf(v.version))}"><bdi>${esc(v.version)}</bdi><span>${esc(day(v.date).civil.replace(/^יום \S+, /, ''))}</span></a></li>`).join('');
+    list.innerHTML = vs.map(version).join('') + before();
+    toc.innerHTML = vs.map((v) => `<li><a href="#${esc(idOf(v.version))}"><bdi>${esc(v.version)}</bdi><span>${esc(day(v.date).civil.replace(/^יום \S+, /, ''))}</span></a></li>`).join('')
+      + '<li><a href="#before">לפני 0.6</a></li>';
     reveal();
     spy();
     if (location.hash) {
-      const el = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      // a link to a version from before 0.6 leads to the summary
+      const el = document.getElementById(decodeURIComponent(location.hash.slice(1))) || (/^#v(5\.|0\.5\.)/.test(location.hash) ? $('#before') : null);
       if (el) { el.classList.add('in', 'nw-hit'); el.scrollIntoView({ block: 'start' }); }
     }
   }
