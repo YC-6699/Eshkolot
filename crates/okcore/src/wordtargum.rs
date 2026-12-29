@@ -8,6 +8,11 @@
 //! two spellings of a word are one. With it and with the letters alike (שמים / שמיא) `align` finds the best way
 //! to go along the verse and its targum together; a targum word that translates nothing of the verse stays with
 //! no word, and so does a word that is not surely found.
+//!
+//! Two more dictionaries were made the same way (Dec 29 2026): `ketuvim.tsv`, what the targumim of Proverbs and
+//! Chronicles say otherwise than `targum.tsv` (their language is not his), used beside it; and `peshitta.tsv`, the
+//! Syriac's own, from the Peshitta on the whole Bible (22,700 verses). A pair met only once or twice in them all is kept
+//! as a weak one, believed only beside sure ones.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -31,12 +36,22 @@ fn arabic() -> &'static Table {
     static D: OnceLock<Table> = OnceLock::new();
     D.get_or_init(|| table(include_str!("rasag.tsv")))
 }
+fn both(t: &'static str) -> Dict {
+    let (a, b) = t.split_once("\n\n").unwrap_or_default();
+    Dict { stems: table(a), forms: table(b) }
+}
 fn dict() -> &'static Dict {
     static D: OnceLock<Dict> = OnceLock::new();
-    D.get_or_init(|| {
-        let (a, b) = include_str!("targum.tsv").split_once("\n\n").unwrap_or_default();
-        Dict { stems: table(a), forms: table(b) }
-    })
+    D.get_or_init(|| both(include_str!("targum.tsv")))
+}
+/// What the targumim of Proverbs and Chronicles add to it.
+fn ketuvim() -> &'static Dict {
+    static D: OnceLock<Dict> = OnceLock::new();
+    D.get_or_init(|| both(include_str!("ketuvim.tsv")))
+}
+fn syriac() -> &'static Dict {
+    static D: OnceLock<Dict> = OnceLock::new();
+    D.get_or_init(|| both(include_str!("peshitta.tsv")))
 }
 
 /// The books that Yonatan ben Uziel translated: the Prophets (the targum on the Torah that bears his name expounds,
@@ -46,6 +61,9 @@ const PROPHETS: [&str; 21] = [
     "יהושע", "שופטים", "שמואל א", "שמואל ב", "מלכים א", "מלכים ב", "ישעיהו", "ירמיהו", "יחזקאל",
     "הושע", "יואל", "עמוס", "עובדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה", "מלאכי",
 ];
+
+/// The other books whose targum goes word for word (that of the Psalms, of Job and of the Megillot expounds).
+const KETUVIM: [&str; 3] = ["משלי", "דברי הימים א", "דברי הימים ב"];
 
 /// A translation that goes word for word.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +75,10 @@ pub(crate) enum Targum {
     Rasag,
     /// the Yerushalmi on the Torah and Neofiti: they translate and expound by turns
     Yerushalmi,
+    /// on Proverbs and on Chronicles
+    Ketuvim,
+    /// the Syriac translation of the Bible, in Hebrew letters
+    Peshitta,
 }
 /// Is a book such a targum, by its name: Onkelos, Rav Saadia Gaon, or Yonatan on the Prophets (the owner's choice, Dec
 /// 28 2026: all of them alike, also where he often expounds — there `align` links only the words it surely finds)?
@@ -68,7 +90,10 @@ pub(crate) fn word_for_word(title: &str) -> Option<Targum> {
     let rasag = title.contains("תפסיר") && ["רס", "סעדיה"].iter().any(|w| title.contains(w));
     // (the Paris manuscript quotes the verse in Hebrew and expounds it: it translates nothing word for word)
     let yerushalmi = title.contains("תרגום") && (title.contains("ירושלמי") || title.contains("ניאופיטי")) && !title.contains("פאריס");
+    let ketuvim = title.trim().strip_prefix("תרגום ").map(|on| on.trim_start_matches("על ").trim());
     match () {
+        _ if title.trim_start().starts_with("פשיטתא") => Some(Targum::Peshitta),
+        _ if ketuvim.is_some_and(|on| KETUVIM.contains(&on)) => Some(Targum::Ketuvim),
         _ if title.contains("אונקלוס") => Some(Targum::Onkelos),
         _ if rasag => Some(Targum::Rasag),
         _ if yerushalmi => Some(Targum::Yerushalmi),
@@ -152,6 +177,9 @@ fn arabic_word(w: &str) -> Word {
 #[derive(Clone, Copy, PartialEq)]
 enum Tongue {
     Aramaic,
+    /// the Aramaic of Proverbs and Chronicles
+    Ketuvim,
+    Syriac,
     Arabic,
     Hebrew,
 }
@@ -164,14 +192,21 @@ fn score(t: Tongue, h: &Word, a: &Word) -> f32 {
         let letters = if letters < 0.7 { 0.0 } else { (letters - 0.45) / 0.55 * 0.8 };
         return 1.0 - (1.0 - of(arabic(), &h.stem, &a.stem)) * (1.0 - letters);
     }
-    let d = dict();
+    let d = if t == Tongue::Syriac { syriac() } else { dict() };
     let letters = alike(&h.stem, &a.stem).max(alike(&h.key, &a.key));
-    let letters = if letters < 0.6 { 0.0 } else { (letters - 0.45) / 0.55 * 0.9 };
+    // (Syriac letters alone say less: נמות is not מבית)
+    let least = if t == Tongue::Syriac { 0.72 } else { 0.6 };
+    let letters = if letters < least { 0.0 } else { (letters - 0.45) / 0.55 * 0.9 };
     // the Name (and אלהים, which the targum gives by it), however either of them writes it
     if matches!(a.key.as_str(), "יי" | "דיי" | "ויי" | "ביי" | "מיי" | "ליי") && (h.stem == "אלהמ" || h.key.ends_with("הה") && h.key.contains('י')) {
         return 1.0;
     }
-    1.0 - (1.0 - of(&d.forms, &h.key, &a.key)) * (1.0 - of(&d.stems, &h.stem, &a.stem)) * (1.0 - letters)
+    let (mut form, mut stem) = (of(&d.forms, &h.key, &a.key), of(&d.stems, &h.stem, &a.stem));
+    if t == Tongue::Ketuvim {
+        let own = ketuvim();
+        (form, stem) = (form.max(of(&own.forms, &h.key, &a.key)), stem.max(of(&own.stems, &h.stem, &a.stem)));
+    }
+    1.0 - (1.0 - form) * (1.0 - stem) * (1.0 - letters)
 }
 
 /// A word left with no word costs a little, and two words that have nothing to do with one another never meet.
@@ -183,6 +218,10 @@ const LEAST: f32 = 0.08;
 const SURE: f32 = 0.35;
 const FAIR: f32 = 0.15;
 const CLOSE: f32 = 0.75;
+/// The share of sure pairs below which a verse of the Peshitta is not taken for a translation of this verse.
+const STRANGE: f32 = 0.2;
+/// How far from its place in the verse a word may be put by a translation that changes the order of the words.
+const MOVED: usize = 6;
 /// What a word beside a pair must be worth where the targum expounds by turns.
 const SURER: f32 = 0.5;
 
@@ -194,9 +233,12 @@ pub(crate) fn align(verse: &[String], targum: &[String], of: Targum) -> Vec<(usi
     let tongue = match of {
         _ if hebrew => Tongue::Hebrew,
         Targum::Rasag => Tongue::Arabic,
+        Targum::Ketuvim => Tongue::Ketuvim,
+        Targum::Peshitta => Tongue::Syriac,
         _ => Tongue::Aramaic,
     };
-    let expounds = of == Targum::Yerushalmi;
+    let moves = of == Targum::Peshitta;
+    let turns = of == Targum::Yerushalmi;
     let faithful = of == Targum::Onkelos;
     let h: Vec<Word> = verse.iter().map(|w| word(w, "הבכלמש")).collect();
     let a: Vec<Word> = targum.iter().map(|w| if tongue == Tongue::Arabic { arabic_word(w) } else { word(w, "דבכלמ") }).collect();
@@ -244,7 +286,11 @@ pub(crate) fn align(verse: &[String], targum: &[String], of: Targum) -> Vec<(usi
         }
     }
     let worth: Vec<f32> = of.iter().enumerate().map(|(j, i)| i.map_or(0.0, |i| worth_of(i, j))).collect();
-    let close = faithful || worth.iter().filter(|&&s| s >= SURE).count() as f32 >= CLOSE * k as f32;
+    let sure = worth.iter().filter(|&&s| s >= SURE).count() as f32 / k.max(1) as f32;
+    // (a verse of the Peshitta with little of its verse in it is most often another one: the Psalms are numbered
+    // otherwise there, without their headings)
+    let expounds = turns || moves && sure < STRANGE;
+    let close = faithful || sure >= CLOSE;
     if !close {
         // the pair right before it, or right after it
         let beside = |j: usize, i: usize| {
@@ -265,9 +311,35 @@ pub(crate) fn align(verse: &[String], targum: &[String], of: Targum) -> Vec<(usi
         }
     }
     let mut out = joined(&h, &a, &mut of, close);
+    if moves && !expounds {
+        let found = moved(&out, n, k, worth_of);
+        out.extend(found);
+    }
     out.sort_unstable_by_key(|p| (p.1, p.0));
     out.dedup();
     out
+}
+
+/// Words that the translation puts in another order (אשר יהוה אלהיך נתן → דיהב לך מריא אלהך): of the words with no pair
+/// of their own on either side, each two that are surely one another's and nobody else's, near the same place.
+fn moved(out: &[(usize, usize)], n: usize, k: usize, worth: impl Fn(usize, usize) -> f32) -> Vec<(usize, usize)> {
+    let free_h: Vec<usize> = (0..n).filter(|i| !out.iter().any(|p| p.0 == *i)).collect();
+    let free_a: Vec<usize> = (0..k).filter(|j| !out.iter().any(|p| p.1 == *j)).collect();
+    // where in the verse the words around a word of the translation stand
+    let place = |j: usize| out.iter().min_by_key(|p| p.1.abs_diff(j)).map(|p| p.0);
+    let near = |i: usize, j: usize| place(j).is_some_and(|at| at.abs_diff(i) <= MOVED);
+    let fits = |i: usize, j: usize| near(i, j) && worth(i, j) >= SURER;
+    let of_h = |i: usize| free_a.iter().filter(|&&j| fits(i, j)).count();
+    let mut found = vec![];
+    for &j in &free_a {
+        let mut can = free_h.iter().copied().filter(|&i| fits(i, j));
+        if let (Some(i), None) = (can.next(), can.next()) {
+            if of_h(i) == 1 {
+                found.push((i, j));
+            }
+        }
+    }
+    found
 }
 
 /// Is this word one with the word before it: קדם יי for ליהוה, יומא דין for היום, סחור סחור for סביב?
@@ -377,5 +449,26 @@ mod tests {
         assert!(pairs("שמעון ולוי אחים כלי חמס מכרתיהם", "אמר אבונן מן שרויא הוו כרכא בלבא דילהון כלי דקרבא").is_empty());
         assert_eq!(["תרגום ירושלמי", "תרגום ניאופיטי"].map(word_for_word), [Some(Targum::Yerushalmi); 2]);
         assert_eq!(word_for_word("תרגום ירושלמי - כתב יד פאריס"), None);
+    }
+    #[test]
+    fn the_targum_of_ketuvim_and_the_peshitta() {
+        let w = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let pairs = |v: &str, t: &str, of: Targum| -> Vec<String> {
+            let (v, t) = (w(v), w(t));
+            align(&v, &t, of).into_iter().map(|(i, j)| format!("{}={}", v[i], t[j])).collect()
+        };
+        assert_eq!(["תרגום משלי", "תרגום דברי הימים א"].map(word_for_word), [Some(Targum::Ketuvim); 2]);
+        assert_eq!(["פשיטתא - בראשית", "פשיטתא - משלי"].map(word_for_word), [Some(Targum::Peshitta); 2]);
+        assert_eq!(["תרגום איוב", "תרגום תהלים"].map(word_for_word), [None; 2]);
+        assert_eq!(pairs("עין תלעג לאב", "עינא דמצריא לאב", Targum::Ketuvim), ["עין=עינא", "תלעג=דמצריא", "לאב=לאב"]);
+        assert_eq!(pairs("ונקומה ונעלה בית אל", "וקומו נסק לבית איל", Targum::Peshitta), ["ונעלה=נסק", "בית=לבית", "אל=איל"]);
+        // its own order of the words: אשר יהוה אלהיך נתן לך → דיהב לך מריא אלהך
+        let of = pairs("כי תבא אל הארץ אשר יהוה אלהיך נתן לך", "מא דעאל אנת לארעא דיהב לך מריא אלהך", Targum::Peshitta);
+        for p in ["הארץ=לארעא", "יהוה=מריא", "אלהיך=אלהך", "נתן=דיהב", "לך=לך"] {
+            assert!(of.iter().any(|x| x == p), "{p}: {of:?}");
+        }
+        // a verse that is another one there (the Psalms are numbered otherwise): nothing is linked by chance
+        let of = pairs("אלהים צבאות השיבנו והאר פניך ונושעה", "גפתא אפקת מן מצרין אובדת עממא ונצבתה", Targum::Peshitta);
+        assert!(of.is_empty(), "{of:?}");
     }
 }

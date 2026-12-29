@@ -119,7 +119,7 @@ async function glossAsk(id: number, i: number, kids: number[]): Promise<{ ids: n
     if (rows.length) { ids.push(k); books.push({ title: LIB.files[k]?.title || '', rows: rows.sort((x, y) => x.i - y.i) }); }
   }
   if (!books.length) return null;
-  return { ids, t, r: await DESK.call('gloss_links', { lines: t.lines, at: t.at, books }) };
+  return { ids, t, r: await DESK.call('gloss_links', { title: LIB.files[id]?.title || '', lines: t.lines, at: t.at, books }) };
 }
 
 /** The books shown, by their numbers. */

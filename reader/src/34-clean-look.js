@@ -310,7 +310,7 @@ function barShort(f, b, hasMG){
   for (const x of kids) {
     if (x.dataset && x.dataset.mode) { x.textContent = MODE_NAME[x.dataset.mode] || x.textContent; }
     if (x.id === 'bNav') { x.remove(); continue; }
-    const LBL = { bNewWin: 'פתיחה בלשונית חדשה', bMark: 'הוספת סימניה', bPrint: 'הדפסה', bToc: 'תוכן עניינים', bFind: 'חיפוש בספר' };
+    const LBL = { bPrint: 'הדפסה', bToc: 'תוכן עניינים', bFind: 'חיפוש בספר' };
     if (LBL[x.id]) x.textContent = LBL[x.id];
     more.appendChild(x);
   }
