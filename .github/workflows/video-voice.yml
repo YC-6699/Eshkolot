@@ -1,0 +1,36 @@
+# The narration of the training videos (videos/<id>.json), by Google's speech model with the repository's secret
+# GEMINI_API_KEY: scripts/video-voice.mjs. The sound files are kept only as the run's artifact "voice"; nothing is
+# published. The video itself is made from them by scripts/video.mjs.
+# Started by hand (or by Claude through the API): Actions → video-voice → Run workflow.
+name: video-voice
+
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: "The video (videos/<id>.json)"
+        default: "01-intro"
+        required: true
+      voices:
+        description: "One voice: the whole narration. Several, with commas: a sample of each"
+        default: "Charon,Iapetus,Rasalgethi,Achird"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/video-voice.mjs "$VIDEO" voice "$VOICES"
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          VIDEO: ${{ inputs.video }}
+          VOICES: ${{ inputs.voices }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice
+          path: voice
