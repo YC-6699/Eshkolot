@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS relation (book INTEGER NOT NULL, kind TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS book_extra (book INTEGER NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL, data BLOB, PRIMARY KEY (book, key)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS book_file (book INTEGER PRIMARY KEY, mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, part INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS book_file_part (book INTEGER NOT NULL, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (book, n));
+CREATE TABLE IF NOT EXISTS book_pic (book INTEGER NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (book, name)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS pic (sha256 TEXT PRIMARY KEY, data BLOB NOT NULL);
 "#;
 
 /// The original file of a book kept inside the pack (a PDF: the scanned or printed pages, shown as they
@@ -397,6 +399,15 @@ impl Writer {
         }
         let sha: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
         self.conn.execute("INSERT OR REPLACE INTO book_file (book, mime, size, sha256, part) VALUES (?1, ?2, ?3, ?4, ?5)", params![book, mime, size as i64, sha, FILE_PART as i64])?;
+        Ok(())
+    }
+
+    /// A picture that the book's text names (`data-pic`, `bookrich.rs`), kept as it is; the same picture in many
+    /// places and books is kept once (`book` = its id, after `flush`).
+    pub fn add_pic(&mut self, book: i64, name: &str, data: &[u8]) -> Result<()> {
+        let sha = sha256_of(data);
+        self.conn.prepare_cached("INSERT OR IGNORE INTO pic (sha256, data) VALUES (?1, ?2)")?.execute(params![sha, data])?;
+        self.conn.prepare_cached("INSERT OR REPLACE INTO book_pic (book, name, sha256) VALUES (?1, ?2, ?3)")?.execute(params![book, name, sha])?;
         Ok(())
     }
 
@@ -883,6 +894,36 @@ pub fn file_range(path: &str, id: i64, start: u64, end: Option<u64>) -> Result<V
     })
 }
 
+/// A picture of a book, by the name its text gives it; None when the pack does not hold it.
+pub fn book_pic(path: &str, id: i64, name: &str) -> Result<Option<Vec<u8>>> {
+    with_pack(path, |p| {
+        if !has_table(p.conn, "main", "book_pic")? {
+            return Ok(None);
+        }
+        Ok(p.conn.query_row("SELECT p.data FROM book_pic b JOIN pic p ON p.sha256 = b.sha256 WHERE b.book = ?1 AND b.name = ?2", params![id, name], |r| r.get(0)).optional()?)
+    })
+}
+
+/// The names of the pictures the pack holds of a book.
+pub fn pic_names(path: &str, id: i64) -> Result<Vec<String>> {
+    with_pack(path, |p| {
+        if !has_table(p.conn, "main", "book_pic")? {
+            return Ok(vec![]);
+        }
+        let mut st = p.conn.prepare("SELECT name FROM book_pic WHERE book = ?1 ORDER BY name")?;
+        let v = st.query_map(params![id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(v)
+    })
+}
+
+/// The pictures no book of the pack has any more, taken out (after books were taken out of it).
+fn drop_lone_pics(conn: &Connection) -> Result<()> {
+    if has_table(conn, "main", "pic")? {
+        conn.execute("DELETE FROM pic WHERE sha256 NOT IN (SELECT sha256 FROM book_pic)", [])?;
+    }
+    Ok(())
+}
+
 /// Writes a book's own file out of the pack to `dest`, part by part (through `<dest>.part`, renamed when whole).
 /// A file already there with the same size is kept as it is.
 pub fn file_copy_out(path: &str, id: i64, dest: &Path) -> Result<u64> {
@@ -1160,6 +1201,25 @@ pub fn verify(path: &str) -> Result<(usize, Vec<(String, String)>)> {
             bad.push((title, "the file differs from the source".into()));
         }
     }
+    // the books' pictures: each is there, and is the very one that was put in
+    let pics: Vec<(String, String)> = with_pack(path, |p| {
+        if !has_table(p.conn, "main", "book_pic")? {
+            return Ok(vec![]);
+        }
+        let mut good: HashSet<String> = HashSet::new();
+        let mut st = p.conn.prepare("SELECT sha256, data FROM pic")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let sha: String = r.get(0)?;
+            if sha256_of(r.get_ref(1)?.as_blob()?) == sha {
+                good.insert(sha);
+            }
+        }
+        let mut st = p.conn.prepare("SELECT b.title, x.name, x.sha256 FROM book_pic x JOIN book b ON b.id = x.book ORDER BY x.book, x.name")?;
+        let v: Vec<(String, String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(v.into_iter().filter(|x| !good.contains(&x.2)).map(|x| (x.0, format!("the picture {} is missing or differs from the source", x.1))).collect())
+    })?;
+    bad.extend(pics);
     Ok((rows.len(), bad))
 }
 
@@ -1622,11 +1682,19 @@ pub(crate) fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
     if has_table(conn, db, "book_file")? {
         more(format!("SELECT 'p' || a.work || char(9) || f.mime || char(9) || f.size || char(9) || f.sha256 FROM {db}.book_file f JOIN {db}.book a ON a.id = f.book"))?;
     }
+    if has_table(conn, db, "book_pic")? {
+        more(format!("SELECT 'i' || a.work || char(9) || x.name || char(9) || x.sha256 FROM {db}.book_pic x JOIN {db}.book a ON a.id = x.book"))?;
+    }
     Ok(fingerprint(&parts))
 }
 
 pub(crate) fn has_table(conn: &Connection, db: &str, name: &str) -> Result<bool> {
     Ok(conn.query_row(&format!("SELECT count(*) FROM {db}.sqlite_master WHERE type = 'table' AND name = ?1"), params![name], |r| r.get::<_, i64>(0))? > 0)
+}
+
+fn sha256_of(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The SHA-256 of a file, in hex (for the manifest).
@@ -1840,11 +1908,13 @@ pub fn remove_book(path: &Path, work: &str) -> Result<bool> {
         ("book_extra", "book = ?1"),
         ("book_file", "book = ?1"),
         ("book_file_part", "book = ?1"),
+        ("book_pic", "book = ?1"),
     ] {
         if has(t)? {
             tx.execute(&format!("DELETE FROM {t} WHERE {w}"), params![id])?;
         }
     }
+    drop_lone_pics(&tx)?;
     tx.execute("DELETE FROM link WHERE from_work = ?1 OR to_work = ?1", params![work])?;
     tx.execute("DELETE FROM book WHERE id = ?1", params![id])?;
     tx.commit()?;
@@ -1942,6 +2012,7 @@ pub fn subset(src: &Path, out: &Path, keep: impl Fn(&str) -> bool, set: &[(Strin
         ("book_extra", "book NOT IN (SELECT id FROM kept)"),
         ("book_file", "book NOT IN (SELECT id FROM kept)"),
         ("book_file_part", "book NOT IN (SELECT id FROM kept)"),
+        ("book_pic", "book NOT IN (SELECT id FROM kept)"),
         ("link", "from_work NOT IN (SELECT work FROM kept) OR to_work NOT IN (SELECT work FROM kept)"),
         ("keep", "work NOT IN (SELECT work FROM kept)"),
         ("book", "id NOT IN (SELECT id FROM kept)"),
@@ -1950,6 +2021,7 @@ pub fn subset(src: &Path, out: &Path, keep: impl Fn(&str) -> bool, set: &[(Strin
             tx.execute(&format!("DELETE FROM {t} WHERE {w}"), [])?;
         }
     }
+    drop_lone_pics(&tx)?;
     // the categories that hold a kept book (in either way a book is placed), and their ancestors
     let mut need: HashSet<i64> = HashSet::new();
     {
@@ -2234,11 +2306,21 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
             }
         }
     }
-    for (t, w) in [("placement", "book = ?1"), ("section", "book = ?1"), ("chunk", "book = ?1"), ("relation", "book = ?1 OR other = ?1"), ("book_extra", "book = ?1"), ("book_file", "book = ?1"), ("book_file_part", "book = ?1")] {
+    for (t, w) in [
+        ("placement", "book = ?1"),
+        ("section", "book = ?1"),
+        ("chunk", "book = ?1"),
+        ("relation", "book = ?1 OR other = ?1"),
+        ("book_extra", "book = ?1"),
+        ("book_file", "book = ?1"),
+        ("book_file_part", "book = ?1"),
+        ("book_pic", "book = ?1"),
+    ] {
         if has_table(&tx, "main", t)? {
             tx.execute(&format!("DELETE FROM {t} WHERE {w}"), params![id])?;
         }
     }
+    drop_lone_pics(&tx)?;
     tx.execute("DELETE FROM book WHERE id = ?1", params![id])?;
     tx.commit()?;
     Ok(Some(parts.into_iter().map(|p| (p.1, p.2)).collect()))
@@ -2388,6 +2470,7 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
 /// the installed pack when the update is applied.
 fn diff_links(conn: &Connection, w: &Connection) -> Result<()> {
     diff_files(conn, w)?;
+    diff_pics(conn, w)?;
     if !has_table(conn, "main", "link_pair")? {
         return Ok(());
     }
@@ -2471,6 +2554,28 @@ fn diff_files(conn: &Connection, w: &Connection) -> Result<()> {
                 w.execute("INSERT INTO book_file_part (book, n, data) VALUES (?1, ?2, ?3)", params![book, r.get::<_, i64>(0)?, r.get_ref(1)?.as_blob()?])?;
             }
         }
+    }
+    Ok(())
+}
+
+/// The books' pictures of the new version into the update: which picture each book has, and the pictures
+/// themselves only when the installed pack does not hold them already.
+fn diff_pics(conn: &Connection, w: &Connection) -> Result<()> {
+    if !has_table(conn, "main", "book_pic")? {
+        return Ok(());
+    }
+    let mut ins = w.prepare("INSERT INTO book_pic (book, name, sha256) VALUES (?1, ?2, ?3)")?;
+    let mut st = conn.prepare("SELECT book, name, sha256 FROM main.book_pic")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        ins.execute(params![r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?])?;
+    }
+    let not_there = if has_table(conn, "o", "pic")? { " WHERE sha256 NOT IN (SELECT sha256 FROM o.pic)" } else { "" };
+    let mut ins = w.prepare("INSERT INTO pic (sha256, data) VALUES (?1, ?2)")?;
+    let mut st = conn.prepare(&format!("SELECT sha256, data FROM main.pic{not_there}"))?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        ins.execute(params![r.get::<_, String>(0)?, r.get_ref(1)?.as_blob()?])?;
     }
     Ok(())
 }
@@ -2564,6 +2669,14 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
         };
         conn.execute_batch(&format!("INSERT INTO book_file SELECT * FROM d.book_file; INSERT INTO book_file_part SELECT * FROM d.book_file_part; {old_parts}"))?;
         file_holes = conn.query_row("SELECT count(*) FROM book_file f WHERE f.size != COALESCE((SELECT sum(length(p.data)) FROM book_file_part p WHERE p.book = f.book), 0)", [], |r| r.get(0))?;
+    }
+    // the books' pictures: from the update, or those the installed pack holds already
+    if has_table(&conn, "d", "book_pic")? {
+        conn.execute_batch("INSERT INTO book_pic SELECT * FROM d.book_pic; INSERT INTO pic SELECT * FROM d.pic;")?;
+        if has_table(&conn, "o", "pic")? {
+            conn.execute_batch("INSERT INTO pic SELECT * FROM o.pic WHERE sha256 IN (SELECT sha256 FROM book_pic) AND sha256 NOT IN (SELECT sha256 FROM main.pic);")?;
+        }
+        file_holes += conn.query_row("SELECT count(*) FROM book_pic WHERE sha256 NOT IN (SELECT sha256 FROM main.pic)", [], |r| r.get::<_, i64>(0))?;
     }
     let holes: i64 = file_holes + conn.query_row::<i64, _, _>("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
     let missing: i64 = conn.query_row("SELECT count(*) FROM d.keep k WHERE NOT EXISTS (SELECT 1 FROM o.book b WHERE b.work = k.work)", [], |r| r.get(0))?;

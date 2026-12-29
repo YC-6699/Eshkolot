@@ -142,14 +142,17 @@ fn main() -> Result<()> {
             for (f, why) in &rep.no_text {
                 eprintln!("NO TEXT (pages shown, not searchable): {f}: {why}");
             }
+            for (f, why) in &rep.pics_out {
+                eprintln!("PICTURE LEFT OUT: {f}: {why}");
+            }
             let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
             if rep.from_base > 0 {
                 println!("{} books taken from the earlier pack (their files are no longer in the folder)", rep.from_base);
             }
-            println!("{} of {n} books ({} PDF kept whole), {} left out, {} without text, {:.1} MB, {:.1}s", rep.books, rep.files, rep.left_out.len(), rep.no_text.len(), size as f64 / 1e6, t.elapsed().as_secs_f64());
+            println!("{} of {n} books ({} PDF kept whole, {} pictures), {} left out, {} without text, {} pictures left out, {:.1} MB, {:.1}s", rep.books, rep.files, rep.pics, rep.left_out.len(), rep.no_text.len(), rep.pics_out.len(), size as f64 / 1e6, t.elapsed().as_secs_f64());
             if let Some(r) = flag(&args, "--report") {
                 let j = |v: &Vec<(String, String)>| v.iter().map(|(f, w)| serde_json::json!({ "file": f, "why": w })).collect::<Vec<_>>();
-                std::fs::write(r, serde_json::to_string_pretty(&serde_json::json!({ "books": rep.books, "from_base": rep.from_base, "pdf_files": rep.files, "size": size, "left_out": j(&rep.left_out), "no_text": j(&rep.no_text) }))?)?;
+                std::fs::write(r, serde_json::to_string_pretty(&serde_json::json!({ "books": rep.books, "from_base": rep.from_base, "pdf_files": rep.files, "pictures": rep.pics, "pictures_out": j(&rep.pics_out), "size": size, "left_out": j(&rep.left_out), "no_text": j(&rep.no_text) }))?)?;
             }
         }
         Some("set") => {

@@ -63,7 +63,7 @@ pub struct AboutAuthor {
     pub era: Option<String>,
     #[serde(default)]
     pub from: Option<AboutLink>,
-    /// their article in the Hebrew Wikipedia (an address a source gives, never made up from the name)
+    /// their article in the Hebrew Wikipedia, or in המכלול when only it has one (an address a source gives, never made up from the name)
     #[serde(default)]
     pub wiki: Option<String>,
     /// other names the packs give them

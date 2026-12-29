@@ -34,6 +34,8 @@ async function bookAboutOpen(f: Reader.Book | null | undefined) {
 function bkaRow(name: string, value: string | null | undefined, cls = ''): string {
   return value ? `<div class="bkan${cls}">${esc(name)}</div><div class="bkav${cls}">${value}</div>` : '';
 }
+/** the name of the link to an author's article, by where it leads */
+const bkaWiki = (u: string): string => /^https?:\/\/([^/]+\.)?hamichlol\.org\.il\//i.test(u) ? 'הערך במכלול' : 'הערך בוויקיפדיה';
 /** an address of a source (opens in the browser): only http(s) */
 const bkaUrl = (u: string | null | undefined): u is string => !!u && /^https?:\/\//i.test(u);
 /** a link of the source's own, or its name alone */
@@ -114,10 +116,10 @@ async function bkaPackHtml(f: Reader.Book, a: Engine.BookAbout): Promise<string>
   const rows: string[] = [bkaHead(title, a.category.map(esc).join(' ‹ '))];
 
   rows.push(bkaRow('תיאור הספר', bkaDescription(a)));
-  // the author: their name, their article in the Hebrew Wikipedia (NetFree sends its users to המכלול by itself), their other books
+  // the author: their name, their article in the Hebrew Wikipedia (NetFree sends its users to המכלול by itself) or, when only it has one, in המכלול, their other books
   for (const x of a.authors) {
     const books = x.books.slice(0, 200);
-    const wiki = bkaUrl(x.wiki) ? ` <a class="bkawiki" href="${esc(x.wiki)}" target="_blank" rel="noopener">הערך בוויקיפדיה</a>` : '';
+    const wiki = bkaUrl(x.wiki) ? ` <a class="bkawiki" href="${esc(x.wiki)}" target="_blank" rel="noopener">${bkaWiki(x.wiki)}</a>` : '';
     const list = books.length ? `<details class="bkabooks"><summary>ספרים נוספים של המחבר (${bkaNum(books.length)})</summary><div>${books.map(b => `<a href="#" data-bkwork="${esc(b.work)}" data-bkpack="${esc(b.pack)}">${esc(b.title)}</a>`).join('')}</div></details>` : '';
     rows.push(bkaRow('המחבר', `<span class="bkaname">${esc(x.name)}</span>${wiki}${list}`));
   }

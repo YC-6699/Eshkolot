@@ -1,7 +1,8 @@
 //! A book pack built from a folder of the user's own files (a private library that never leaves his
 //! computer): every book is converted to the reader's text exactly as the program converts a file it opens
 //! (`booktext`), and a PDF is also kept as it is inside the pack (`okpack::Writer::add_file`), so the reader
-//! shows its pages while the search, the commentaries and the copy work on its text.
+//! shows its pages while the search, the commentaries and the copy work on its text. The pictures of a Word or
+//! ODT file, which its text names (`bookrich`), are kept inside the pack too (`okpack::Writer::add_pic`).
 //!
 //! Which files, their titles and places come from a list (`map.tsv`), one book a line, tab separated:
 //!
@@ -125,6 +126,10 @@ pub fn walk(dir: &Path) -> Result<FolderMap> {
 pub struct Report {
     pub books: usize,
     pub files: usize,
+    /// pictures of the books (Word, ODT) kept in the pack
+    pub pics: usize,
+    /// pictures that are not in the pack: a drawing the window cannot show (EMF, WMF), or one that is not in the file
+    pub pics_out: Vec<(String, String)>,
     pub left_out: Vec<(String, String)>,
     /// books whose text could not be read; a PDF among them is still shown as it is
     pub no_text: Vec<(String, String)>,
@@ -144,6 +149,13 @@ pub fn build(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, cache: &Pa
 
 #[allow(clippy::too_many_arguments)]
 pub fn build_with_base(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, cache: &Path, source: &str, license: &str, base: Option<&Path>) -> Result<Report> {
+    build_from(dir, map, out, meta, cache, source, license, base, &crate::bookrich::file_pic)
+}
+
+/// `pic` gives a picture that the text of a file of the folder names: from the file itself, or, for the texts of a
+/// document written in the program (`mine::publish`), from the document.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_from(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, cache: &Path, source: &str, license: &str, base: Option<&Path>, pic: &dyn Fn(&Path, &str) -> Result<Option<Vec<u8>>>) -> Result<Report> {
     let mut rep = Report::default();
     let prefix = meta.id.clone();
     let mut w = Writer::create(out, meta)?;
@@ -153,6 +165,9 @@ pub fn build_with_base(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, 
     }
     let mut files: Vec<(String, PathBuf)> = vec![];
     let mut old_files: Vec<(String, String, i64)> = vec![];
+    // the pictures' names of each book: (work, the file as the list names it, the file, names)
+    let mut pics: Vec<(String, String, PathBuf, Vec<String>)> = vec![];
+    let mut old_pics: Vec<(String, String, i64)> = vec![];
     let mut seen = std::collections::HashSet::new();
     for b in &map.books {
         let path = b.rel.split('/').fold(dir.to_path_buf(), |p, s| p.join(s));
@@ -176,8 +191,9 @@ pub fn build_with_base(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, 
             let lines = crate::okpack::book_lines(&bp, id)?;
             w.add(BookIn { work: work.clone(), title, authors: b.authors.clone(), category: b.category.clone(), ord: b.ord, source: source.into(), license: license.into(), lines, meta: serde_json::json!({}) })?;
             if crate::okpack::virtual_size(&format!("{}{id}:{bp}", crate::okpack::FILE_PREFIX)).is_some() {
-                old_files.push((work, bp, id));
+                old_files.push((work.clone(), bp.clone(), id));
             }
+            old_pics.push((work, bp, id));
             rep.books += 1;
             rep.from_base += 1;
             continue;
@@ -199,9 +215,12 @@ pub fn build_with_base(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, 
             rep.no_text.push((b.rel.clone(), "a scan without a text layer".into()));
         }
         let lines: Vec<String> = text.split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect();
+        let names = crate::bookrich::named(&lines);
         w.add(BookIn { work: work.clone(), title, authors: b.authors.clone(), category: b.category.clone(), ord: b.ord, source: source.into(), license: license.into(), lines, meta: serde_json::json!({}) })?;
         if pdf {
             files.push((work, path));
+        } else if !names.is_empty() {
+            pics.push((work, b.rel.clone(), path, names));
         }
         rep.books += 1;
     }
@@ -223,6 +242,30 @@ pub fn build_with_base(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, 
         let _ = std::fs::remove_file(&tmp);
         r?;
         rep.files += 1;
+    }
+    for (work, rel, path, names) in pics {
+        let id = w.book_id(&work).ok_or_else(|| anyhow!("no book for {work}"))?;
+        for name in names {
+            // a picture that cannot be had leaves its words in the text, never the book out
+            match pic(&path, &name) {
+                Ok(Some(b)) if crate::bookrich::drawable(&b) => {
+                    w.add_pic(id, &name, &b)?;
+                    rep.pics += 1;
+                }
+                Ok(Some(_)) => rep.pics_out.push((rel.clone(), format!("{name}: not a form the program shows"))),
+                Ok(None) => rep.pics_out.push((rel.clone(), format!("{name}: not in the file"))),
+                Err(e) => rep.pics_out.push((rel.clone(), format!("{name}: {e:#}"))),
+            }
+        }
+    }
+    for (work, bp, old_id) in old_pics {
+        let id = w.book_id(&work).ok_or_else(|| anyhow!("no book for {work}"))?;
+        for name in crate::okpack::pic_names(&bp, old_id)? {
+            if let Some(b) = crate::okpack::book_pic(&bp, old_id, &name)? {
+                w.add_pic(id, &name, &b)?;
+                rep.pics += 1;
+            }
+        }
     }
     w.finish()?;
     Ok(rep)
@@ -306,5 +349,54 @@ mod tests {
         let d = dir.join("u.okdelta");
         crate::okpack::diff(&v1, &v2, &d).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_pictures_of_word_files_are_kept_in_the_pack_and_in_its_updates() {
+        use crate::bookrich::tests::{docx_with, PNG};
+        use crate::okpack;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mut other = PNG.to_vec();
+        other.extend(b"another");
+        std::fs::write(dir.join("a.docx"), docx_with("שורה", PNG)).unwrap();
+        std::fs::write(dir.join("b.docx"), docx_with("שורה אחרת", PNG)).unwrap();
+        let meta = |v: &str| PackMeta { id: "t".into(), name: "t".into(), version: v.into(), ..Default::default() };
+        let v1 = dir.join("v1.okpack");
+        let rep = build(dir, &read_map("a.docx\tא\nb.docx\tב\n").unwrap(), &v1, meta("1"), &dir.join("cache"), "", "").unwrap();
+        // a drawing the window cannot show is told, and only its words stay in the text
+        assert_eq!((rep.books, rep.pics, rep.pics_out.len()), (2, 2, 2), "{:?}", rep.pics_out);
+        let pic = |pack: &Path, work: &str| {
+            let p = pack.to_str().unwrap();
+            let (id, _) = okpack::book_by_work(p, work).unwrap().unwrap();
+            // as the window asks for it
+            crate::bookrich::book_pic(dir, crate::contract::args(serde_json::json!({"pack": p, "id": id, "pic": "word/media/image1.png"}))).unwrap()
+        };
+        let shown = |b: &[u8]| Some(format!("data:image/png;base64,{}", crate::feedback::b64(b)));
+        assert_eq!((pic(&v1, "t:a.docx"), pic(&v1, "t:b.docx")), (shown(PNG), shown(PNG)));
+        assert_eq!(okpack::verify(v1.to_str().unwrap()).unwrap(), (2, vec![]));
+        // the same picture in two books is kept once
+        let kept = |p: &Path| rusqlite::Connection::open(p).unwrap().query_row("SELECT count(*) FROM pic", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(kept(&v1), 1);
+
+        // the next version: one file deleted (taken from the earlier pack), another picture in a book whose words are the same
+        std::fs::remove_file(dir.join("a.docx")).unwrap();
+        std::fs::write(dir.join("b.docx"), docx_with("שורה אחרת", &other)).unwrap();
+        let v2 = dir.join("v2.okpack");
+        let rep = build_with_base(dir, &read_map("a.docx\tא\nb.docx\tב\n").unwrap(), &v2, meta("2"), &dir.join("cache"), "", "", Some(&v1)).unwrap();
+        assert_eq!((rep.books, rep.from_base, rep.pics), (2, 1, 2));
+        assert_eq!((pic(&v2, "t:a.docx"), pic(&v2, "t:b.docx")), (shown(PNG), shown(&other)));
+        // the update carries only the new picture, and gives the very new version
+        let (d, got) = (dir.join("u.okdelta"), dir.join("got.okpack"));
+        assert_eq!(okpack::diff(&v1, &v2, &d).unwrap(), (0, 2));
+        assert_eq!(kept(&d), 1);
+        okpack::apply_delta(&v1, &d, &got).unwrap();
+        assert_eq!((pic(&got, "t:a.docx"), pic(&got, "t:b.docx")), (shown(PNG), shown(&other)));
+        assert_eq!(okpack::version_info(&got).unwrap().books_hash, okpack::version_info(&v2).unwrap().books_hash);
+        assert_eq!(okpack::verify(got.to_str().unwrap()).unwrap(), (2, vec![]));
+        // a book taken out takes its pictures with it
+        okpack::remove_book(&got, "t:b.docx").unwrap();
+        assert_eq!(kept(&got), 1);
+        assert_eq!(pic(&got, "t:a.docx"), shown(PNG));
     }
 }
