@@ -6,6 +6,6 @@ Short videos, one subject each, drawn wholly in code (no recording of the screen
 - `<id>.js` – `render(t)` draws the moment `t`; every moment is told by a part and a fraction of it (`at('desk', .3)`), so the picture follows the voice.
 - `stage.css` – the look, shared.
 
-Making one: Actions → video-voice (an open speech model that runs there, no key; it reads each part's `nik`, the narration with niqqud) gives the narration as the artifact `voice`; put it in `<work>/voice/`, then
+Making one: Actions → video-voice (an open speech model that runs there, no key; it reads each part's `nik`, the narration with niqqud) gives the narration as the artifacts `voice-<n>`; put their files in `<work>/voice/`, then
 `node scripts/video.mjs <id> <work>` writes `<work>/<id>.mp4` (without a narration the parts last as long as reading them would). `--at parts` makes only pictures, for a look.
 Needs Playwright and ffmpeg.

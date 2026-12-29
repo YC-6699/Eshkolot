@@ -1,9 +1,10 @@
 """The narration of a training video, by an open speech model that runs here (Chatterbox Multilingual, MIT; its own built-in voice,
-no real person's): python scripts/video-voice.py <id> <out folder> samples | full [variant] [takes]
+no real person's): python scripts/video-voice.py <id> <out folder> samples <variant> | full <variant> <takes> <n>/<of>
 
-samples: the first two parts said in several ways (VARIANTS), to choose by. full: a WAV for every part of videos/<id>.json.
+samples: the first two parts said in one of the ways (VARIANTS), to choose by. full: a WAV for the parts of videos/<id>.json, every
+<of>th of them from the <n>th: the workflow makes the shares side by side, each on a machine of its own.
 Each part's words come from its `nik` (the narration with niqqud: the model reads by it). Every take is listened to by a Hebrew
-recognition model (ivrit.ai's Whisper) and compared with the text, and the take nearest to it is kept; <out>/report.json tells what was heard."""
+recognition model (ivrit.ai's Whisper) and compared with the text, and the take nearest to it is kept; <out>/report-*.json tells what was heard."""
 import difflib, json, re, sys
 from pathlib import Path
 import numpy as np, soundfile as sf, torch
@@ -12,7 +13,9 @@ from faster_whisper import WhisperModel
 
 VARIANTS = {  # name: (with niqqud, cfg_weight, exaggeration, temperature)
     "a": (True, .5, .5, .8), "b": (True, 0., .5, .8), "c": (True, .3, .35, .6), "d": (False, .5, .5, .8), "e": (False, 0., .4, .6)}
-vid, out, what = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+vid, out, what, way = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+takes, share = (int(sys.argv[5]), sys.argv[6]) if what == "full" else (2, "1/1")
+nth, of = map(int, share.split("/"))
 if not re.fullmatch(r"[\w-]+", vid): sys.exit("a video's id is letters, digits and -")
 parts = json.loads((Path(__file__).parent.parent / "videos" / f"{vid}.json").read_text("utf8"))["parts"]
 out.mkdir(parents=True, exist_ok=True)
@@ -49,11 +52,10 @@ def keep(name, part, variant, takes):
     like, x, heard, seed = say(part, variant, takes)
     sf.write(out / f"{name}.wav", x, tts.sr)
     report.append({"file": name, "like": round(like, 3), "seconds": round(len(x) / tts.sr, 1), "seed": seed, "text": part["say"], "heard": heard})
-    (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), "utf8")
+    (out / f"report-{way}-{nth}.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), "utf8")
 
 
 if what == "samples":
-    for v in VARIANTS:
-        for p in parts[:2]: keep(f"sample-{v}-{p['id']}", p, v, 2)
+    for p in parts[:2]: keep(f"sample-{way}-{p['id']}", p, way, takes)
 else:
-    for p in parts: keep(p["id"], p, sys.argv[4] if len(sys.argv) > 4 else "a", int(sys.argv[5]) if len(sys.argv) > 5 else 4)
+    for p in parts[nth - 1::of]: keep(p["id"], p, way, takes)
