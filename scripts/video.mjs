@@ -31,12 +31,12 @@ console.log(`${T.toFixed(1)} s, ${voiced ? 'with' : 'without'} narration`);
 writeFileSync(join(work, 'parts.json'), JSON.stringify(parts, null, 1));
 if (only) {
   const ts = only === 'parts' ? parts.flatMap(p => [p.start + p.dur * .8]) : only.split(',').map(Number);
-  for (const [n, x] of ts.entries()) { await page.evaluate(x => render(x), x); await page.screenshot({ path: join(work, `at-${String(n + 1).padStart(2, '0')}.png`) }); }
+  for (const [n, x] of ts.entries()) { await page.evaluate(x => window.render(x), x); await page.screenshot({ path: join(work, `at-${String(n + 1).padStart(2, '0')}.png`) }); }
 } else {
   const dir = join(work, 'frames'), N = Math.floor(T * FPS), W = Math.max(1, Math.min(6, cpus().length)); rmSync(dir, { recursive: true, force: true }); mkdirSync(dir);
   const pages = [page]; while (pages.length < W) pages.push(await open());
   let next = 0;                                                            // several pages draw at once, each the next moment not drawn yet
-  await Promise.all(pages.map(async p => { for (let i; (i = next++) < N;) { await p.evaluate(x => render(x), i / FPS); await p.screenshot({ type: 'jpeg', quality: 95, path: join(dir, String(i).padStart(5, '0') + '.jpg') }); } }));
+  await Promise.all(pages.map(async p => { for (let i; (i = next++) < N;) { await p.evaluate(x => window.render(x), i / FPS); await p.screenshot({ type: 'jpeg', quality: 95, path: join(dir, String(i).padStart(5, '0') + '.jpg') }); } }));
   const args = ['-y', '-v', 'error', '-framerate', String(FPS), '-i', join(dir, '%05d.jpg')];
   if (voiced) { parts.forEach(p => args.push('-i', wav(p))); args.push('-filter_complex', parts.map((p, i) => `[${i + 1}:a]aresample=48000,adelay=${Math.round((p.start + .35) * 1000)}:all=1[a${i}]`).join(';') + ';' + parts.map((p, i) => `[a${i}]`).join('') + `amix=inputs=${parts.length}:normalize=0,loudnorm=I=-16:TP=-1.5,aresample=48000[a]`, '-map', '0:v', '-map', '[a]', '-c:a', 'aac', '-b:a', '128k'); }
   args.push('-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-t', String(T), join(work, id + '.mp4'));
