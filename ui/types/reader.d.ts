@@ -378,6 +378,8 @@ declare namespace Reader {
     cmpIgnore: boolean;
     cmpPlene: boolean;
     cmpOnly: boolean;
+    /** השוואת נוסחים: a word written short and an acronym against its words are no difference */
+    cmpAbbr?: boolean;
     /** the Bible of אשכולות: the vocal shewa and the strong dagesh marked inside the letter, in its own font (default on) */
     sds?: boolean;
     /** the Bible of אשכולות: its poetry a line for each stich (default on) */
@@ -473,6 +475,7 @@ declare namespace Reader {
     // ---- comparing texts (03-compare.js), editions (84-editions.js) ----
     cmpWith?: Record<string, string>;
     cmpRecent?: string[];
+    /** השוואת נוסחים: the texts in columns ('two', also when not set), one text with what differs ('one'), word against word ('words') */
     cmpView?: string;
     /** the comparisons of the tool השוואת נוסחים (86-compare-tool.ts), the newest first: a tab names its own by `id` */
     cmpJobs?: CmpJob[];
@@ -1060,7 +1063,11 @@ declare namespace Reader {
     at?: number;
   }
   /** A comparison of the tool השוואת נוסחים: its two texts, each there or still to be chosen. */
-  interface CmpJob { id: string; a: CmpSide | null; b: CmpSide | null }
+  interface CmpJob {
+    id: string; a: CmpSide | null; b: CmpSide | null;
+    /** further texts, each compared with `a` like `b` (up to eight texts in all) */
+    more?: CmpSide[];
+  }
 
   interface TabView {
     /** its parameter of the place: `#yk=1` → 'yk' */

@@ -396,6 +396,8 @@ function render(html, opt = {}){
   if (c0 === 40 || c0 === 60) html = html.replace(VNT_LEAD, '$1<span class="vnt">$2</span>');
   if (c0 === 123 || c0 === 60) html = html.replace(VREF_LEAD, '$1<span class="vref">$2</span>');
   if (html.indexOf('{מ:') >= 0) html = html.replace(/\{מ:פסק\}/g, ' ׀ ').replace(/\{מ:([^}]*)\}/g, '<small class="mnote" title="הערת מסורה">($1)</small>');
+  // a poetic line's mark that a library built before Dec 29 2026 put after the bracket that opens the line: (נודו) [נוּדִי]
+  if (html.indexOf('(<span class="mam-r') >= 0 || html.indexOf('[<span class="mam-r') >= 0) html = html.replace(/([(\[])(<span class="mam-r\d"><\/span>)/g, '$2$1');
   // the maqaf that joins two words is part of the cantillation (the owner's rule): it is hidden with it, a space in its place
   const maqaf = !S.teamim && TEAMIM1.test(html);
   // a weekday's reading is written "[לוי]" in the source: the label has a frame of its own, so the brackets go (the owner's wish)

@@ -525,7 +525,12 @@ impl Extras {
         for &(l, d) in &f.breaks {
             match (l..f.letters.len()).find_map(|i| map[i]) {
                 Some(j) if l < f.letters.len() => {
-                    ins.push((p.at[atom_start(ours[j])].0, 2, format!("<span class=\"mam-r{d}\"></span>")));
+                    // a bracket that opens right before the word begins the line with it: (נודו) [נוּדִי]
+                    let mut o = p.at[atom_start(ours[j])].0;
+                    while o > 0 && matches!(html.as_bytes()[o - 1], b'(' | b'[') {
+                        o -= 1;
+                    }
+                    ins.push((o, 2, format!("<span class=\"mam-r{d}\"></span>")));
                     self.report.breaks += 1;
                 }
                 _ if whole => self.report.breaks_left += 1,
@@ -698,6 +703,16 @@ mod tests {
         assert_eq!((r[1].0, r[2].0), (false, true));
         // the Name: no vocal shewa by R1
         assert!(!rules(&cl("יְהֹוָה"))[0].0);
+    }
+
+    #[test]
+    fn a_poetic_line_begins_with_its_opening_bracket() {
+        let mut x = Extras { books: HashMap::new(), sds: HashMap::new(), choices: vec![], used: vec![], report: Report::default() };
+        let row = json!([["__"], [], ["אֵיךְ ", {"tmpl_name": "ר2"}, "(נודו) הר"]]);
+        x.books.insert("Ps".into(), json!({"11": {"1": row}}));
+        let mut no = 0;
+        let d = x.verse("Ps", "תהילים", 11, 1, (11, 1), true, "אֵיךְ (נודו) הר׃", &mut no);
+        assert!(d.html.contains("אֵיךְ <span class=\"mam-r2\"></span>(נודו)"), "{}", d.html);
     }
 
     #[test]

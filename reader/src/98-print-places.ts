@@ -70,7 +70,8 @@ function printCompare(): void {
     noPdf: CMPT.noPdf,
     css: `.wpg .cmp5t{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit}.wpg .cmp5t td,.wpg .cmp5t th{font-size:1em;padding:.25em .6em;border-width:0 0 .4pt;border-style:solid;border-color:#bbb;color:#000}
 .wpg .cmp5t th *{font:inherit;display:inline}.wpg .cmp5t td.b{border-inline-start:.4pt solid #bbb}.wpg .cmp5t td.n,.wpg .cmp5t th:first-child{width:2.2em;padding-inline:0}.wpg .cur,.wpg .cur td{background:none}
-.wpg p.same,.wpg p.diff{margin:0 0 .3em;color:#000}.wpg .n{font-size:.8em;color:#555;margin-inline-end:.5em}.wpg ins{text-decoration:none;font-weight:700;background:#dff0e5}.wpg del{background:#f9e2e1}.wpg .cmpgap,.wpg .cmpgap td{background:none;color:#555;text-align:center;font-size:.8em}`,
+.wpg p.same,.wpg p.diff{margin:0 0 .3em;color:#000}.wpg .n{font-size:.8em;color:#555;margin-inline-end:.5em}.wpg ins{text-decoration:none;font-weight:700;background:#dff0e5}.wpg del{background:#f9e2e1}.wpg .cmpgap,.wpg .cmpgap td{background:none;color:#555;text-align:center;font-size:.8em}
+.wpg :is(del,ins).m{background:#fff4c2;font-weight:400;text-decoration:none}.wpg .cmpo{background:#f9e2e1}.wpg .cmpm{text-decoration:underline dotted #777}.wpg .cmpv{text-decoration:underline #b55}.wpg .cmpx{color:#777}.wpg .cmpsg{font-weight:700;color:#000;font-size:.8em}.wpg .cmpap{display:block;font-size:.8em;color:#222;margin:.1em 0 .3em}.wpg .cmpae{display:inline-block;margin-inline-end:1em}.wpg .cmpw{margin:0 0 .4em}.wpg .cmpwt{border-collapse:collapse;white-space:nowrap;font-size:.85em;margin:0 0 .4em}.wpg .cmpwt td{padding:0 .25em;text-align:center}.wpg .cmpwt th{font-size:.8em;font-weight:400;color:#555;padding-inline-end:.5em}.wpg .cmpwt td.k1{background:#fff4c2}.wpg .cmpwt td.k2{background:#f8c9c4}.wpg .cmpwt td.k4{background:#cdebd3}`,
   });
 }
 

@@ -7,15 +7,19 @@
    chosen afterwards anywhere the second, `cmptSelSecond`).
    Of a book with no unit named, the part taken is the one that stands against the other text: the lines linked to
    the other book's chapter row against row, else the unit of the same name, number or place.
-   The comparing itself is the engine's (`text_compare`, synopsis.rs). Two columns or one text (`S.cmpView`), only the
-   rows that differ (`S.cmpOnly`), niqqud / spelling ignored (`S.cmpIgnore`, `S.cmpPlene`).
+   A comparison may have more texts (`more`, up to eight in all): all are compared with the FIRST, the main text.
+   The comparing itself is the engine's (`texts_compare`, synopsis.rs: for every place the words of each text and
+   their kind against the first's). Three views (`S.cmpView`): the texts in columns, one text with what differs (two
+   texts: inside it; more: under each row, the words and the signs of the texts that read so) and word against word.
+   Only the rows that differ (`S.cmpOnly`); niqqud, spelling, words written short ignored (`S.cmpIgnore`,
+   `S.cmpPlene`, `S.cmpAbbr`); the view copied for Word (`cmptCopy`) and saved as an Excel file (`cmptExcel`).
    ===================================================================== */
 const CMPT_NAME = 'השוואת נוסחים';
 ICONS['compare'] = '<rect x="3" y="4" width="7.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="7.5" height="16" rx="1.5"/><path d="M5.5 9h2.5M5.5 13h2.5M16 9h2.5M16 15h2.5"/>';
 ICONS['swap'] = '<path d="M7 7h13"/><path d="m16 3 4 4-4 4"/><path d="M17 17H4"/><path d="m8 13-4 4 4 4"/>';
 ICONS['lines'] = '<path d="M5 6h14M5 10h14M5 14h14M5 18h8"/>';
-const CMPT_KEEP = 12, CMPT_TEXT = 300000;
-const CMPT: { /** the drawing under way: a late answer of an older one is dropped */ n: number; /** the row at hand of prev / next */ at: number; /** the name of what is shown, for the print */ title: string; noPdf: boolean } = { n: 0, at: -1, title: '', noPdf: false };
+const CMPT_KEEP = 12, CMPT_TEXT = 300000, CMPT_MAX = 8, CMPT_GAP = 6;
+const CMPT: { /** the drawing under way: a late answer of an older one is dropped */ n: number; /** the row at hand of prev / next */ at: number; /** the name of what is shown, for the print */ title: string; noPdf: boolean; /** what the comparison shown was made of, for the Excel file */ last: { args: Engine.Commands['texts_compare']['args']; names: string[] } | null } = { n: 0, at: -1, title: '', noPdf: false, last: null };
 
 /** One text of a comparison as it is compared: its paragraphs, each with its line in the book (-1 = none). */
 interface CmptText { pars: [number, string][]; name: string; f: Reader.Book | null; bk: any; ui: number; mapped: boolean }
@@ -104,8 +108,11 @@ async function cmptText(s: Reader.CmpSide, other: CmptText | null): Promise<Cmpt
       const pars: [number, string][] = [], used = new Set<string>();
       for (const [i] of other.pars) { const k: string | null = i >= 0 ? lineKey(b, b.E[i]) : null; const l = k && !used.has(k) ? by.get(k) || [] : []; if (k) used.add(k); pars.push([l[0] ?? -1, text(l)]); }
       const rest = text([...by].filter(([k]) => !used.has(k)).flatMap(([, l]) => l));
+      // row against row only when most rows found their lines: a book tied to the other by its headings alone
+      // (another edition of it) finds its part as any other book does
+      const found = pars.filter(x => x[1]).length;
       if (rest) pars.push([-1, rest]);
-      return whole(unitIndexOfEntry(c, first), true, pars);
+      if (found * 2 >= other.pars.length) return whole(unitIndexOfEntry(c, first), true, pars);
     }
   }
   if (!n) return whole(-1);
@@ -123,33 +130,58 @@ async function cmptText(s: Reader.CmpSide, other: CmptText | null): Promise<Cmpt
 
 function cmptHere(): Reader.CmpJob | null { return cmptJob(parseHash()['cmpt']); }
 function cmptRedraw(): void { if (parseHash()['cmpt'] != null) cmptShow(); }
-function cmptSet(job: Reader.CmpJob, k: 'a' | 'b', s: Reader.CmpSide | null): void {
-  job[k] = s;
+/** the texts of a comparison in their order: the first is the one all the others are compared with */
+function cmptSides(j: Reader.CmpJob): (Reader.CmpSide | null)[] { return [j.a, j.b].concat(Array.isArray(j.more) ? j.more.filter(Boolean) : []); }
+function cmptPut(j: Reader.CmpJob, sides: (Reader.CmpSide | null)[]): void {
+  j.a = sides[0] ?? null; j.b = sides[1] ?? null;
+  const more = sides.slice(2).filter((s): s is Reader.CmpSide => !!s);
+  if (more.length) j.more = more.slice(0, CMPT_MAX - 2); else delete j.more;
+}
+const cmptKey = (i: number): string => 'abcdefgh'.charAt(i) || 'a';
+const cmptIdx = (k: string | null): number => Math.max(0, 'abcdefgh'.indexOf(k || 'a'));
+/** a text's short sign where there are more than two: א, ב, ג */
+const cmptSig = (i: number): string => 'אבגדהוזח'.charAt(i);
+function cmptSet(job: Reader.CmpJob, i: number, s: Reader.CmpSide | null): void {
+  const sides = cmptSides(job); sides[Math.min(i, sides.length)] = s;
+  cmptPut(job, sides);
   if (s && s.kind === 'book' && s.path) {
     S.cmpRecent = [s.path].concat((S.cmpRecent || []).filter(p => p !== s.path)).slice(0, 8);
-    const o = cmptBook(job[k === 'a' ? 'b' : 'a']);
-    if (o && k === 'b') { S.cmpWith = S.cmpWith || {}; S.cmpWith[o.path] = s.path; }
+    const o = cmptBook(job.a);
+    if (o && i === 1) { S.cmpWith = S.cmpWith || {}; S.cmpWith[o.path] = s.path; }
   }
   cmptKeep(job); closePops(); cmptRedraw();
 }
+/** the book the library's chooser suggests editions of: the first other text that is a book */
+function cmptOther(job: Reader.CmpJob, i: number): Reader.Book | null {
+  for (const [k, s] of cmptSides(job).entries()) { const f = k !== i ? cmptBook(s) : null; if (f) return f; }
+  return null;
+}
 /** where a text is chosen: a book of the library, or words written or pasted */
-function cmptChooseHtml(job: Reader.CmpJob, k: 'a' | 'b'): string {
-  const cur = job[k];
-  return `<div class="cmptch" data-k="${k}"><div class="mgp cmptlib">${cmpChooserHtml(cmptBook(job[k === 'a' ? 'b' : 'a']))}</div>
+function cmptChooseHtml(job: Reader.CmpJob, i: number, acts = false): string {
+  const sides = cmptSides(job), cur = sides[i] ?? null;
+  const more = acts && cur ? `<div class="cmptacts">${i > 0 ? '<button class="pbtn" data-act="base" title="כל שאר הנוסחים יושוו אליו">קביעה כנוסח הראשי</button>' : ''}${sides.length > 2 ? '<button class="pbtn" data-act="out">הסרה מההשוואה</button>' : ''}</div>` : '';
+  return `<div class="cmptch" data-k="${cmptKey(i)}">${more}<div class="mgp cmptlib">${cmpChooserHtml(cmptOther(job, i))}</div>
     <div class="cmptor">או טקסט משלכם</div>
     <textarea class="cmptta" dir="rtl" placeholder="הדביקו או כתבו כאן טקסט" aria-label="טקסט להשוואה">${cur && cur.kind === 'text' ? esc(cur.text || '') : ''}</textarea>
     <button class="pbtn cmptok">השוואה לטקסט הזה</button></div>`;
 }
 function cmptChooseWire(el: Element, job: Reader.CmpJob): void {
   const box = el.matches('.cmptch') ? el : need($('.cmptch', el), 'the chooser');
-  const k = box.getAttribute('data-k') === 'b' ? 'b' : 'a';
-  cmpChooserWire(need($('.cmptlib', box), 'the list'), cmptBook(job[k === 'a' ? 'b' : 'a']), g => cmptSet(job, k, { kind: 'book', path: g.path }));
+  const i = cmptIdx(box.getAttribute('data-k'));
+  cmpChooserWire(need($('.cmptlib', box), 'the list'), cmptOther(job, i), g => cmptSet(job, i, { kind: 'book', path: g.path }));
   const ta = need($('.cmptta', box), 'the text box') as HTMLTextAreaElement;
   need($('.cmptok', box), 'the button').addEventListener('click', () => {
     const t = ta.value.trim(); if (!t) { ta.focus(); return; }
-    cmptSet(job, k, { kind: 'text', text: t.slice(0, CMPT_TEXT), label: 'טקסט שהודבק' });
+    cmptSet(job, i, { kind: 'text', text: t.slice(0, CMPT_TEXT), label: 'טקסט שהודבק' });
   });
+  $$('[data-act]', box).forEach(b => b.addEventListener('click', () => {
+    const sides = cmptSides(job), s = sides.splice(i, 1)[0] ?? null;
+    if (b.getAttribute('data-act') === 'base') sides.unshift(s);
+    cmptPut(job, sides); cmptKeep(job); closePops(); cmptRedraw();
+  }));
 }
+/** the view chosen: the texts in columns, one text with the differences in it, or word against word */
+function cmptView(): 'two' | 'one' | 'words' { return S.cmpView === 'one' || S.cmpView === 'words' ? S.cmpView : 'two'; }
 
 /** the tool's page, in its tab */
 function cmptShow(): void {
@@ -159,42 +191,56 @@ function cmptShow(): void {
   let job = cmptHere();
   if (!job) { job = { id: String(parseHash()['cmpt'] || Date.now().toString(36)), a: null, b: null }; cmptKeep(job); }
   const J = job, n = ++CMPT.n;
-  const two = S.cmpView !== 'one';
-  const side = (k: 'a' | 'b'): string => {
-    const s = J[k], f = cmptBook(s);
-    return `<span class="cmpts" data-k="${k}"><button class="mg2pick cmptpick" data-k="${k}" data-popkeep title="${k === 'a' ? 'הטקסט הראשון' : 'הטקסט השני'}: בחירה או החלפה">${ICON(f ? 'book' : 'lines')}<span>${esc(cmptSideName(s))}</span><span class="car">▾</span></button><span class="cmptu" data-k="${k}"></span></span>`;
+  const sides = cmptSides(J), many = sides.length > 2, ready = !!(J.a && J.b);
+  const v = cmptView();
+  const side = (s: Reader.CmpSide | null, i: number): string => {
+    const f = cmptBook(s), k = cmptKey(i);
+    const what = many ? `נוסח ${cmptSig(i)}${i ? '' : ' (הנוסח הראשי)'}` : i ? 'הטקסט השני' : 'הטקסט הראשון';
+    return `<span class="cmpts" data-k="${k}"><button class="mg2pick cmptpick" data-k="${k}" data-popkeep title="${what}: בחירה או החלפה">${many ? `<b class="cmpsg">${cmptSig(i)}</b>` : ICON(f ? 'book' : 'lines')}<span>${esc(cmptSideName(s))}</span><span class="car">▾</span></button><span class="cmptu" data-k="${k}"></span></span>`;
   };
+  const seg = (k: string, t: string, tip: string): string => `<button data-cv="${k}" class="${v === k ? 'on' : ''}" title="${tip}">${t}</button>`;
   view.innerHTML = `<section class="cmp5 cmpt"><div class="mg2ch cmp5h">
-      ${side('a')}<button class="cmpb" id="cmptSwap" title="החלפת הצדדים" ${J.a && J.b ? '' : 'disabled'}>${ICON('swap')}</button>${side('b')}
+      ${sides.map((s, i) => side(s, i) + (i === 0 && !many ? `<button class="cmpb" id="cmptSwap" title="החלפת הצדדים" ${ready ? '' : 'disabled'}>${ICON('swap')}</button>` : '')).join('')}
+      ${ready && sides.length < CMPT_MAX ? `<button class="mg2pick" id="cmptAdd" data-popkeep title="נוסח נוסף להשוואה (עד ${CMPT_MAX})">${ICON('plus')}<span>נוסח נוסף</span></button>` : ''}
       <span class="grow"></span><span id="cmpN" class="cmpn"></span>
       <button class="cmpb" id="cmpPrev" title="ההבדל הקודם" disabled>${ICON('prev')}</button><button class="cmpb" id="cmpNext" title="ההבדל הבא" disabled>${ICON('next')}</button>
-      <span class="cmpseg"><button data-cv="two" class="${two ? 'on' : ''}" title="הטקסטים זה מול זה">שני טורים</button><button data-cv="one" class="${two ? '' : 'on'}" title="טקסט אחד, וההבדלים בתוכו">טקסט אחד</button></span>
+      <span class="cmpseg">${seg('two', 'טורים', 'הנוסחים זה לצד זה, שורה מול שורה')}${seg('one', many ? 'נוסח ושינויים' : 'טקסט אחד', many ? 'הנוסח הראשי, ותחת כל שורה מה שונה בשאר הנוסחים' : 'טקסט אחד, וההבדלים בתוכו')}${seg('words', 'מילה מול מילה', 'כל מילה תחת המילה שכנגדה, בכל הנוסחים')}</span>
       <button class="mg2pick" id="cmpOpt" data-popkeep title="מה להשוות">אפשרויות<span class="car">▾</span></button>
+      <button class="mg2pick" id="cmptMore" data-popkeep title="העתקה, שמירה והדפסה" ${ready ? '' : 'disabled'}>עוד<span class="car">▾</span></button>
       <button class="cmpb" id="cmptNew" title="השוואה חדשה">${ICON('plus')}</button>
     </div><div class="cmp5b" id="cmpBody"></div><div class="cmp5f" id="cmptFoot"></div></section>`;
-  // the tab is named by its two texts, which change while it is open
+  // the tab is named by its texts, which change while it is open
   setTimeout(() => { syncTab(); const t = (S.tabs || [])[S.tabIdx], name = cmptTitle(); if (t && t.params && t.params['cmpt'] === J.id && t.title !== name) { t.title = name; drawTabs(); } }, 0);
   $$('.cmptpick', view).forEach(x => x.addEventListener('click', e => {
     e.stopPropagation();
-    const p = popAt(x, cmptChooseHtml(J, x.getAttribute('data-k') === 'b' ? 'b' : 'a'), 'mgpop cmppop cmptpop');
+    const p = popAt(x, cmptChooseHtml(J, cmptIdx(x.getAttribute('data-k')), true), 'mgpop cmppop cmptpop');
     cmptChooseWire(p, J);
   }));
-  need($('#cmptSwap'), 'swap').addEventListener('click', () => { [J.a, J.b] = [J.b, J.a]; cmptKeep(J); cmptRedraw(); });
+  const add = $('#cmptAdd');
+  if (add) add.addEventListener('click', e => { e.stopPropagation(); cmptChooseWire(popAt(add, cmptChooseHtml(J, cmptSides(J).length), 'mgpop cmppop cmptpop'), J); });
+  const swap = $('#cmptSwap');
+  if (swap) swap.addEventListener('click', () => { [J.a, J.b] = [J.b, J.a]; cmptKeep(J); cmptRedraw(); });
   need($('#cmptNew'), 'new').addEventListener('click', () => cmptStart(null, null));
-  $$('[data-cv]', view).forEach(x => x.addEventListener('click', () => { S.cmpView = x.getAttribute('data-cv') === 'one' ? 'one' : 'two'; save(); cmptRedraw(); }));
+  $$('[data-cv]', view).forEach(x => x.addEventListener('click', () => { const k = x.getAttribute('data-cv'); S.cmpView = k === 'one' || k === 'words' ? k : 'two'; save(); cmptRedraw(); }));
   need($('#cmpOpt'), 'options').addEventListener('click', e => {
     e.stopPropagation();
-    const o: ['cmpIgnore' | 'cmpPlene' | 'cmpOnly', string, boolean][] = [['cmpIgnore', 'התעלמות מניקוד ופיסוק', S.cmpIgnore !== false], ['cmpPlene', 'התעלמות מכתיב מלא וחסר', !!S.cmpPlene], ['cmpOnly', 'רק השורות השונות', !!S.cmpOnly]];
+    const o: ['cmpIgnore' | 'cmpPlene' | 'cmpAbbr' | 'cmpOnly', string, boolean][] = [['cmpIgnore', 'התעלמות מניקוד ופיסוק', S.cmpIgnore !== false], ['cmpPlene', 'התעלמות מכתיב מלא וחסר', !!S.cmpPlene], ['cmpAbbr', 'התעלמות מקיצורים וראשי תיבות', !!S.cmpAbbr], ['cmpOnly', 'רק השורות השונות', !!S.cmpOnly]];
     const p = popAt(need($('#cmpOpt'), 'options'), o.map(([k, t, on]) => `<label class="mglk"><input type="checkbox" data-o="${k}" ${on ? 'checked' : ''}>${t}</label>`).join(''), 'mglookpop');
     $$('input[data-o]', p).forEach((c, i) => c.addEventListener('change', () => { const k = o[i]; if (k) { S[k[0]] = (c as HTMLInputElement).checked; save(); cmptRedraw(); } }));
   });
+  const more = need($('#cmptMore'), 'more');
+  more.addEventListener('click', e => {
+    e.stopPropagation();
+    const p = popAt(more, `<div class="grmenu"><button data-a="copy">${ICON('clip')} העתקת התצוגה (לוורד)</button><button data-a="xlsx">${ICON('download')} שמירה כקובץ Excel</button><button data-a="print">${ICON('printer')} הדפסה</button></div>`, 'mglookpop');
+    $$('[data-a]', p).forEach(b => b.addEventListener('click', () => { closePops(); const a = b.getAttribute('data-a'); if (a === 'copy') void cmptCopy(); else if (a === 'xlsx') void cmptExcel(); else printCompare(); }));
+  });
   const body = need($('#cmpBody'), 'the body');
-  CMPT.title = CMPT_NAME; CMPT.noPdf = false; CMPT.at = -1;
+  CMPT.title = CMPT_NAME; CMPT.noPdf = false; CMPT.at = -1; CMPT.last = null;
   if (!J.a || !J.b) {
     // a text is still to be chosen: the chooser stands in the page itself
-    const k = J.a ? 'b' : 'a';
+    const i = J.a ? 1 : 0;
     const wait = J.a && J.a.kind === 'text' && J.a.path ? '<div class="cmptnote">אפשר גם לסמן קטע בכל ספר, וללחוץ עליו בלחצן הימני: "השוואה לקטע שסימנתי".</div>' : '';
-    body.innerHTML = `<div class="cmpempty"><div>${J.a ? 'מול איזה טקסט להשוות את ' + esc(cmptSideName(J.a)) + '?' : 'בחרו את הטקסט הראשון: ספר מהספרייה, או טקסט שתדביקו.'}</div>${wait}<div class="cmpin cmptin">${cmptChooseHtml(J, k)}</div></div>`;
+    body.innerHTML = `<div class="cmpempty"><div>${J.a ? 'מול איזה טקסט להשוות את ' + esc(cmptSideName(J.a)) + '?' : 'בחרו את הטקסט הראשון: ספר מהספרייה, או טקסט שתדביקו.'}</div>${wait}<div class="cmpin cmptin">${cmptChooseHtml(J, i)}</div></div>`;
     cmptChooseWire(body, J);
     return;
   }
@@ -202,55 +248,164 @@ function cmptShow(): void {
   void cmptFill(J, n).catch(err => { if (n === CMPT.n) body.innerHTML = `<div class="cmpno">ההשוואה נכשלה: ${esc(String(err && err.message || err))}</div>`; });
 }
 
-async function cmptFill(J: Reader.CmpJob, n: number): Promise<void> {
-  const sa = J.a, sb = J.b; if (!sa || !sb) return;
-  // the side whose part is named is read first, and the other one finds its part against it
-  const aFirst = !(sa.kind === 'book' && sa.u == null && (sb.kind !== 'book' || sb.u != null));
-  let A: CmptText, B: CmptText;
-  if (aFirst) { A = await cmptText(sa.kind === 'book' && sa.u == null ? { ...sa, u: 0 } : sa, null); B = await cmptText(sb, A); }
-  else { B = await cmptText(sb, null); A = await cmptText(sa, B); }
-  if (n !== CMPT.n) return;
-  const two = S.cmpView !== 'one';
-  // the unit of a book, to choose another by hand
-  for (const [k, T, s] of [['a', A, sa], ['b', B, sb]] as const) {
-    const host = $(`.cmptu[data-k="${k}"]`);
-    if (!host || !T.bk || T.bk.units.length < 2) continue;
-    host.innerHTML = `<select title="החלק של ${esc(T.f ? cmpName(T.f) : '')} שמשווים">${T.bk.units.map((x: any, i: number) => `<option value="${i}" ${i === T.ui ? 'selected' : ''}>${esc(x.title || String(i + 1))}</option>`).join('')}</select>`;
-    need($('select', host), 'the units').addEventListener('change', e => { J[k] = { ...s, u: +(e.target as HTMLSelectElement).value }; cmptKeep(J); cmptRedraw(); });
+/** a word as it is drawn, by its kind against the first text's word */
+function cmptWord(w: string, k: number): string {
+  const x = esc(w);
+  return k === 1 ? `<span class="cmpm">${x}</span>` : k === 2 ? `<span class="cmpo">${x}</span>` : k === 4 ? `<ins>${x}</ins>` : x;
+}
+/** the places of a row that a text lacks in a long stretch (a text that has only a part of the row): `t:i` */
+function cmptGaps(cols: Engine.CmpCol[], nt: number): Set<string> {
+  const out = new Set<string>();
+  for (let t = 1; t < nt; t++) for (let i = 0; i < cols.length; i++) {
+    if ((cols[i]?.k[t] ?? 0) !== 3) continue;
+    let e = i; while ((cols[e + 1]?.k[t] ?? 0) === 3 || (cols[e + 1] && !cols[e + 1]?.w[0] && !cols[e + 1]?.w[t])) e++;
+    if (e - i >= CMPT_GAP) for (let x = i; x <= e; x++) out.add(t + ':' + x);
+    i = e;
   }
-  const r = await DESK.call('text_compare', { a: A.pars.map(x => x[1]), b: B.pars.map(x => x[1]), ignore: S.cmpIgnore !== false, plene: !!S.cmpPlene, aligned: B.mapped });
+  return out;
+}
+/** a row's words of one text, as running text */
+function cmptRun(cols: Engine.CmpCol[], t: number, nt: number, gaps: Set<string>): string {
+  const out: string[] = [];
+  let lack: string[] = [];
+  const lacking = (): void => { if (lack.length) { out.push((out.length ? ' ' : '') + `<span class="cmpx" title="חסר כאן: ${esc(lack.slice(0, 12).join(' '))}${lack.length > 12 ? ' …' : ''}">${lack.length > CMPT_GAP ? '‸ …' : '‸'}</span>`); lack = []; } };
+  cols.forEach((c, i) => {
+    const w = c.w[t] ?? '', k = c.k[t] ?? 0;
+    let h: string;
+    if (t > 0) {
+      if (!w) { if (k === 3 && nt > 2) lack.push(c.w[0] ?? ''); return; }
+      lacking();
+      h = nt === 2 && k ? `<ins${k === 1 ? ' class="m"' : ''}>${esc(w)}</ins>` : cmptWord(w, k);
+    } else if (!w) return;
+    else {
+      // the first text's word: marked where another text reads otherwise
+      const worst = Math.max(0, ...c.k.slice(1).map((x, j) => gaps.has((j + 1) + ':' + i) ? 0 : x));
+      h = nt === 2 ? (worst >= 2 ? `<del>${esc(w)}</del>` : worst === 1 ? `<del class="m">${esc(w)}</del>` : esc(w)) : worst >= 2 ? `<span class="cmpv">${esc(w)}</span>` : worst === 1 ? `<span class="cmpm">${esc(w)}</span>` : esc(w);
+    }
+    out.push((t > 0 && c.p && c.p.includes(t) && out.length ? '<br>' : out.length ? ' ' : '') + h);
+  });
+  lacking();
+  return out.join('');
+}
+/** two texts as one: the first text's words, and the other's words where they differ */
+function cmptUnified(cols: Engine.CmpCol[]): string {
+  const out: string[] = [];
+  for (const c of cols) {
+    const a = c.w[0] ?? '', b = c.w[1] ?? '', k = c.k[1] ?? 0;
+    // the same word written otherwise (k 1): both forms, in a softer colour; an acronym's further words have none
+    if (a) out.push(k >= 2 || (k === 1 && b) ? `<del${k === 1 ? ' class="m"' : ''}>${esc(a)}</del>` : esc(a));
+    if (b && k) out.push(`<ins${k === 1 ? ' class="m"' : ''}>${esc(b)}</ins>`);
+  }
+  return out.join(' ');
+}
+/** under a row of the first text, what the other texts read otherwise: the words, and the texts that have them */
+function cmptApparatus(cols: Engine.CmpCol[], nt: number, gaps: Set<string>): string {
+  const out: string[] = [];
+  for (let i = 0; i < cols.length; i++) {
+    const at = (x: number): boolean => { const c = cols[x]; return !!c && c.k.some((k, t) => k !== 0 && !gaps.has(t + ':' + x)); };
+    if (!at(i)) continue;
+    let e = i; while (at(e + 1)) e++;
+    const run = cols.slice(i, e + 1);
+    const lemma = run.map(c => c.w[0] ?? '').filter(Boolean).join(' ');
+    const by = new Map<string, number[]>();
+    for (let t = 1; t < nt; t++) {
+      if (run.every((c, x) => (c.k[t] ?? 0) === 0 || gaps.has(t + ':' + (i + x)))) continue;
+      const r = run.map(c => c.w[t] ?? '').filter(Boolean).join(' ');
+      by.set(r, (by.get(r) || []).concat(t));
+    }
+    const prev = cols[i - 1];
+    const head = lemma ? esc(lemma) : `${esc(prev ? prev.w[0] ?? '' : '')} +`;
+    out.push(`<span class="cmpae"><b>${head}]</b> ${[...by].map(([r, ts]) => `${r ? esc(r) : '<i>חסר</i>'} <span class="cmpsg">${ts.map(cmptSig).join(' ')}</span>`).join(' · ')}</span>`);
+    i = e;
+  }
+  return out.join('');
+}
+/** a row word against word: tables of as many places as the width takes, a line a text */
+function cmptWordsHtml(cols: Engine.CmpCol[], nt: number, room: number, heads: string[]): string {
+  const len = (w: string): number => w.replace(/[\u0591-\u05c7]/g, '').length;
+  const parts: Engine.CmpCol[][] = []; let cur: Engine.CmpCol[] = [], used = 0;
+  for (const c of cols) {
+    const need1 = Math.max(1, ...c.w.map(len)) + 1.6;
+    if (cur.length && used + need1 > room) { parts.push(cur); cur = []; used = 0; }
+    cur.push(c); used += need1;
+  }
+  if (cur.length) parts.push(cur);
+  return parts.map(p => `<table class="cmpwt"><tbody>${Array.from({ length: nt }, (_, t) => `<tr class="${t ? '' : 'b'}"><th>${heads[t] ?? ''}</th>${p.map(c => { const w = c.w[t] ?? '', k = c.k[t] ?? 0; return `<td class="k${t ? k : 0}">${w ? esc(w) : k === 3 ? '<span class="cmpx">·</span>' : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`).join('');
+}
+
+async function cmptFill(J: Reader.CmpJob, n: number): Promise<void> {
+  const sides = cmptSides(J).filter((s): s is Reader.CmpSide => !!s);
+  const nt = sides.length; if (nt < 2) return;
+  // the text whose part is named is read first, and every other one finds its part against it
+  let anchor = sides.findIndex(s => s.kind !== 'book' || s.u != null);
+  const T: CmptText[] = [];
+  if (anchor < 0) { anchor = 0; T[0] = await cmptText({ ...(sides[0] as Reader.CmpSide), u: 0 }, null); }
+  else T[anchor] = await cmptText(sides[anchor] as Reader.CmpSide, null);
+  const first = T[anchor] as CmptText;
+  for (const [i, s] of sides.entries()) if (i !== anchor) T[i] = await cmptText(s, first);
   if (n !== CMPT.n) return;
+  const A = T[0] as CmptText;
+  const v = cmptView(), many = nt > 2;
+  // the unit of a book, to choose another by hand
+  for (const [i, s] of sides.entries()) {
+    const X = T[i], host = $(`.cmptu[data-k="${cmptKey(i)}"]`);
+    if (!host || !X || !X.bk || X.bk.units.length < 2) continue;
+    host.innerHTML = `<select title="החלק של ${esc(X.f ? cmpName(X.f) : '')} שמשווים">${X.bk.units.map((x: any, k: number) => `<option value="${k}" ${k === X.ui ? 'selected' : ''}>${esc(x.title || String(k + 1))}</option>`).join('')}</select>`;
+    need($('select', host), 'the units').addEventListener('change', e => { const all = cmptSides(J); all[i] = { ...s, u: +(e.target as HTMLSelectElement).value }; cmptPut(J, all); cmptKeep(J); cmptRedraw(); });
+  }
+  const args = { texts: T.map(x => x.pars.map(p => p[1])), aligned: anchor === 0 ? T.map((x, i) => i > 0 && x.mapped ? i : -1).filter(i => i > 0) : [], ignore: S.cmpIgnore !== false, plene: !!S.cmpPlene, abbr: !!S.cmpAbbr };
+  const r = await DESK.call('texts_compare', args);
+  if (n !== CMPT.n) return;
+  CMPT.last = { args, names: T.map(x => x.name) };
   const lab = (i: number): string => { if (i < 0 || !A.bk) return ''; const k: string | null = lineKey(A.bk, A.bk.E[i]); return k && k.includes('#') && !lineAlone(A.bk, i) ? heb(+(k.split('#')[1] ?? 0)) : ''; };
-  const rows: { a: string; b: string; u: string; same: boolean }[] = r.rows;
-  const nd = rows.filter(x => !x.same).length;
+  const rows = r.rows;
+  // with several texts a place counts once however many of them differ there, and a long stretch a text lacks not at all
+  let changes = many ? 0 : r.changes;
   const only = !!S.cmpOnly;
+  const body = need($('#cmpBody'), 'the body');
+  const heads = T.map((x, i) => many ? `<b class="cmpsg" title="${esc(x.name)}">${cmptSig(i)}</b>` : `<span title="${esc(x.name)}">${cmptSig(i)}</span>`);
+  // word against word: as many places in a line as the page's width takes
+  const fs = parseFloat(getComputedStyle(body).fontSize) || 16;
+  const room = Math.max(12, ((body.clientWidth || 900) - 70) / (fs * 1.05 * 0.56));
+  const table = v === 'two';
   let out = '', gap = 0;
-  const flush = (): void => { if (gap) { const t = gap === 1 ? 'שורה אחת זהה' : gap + ' שורות זהות'; out += two ? `<tr class="cmpgap"><td colspan="3">${t}</td></tr>` : `<div class="cmpgap">${t}</div>`; gap = 0; } };
+  const flush = (): void => { if (gap) { const t = gap === 1 ? 'שורה אחת זהה' : gap + ' שורות זהות'; out += table ? `<tr class="cmpgap"><td colspan="${nt + 1}">${t}</td></tr>` : `<div class="cmpgap">${t}</div>`; gap = 0; } };
+  let nd = 0;
   rows.forEach((x, j) => {
-    if (only && x.same) { gap++; return; }
+    const gaps = many ? cmptGaps(x.cols, nt) : new Set<string>();
+    let same = x.same;
+    if (many) { same = true; let on = false; x.cols.forEach((c, i) => { const d = c.k.some((k, t) => k !== 0 && !gaps.has(t + ':' + i)); if (d) same = false; if (d && !on) changes++; on = d; }); }
+    if (!same) nd++;
+    if (only && same) { gap++; return; }
     flush();
-    const cls = x.same ? 'same' : 'diff', l = lab(A.pars[j]?.[0] ?? -1);
-    out += two
-      ? `<tr class="${cls}" data-r="${j}"><td class="n">${l}</td><td class="a">${x.a || '<span class="cmpe">—</span>'}</td><td class="b">${x.b || '<span class="cmpe">—</span>'}</td></tr>`
-      : `<p class="${cls}" data-r="${j}">${l ? `<span class="n">${l}</span>` : ''}${x.u || '<span class="cmpe">—</span>'}</p>`;
+    const cls = same ? 'same' : 'diff', l = lab(A.pars[j]?.[0] ?? -1), num = l ? `<span class="n">${l}</span>` : '';
+    const none = '<span class="cmpe">—</span>';
+    if (v === 'two') out += `<tr class="${cls}" data-r="${j}"><td class="n">${l}</td>${T.map((_, t) => `<td class="${t ? 'b' : 'a'}">${cmptRun(x.cols, t, nt, gaps) || none}</td>`).join('')}</tr>`;
+    else if (v === 'words') out += `<div class="cmpw ${cls}" data-r="${j}">${num}${cmptWordsHtml(x.cols, nt, room, heads) || none}</div>`;
+    else if (!many) out += `<p class="${cls}" data-r="${j}">${num}${cmptUnified(x.cols) || none}</p>`;
+    else { const ap = same ? '' : cmptApparatus(x.cols, nt, gaps); out += `<p class="${cls}" data-r="${j}">${num}${cmptRun(x.cols, 0, nt, gaps) || none}${ap ? `<span class="cmpap">${ap}</span>` : ''}</p>`; }
   });
   flush();
-  if (!A.pars.length && !B.pars.length) out = '';
-  const body = need($('#cmpBody'), 'the body');
-  const th = (k: string, T: CmptText, s: Reader.CmpSide): string => T.f || s.path ? `<button class="mg2lnk" data-open="${k}" title="פתיחת המקום בספר">${esc(T.name)}</button>` : esc(T.name);
+  if (T.every(x => !x.pars.length)) out = '';
+  const th = (i: number): string => { const X = T[i] as CmptText, s = sides[i] as Reader.CmpSide, sg = many ? `<b class="cmpsg">${cmptSig(i)}</b> ` : ''; return sg + (X.f || s.path ? `<button class="mg2lnk" data-open="${i}" title="פתיחת המקום בספר">${esc(X.name)}</button>` : esc(X.name)); };
   body.innerHTML = !out ? '<div class="cmpno">אין טקסט להשוואה.</div>'
-    : two ? `<table class="cmp5t"><thead><tr><th></th><th>${th('a', A, sa)}</th><th>${th('b', B, sb)}</th></tr></thead><tbody>${out}</tbody></table>`
-      : `<div class="cmp5u">${out}</div>`;
+    : table ? `<table class="cmp5t${many ? ' many' : ''}" style="--n:${nt}"><thead><tr><th></th>${T.map((_, i) => `<th>${th(i)}</th>`).join('')}</tr></thead><tbody>${out}</tbody></table>`
+      : `<div class="cmp5u${v === 'words' ? ' cmp5w' : ''}">${out}</div>`;
   $$('[data-open]', body).forEach(x => x.addEventListener('click', () => {
-    const [T, s] = x.getAttribute('data-open') === 'a' ? [A, sa] : [B, sb];
-    if (T.f) openInNewTab({ p: T.f.path, u: Math.max(0, T.ui) });
-    else if (s.path && LIB.byPath.get(s.path)) openInNewTab(s.at != null ? { p: s.path, l: s.at } : { p: s.path });
+    const i = +(x.getAttribute('data-open') ?? 0), X = T[i], s = sides[i];
+    if (X && X.f) openInNewTab({ p: X.f.path, u: Math.max(0, X.ui) });
+    else if (s && s.path && LIB.byPath.get(s.path)) openInNewTab(s.at != null ? { p: s.path, l: s.at } : { p: s.path });
   }));
   const cnt = need($('#cmpN'), 'the count');
-  cnt.textContent = !rows.length ? '' : nd ? `${r.changes === 1 ? 'הבדל אחד' : r.changes + ' הבדלים'} ${nd === 1 ? 'בשורה אחת' : 'ב־' + nd + ' שורות'} מתוך ${rows.length}` : 'אין הבדלים';
-  need($('#cmptFoot'), 'the foot').innerHTML = `<span><del>מחוק</del> רק ב${esc(A.name)}</span><span><ins>מודגש</ins> רק ב${esc(B.name)}</span>${S.cmpIgnore !== false ? '<span>בלי ניקוד ופיסוק</span>' : ''}${S.cmpPlene ? '<span>בלי הבדלי כתיב מלא וחסר</span>' : ''}`;
-  CMPT.title = `${A.name} מול ${B.name}`;
-  CMPT.noPdf = !!(A.f && bookNoExport(A.f)) || !!(B.f && bookNoExport(B.f));
+  cnt.textContent = !rows.length ? '' : nd ? `${changes === 1 ? 'הבדל אחד' : changes + ' הבדלים'} ${nd === 1 ? 'בשורה אחת' : 'ב־' + nd + ' שורות'} מתוך ${rows.length}` : 'אין הבדלים';
+  const pct = (t: number): string => `${Math.round((r.alike[t] ?? 0) / 10)}%`;
+  const B = T[1] as CmptText;
+  const key = many
+    ? T.map((x, i) => `<span><b class="cmpsg">${cmptSig(i)}</b> ${esc(x.name)}${i ? `, ${pct(i)} מהמילים כבנוסח הראשי` : ' (הנוסח הראשי)'}</span>`).join('') + '<span><span class="cmpo">נוסח אחר</span> <ins>תוספת</ins> <span class="cmpx">‸</span> חסר</span>'
+    : `<span><del>מחוק</del> רק ב${esc(A.name)}</span><span><ins>מודגש</ins> רק ב${esc(B.name)}</span><span>${pct(1)} מהמילים זהות</span>`;
+  need($('#cmptFoot'), 'the foot').innerHTML = `${key}${rows.some(x => x.cols.some(c => c.k.includes(1))) ? (many ? '<span><span class="cmpm">קו דק</span> אותה מילה בכתיב אחר</span>' : '<span><ins class="m">צבע רך</ins> אותה מילה בכתיב אחר</span>') : ''}${S.cmpIgnore !== false ? '<span>בלי ניקוד ופיסוק</span>' : ''}${S.cmpPlene ? '<span>בלי הבדלי כתיב מלא וחסר</span>' : ''}${S.cmpAbbr ? '<span>בלי קיצורים וראשי תיבות</span>' : ''}`;
+  CMPT.title = many ? `${A.name} מול ${nt - 1} נוסחים` : `${A.name} מול ${B.name}`;
+  CMPT.noPdf = T.some(x => !!(x.f && bookNoExport(x.f)));
   const prev = need($('#cmpPrev'), 'prev') as HTMLButtonElement, next = need($('#cmpNext'), 'next') as HTMLButtonElement;
   prev.disabled = next.disabled = !nd;
   const step = (d: number): void => {
@@ -263,6 +418,33 @@ async function cmptFill(J: Reader.CmpJob, n: number): Promise<void> {
   prev.onclick = () => step(-1); next.onclick = () => step(1);
 }
 
-function cmptTitle(): string { const j = cmptHere(); return j && j.a && j.b ? `${cmptSideName(j.a)} מול ${cmptSideName(j.b)}` : CMPT_NAME; }
+/** the view as it is shown, on the clipboard: as it looks (for Word) and as plain text */
+const CMPT_COPY_CSS = 'body{direction:rtl;font-family:"David","Times New Roman",serif;font-size:13pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:3px 7px;vertical-align:top;text-align:right}del{background:#f9dedc;text-decoration:line-through}ins{background:#d9f0e0;text-decoration:none}.cmpo{background:#f9dedc}.cmpm{border-bottom:1px dotted #777}.cmpx{color:#999}.cmpsg{color:#005873;font-weight:bold}.cmpap{display:block;font-size:.82em;color:#333}.cmpae{margin-inline-end:1em}.n{color:#777;font-size:.8em}.k1{background:#fff4c2}.k2{background:#f8c9c4}.k3{background:#e2e2e2}.k4{background:#cdebd3}';
+async function cmptCopy(): Promise<void> {
+  const body = $('#cmpBody'), foot = $('#cmptFoot'); if (!body || !$('[data-r]', body)) return;
+  if (CMPT.noPdf) { toast('אחד הספרים שבהשוואה אינו ניתן להעתקה שלמה'); return; }
+  const inner = `<h3>${esc(CMPT.title)}</h3>${body.innerHTML}<p>${foot ? foot.innerHTML : ''}</p>`;
+  const tmp = document.createElement('div'); tmp.innerHTML = inner; $$('button', tmp).forEach(b => b.replaceWith(document.createTextNode(b.textContent || '')));
+  const html = `<html dir="rtl"><head><meta charset="utf-8"><style>${CMPT_COPY_CSS}</style></head><body>${tmp.innerHTML}</body></html>`;
+  document.body.appendChild(tmp); tmp.style.cssText = 'position:fixed;left:-9999px;top:0;width:900px'; const plain = tmp.innerText; tmp.remove();
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]);
+    toast('התצוגה הועתקה. אפשר להדביק אותה בוורד');
+  } catch (e) { toast('ההעתקה נכשלה: ' + String(e instanceof Error ? e.message : e), 5000); }
+}
+/** the comparison as an Excel file: the texts row against row, and word against word */
+async function cmptExcel(): Promise<void> {
+  const last = CMPT.last; if (!last) return;
+  if (CMPT.noPdf) { toast('אחד הספרים שבהשוואה אינו ניתן לייצוא'); return; }
+  const path = await DESK.saveAs((CMPT_NAME + ' - ' + CMPT.title).replace(/[<>:"/\\|?*]/g, '').slice(0, 120) + '.xlsx'); if (!path) return;
+  try { await DESK.call('texts_compare_xlsx', { ...last.args, names: last.names, path }); toast('נשמר: ' + path, 4000); }
+  catch (e) { toast('השמירה נכשלה: ' + String(e instanceof Error ? e.message : e), 6000); }
+}
+
+function cmptTitle(): string {
+  const j = cmptHere(); if (!j || !j.a || !j.b) return CMPT_NAME;
+  const n = cmptSides(j).length;
+  return n > 2 ? `${cmptSideName(j.a)} מול ${n - 1} נוסחים` : `${cmptSideName(j.a)} מול ${cmptSideName(j.b)}`;
+}
 TABVIEWS.push({ key: 'cmpt', show: cmptShow, title: cmptTitle, crumb: () => CMPT_NAME });
-TOOLS.add({ id: 'compare', icon: 'compare', name: CMPT_NAME, about: 'שני טקסטים זה מול זה, וההבדלים ביניהם מסומנים', open: () => cmptOpen() });
+TOOLS.add({ id: 'compare', icon: 'compare', name: CMPT_NAME, about: 'שני נוסחים או יותר זה מול זה, וההבדלים ביניהם מסומנים', open: () => cmptOpen() });

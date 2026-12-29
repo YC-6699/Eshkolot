@@ -170,6 +170,11 @@ body.noaliyah .mam-aliyah{display:none}
 body.poetry .mam-r1::before,body.poetry .mam-r2::before,body.poetry .mam-r3::before{content:"\A";white-space:pre}
 body.poetry .mam-r1::after,body.poetry .mam-r2::after{content:"";display:inline-block;width:2em}
 body.poetry .mam-r2::after{width:4em}
+/* with the text run on there are no lines: a poetic line does not begin one either (the owner's report, Dec 29 2026) */
+body.poetry .flow :is(.mam-r1,.mam-r2,.mam-r3)::before,body.poetry .flow :is(.mam-r1,.mam-r2,.mam-r3)::after{content:none}
+/* a verse of poetic lines: its number stands apart at the head, so the first line and a line that is not indented begin at one place, and the indented ones are measured from there */
+body.poetry :is(.plain:not(.flow)>p,.base:not(.flow) .v):has(.mam-r1,.mam-r2,.mam-r3){padding-inline-start:1.7em}
+body.poetry :is(.plain:not(.flow)>p,.base:not(.flow) .v):has(.mam-r1,.mam-r2,.mam-r3)>:is(.vn,.vnb):first-child{display:inline-block;min-width:1.7em;margin-inline:-1.7em 0;text-indent:0}
 body.sds.eshtnk :is(.plain,.base){--font:"Tanakh Eshkolot","Noto Serif Hebrew",serif;--tfont:var(--font)}
 .crmam .crmamr{direction:rtl;display:flex;flex-wrap:wrap;gap:2px 4px;padding:0 28px 6px 8px}
 .crmama{font:12px var(--ui);color:var(--muted);background:none;border:1px solid var(--line);border-radius:8px;padding:1px 7px;cursor:pointer}

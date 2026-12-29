@@ -1169,6 +1169,35 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 .cmptnote{font-size:12.5px;color:var(--muted)}
 .cmp5t th .mg2lnk{font:inherit;color:inherit}
 body.justify .cmp5t td{text-align:justify;text-align-last:start}
+/* more than two texts, and the kinds of a word against the main text's (86-compare-tool.ts) */
+.cmpm{text-decoration:underline dotted color-mix(in srgb,var(--brand) 60%,transparent);text-decoration-thickness:1px;text-underline-offset:.22em}
+.cmp5 :is(del,ins).m{background:color-mix(in srgb,var(--brand2) 20%,transparent);text-decoration:none}
+.cmpo{background:color-mix(in srgb,#d9534f 16%,transparent);border-radius:3px}
+.cmpv{text-decoration:underline color-mix(in srgb,#d9534f 55%,transparent);text-decoration-thickness:1.5px;text-underline-offset:.22em}
+.cmpx{color:var(--muted);font-family:var(--ui)}
+.cmpsg{font:600 12px var(--ui);color:var(--brand);font-style:normal}
+.cmpts .cmpsg{min-width:14px;text-align:center}
+.cmp5b{overflow-x:auto}
+.cmp5t.many{min-width:calc(var(--n) * 230px + 40px)}
+.cmp5t.many thead th{position:sticky;top:0;background:var(--paper);z-index:1}
+.cmpap{display:block;margin:.15em 0 .1em;padding-inline-start:26px;font-size:.78em;line-height:1.55;color:color-mix(in srgb,var(--ink) 80%,var(--muted))}
+.cmpae{display:inline-block;margin-inline-end:1.1em}
+.cmpae b{font-weight:600;color:var(--ink)}
+.cmpae i{font:normal 12px var(--ui);color:var(--muted)}
+.cmp5w .cmpw{padding:6px;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent);border-radius:6px}
+.cmp5w .cmpw.cur{background:var(--brandSoft)}
+.cmp5w .cmpw>.n{display:block;margin:0 0 2px}
+.cmpwt{border-collapse:collapse;margin:0 0 .55em;font-size:.86em;line-height:1.45;white-space:nowrap}
+.cmpwt th{font:12px var(--ui);color:var(--muted);font-weight:normal;padding:0 0 0 8px;min-width:18px;text-align:start}
+.cmpwt td{padding:0 .28em;text-align:center;border-radius:3px}
+.cmpwt tr.b td{font-weight:600}
+.cmpwt tr+tr td{color:color-mix(in srgb,var(--ink) 70%,var(--muted))}
+.cmpwt td.k1{color:var(--ink);background:color-mix(in srgb,var(--brand2) 16%,transparent)}
+.cmpwt td.k2{color:var(--ink);background:color-mix(in srgb,#d9534f 18%,transparent)}
+.cmpwt td.k4{color:var(--ink);background:color-mix(in srgb,#2e9d62 20%,transparent)}
+.cmptacts{display:flex;gap:6px;flex-wrap:wrap}
+.cmp5h .mg2pick svg{width:14px;height:14px}
+.cmp5h .mg2pick:disabled{opacity:.45;cursor:default}
 .cmpb[hidden],.cmpn[hidden]{display:none}
 
 /* the program's own tip (89-tips.ts): one small rounded window instead of Windows' yellow box */
