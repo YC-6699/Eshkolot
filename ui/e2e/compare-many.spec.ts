@@ -100,3 +100,68 @@ test('two texts: the same word written otherwise has a softer colour, and an acr
   await page.locator('[data-cv="one"]').click();
   await expect(page.locator('#cmpBody p[data-r="0"]')).toHaveText('אמר א"ל ליה רבי יוחנן שלום שלם ברכה');
 });
+
+test('a comparison kept with a name: listed, opened, renamed, taken off with its undo; words chosen join an open comparison', async ({ page }) => {
+  await reader(page);
+  await page.evaluate(`S.cmpView = 'two'; S.cmpJobs = [{ id: 'k1', a: { kind: 'text', text: '${A}', label: 'ראשון' }, b: { kind: 'text', text: "${B}", label: 'שני' } }]; save(); go({ cmpt: 'k1' });`);
+  await expect(page.locator('.cmptpick')).toHaveCount(2);
+  // kept under a name: the tab is called by it, and it outlives the twelve last ones
+  await page.locator('#cmptKept').click();
+  await expect(page.locator('.cmpknone')).toBeVisible();
+  await page.locator('.cmpksave').click();
+  await page.locator('.okdlg-in').fill('רבי יוחנן');
+  await page.locator('.okdlg-ok').click();
+  await expect.poll(() => page.evaluate('S.cmpJobs[0].name')).toBe('רבי יוחנן');
+  await expect.poll(() => page.evaluate('cmptTitle()')).toBe('רבי יוחנן');
+  await page.evaluate(`for (let n = 0; n < 20; n++) cmptKeep({ id: 'x' + n, a: null, b: null });`);
+  expect(await page.evaluate(`S.cmpJobs.some(j => j.id === 'k1')`)).toBe(true);
+  // a new comparison offers the kept ones under its chooser; a click opens it
+  await page.locator('#cmptNew').click();
+  await expect(page.locator('.cmptkept .cmpkr')).toHaveCount(1);
+  await page.locator('.cmptkept .cmpko').click();
+  await expect.poll(() => page.evaluate(`parseHash().cmpt`)).toBe('k1');
+  await expect(page.locator('.cmptpick')).toHaveCount(2);
+  // words chosen in a book go in as one more text of the comparison that is open
+  expect(await page.evaluate('cmptAddName()')).toContain('רבי יוחנן');
+  await page.evaluate(`cmptSelAdd({ text: 'אמר רבי יוחנן הלכה כרבי שמעון' })`);
+  await expect(page.locator('.cmptpick')).toHaveCount(3);
+  await expect(page.locator('.cmp5t.many thead th')).toHaveCount(4);
+  // another name, then off the list, and back
+  await page.locator('#cmptKept').click();
+  await page.locator('.cmpkpop [data-ren]').click();
+  await page.locator('.okdlg-in').fill('שם אחר');
+  await page.locator('.okdlg-ok').click();
+  await expect.poll(() => page.evaluate(`S.cmpJobs.find(j => j.id === 'k1').name`)).toBe('שם אחר');
+  await page.locator('#cmptKept').click();
+  await page.locator('.cmpkpop [data-del]').click();
+  await expect.poll(() => page.evaluate(`S.cmpJobs.find(j => j.id === 'k1').name ?? null`)).toBe(null);
+  await page.locator('#umUndo button').click();
+  await expect.poll(() => page.evaluate(`S.cmpJobs.find(j => j.id === 'k1').name`)).toBe('שם אחר');
+});
+
+test('a long text is kept by the engine: the settings hold only its key, and it is forgotten with its comparison', async ({ page, request }) => {
+  await reader(page);
+  const long = Array.from({ length: 400 }, (_, i) => `שורה מספר ${i} של הנוסח הראשון`).join('\n');
+  const key: string = await page.evaluate(`(() => {
+    const long = ${JSON.stringify(long)};
+    S.cmpView = 'cols'; S.cmpOnly = false;
+    cmptStart({ kind: 'text', text: long, label: 'ארוך' }, { kind: 'text', text: long.replace('מספר 7 ', 'מספר שבע '), label: 'קצר' });
+    const a = S.cmpJobs[0].a;
+    return a.text === undefined ? a.tk || '' : '';
+  })()`);
+  expect(key).toMatch(/^cmp:/);
+  await expect(page.locator('#cmpBody [data-r="7"]')).toContainText('שבע');
+  // the settings as they are saved hold no letter of it
+  const saved = await page.evaluate(() => localStorage.getItem('ohalei-kedem') ?? '');
+  expect(saved).toContain(key);
+  expect(saved).not.toContain('שורה מספר 399');
+  const kept = async (): Promise<Record<string, string>> => (await (await request.post('/api/user_texts', { data: { ks: [key] } })).json()) as Record<string, string>;
+  await expect.poll(async () => (await kept())[key]).toBe(long);
+  // the window opened again asks the engine for the words
+  await page.reload();
+  await page.waitForFunction('LIB.ready && LIB.files.length > 0');
+  await expect(page.locator('#cmpBody [data-r="399"]')).toContainText('שורה מספר 399');
+  // the text replaced by another: the engine forgets the old one
+  await page.evaluate(`{ const j = S.cmpJobs[0]; cmptSet(j, 0, { kind: 'text', text: 'קצר מאוד', label: 'חדש' }); }`);
+  await expect.poll(async () => Object.keys(await kept()).length).toBe(0);
+});

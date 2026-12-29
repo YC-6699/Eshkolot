@@ -458,6 +458,8 @@ declare namespace Reader {
     mgNoteH?: number;
     /** per corpus: the window of the book's own notes is closed in the view of many texts (by its button, or by "רק זה") */
     mgNoNotes?: Record<string, 'closed' | 'solo'>;
+    /** the text a commentary was written on is not shown beside it (the user closed its window; 85-base-beside.ts) */
+    mgBaseOff?: boolean;
     /** per corpus: the commentaries that were chosen before "רק זה" left one, to come back to */
     mgBack?: Record<string, string[]>;
     /** a translation's name → its source is shown (off only when false) */
@@ -1050,7 +1052,6 @@ declare namespace Reader {
     pg?: number | null;
   }
 
-  /** A view shown in a tab of its own (an entry of `TABVIEWS`, 10-navigation.js): a tool's tab. */
   /** One of the two texts of a comparison (86-compare-tool.ts): a part of a book of the library, or words (pasted, or
       chosen in a book: then `path` and `at` say where they were taken from). */
   interface CmpSide {
@@ -1059,8 +1060,10 @@ declare namespace Reader {
     path?: string;
     /** the book's unit compared; not set = the one that stands against the other text */
     u?: number;
-    /** the words themselves, a paragraph a line */
+    /** the words themselves, a paragraph a line (a short text; a long one is kept by the engine, `tk`) */
     text?: string;
+    /** the key of a long text the engine keeps (`user_text_put`), in place of `text` */
+    tk?: string;
     /** what the words are called at the head of their column */
     label?: string;
     /** the line of `path` the words were chosen in */
@@ -1071,8 +1074,11 @@ declare namespace Reader {
     id: string; a: CmpSide | null; b: CmpSide | null;
     /** further texts, each compared with `a` like `b` (up to eight texts in all) */
     more?: CmpSide[];
+    /** the name the user kept it under: a kept comparison is never forgotten (86-compare-kept.ts) */
+    name?: string;
   }
 
+  /** A view shown in a tab of its own (an entry of `TABVIEWS`, 10-navigation.js): a tool's tab. */
   interface TabView {
     /** its parameter of the place: `#yk=1` → 'yk' */
     key: string;

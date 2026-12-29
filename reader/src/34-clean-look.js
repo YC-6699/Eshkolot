@@ -345,7 +345,7 @@ function transOf(k){
 }
 const isTransName = k => /תרגום( עברי)?\s*$|\(עברית\)\s*$/.test(k.title || '');
 /** @param {Reader.Book} f */
-function commList(f){ const kids = childMetas(f).slice().sort((a, c) => chronoKey(a) - chronoKey(c)); return kids.filter(k => !(isTransName(k) && kids.some(o => o !== k && transOf(o) === k))); }
+function commList(f){ const kids = commKids(f).sort((a, c) => chronoKey(a) - chronoKey(c)); return kids.filter(k => !(isTransName(k) && kids.some(o => o !== k && transOf(o) === k))); }
 function blockHtml(c, bl){ return bl.idx.map(i => render(c.E[i].html)).join('<br>'); }
 
 /* ---------- footnotes at the bottom of every text, with their own scrolling ---------- */

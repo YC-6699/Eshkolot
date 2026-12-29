@@ -2076,6 +2076,12 @@ declare namespace Engine {
    * the keys not in `set` are removed
    */
   replace?: boolean | null, };
+  type UserTextKeys = { ks: Array<string>, };
+  type UserTextPut = { k: string,
+  /**
+   * the text itself
+   */
+  v: string, };
   type Which = { which: string, };
   type WhoCites = { hits: Array<WhoCitesHit>,
   /**
@@ -3213,6 +3219,9 @@ declare namespace Engine {
     touch: { args: TouchArgs; answer: boolean };
     user_all: { args: Nothing; answer: UserAll };
     user_put: { args: UserPut; answer: UserKept };
+    user_text_del: { args: UserTextKeys; answer: number };
+    user_text_put: { args: UserTextPut; answer: number };
+    user_texts: { args: UserTextKeys; answer: { [key in string]: string } };
     who_cites: { args: WhoCitesArgs; answer: WhoCites };
     wipe: { args: Nothing; answer: boolean };
     word_links: { args: WordLinksArgs; answer: WordLinks };

@@ -83,10 +83,13 @@ function mgLinked(f, b){
   const names = new Set(childMetas(f).map(k => norm(mgLab(k))));
   const out = new Map();
   const own = new Map();
-  for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if (x.type === 'commentary' || x.type === 'targum') { own.set(x.id, (own.get(x.id) || 0) + 1); if (have.has(x.id) || out.has(x.id)) continue; const k = LIB.files[x.id]; if (k && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
+  for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if (x.type === 'commentary' || x.type === 'targum') { own.set(x.id, (own.get(x.id) || 0) + 1); if (have.has(x.id) || out.has(x.id)) continue; const k = LIB.files[x.id]; if (commOk(k) && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
   // the commentaries on this commentary (מזרחי, when רש"י is the book open), also where its text is another edition with no links
-  for (const k of glossOn(f)) if (!have.has(k.id) && !out.has(k.id) && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(k.id, k); }
-  const list = [...out.values()];
+  for (const k of glossOn(f)) if (commOk(k) && !have.has(k.id) && !out.has(k.id) && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(k.id, k); }
+  // the text it was written on, first (85-base-beside.ts): always offered, whether a line link leads to it or not
+  const base = baseOf(f);
+  if (base) out.delete(base.id);
+  const list = (base ? [base] : []).concat([...out.values()]);
   b.mgOwn = own;
   if (key) b.mgLinked = { key, list };
   return list;
@@ -103,8 +106,11 @@ function mgOne(f, b){
 function mgSelKids(f, b){
   const out = selectedKids(f).slice();
   const want = new Set(selNames(f));
-  for (const k of mgLinked(f, b)) if (want.has(comKey(mgLab(k)))) out.push(k);
+  const base = baseOf(f);
+  for (const k of mgLinked(f, b)) if (k !== base && want.has(comKey(mgLab(k)))) out.push(k);
   if (S.sortChrono !== false) out.sort((a, c) => chronoKey(a) - chronoKey(c));
+  // the text the book was written on: first, and there until it is closed
+  if (base && b && baseShown()) out.unshift(base);
   return out;
 }
 // a translation stands beside the text, verse against verse (S.mgTr); the commentaries go around it
@@ -657,7 +663,8 @@ const mgWhere = k => (S.mgWhere || {})[comKey(mgLab(k))] || '';
 const mgWhereOf = k => mgTrFirst(k) ? 'side' : mgWhere(k) || (mgIsTr(k) && S.mgTr !== false ? 'side' : '');
 // a translation stands right by the text's window, before every commentary (the owner's wish, Dec 28 2026), until the
 // user himself drags it elsewhere (`S.mgTrMoved`): the order and the parts kept for the other windows never move it
-const mgTrFirst = k => mgIsTr(k) && S.mgTr !== false && !(S.mgTrMoved || {})[comKey(mgLab(k))];
+// (and so the text the book open was written on)
+const mgTrFirst = k => (mgIsTr(k) && S.mgTr !== false || baseIs(k)) && !(S.mgTrMoved || {})[comKey(mgLab(k))];
 function mgComms(){
   const box = $('#mg2cb'); if (!box || !MG.b) return;
   if (MG.inline) return;
@@ -737,7 +744,7 @@ function mgChunks(c, bl, room){
   // each line is wrapped with its number in the book (span.mgl[data-ci]): the words of the text it speaks of, 85-eshkolot-anchors.ts
   for (const i of idx.length ? idx : bl.idx) { const h = c.E[i].html; cur.push([i, h]); n += h.length; if (n >= 4000) { out.push([cur, n]); cur = []; n = 0; } }
   if (cur.length) out.push([cur, n]);
-  if (c.meta && mgIsTr(c.meta)) for (const [x] of out) x.vs = true;
+  if (c.meta && (mgIsTr(c.meta) || baseIs(c.meta))) for (const [x] of out) x.vs = true;
   return out.map(([x, len]) => {
     if (!room || room.left > 0) { if (room) room.left -= len; return `<div class="mgck">${mgLines(x)}</div>`; }
     const id = ++MGZ.n; MGZ.lines.set(id, x);
@@ -878,6 +885,7 @@ function mgFlash(n){
 
 /* ---------- choosing the commentaries ---------- */
 function mgToggle(k, on, f = MG.f, b = MG.b){
+  if (baseIs(k, f)) { baseSet(on); save(); mgAfterPick(); return; }
   const nl = comKey(mgLab(k));
   const cur = S.sel[selCorp(f)] || mgSelKids(f, b).map(x => comKey(mgLab(x)));
   S.sel[selCorp(f)] = on ? (cur.includes(nl) ? cur : cur.concat([nl])) : cur.filter(x => x !== nl);
@@ -943,7 +951,9 @@ function mgPicker(anchor){
   // (the list opens from the text alone too: the book is the one shown, not the last one seen with its commentaries)
   const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); if (!f || !b) return;
   const u = b.units[ST.unit]; const corp = corpusOf(f);
-  const list = mgAll(f, b);
+  // (the text the book was written on has a row of its own at the head, under its name: it is no commentary of an era)
+  const base = baseOf(f);
+  const list = mgAll(f, b).filter(k => k !== base);
   const sel = () => new Set(mgSelKids(f, b).map(k => k.id));
   const cnt = mgCounts(f, b, u);
   const groups = MG_ERAS.concat(['עוד']).map(g => /** @type {[string, Reader.Book[]]} */ ([g, list.filter(k => mgEra(k) === g)])).filter(([g, l]) => l.length);
@@ -953,7 +963,7 @@ function mgPicker(anchor){
   const p = popAt(anchor, `<div class="mgp">
     ${list.length > 8 ? `<input type="search" class="mgps" placeholder="חיפוש מפרש" aria-label="חיפוש מפרש">` : ''}
     <div class="mgpq"><button data-q="def">ברירת המחדל</button><button data-q="here">כל המפרשים על הפרק</button><button data-q="none">ניקוי</button><button data-q="back" ${back && back.length ? '' : 'hidden'} title="המפרשים שהיו מסומנים לפני \"רק זה\"">חזרה לבחירה שלי</button></div>
-    <div class="mgpl">${bookHasNotes(b) ? `<label class="mgpr notes" data-n="${esc(norm(mgNotesName(f)))}"><input type="checkbox" name="mgpn" ${mgNotesOn(f, b) ? 'checked' : ''}><span class="n">${mgNotesName(f)}</span></label>` : ''}${groups.map(([g, l]) => `<div class="mgpg">${groups.length > 1 ? `<div class="mgpgh">${esc(g)}</div>` : ''}${l.map(row).join('')}</div>`).join('')}</div>
+    <div class="mgpl">${base ? `<label class="mgpr base" data-n="${esc(norm(mgLab(base)))}" title="הטקסט שעליו נכתב הספר"><input type="checkbox" name="mgpk" value="${base.id}"><span class="n">${esc(mgLab(base))}</span></label>` : ''}${bookHasNotes(b) ? `<label class="mgpr notes" data-n="${esc(norm(mgNotesName(f)))}"><input type="checkbox" name="mgpn" ${mgNotesOn(f, b) ? 'checked' : ''}><span class="n">${mgNotesName(f)}</span></label>` : ''}${groups.map(([g, l]) => `<div class="mgpg">${groups.length > 1 ? `<div class="mgpgh">${esc(g)}</div>` : ''}${l.map(row).join('')}</div>`).join('')}</div>
     <div class="mgpf">המספר: כמה פסוקים או קטעים בפרק הזה הוא מפרש</div>
   </div>`, 'mgpop');
   const sync = () => { const s = sel(); $$('.mgpr:not(.notes) input', p).forEach(c => { c.checked = s.has(+c.value); c.closest('.mgpr').classList.toggle('on', c.checked); }); };
@@ -966,8 +976,8 @@ function mgPicker(anchor){
     const q = bt.dataset.q;
     if (q === 'here') { bt.disabled = true; const ok = await all; bt.disabled = false; if (!ok || !p.isConnected) return; }
     if (q === 'back') { S.sel[selCorp(f)] = (S.mgBack || {})[selCorp(f)] || []; delete S.mgBack[selCorp(f)]; bt.hidden = true; if ((S.mgNoNotes || {})[corp] === 'solo') { delete S.mgNoNotes[corp]; const n = $('.mgpr.notes input', p); if (n) n.checked = mgNotesOn(f, b); rerender(); } }
-    else if (q === 'def') S.sel[selCorp(f)] = defaultSel(f);
-    else if (q === 'none') S.sel[selCorp(f)] = [];
+    else if (q === 'def') { S.sel[selCorp(f)] = defaultSel(f); baseSet(true); }
+    else if (q === 'none') { S.sel[selCorp(f)] = []; baseSet(false); }
     else if (q === 'here') S.sel[selCorp(f)] = list.filter(k => cnt.get(k.id)).map(k => comKey(mgLab(k)));
     save(); sync(); mgAfterPick();
   });
@@ -1067,7 +1077,7 @@ function mgNotesOnly(f, b){ if (ST.mode === 'mg' && b && bookHasNotes(b) && !mgA
 /** @param {Reader.Book} f */
 function mgBarViews(f, b, hasMG){
   const tools = $('#nvTools'); if (!tools) return;
-  const kids = childMetas(f).length || (b && mgLinked(f, b).length);
+  const kids = commKids(f).length || (b && mgLinked(f, b).length);
   if (hasMG && !kids) mgNotesOnly(f, b);
   // two views: the text alone, and the text with others (with one of them: where it is, `mgPickDraw`)
   const m5 = $('.modes5', tools);

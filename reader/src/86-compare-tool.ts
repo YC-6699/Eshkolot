@@ -19,6 +19,8 @@ ICONS['compare'] = '<rect x="3" y="4" width="7.5" height="16" rx="1.5"/><rect x=
 ICONS['swap'] = '<path d="M7 7h13"/><path d="m16 3 4 4-4 4"/><path d="M17 17H4"/><path d="m8 13-4 4 4 4"/>';
 ICONS['lines'] = '<path d="M5 6h14M5 10h14M5 14h14M5 18h8"/>';
 const CMPT_KEEP = 12, CMPT_TEXT = 300000, CMPT_MAX = 8, CMPT_GAP = 6;
+/** a text longer than this is kept by the engine, and the settings hold only its key (`CmpSide.tk`) */
+const CMPT_INLINE = 2000;
 const CMPT: { /** the drawing under way: a late answer of an older one is dropped */ n: number; /** the row at hand of prev / next */ at: number; /** the name of what is shown, for the print */ title: string; noPdf: boolean; /** what the comparison shown was made of, for the Excel file */ last: { args: Engine.Commands['texts_compare']['args']; names: string[] } | null } = { n: 0, at: -1, title: '', noPdf: false, last: null };
 
 /** One text of a comparison as it is compared: its paragraphs, each with its line in the book (-1 = none). */
@@ -30,7 +32,10 @@ function cmptJob(id: string | undefined): Reader.CmpJob | null { return cmptJobs
 function cmptKeep(job: Reader.CmpJob): void {
   const open = new Set((S.tabs || []).map(t => t.params && t.params['cmpt']).filter(Boolean));
   const rest = cmptJobs().filter(j => j && j.id !== job.id);
-  S.cmpJobs = [job].concat(rest.filter((j, i) => i < CMPT_KEEP - 1 || open.has(j.id)));
+  // (a comparison kept with a name stays for good, 86-compare-kept.ts)
+  let n = 0;
+  S.cmpJobs = [job].concat(rest.filter(j => !!j.name || open.has(j.id) || ++n < CMPT_KEEP));
+  cmptTextsOut();
   save();
 }
 function cmptTabOf(id: string): number { return (S.tabs || []).findIndex(t => !!t.params && t.params['cmpt'] === id); }
@@ -55,6 +60,43 @@ function cmptFromBook(f: Reader.Book): void {
   const kept = (S.cmpWith || {})[f.path]; let g = kept ? LIB.byPath.get(kept) : undefined;
   if (!g || g.id === f.id) { const sg = cmpSuggest(f); g = sg.sure ? sg[0] : undefined; }
   cmptStart({ kind: 'book', path: f.path, u: ST.unit }, g ? { kind: 'book', path: g.path } : null);
+}
+/* A long text is never a part of the settings (the window's storage holds a few million letters in all, and the
+   settings are written whole at every change): the engine keeps it by a key (`user_text_put`, store.rs), the side
+   holds the key, and the words are asked for when the comparison is drawn. `got` = the texts this window has read or
+   sent, `keys` = the keys the kept comparisons of THIS window named last: one that none of them names any more is
+   forgotten by the engine too (another window's keys are never touched). */
+const CMPTX: { got: Map<string, string>; keys: Set<string> } = { got: new Map(), keys: new Set() };
+function cmptTextKeys(): Set<string> {
+  const ks = new Set<string>();
+  for (const j of cmptJobs()) for (const s of j ? cmptSides(j) : []) if (s && s.tk) ks.add(s.tk);
+  return ks;
+}
+CMPTX.keys = cmptTextKeys();
+/** before the comparisons are saved: every long text goes to the engine, and the texts no comparison names are forgotten */
+function cmptTextsOut(): void {
+  for (const j of cmptJobs()) for (const s of j ? cmptSides(j) : []) {
+    if (!s || s.kind !== 'text' || typeof s.text !== 'string' || s.text.length <= CMPT_INLINE) continue;
+    const text = s.text, k = 'cmp:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    CMPTX.got.set(k, text); s.tk = k; delete s.text;
+    // the engine did not take it: the words go back into the side, so they are not lost with the window
+    DESK.call('user_text_put', { k, v: text }).catch(e => { console.warn('compare text', e); if (s.tk === k) { delete s.tk; s.text = text; save(); } });
+  }
+  const now = cmptTextKeys(), gone = [...CMPTX.keys].filter(k => !now.has(k));
+  CMPTX.keys = now;
+  if (gone.length) { for (const k of gone) CMPTX.got.delete(k); DESK.call('user_text_del', { ks: gone }).catch(e => console.warn('compare text', e)); }
+}
+/** the words of a side that is a text; null = the engine no longer has them */
+async function cmptWords(s: Reader.CmpSide): Promise<string | null> {
+  if (typeof s.text === 'string') return s.text;
+  if (!s.tk) return '';
+  const k = s.tk, have = CMPTX.got.get(k);
+  if (have != null) return have;
+  const r = await DESK.call('user_texts', { ks: [k] }).catch(() => null);
+  const t = r ? r[k] : undefined;
+  if (t == null) return null;
+  CMPTX.got.set(k, t);
+  return t;
 }
 /** the words chosen now, as a text of a comparison */
 function cmptSelSide(si: { text: string; cid?: number | null; i?: number | null }): Reader.CmpSide | null {
@@ -85,8 +127,9 @@ function cmptSideName(s: Reader.CmpSide | null): string {
 async function cmptText(s: Reader.CmpSide, other: CmptText | null): Promise<CmptText> {
   const f = cmptBook(s);
   if (!f) {
-    const pars = String(s.text || '').split(/\n+/).map(x => cmpPlain(esc(x))).filter(Boolean).map((x): [number, string] => [-1, x]);
-    return { pars, name: cmptSideName(s), f: null, bk: null, ui: -1, mapped: false };
+    const words = await cmptWords(s);
+    const pars = String(words || '').split(/\n+/).map(x => cmpPlain(esc(x))).filter(Boolean).map((x): [number, string] => [-1, x]);
+    return { pars, name: cmptSideName(s) + (words == null ? ' (הטקסט לא נמצא)' : ''), f: null, bk: null, ui: -1, mapped: false };
   }
   const c = await loadBook(f.id);
   const n = c.units.length;
@@ -170,6 +213,9 @@ function cmptChooseWire(el: Element, job: Reader.CmpJob): void {
   const i = cmptIdx(box.getAttribute('data-k'));
   cmpChooserWire(need($('.cmptlib', box), 'the list'), cmptOther(job, i), g => cmptSet(job, i, { kind: 'book', path: g.path }));
   const ta = need($('.cmptta', box), 'the text box') as HTMLTextAreaElement;
+  const cur = cmptSides(job)[i] ?? null;
+  // a long text is the engine's: it comes into the box a moment later
+  if (cur && cur.kind === 'text' && cur.tk) void cmptWords(cur).then(t => { if (t && !ta.value) ta.value = t; });
   need($('.cmptok', box), 'the button').addEventListener('click', () => {
     const t = ta.value.trim(); if (!t) { ta.focus(); return; }
     cmptSet(job, i, { kind: 'text', text: t.slice(0, CMPT_TEXT), label: 'טקסט שהודבק' });
@@ -188,6 +234,8 @@ function cmptShow(): void {
   ST.bookId = null; markTree();
   document.body.classList.remove('fpv');
   const view = need($('#view'), 'the view');
+  // a long text an older version kept inside the settings moves to the engine
+  if (cmptJobs().some(j => !!j && cmptSides(j).some(s => !!s && typeof s.text === 'string' && s.text.length > CMPT_INLINE))) { cmptTextsOut(); save(); }
   let job = cmptHere();
   if (!job) { job = { id: String(parseHash()['cmpt'] || Date.now().toString(36)), a: null, b: null }; cmptKeep(job); }
   const J = job, n = ++CMPT.n;
@@ -207,6 +255,7 @@ function cmptShow(): void {
       <span class="cmpseg">${seg('two', 'טורים', 'הנוסחים זה לצד זה, שורה מול שורה')}${seg('one', many ? 'נוסח ושינויים' : 'טקסט אחד', many ? 'הנוסח הראשי, ותחת כל שורה מה שונה בשאר הנוסחים' : 'טקסט אחד, וההבדלים בתוכו')}${seg('words', 'מילה מול מילה', 'כל מילה תחת המילה שכנגדה, בכל הנוסחים')}</span>
       <button class="mg2pick" id="cmpOpt" data-popkeep title="מה להשוות">אפשרויות<span class="car">▾</span></button>
       <button class="mg2pick" id="cmptMore" data-popkeep title="העתקה, שמירה והדפסה" ${ready ? '' : 'disabled'}>עוד<span class="car">▾</span></button>
+      <button class="mg2pick" id="cmptKept" data-popkeep title="ההשוואות ששמרתם, ושמירת ההשוואה הזאת בשם">${ICON('star')}<span>שמורות</span><span class="car">▾</span></button>
       <button class="cmpb" id="cmptNew" title="השוואה חדשה">${ICON('plus')}</button>
     </div><div class="cmp5b" id="cmpBody"></div><div class="cmp5f" id="cmptFoot"></div></section>`;
   // the tab is named by its texts, which change while it is open
@@ -221,6 +270,8 @@ function cmptShow(): void {
   const swap = $('#cmptSwap');
   if (swap) swap.addEventListener('click', () => { [J.a, J.b] = [J.b, J.a]; cmptKeep(J); cmptRedraw(); });
   need($('#cmptNew'), 'new').addEventListener('click', () => cmptStart(null, null));
+  const kept = need($('#cmptKept'), 'kept');
+  kept.addEventListener('click', e => { e.stopPropagation(); cmptKeptWire(popAt(kept, cmptKeptHtml(J), 'mgpop cmppop cmpkpop'), J); });
   $$('[data-cv]', view).forEach(x => x.addEventListener('click', () => { const k = x.getAttribute('data-cv'); S.cmpView = k === 'one' || k === 'words' ? k : 'two'; save(); cmptRedraw(); }));
   need($('#cmpOpt'), 'options').addEventListener('click', e => {
     e.stopPropagation();
@@ -240,8 +291,9 @@ function cmptShow(): void {
     // a text is still to be chosen: the chooser stands in the page itself
     const i = J.a ? 1 : 0;
     const wait = J.a && J.a.kind === 'text' && J.a.path ? '<div class="cmptnote">אפשר גם לסמן קטע בכל ספר, וללחוץ עליו בלחצן הימני: "השוואה לקטע שסימנתי".</div>' : '';
-    body.innerHTML = `<div class="cmpempty"><div>${J.a ? 'מול איזה טקסט להשוות את ' + esc(cmptSideName(J.a)) + '?' : 'בחרו את הטקסט הראשון: ספר מהספרייה, או טקסט שתדביקו.'}</div>${wait}<div class="cmpin cmptin">${cmptChooseHtml(J, i)}</div></div>`;
-    cmptChooseWire(body, J);
+    body.innerHTML = `<div class="cmpempty"><div>${J.a ? 'מול איזה טקסט להשוות את ' + esc(cmptSideName(J.a)) + '?' : 'בחרו את הטקסט הראשון: ספר מהספרייה, או טקסט שתדביקו.'}</div>${wait}<div class="cmpin cmptin">${cmptChooseHtml(J, i)}</div>${!J.a && cmptKept().length ? `<div class="cmptkept"><div class="cmptor">או אחת מההשוואות השמורות</div>${cmptKeptHtml(null)}</div>` : ''}</div>`;
+    cmptChooseWire(need($('.cmptin', body), 'the chooser'), J);
+    const kl = $('.cmptkept', body); if (kl) cmptKeptWire(kl, null);
     return;
   }
   body.innerHTML = '<div class="loading">משווה…</div>';
@@ -443,6 +495,7 @@ async function cmptExcel(): Promise<void> {
 
 function cmptTitle(): string {
   const j = cmptHere(); if (!j || !j.a || !j.b) return CMPT_NAME;
+  if (j.name) return j.name;
   const n = cmptSides(j).length;
   return n > 2 ? `${cmptSideName(j.a)} מול ${n - 1} נוסחים` : `${cmptSideName(j.a)} מול ${cmptSideName(j.b)}`;
 }
