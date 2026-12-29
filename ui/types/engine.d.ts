@@ -737,7 +737,12 @@ declare namespace Engine {
    * A search can be typed into another program on this computer (Windows).
    */
   can: boolean, programs: Array<ExtSearchProgram>, };
-  type FeedbackFlushed = { sent: number, left: number, };
+  type FeedbackFlushed = { sent: number, left: number,
+  /**
+   * what is left was answered by something that is not the server's "taken" (a filter, a busy server): there is a
+   * connection, so trying every few minutes would only send the same again
+   */
+  answered: boolean, };
   type FeedbackPending = {
   /**
    * how many reports wait to be sent
@@ -756,7 +761,12 @@ declare namespace Engine {
    * up to 5 pictures, each a `data:` address or plain base64
    */
   images?: Array<string> | null, };
-  type FeedbackSent = { ok: boolean, number?: number, queued?: boolean, error?: string, };
+  type FeedbackSent = { ok: boolean, number?: number, queued?: boolean, error?: string,
+  /**
+   * kept though there is a connection: something answered, but not the server's "taken" (a filter's page, the
+   * server busy or stopped), so the user is not told that he has no internet
+   */
+  answered?: boolean, };
   type FindArgs = {
   /**
    * words to find in the notes and in the words they were written on

@@ -44,6 +44,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && UPDW.el &&
 /** The notice of a new version: a small card at the bottom corner. */
 function updNotice(u){
   if ($('#updBar') || S.updSkip === u.version) return;
+  // put aside ("אחר כך"): the hourly check does not bring the same version back at once
+  if (UPD.noticed && UPD.noticed.v === u.version && Date.now() - UPD.noticed.t < 6 * 3600e3 - 60e3) return;
+  UPD.noticed = { v: u.version, t: Date.now() };
   const d = document.createElement('div'); d.id = 'updBar'; d.className = 'updcard'; d.setAttribute('role', 'status');
   d.innerHTML = `<div class="updcard-ic">${ICON('download')}</div>
     <div class="updcard-t"><b>גרסה ${esc(u.version)} זמינה</b><small>אצלך מותקנת ${esc(u.current)}</small></div>
