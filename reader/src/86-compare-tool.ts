@@ -21,7 +21,7 @@ ICONS['lines'] = '<path d="M5 6h14M5 10h14M5 14h14M5 18h8"/>';
 const CMPT_KEEP = 12, CMPT_TEXT = 300000, CMPT_MAX = 8, CMPT_GAP = 6;
 /** a text longer than this is kept by the engine, and the settings hold only its key (`CmpSide.tk`) */
 const CMPT_INLINE = 2000;
-const CMPT: { /** the drawing under way: a late answer of an older one is dropped */ n: number; /** the row at hand of prev / next */ at: number; /** the name of what is shown, for the print */ title: string; noPdf: boolean; /** what the comparison shown was made of, for the Excel file */ last: { args: Engine.Commands['texts_compare']['args']; names: string[] } | null } = { n: 0, at: -1, title: '', noPdf: false, last: null };
+const CMPT: { /** all the books compared go to their next part (1) or the one before (-1); null = there is none there */ step: ((d: number) => void) | null; /** the drawing under way: a late answer of an older one is dropped */ n: number; /** the row at hand of prev / next */ at: number; /** the name of what is shown, for the print */ title: string; noPdf: boolean; /** what the comparison shown was made of, for the Excel file */ last: { args: Engine.Commands['texts_compare']['args']; names: string[] } | null } = { step: null, n: 0, at: -1, title: '', noPdf: false, last: null };
 
 /** One text of a comparison as it is compared: its paragraphs, each with its line in the book (-1 = none). */
 interface CmptText { pars: [number, string][]; name: string; f: Reader.Book | null; bk: any; ui: number; mapped: boolean }
@@ -248,6 +248,7 @@ function cmptShow(): void {
   };
   const seg = (k: string, t: string, tip: string): string => `<button data-cv="${k}" class="${v === k ? 'on' : ''}" title="${tip}">${t}</button>`;
   view.innerHTML = `<section class="cmp5 cmpt"><div class="mg2ch cmp5h">
+      ${ready && sides.every(s => !!cmptBook(s)) ? `<span class="cmptgo"><button class="mg2pick" id="cmptPrevU" title="הפרק הקודם בכל הנוסחים יחד" disabled>${ICON('prev')}<span>הקודם</span></button><button class="mg2pick" id="cmptNextU" title="הפרק הבא בכל הנוסחים יחד" disabled><span>הבא</span>${ICON('next')}</button></span>` : ''}
       ${sides.map((s, i) => side(s, i) + (i === 0 && !many ? `<button class="cmpb" id="cmptSwap" title="החלפת הצדדים" ${ready ? '' : 'disabled'}>${ICON('swap')}</button>` : '')).join('')}
       ${ready && sides.length < CMPT_MAX ? `<button class="mg2pick" id="cmptAdd" data-popkeep title="נוסח נוסף להשוואה (עד ${CMPT_MAX})">${ICON('plus')}<span>נוסח נוסף</span></button>` : ''}
       <span class="grow"></span><span id="cmpN" class="cmpn"></span>
@@ -286,7 +287,7 @@ function cmptShow(): void {
     $$('[data-a]', p).forEach(b => b.addEventListener('click', () => { closePops(); const a = b.getAttribute('data-a'); if (a === 'copy') void cmptCopy(); else if (a === 'xlsx') void cmptExcel(); else printCompare(); }));
   });
   const body = need($('#cmpBody'), 'the body');
-  CMPT.title = CMPT_NAME; CMPT.noPdf = false; CMPT.at = -1; CMPT.last = null;
+  CMPT.title = CMPT_NAME; CMPT.noPdf = false; CMPT.at = -1; CMPT.last = null; CMPT.step = null;
   if (!J.a || !J.b) {
     // a text is still to be chosen: the chooser stands in the page itself
     const i = J.a ? 1 : 0;
@@ -385,6 +386,31 @@ function cmptWordsHtml(cols: Engine.CmpCol[], nt: number, room: number, heads: s
   return parts.map(p => `<table class="cmpwt"><tbody>${Array.from({ length: nt }, (_, t) => `<tr class="${t ? '' : 'b'}"><th>${heads[t] ?? ''}</th>${p.map(c => { const w = c.w[t] ?? '', k = c.k[t] ?? 0; return `<td class="k${t ? k : 0}">${w ? esc(w) : k === 3 ? '<span class="cmpx">·</span>' : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`).join('');
 }
 
+/** the arrows of the parts: the book whose part leads goes to its next part, and all the others with it */
+function cmptStepSet(J: Reader.CmpJob, sides: Reader.CmpSide[], T: CmptText[], anchor: number): void {
+  const prev = $('#cmptPrevU') as HTMLButtonElement | null, next = $('#cmptNextU') as HTMLButtonElement | null;
+  const lead = T[anchor];
+  if (!prev || !next || !lead || !lead.bk || lead.ui < 0) return;
+  const units: { title?: string }[] = lead.bk.units;
+  const can = (d: number): boolean => lead.ui + d >= 0 && lead.ui + d < units.length;
+  const step = (d: number): void => {
+    if (!can(d)) return;
+    cmptPut(J, sides.map((s, i) => {
+      const X = T[i];
+      if (i === anchor) return { ...s, u: lead.ui + d };
+      if (s.u == null || !X || !X.bk) return s;
+      // a part chosen by hand: the very part the leading book shows is found again by itself, another one keeps its distance
+      const mine = X.bk.units[X.ui], its = units[lead.ui];
+      if (mine && its && mine.title && its.title && norm(mine.title) === norm(its.title)) { const { u: _, ...rest } = s; return rest; }
+      return { ...s, u: Math.max(0, Math.min(X.bk.units.length - 1, X.ui + d)) };
+    }));
+    cmptKeep(J); cmptRedraw(); need($('#main'), 'the page').scrollTop = 0;
+  };
+  CMPT.step = step;
+  prev.disabled = !can(-1); next.disabled = !can(1);
+  prev.onclick = () => step(-1); next.onclick = () => step(1);
+}
+
 async function cmptFill(J: Reader.CmpJob, n: number): Promise<void> {
   const sides = cmptSides(J).filter((s): s is Reader.CmpSide => !!s);
   const nt = sides.length; if (nt < 2) return;
@@ -405,6 +431,7 @@ async function cmptFill(J: Reader.CmpJob, n: number): Promise<void> {
     host.innerHTML = `<select title="החלק של ${esc(X.f ? cmpName(X.f) : '')} שמשווים">${X.bk.units.map((x: any, k: number) => `<option value="${k}" ${k === X.ui ? 'selected' : ''}>${esc(x.title || String(k + 1))}</option>`).join('')}</select>`;
     need($('select', host), 'the units').addEventListener('change', e => { const all = cmptSides(J); all[i] = { ...s, u: +(e.target as HTMLSelectElement).value }; cmptPut(J, all); cmptKeep(J); cmptRedraw(); });
   }
+  cmptStepSet(J, sides, T, anchor);
   const args = { texts: T.map(x => x.pars.map(p => p[1])), aligned: anchor === 0 ? T.map((x, i) => i > 0 && x.mapped ? i : -1).filter(i => i > 0) : [], ignore: S.cmpIgnore !== false, plene: !!S.cmpPlene, abbr: !!S.cmpAbbr };
   const r = await DESK.call('texts_compare', args);
   if (n !== CMPT.n) return;

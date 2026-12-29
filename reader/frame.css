@@ -1156,6 +1156,8 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 .cmpno{padding:14px;font-size:13px;color:var(--muted);text-align:center}
 .cmpfix[hidden]{display:none}
 .cmpt{margin-top:12px}
+.cmptgo{display:inline-flex;gap:4px}
+.cmptgo .mg2pick:disabled{opacity:.4;cursor:default}
 .cmpts{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .cmpts .mg2pick>span:not(.car){max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cmptch{display:flex;flex-direction:column;gap:8px;padding:8px;min-height:0}
