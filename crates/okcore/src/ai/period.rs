@@ -12,9 +12,10 @@ pub const PERIODS: [&str; 7] = ["תקופה לא ידועה", "תנ\"ך", "חז\
 pub const CHAZAL: u8 = 2;
 
 fn of_word(w: &str) -> u8 {
-    match w.trim() {
+    // a folder's name may be written with either form of the marks
+    match w.trim().replace('״', "\"").as_str() {
         "תורה שבכתב" => 1,
-        "חז\"ל" | "חז״ל" | "תנאים" | "אמוראים" => 2,
+        "חז\"ל" | "תנאים" | "אמוראים" => 2,
         "גאונים" => 3,
         "ראשונים" => 4,
         "אחרונים" => 5,
