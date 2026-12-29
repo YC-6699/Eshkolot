@@ -22,11 +22,15 @@ test('the feedback window: kind, text, a picture, an optional e-mail; kept to se
   expect(await page.evaluate(() => document.querySelector('#tbFeed').nextElementSibling.id)).toBe('tbTools');
   await page.locator('#tbFeed').click();
   await expect(page.locator('#fbp .fbwin')).toBeVisible();
+  // the program's own address (app.json) is offered too
+  await expect(page.locator('#fbAddr')).toHaveText(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
   // nothing written: not sent
   await page.locator('#fbSend').click();
   await expect(page.locator('#fbMsg')).toHaveClass(/err/);
   await page.locator('#fbp [data-k="idea"]').click();
   await expect(page.locator('#fbp [data-k="idea"]')).toHaveClass(/on/);
+  // the empty box asks by the kind chosen
+  await expect(page.locator('#fbText')).toHaveAttribute('placeholder', /מה הייתם רוצים/);
   await page.locator('#fbText').fill('הצעה לבדיקה');
   // a picture (as if chosen or pasted)
   await page.evaluate(async () => {
