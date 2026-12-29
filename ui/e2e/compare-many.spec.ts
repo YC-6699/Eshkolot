@@ -142,7 +142,7 @@ test('a comparison kept with a name: listed, opened, renamed, taken off with its
   await expect.poll(() => page.evaluate(`S.cmpJobs.find(j => j.id === 'k1').name`)).toBe('שם אחר');
 });
 
-test('a long text is kept by the engine: the settings hold only its key, and it is forgotten with its comparison', async ({ page, request }) => {
+test('a long text is kept by the engine: the settings hold only its key, and a comparison put back finds it again', async ({ page, request }) => {
   await reader(page);
   const long = Array.from({ length: 400 }, (_, i) => `שורה מספר ${i} של הנוסח הראשון`).join('\n');
   const key: string = await page.evaluate(`(() => {
@@ -164,9 +164,12 @@ test('a long text is kept by the engine: the settings hold only its key, and it 
   await page.reload();
   await page.waitForFunction('LIB.ready && LIB.files.length > 0');
   await expect(page.locator('#cmpBody [data-r="399"]')).toContainText('שורה מספר 399');
-  // the text replaced by another: the engine forgets the old one
-  await page.evaluate(`{ const j = S.cmpJobs[0]; cmptSet(j, 0, { kind: 'text', text: 'קצר מאוד', label: 'חדש' }); }`);
-  await expect.poll(async () => Object.keys(await kept()).length).toBe(0);
+  // the text replaced by another, and the old comparison put back (an undo, a backup): its words are still there
+  await page.evaluate(`{ const j = S.cmpJobs[0]; window.__old = JSON.parse(JSON.stringify(j.a)); cmptSet(j, 0, { kind: 'text', text: 'קצר מאוד', label: 'חדש' }); }`);
+  await expect(page.locator('#cmpBody [data-r="0"]')).toContainText('קצר מאוד');
+  await page.evaluate(`cmptSet(S.cmpJobs[0], 0, window.__old)`);
+  await expect(page.locator('#cmpBody [data-r="399"]')).toContainText('שורה מספר 399');
+  expect((await kept())[key]).toBe(long);
 });
 
 test('the next chapter in all the texts together: arrows and keys, a part chosen by hand keeps its distance, none for a pasted text', async ({ page }) => {

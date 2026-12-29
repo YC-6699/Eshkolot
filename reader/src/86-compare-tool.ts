@@ -65,7 +65,8 @@ function cmptFromBook(f: Reader.Book): void {
    settings are written whole at every change): the engine keeps it by a key (`user_text_put`, store.rs), the side
    holds the key, and the words are asked for when the comparison is drawn. `got` = the texts this window has read or
    sent, `keys` = the keys the kept comparisons of THIS window named last: one that none of them names any more is
-   forgotten by the engine too (another window's keys are never touched). */
+   told to the engine, which lets a text go only when the kept settings have not named it for sixty days (an undo, a
+   backup put back or another window may name it again). */
 const CMPTX: { got: Map<string, string>; keys: Set<string> } = { got: new Map(), keys: new Set() };
 function cmptTextKeys(): Set<string> {
   const ks = new Set<string>();
@@ -73,7 +74,7 @@ function cmptTextKeys(): Set<string> {
   return ks;
 }
 CMPTX.keys = cmptTextKeys();
-/** before the comparisons are saved: every long text goes to the engine, and the texts no comparison names are forgotten */
+/** before the comparisons are saved: every long text goes to the engine, and the engine hears which texts no comparison names any more */
 function cmptTextsOut(): void {
   for (const j of cmptJobs()) for (const s of j ? cmptSides(j) : []) {
     if (!s || s.kind !== 'text' || typeof s.text !== 'string' || s.text.length <= CMPT_INLINE) continue;
