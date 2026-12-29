@@ -7,7 +7,8 @@
 //! * a picture: `<span class="docpic" data-pic="…" data-w data-h>[תמונה]</span>`. Nothing is copied: the window
 //!   asks for the picture when it comes near the screen (`book_pic`), and it is read then from the user's own file
 //!   (Word, ODT), or from the document written in the program that the book was published from
-//!   (`doc:<id>-<the moment it was made>/<name>`). Where it cannot be had, the words "[תמונה]" stay.
+//!   (`doc:<id>-<the moment it was made>/<name>`). A library file made of the user's own files keeps the pictures
+//!   inside it (`packfolder.rs`, `okpack::book_pic`), by the same names. Where it cannot be had, the words "[תמונה]" stay.
 
 use crate::booktext::{zip_entry, Kid, Src, SrcIn, Tree};
 use crate::hebnum::esc;
@@ -177,6 +178,19 @@ fn mime_of(b: &[u8]) -> Option<&'static str> {
     })
 }
 
+/// Whether the window can draw a picture (Word also keeps drawings in Windows' own forms, EMF and WMF).
+pub(crate) fn drawable(b: &[u8]) -> bool {
+    mime_of(b).is_some()
+}
+
+/// The pictures a book's lines name, each once, in their order.
+pub(crate) fn named(lines: &[String]) -> Vec<String> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r#"<span class="docpic" data-pic="([^"]*)""#).expect("a good expression"));
+    let mut seen = std::collections::HashSet::new();
+    lines.iter().flat_map(|l| re.captures_iter(l)).map(|c| crate::booktext::unescape(&c[1])).filter(|n| seen.insert(n.clone())).collect()
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct BookPic {
@@ -188,14 +202,23 @@ pub(crate) struct BookPic {
 
 /// A picture of a book as an address the window draws (`data:`); null when it cannot be had.
 pub(crate) fn book_pic(data: &Path, a: BookPic) -> Result<Option<String>> {
-    let bytes = if let Some(of) = a.pic.strip_prefix("doc:") { crate::mine::docs::published_pic(data, of)? } else { file_pic(&a.src.src()?, &a.pic)? };
+    // (a book of a library file has its own pictures only: a name in it may be another computer's document)
+    let bytes = match a.src.src() {
+        Ok(Src::Pack { pack, id }) => crate::okpack::book_pic(&pack, id, &a.pic)?,
+        src => match a.pic.strip_prefix("doc:") {
+            Some(of) => crate::mine::docs::published_pic(data, of)?,
+            None => match src? {
+                Src::File { path, .. } => file_pic(Path::new(&path), &a.pic)?,
+                _ => None,
+            },
+        },
+    };
     Ok(bytes.and_then(|b| mime_of(&b).map(|m| format!("data:{m};base64,{}", crate::feedback::b64(&b)))))
 }
 
 /// A picture inside a Word or ODT file of the user's, which is only read.
-fn file_pic(src: &Src, name: &str) -> Result<Option<Vec<u8>>> {
-    let Src::File { path, .. } = src else { return Ok(None) };
-    if mark(Path::new(path)).is_empty() {
+pub(crate) fn file_pic(path: &Path, name: &str) -> Result<Option<Vec<u8>>> {
+    if mark(path).is_empty() {
         return Ok(None);
     }
     let mut z = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path)?))?;
@@ -209,13 +232,13 @@ fn file_pic(src: &Src, name: &str) -> Result<Option<Vec<u8>>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::booktext;
     use std::io::Write;
 
     const W: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"r\" xmlns:a=\"a\" xmlns:wp=\"wp\"";
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+    pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
 
     fn zipped(parts: &[(&str, &[u8])]) -> Vec<u8> {
         let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -230,6 +253,13 @@ mod tests {
     }
     fn tc(pr: &str, body: &str) -> String {
         format!("<w:tc><w:tcPr>{pr}</w:tcPr>{body}</w:tc>")
+    }
+    /// A Word file of one line and a picture, `png`.
+    pub(crate) fn docx_with(text: &str, png: &[u8]) -> Vec<u8> {
+        let rels = "<Relationships><Relationship Id=\"rId5\" Target=\"media/image1.png\"/><Relationship Id=\"rId6\" Target=\"media/image2.emf\"/></Relationships>";
+        let draw = |id: &str| format!("<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"952500\" cy=\"476250\"/><a:blip r:embed=\"{id}\"/></wp:inline></w:drawing></w:r></w:p>");
+        let doc = format!("<w:document {W}><w:body>{}{}{}</w:body></w:document>", p(text), draw("rId5"), draw("rId6"));
+        zipped(&[("word/document.xml", doc.as_bytes()), ("word/_rels/document.xml.rels", rels.as_bytes()), ("word/media/image1.png", png), ("word/media/image2.emf", b"EMF drawing")])
     }
     fn docx(body: &str) -> Vec<u8> {
         let rels = "<Relationships><Relationship Id=\"rId5\" Target=\"media/image1.png\"/><Relationship Id=\"rId6\" Target=\"http://x/y.png\" TargetMode=\"External\"/></Relationships>";

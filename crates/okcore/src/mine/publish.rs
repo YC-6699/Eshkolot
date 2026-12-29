@@ -48,7 +48,7 @@ struct Pub<'a> {
     /// the mark of every note that has one, as it is written in the text
     label: HashMap<&'a str, String>,
     /// whose pictures the books name (`books`)
-    pics: Option<String>,
+    pics: String,
 }
 
 impl Pub<'_> {
@@ -152,17 +152,15 @@ impl Pub<'_> {
         table_lines(&rows, &cols)
     }
 
-    /// A picture: the book names it, and the window asks for it (bookrich.rs). A book that goes to another computer
-    /// has only the words "[תמונה]" in its place.
+    /// A picture: the book names it, and the window asks for it (bookrich.rs): from the document, or, in a library file
+    /// made of it, from the file itself.
     fn picture(&self, n: &Value) -> String {
         let src = attr(n, "src");
-        match &self.pics {
-            Some(of) if !src.is_empty() => {
-                let w = n.get("attrs").and_then(|a| a.get("w")).and_then(|w| w.as_f64()).unwrap_or(0.0);
-                pic(&format!("doc:{of}/{src}"), w, 0.0)
-            }
-            _ => "<small>[תמונה]</small>".to_string(),
+        if src.is_empty() {
+            return "<small>[תמונה]</small>".to_string();
         }
+        let w = n.get("attrs").and_then(|a| a.get("w")).and_then(|w| w.as_f64()).unwrap_or(0.0);
+        pic(&format!("doc:{}/{src}", self.pics), w, 0.0)
     }
 
     /// The items of a list, each a line: its sign or its number, and deeper items further in.
@@ -253,8 +251,8 @@ struct BookOut {
 }
 
 /// The books a document becomes: the main one first.
-/// `pics` = whose pictures the books name (`<id>-<the moment it was made>`); None = the books go elsewhere.
-fn books(title: &str, body: &Value, pics: Option<String>) -> Result<Vec<BookOut>> {
+/// `pics` = whose pictures the books name (`<id>-<the moment it was made>`).
+fn books(title: &str, body: &Value, pics: String) -> Result<Vec<BookOut>> {
     let pm = &opening::mark_words(body);
     let streams = kids(pm);
     let main = streams.first().context("the document has no text")?;
@@ -459,7 +457,7 @@ pub(crate) fn mine_doc_publish(data: &Path, a: OfDocId) -> Result<Published> {
     let db = open(data)?;
     let (info, body) = body_of(&db, a.id)?;
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
-    let made = books(&info.title, &v, Some(format!("{}-{}", a.id, info.t)))?;
+    let made = books(&info.title, &v, format!("{}-{}", a.id, info.t))?;
     if made[0].text.lines().count() <= 1 {
         bail!("אין עדיין מה להציג בספרייה: הטקסט הראשי ריק");
     }
@@ -1013,7 +1011,7 @@ pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
     let (info, body) = body_of(&db, a.id)?;
     drop(db);
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
-    let made = books(&info.title, &v, None)?;
+    let made = books(&info.title, &v, format!("{}-{}", a.id, info.t))?;
     if made[0].text.lines().count() <= 1 {
         bail!("אין עדיין מה לייצא: הטקסט הראשי ריק");
     }
@@ -1040,7 +1038,8 @@ pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
     let secs = (super::now() / 1000).max(0);
     let meta = crate::okpack::PackMeta { id, name: made[0].title.clone(), priority: 50, kind: "private".into(), version: secs.to_string(), update_url: String::new() };
     let pack = work.0.join("out.okpack");
-    let rep = crate::packfolder::build(&src, &map, &pack, meta, &work.0.join("cache"), "", "")?;
+    let pic = |_: &Path, name: &str| name.strip_prefix("doc:").map_or(Ok(None), |of| super::docs::published_pic(data, of));
+    let rep = crate::packfolder::build_from(&src, &map, &pack, meta, &work.0.join("cache"), "", "", None, &pic)?;
     if rep.books == 0 {
         bail!("הקובץ לא נבנה");
     }
@@ -1236,6 +1235,29 @@ mod tests {
         let titles: Vec<String> = pack["books"].as_array().unwrap().iter().map(|b| b["title"].as_str().unwrap_or("").to_string()).collect();
         assert_eq!(titles.len(), 3, "{pack}");
         assert!(titles.contains(&"חיבור: ניסיון".to_string()) && titles.contains(&"ביאור על חיבור: ניסיון".to_string()), "{titles:?}");
+    }
+
+    #[test]
+    fn the_pictures_of_a_document_go_with_its_library_file() {
+        let png: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+        let (dir, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let d = dir.path();
+        let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "חיבור"})).unwrap()["id"].as_i64().unwrap();
+        let name = run(super::super::docs::mine_doc_file_put, d, &json!({"doc": id, "name": "א.png", "mime": "image/png", "b64": crate::feedback::b64(png)})).unwrap();
+        let name = name.as_str().unwrap();
+        let body = json!({"v": 1, "doc": {"type": "doc", "content": [{"type": "stream", "attrs": {"id": "main", "kind": "main"}, "content": [
+            par("", "", vec![t("פסקה")]), {"type": "image", "attrs": {"src": name, "w": 120}}]}]}});
+        run(mine_doc_put, d, &json!({"id": id, "body": body.to_string()})).unwrap();
+        let out = d.join("חיבור.eshkolot");
+        mine_doc_pack(d, args(json!({"id": id, "path": out.to_string_lossy()}))).unwrap();
+        // on another computer, where the document is not
+        let pack = out.to_string_lossy().to_string();
+        let names = crate::okpack::pic_names(&pack, 1).unwrap();
+        assert_eq!(names.len(), 1);
+        assert!(crate::okpack::book_lines(&pack, 1).unwrap().iter().any(|l| l.contains(&format!("data-pic=\"{}\"", names[0]))));
+        let ask = |book: i64| crate::bookrich::book_pic(elsewhere.path(), args(json!({"pack": pack, "id": book, "pic": names[0]}))).unwrap();
+        assert_eq!(ask(1), Some(format!("data:image/png;base64,{}", crate::feedback::b64(png))));
+        assert_eq!(ask(2), None);
     }
 
     #[test]

@@ -1,11 +1,12 @@
 // Tables and pictures inside a book (45-book-rich.ts; the engine's bookrich.rs): a Word file the user added shows its
 // tables as tables, a row a line of the book, and its pictures, read from the file itself; and so does a book written
-// in the program and shown in the library.
+// in the program and shown in the library, and a library file made of such files, whose pictures are inside it.
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const READER = '/index.html?desk=1';
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -109,4 +110,25 @@ test('a book written in the program shows its table and its picture in the libra
     await api(request, 'mine_doc_unpublish', { id });
     await api(request, 'mine_doc_del', { id });
   }
+});
+
+test('a library file made of a Word file has its picture inside it', async ({ page }) => {
+  const pack = join(dir, 'עם תמונות.eshkolot');
+  writeFileSync(join(dir, 'map.tsv'), 'rich-book.docx\tספר עם תמונה\tבדיקה\n');
+  execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'build-folder', join(dir, 'books'), join(dir, 'map.tsv'), pack, '--id', 'pics', '--name', 'עם תמונות'], { cwd: fileURLToPath(new URL('../../', import.meta.url)) });
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(pack) : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-packsIndex', JSON.stringify('')); });
+  await page.goto(READER);
+  await page.locator('#pkAddFile').click();
+  await expect(page.locator('#pkHave .lbitem')).toHaveCount(1);
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+  await page.evaluate(() => {
+    const f = LIB.files.find(x => x.title === 'ספר עם תמונה');
+    if (!f) throw new Error('the book is not in the library');
+    go({ p: f.path, m: 'plain' });
+  });
+  await expect(page.locator('.plain > p[data-i] > .wtb')).toHaveCount(3);
+  await expect(page.locator('.plain .docpic.have img')).toHaveCount(1);
 });

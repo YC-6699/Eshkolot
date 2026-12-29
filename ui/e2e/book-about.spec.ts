@@ -95,6 +95,11 @@ test('the book\'s ⋯ opens its about: source as a link, license, pack and versi
   await expect(w).toContainText('ליוורנו, ה\'תרכ"א (1861)');
   await expect(w).toContainText('אחרונים');
 
+  // an author's article: the link says where it leads
+  const author = { name: 'פלוני', about: null, years: null, places: null, era: null, from: null, aliases: [], books: [] };
+  await withMore({ authors: [{ ...author, wiki: 'https://he.wikipedia.org/wiki/%D7%90' }, { ...author, name: 'אלמוני', wiki: 'https://www.hamichlol.org.il/%D7%90' }] });
+  await expect(w.locator('.bkawiki')).toHaveText(['הערך בוויקיפדיה', 'הערך במכלול']);
+
   // a mistake in the book: "כתבו לנו", kind "טעות בספר", the book named
   await w.locator('#bkaReport').click();
   await expect(page.locator('#fbp [data-k="typo"]')).toHaveClass(/on/);
