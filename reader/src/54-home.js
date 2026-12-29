@@ -219,7 +219,7 @@ function lxItems(key, q){
     const qt = q.split(' ');
     return LIB.files.filter(f => f.supported && libShown(f) && qt.every(t => norm(f.title + ' ' + f.name + ' ' + authorOf(f)).includes(t))).slice(0, 300).map(f => ({ f, a: authorOf(f) }));
   }
-  const k = libKids(key), short = shortNames(k.files);   // the level's name stays above it: "תרגום אונקלוס על בראשית" → "בראשית"
+  const k = libKids(key), short = shortKids(key, k.files);   // the level's name stays above it: "תרגום אונקלוס על בראשית" → "בראשית"
   return k.dirs.map(d => ({ key: d.key, label: d.label })).concat(k.files.map(f => ({ f, a: authorOf(f), s: short.get(f) })));
 }
 // one level as an element of its own (two of them live side by side while the motion runs)

@@ -1746,6 +1746,11 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
     }
     tx.execute("UPDATE book SET lines = ?1, hash = ?2 WHERE id = ?3", params![a.lines.len() as i64, fingerprint(&a.lines), id])?;
     let at = |v: &Value| v.as_i64().and_then(|i| a.map.get(i as usize).copied().flatten()).map(|i| json!(i));
+    // a letter of a line that was cut in pieces: the piece, and the letters before it
+    let piece = |line: &Value, off: &Value| -> Option<(usize, u64)> {
+        let (v, o) = (a.pieces.get(&(line.as_u64()? as usize))?, off.as_u64()?);
+        v.iter().take_while(|x| x.0 as u64 <= o).last().map(|x| (x.1, x.0 as u64))
+    };
     let zip = |v: &Value| -> Result<(String, Vec<u8>)> {
         let t = v.to_string();
         Ok((fingerprint(std::slice::from_ref(&t)), zstd::bulk::compress(t.as_bytes(), LINK_LEVEL)?))
@@ -1763,6 +1768,18 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
                 let mut keep = true;
                 for (side, b) in [(0usize, fb), (2, tb)] {
                     if b == id {
+                        // [side, letter, letter, label]: the link stands on the piece of its first letter
+                        let no = side as u64 / 2;
+                        let own = |x: &Value| x[0].as_u64() == Some(no);
+                        let cut = r[4]["a"].as_array().and_then(|v| v.iter().find(|x| own(x))).and_then(|x| piece(&r[side], &x[1]));
+                        if let Some((n, before)) = cut {
+                            let line = r[side].clone();
+                            let v: Vec<Value> = r[4]["a"].as_array().into_iter().flatten().filter(|x| !own(x) || piece(&line, &x[1]).is_some_and(|p| p.0 == n)).map(|x| if own(x) { shifted(x, &[1, 2], before) } else { x.clone() }).collect();
+                            r[4]["a"] = Value::Array(v);
+                            r[side] = json!(n);
+                            r[side + 1] = Value::Null;
+                            continue;
+                        }
                         match at(&r[side]) {
                             Some(n) => r[side] = n,
                             None => keep = false,
@@ -1842,6 +1859,13 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
                         .into_iter()
                         .flatten()
                         .filter_map(|x| {
+                            // the letter: [line, number, letter, …] of a note, [line, letter, length] of a name
+                            let letter = if key == "notes" { 2 } else { 1 };
+                            if let Some((n, before)) = piece(&x[0], &x[letter]).filter(|_| key != "dh") {
+                                let mut x = shifted(x, &[letter], before);
+                                x[0] = json!(n);
+                                return Some(x);
+                            }
                             let n = at(&x[0])?;
                             if key != "dh" && a.changed.contains(&(n.as_u64()? as usize)) {
                                 return None;
@@ -1860,6 +1884,17 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
     }
     tx.commit()?;
     Ok(true)
+}
+
+/// A row whose items `at` count letters from the line's beginning, counted from `before` letters further on.
+fn shifted(x: &Value, at: &[usize], before: u64) -> Value {
+    let mut x = x.clone();
+    for &i in at {
+        if let Some(n) = x[i].as_u64() {
+            x[i] = json!(n.saturating_sub(before));
+        }
+    }
+    x
 }
 
 /// One extra of a book (by its id) written on an open connection, as `Writer::add_extra` writes it.
@@ -2078,16 +2113,16 @@ fn heading_up(l: &str, lv: i64) -> String {
 /// heading (or `titles[heading]`), its title the heading (or `titles[heading]`), its text `<h1>title</h1>`,
 /// the book's author line (the line after its `<h1>`, when that is not a heading) and the part's lines
 /// with their headings one level up. Everything that counts the book's lines (links, references, notes,
-/// opening words, other editions, links out) goes with the part that holds the line; the book itself is
-/// then taken out. Lines before the first heading (the title page) belong to no part. Answers the new
+/// opening words, other editions, another division of it, links out) goes with the part that holds the line, and
+/// what is known of the book (its meta) with every part; the book itself is then taken out. Lines before the first heading (the title page) belong to no part. Answers the new
 /// books as (work, title); None: no such book; an empty list: the book has no such headings.
 /// Call `refresh_books_hash` after the last one.
 pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, String>) -> Result<Option<Vec<(String, String)>>> {
     forget(path);
     let conn = Connection::open(path)?;
-    type B = (i64, String, Option<i64>, i64, Option<String>, Option<String>);
-    let Some((id, authors, category, ord, source, license)): Option<B> =
-        conn.query_row("SELECT id, authors, category, ord, source, license FROM book WHERE work = ?1", params![work], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))).optional()?
+    type B = (i64, String, Option<i64>, i64, Option<String>, Option<String>, String);
+    let Some((id, authors, category, ord, source, license, meta)): Option<B> =
+        conn.query_row("SELECT id, authors, category, ord, source, license, meta FROM book WHERE work = ?1", params![work], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))).optional()?
     else {
         return Ok(None);
     };
@@ -2105,6 +2140,7 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
     let mut parts: Vec<(i64, String, String, Vec<String>)> = vec![];
     let mut place: Vec<Option<(usize, usize)>> = vec![None; lines.len()];
     let mut taken: HashSet<String> = HashSet::new();
+    let heads: Vec<String> = starts.iter().map(|&s| plain(&lines[s]).trim().to_string()).collect();
     for (p, &s) in starts.iter().enumerate() {
         let e = starts.get(p + 1).copied().unwrap_or(lines.len());
         let head = plain(&lines[s]);
@@ -2138,8 +2174,8 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
     };
     for (k, (nid, w, title, out)) in parts.iter().enumerate() {
         tx.execute(
-            "INSERT INTO book (id, work, title, authors, category, ord, lines, source, license, hash, meta) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, '{}')",
-            params![nid, w, title, authors, category, ord + k as i64, out.len() as i64, source, license, fingerprint(out)],
+            "INSERT INTO book (id, work, title, authors, category, ord, lines, source, license, hash, meta) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![nid, w, title, authors, category, ord + k as i64, out.len() as i64, source, license, fingerprint(out), meta],
         )?;
         for (c, o) in &cats {
             tx.execute("INSERT INTO placement (book, category, ord) VALUES (?1, ?2, ?3)", params![nid, c, o + k as i64])?;
@@ -2201,6 +2237,35 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
         for nid in parts.iter().map(|p| p.0) {
             tx.execute("INSERT OR IGNORE INTO relation (book, kind, other, ord) SELECT ?2, kind, other, ord FROM relation WHERE book = ?1", params![id, nid])?;
             tx.execute("INSERT OR IGNORE INTO relation (book, kind, other, ord) SELECT book, kind, ?2, ord FROM relation WHERE other = ?1", params![id, nid])?;
+        }
+    }
+    // … except that of two books divided alike (the Tur and its commentaries) a part is of the parts it is written on, by the links of a commentary
+    if has_table(&tx, "main", "relation")? && has_table(&tx, "main", "link_pair")? {
+        let ids: Vec<i64> = parts.iter().map(|p| p.0).collect();
+        let linked = |a: i64, b: i64| -> Result<bool> {
+            Ok(tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.n > 0 AND k.name IN ('commentary', 'targum') AND ((from_book = ?1 AND to_book = ?2) OR (from_book = ?2 AND to_book = ?1)))",
+                params![a, b],
+                |r| r.get(0),
+            )?)
+        };
+        let rows: Vec<(i64, i64, String)> = {
+            let mut st = tx.prepare("SELECT DISTINCT r.book, r.other, b.work FROM relation r JOIN book b ON b.id = r.other")?;
+            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<(i64, i64, String)>>>()?;
+            v.into_iter().filter(|(b, o, _)| ids.contains(b) || ids.contains(o)).map(|(b, o, w)| (b, o, w.rsplit_once('/').map_or(w.clone(), |x| x.0.to_string()))).collect()
+        };
+        let mut with: HashSet<(i64, &str)> = HashSet::new();
+        let mut lone = vec![];
+        for (b, o, folder) in &rows {
+            if linked(*b, *o)? {
+                with.insert((*b, folder));
+            } else {
+                lone.push((*b, *o, folder.as_str()));
+            }
+        }
+        // (one with no link to any of them stays a commentary of them all)
+        for (b, o, _) in lone.into_iter().filter(|x| with.contains(&(x.0, x.2))) {
+            tx.execute("DELETE FROM relation WHERE book = ?1 AND other = ?2", params![b, o])?;
         }
     }
     // the book's extras, line by line into the parts
@@ -2272,8 +2337,33 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
                         }
                     }
                 }
-                // another division of the whole book, or a mark of the whole book: no part takes it
-                "alt_toc" | "replaces" | "replaces_all" => {}
+                // another division of the book (the Tur's subjects): each part has the entries that lead into it, the
+                // names that led nowhere (the parts' own) left out, and its levels count from its own first
+                "alt_toc" => {
+                    for (p, slot) in per.iter_mut().enumerate() {
+                        let mut all = vec![];
+                        for s in v.as_array().into_iter().flatten() {
+                            let mine: Vec<(i64, &Value, usize)> = s["entries"].as_array().into_iter().flatten().filter_map(|e| at(&e[2]).filter(|x| x.0 == p).map(|x| (e[0].as_i64().unwrap_or(0), &e[1], x.1))).collect();
+                            let top = mine.iter().map(|e| e.0).min().unwrap_or(0);
+                            if !mine.is_empty() {
+                                let mut s = s.clone();
+                                s["entries"] = mine.into_iter().map(|(l, t, n)| json!([l - top, t, n])).collect();
+                                all.push(s);
+                            }
+                        }
+                        *slot = (!all.is_empty()).then_some(Value::Array(all));
+                    }
+                }
+                // the editions the text was made from: one named for another part ("יורה דעה, וילנה") is not this one's
+                "versions" => {
+                    for (p, slot) in per.iter_mut().enumerate() {
+                        let names = |x: &Value, q: usize| x["title"].as_str().is_some_and(|t| t.contains(&heads[q]));
+                        let mine: Vec<Value> = v.as_array().into_iter().flatten().filter(|x| names(x, p) || !(0..heads.len()).any(|q| names(x, q))).cloned().collect();
+                        *slot = (!mine.is_empty()).then_some(Value::Array(mine));
+                    }
+                }
+                // a mark of the whole book: no part takes it
+                "replaces" | "replaces_all" => {}
                 // what counts no lines (a list of names, a source's own data): every part keeps it
                 _ => per = vec![Some(v.clone()); parts.len()],
             }
@@ -4125,6 +4215,83 @@ mod tests {
         let l = book_links(&p, k).unwrap();
         assert_eq!(l["from"].as_array().unwrap().len(), 1);
         assert_eq!(l["from"][0]["rows"][0][2], 4);
+        assert_eq!(verify(&p).unwrap().1.len(), 0);
+    }
+
+    #[test]
+    fn a_book_of_long_lines_is_divided_and_every_passage_goes_to_its_paragraph() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = dir.path().join("ספרים");
+        let f = books.join("טור");
+        std::fs::create_dir_all(&f).unwrap();
+        let seif = |n: &str| format!("<b data-seif=\"true\">[סעיף {n}]</b>");
+        let by = |n: u32| format!("<i data-commentator=\"BY\" data-order=\"{n}.1\"></i>");
+        // siman א: three paragraphs, with a mark of the commentary before the second one; siman ב of the other part
+        let siman = format!("{} דין ראשון של הסימן הזה כאן: {}{} דין שני של הסימן הזה כאן: {} דין שלישי והוא האחרון שבסימן{}", seif("א"), by(1), seif("ב"), seif("ג"), by(3));
+        std::fs::write(f.join("טור.txt"), format!("<h1>טור</h1>\nהמחבר\n<h2>אורח</h2>\n<h3>סימן א</h3>\n{siman}\n<h2>יורה</h2>\n<h3>סימן א</h3>\nדין אחר לגמרי של היורה\n")).unwrap();
+        // the commentary: passage א by the link's letter, ב by its opening words, ג by its mark; in its text a mark of the third book
+        let note = "<i data-commentator=\"DM\" data-order=\"1\"></i>";
+        std::fs::write(
+            f.join("בית.txt"),
+            format!("<h1>בית</h1>\nהמחבר\n<h2>אורח</h2>\n<h3>סימן א</h3>\n<h4>סעיף קטן א</h4>\nעל השני\n<h4>סעיף קטן ב</h4>\n<b>דין שלישי והוא האחרון</b> פירוש\n<h4>סעיף קטן ג</h4>\nסוף {note}\n<h2>יורה</h2>\n<h3>סימן א</h3>\n<h4>סעיף קטן א</h4>\nעל היורה\n"),
+        )
+        .unwrap();
+        std::fs::write(f.join("דרכי.txt"), "<h1>דרכי</h1>\nהמחבר\n<h2>אורח</h2>\n<h3>סימן א</h3>\n<h4>סעיף קטן א</h4>\nואני אומר\n<h2>יורה</h2>\n<h3>סימן א</h3>\n<h4>סעיף קטן א</h4>\nועוד\n").unwrap();
+        // the links of the source: one with the letter, and one to another siman
+        std::fs::write(f.join("טור_links.json"), r#"[{"line_index_1":5,"line_index_2":6,"path_2":"בית.txt","Conection Type":"commentary"},{"line_index_1":5,"line_index_2":14,"path_2":"בית.txt","Conection Type":"commentary"},{"line_index_1":5,"line_index_2":6,"path_2":"דרכי.txt","Conection Type":"commentary"}]"#).unwrap();
+        let out = dir.path().join("o.okpack");
+        build_from_otzaria(&OtzariaSource { books, metadata: None, work_prefix: "x".into(), source: "t".into(), license: "t".into() }, &out, PackMeta { id: "o".into(), ..Default::default() }).unwrap();
+        let p = out.to_string_lossy().to_string();
+        let old = {
+            let (t, _) = book_by_work(&p, "x:טור/טור").unwrap().unwrap();
+            let (b, _) = book_by_work(&p, "x:טור/בית").unwrap().unwrap();
+            let c = Connection::open(&out).unwrap();
+            // the letter: inside the second paragraph
+            let at = plain(&siman).chars().count() * 2 / 5;
+            let (n, h, z) = zip_links(&json!([[4, null, 5, null, {"a": [[0, at, at + 3, "א"]]}], [4, null, 13, null, 0]])).unwrap();
+            c.execute("UPDATE link_pair SET n = ?1, hash = ?2, data = ?3 WHERE from_book = ?4 AND to_book = ?5", params![n, h, z, t, b]).unwrap();
+            c.execute("UPDATE book SET meta = '{\"description\":\"תיאור\"}' WHERE id = ?1", params![t]).unwrap();
+            let (_, _, z) = zip_links(&json!([{"key": "Topic", "title": "נושאים", "entries": [[0, "אורח", null], [1, "הלכות א", 4], [0, "יורה", null], [1, "הלכות ב", 7]]}])).unwrap();
+            c.execute("INSERT INTO book_extra (book, key, hash, data) VALUES (?1, 'alt_toc', 'h', ?2)", params![t, z]).unwrap();
+            drop(c);
+            forget(&out);
+            book_lines(&p, t).unwrap()
+        };
+        let fixes = dir.path().join("fixes");
+        std::fs::create_dir_all(&fixes).unwrap();
+        let split = json!({"titles": {"אורח": "טור, אורח", "יורה": "טור, יורה"}});
+        let all = json!([
+            {"work": "x:טור/טור", "divide": {"mark": "data-seif", "commentaries": {"x:טור/בית": ["BY"], "x:טור/דרכי": ["DM"]}}, "split": split},
+            {"work": "x:טור/בית", "split": {"titles": {"אורח": "בית, אורח", "יורה": "בית, יורה"}}},
+        ]);
+        std::fs::write(fixes.join("a.json"), all.to_string()).unwrap();
+        let r = crate::fixes::apply_dir(&out, &fixes).unwrap();
+        assert_eq!(r["failed"], json!([]));
+        let told = &r["divided"][0]["told"];
+        assert_eq!(told["paragraphs"], 2);
+        let b = &told["commentaries"]["x:טור/בית"];
+        assert_eq!((&b["letter"], &b["words"], &b["mark"], &b["other_siman"], &b["new"]), (&json!(1), &json!(1), &json!(1), &json!(1), &json!(3)), "{b}");
+        assert_eq!(told["commentaries"]["x:טור/דרכי"]["through"], 1, "{told}");
+        // the text is the very text, in three paragraphs
+        let (t, _) = book_by_work(&p, "x:טור/טור, אורח").unwrap().unwrap();
+        let lines = book_lines(&p, t).unwrap();
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[3..].concat().replace(' ', ""), old[4].replace(' ', ""));
+        assert!(lines[4].starts_with(&by(1)), "the mark before a paragraph goes with it: {}", lines[4]);
+        // each passage on its paragraph
+        let c = Connection::open(&out).unwrap();
+        let rows = |w: &str, o: &str| -> Vec<(u64, u64)> {
+            let id = |w: &str| book_by_work(&p, w).unwrap().unwrap().0;
+            let z: Vec<u8> = c.query_row("SELECT data FROM link_pair WHERE from_book = ?1 AND to_book = ?2", params![id(w), id(o)], |r| r.get(0)).unwrap();
+            unzip_json(&z).unwrap().as_array().unwrap().iter().map(|r| (r[0].as_u64().unwrap(), r[2].as_u64().unwrap())).collect()
+        };
+        assert_eq!(rows("x:טור/טור, אורח", "x:טור/בית, אורח"), [(4, 4), (5, 6), (5, 8)]);
+        assert_eq!(rows("x:טור/טור, יורה", "x:טור/בית, יורה"), [(3, 4)], "a passage linked to another siman is put right");
+        assert_eq!(rows("x:טור/טור, אורח", "x:טור/דרכי"), [(5, 5)]);
+        // a part keeps what is known of the book, and its own share of the other division
+        let (meta, z): (String, Vec<u8>) = c.query_row("SELECT b.meta, x.data FROM book b JOIN book_extra x ON x.book = b.id AND x.key = 'alt_toc' WHERE b.id = ?1", params![t], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert!(meta.contains("תיאור"));
+        assert_eq!(unzip_json(&z).unwrap()[0]["entries"], json!([[0, "הלכות א", 3]]));
         assert_eq!(verify(&p).unwrap().1.len(), 0);
     }
 }

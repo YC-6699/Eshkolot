@@ -314,7 +314,7 @@ test('an update file received by hand updates the installed library; one for ano
   expect(v.books_hash).toBe((await page.evaluate(p => DESK.call('pack_version', { path: p }), lib.folderPack2)).books_hash);
 });
 
-test('in the list, books of a folder that are all "X על …" are named by what follows "על"; the full name stays in the tooltip and the tab', async ({ page }) => {
+test('in the list a book is not called again by the name of its folder ("X על …", "X, …", "X - …"); the full name stays in the tooltip and the tab', async ({ page }) => {
   await openPacks(page, [lib.editionsPack]);
   await page.evaluate(() => { S.treeMode = 'cat'; drawTree(); });
   await page.locator('#tree > .tn.dir.cat', { hasText: 'מוסר' }).click();
@@ -328,13 +328,29 @@ test('in the list, books of a folder that are all "X על …" are named by what
   await rows.filter({ hasText: 'בראשית' }).click();
   await expect(page.locator('#view')).toContainText('בקדמין');
   await expect(page.locator('#tabs')).toContainText('תרגום אונקלוס על בראשית');
-  // the rule itself: one of a kind keeps its name, the words shared after "על" go too, never two of the same label
+  // the rule itself: a name goes when a folder above says it or the whole folder repeats it, never two rows of one label
   const r = await page.evaluate(() => {
-    const L = ts => { const fs = ts.map(t => ({ name: t })); const m = shortNames(fs); return fs.map(f => m.get(f) || f.name); };
-    return [L(['רש"י על בראשית', 'אור החיים על התורה']), L(['כסף משנה על משנה תורה, הלכות שבת', 'כסף משנה על משנה תורה, הלכות עירובין']),
-      L(['ברטנורא על משנה ברכות', 'ברטנורא על משנה פאה']), L(['א על ב', 'א על ג', 'ב'])];
+    const L = (dir, ts) => { const fs = ts.map(t => ({ name: t, path: 'ס/' + dir + '/' + t + '.txt' })); const m = shortNames(fs); return fs.map(f => m.get(f) || f.name); };
+    return {
+      single: L('מקרא/אחרונים', ['רש"י על בראשית', 'אור החיים על התורה', 'ברכת שמואל על יבמות', 'ברכת שמואל על גיטין', 'שפתי חכמים']),
+      told: L('מקרא/ראשונים/רש"י', ['רש"י על בראשית']),
+      deep: L('הלכה/מפרשים/כסף משנה/ספר זמנים', ['כסף משנה על משנה תורה, הלכות שבת', 'כסף משנה על משנה תורה, הלכות עירובין']),
+      comma: L('הלכה/משנה תורה/ספר מדע', ['משנה תורה, הלכות דעות', 'משנה תורה, הלכות תשובה']),
+      dash: L('מקרא/תרגומים/פשיטתא', ['פשיטתא - בראשית', 'פשיטתא - שמות']),
+      shulchan: L('הלכה/שלחן ערוך', ['שולחן ערוך, אורח חיים', 'שולחן ערוך, יורה דעה', 'מפתח']),
+      space: L('תלמוד בבלי/ראשונים/רי"ף/סדר קדשים', ['רי"ף חולין']),
+      tied: L('סדר התפילה/הגדה', ['הגדה של פסח', 'הגדה של פסח עם פירוש']),
+      lead: L('משנה/ראשונים/ברטנורא', ['ברטנורא על משנה ברכות', 'ברטנורא על משנה פאה']),
+      untold: L('חסידות/סאטמר', ['דברי יואל על התורה', 'דברי יואל על המועדים']),
+      same: L('כללי', ['א על ב', 'א על ג', 'א על ד', 'ב']),
+    };
   });
-  expect(r).toEqual([['רש"י על בראשית', 'אור החיים על התורה'], ['הלכות שבת', 'הלכות עירובין'], ['ברכות', 'פאה'], ['א על ב', 'ג', 'ב']]);
+  expect(r).toEqual({
+    single: ['רש"י על בראשית', 'אור החיים על התורה', 'ברכת שמואל על יבמות', 'ברכת שמואל על גיטין', 'שפתי חכמים'],
+    told: ['בראשית'], deep: ['הלכות שבת', 'הלכות עירובין'], comma: ['הלכות דעות', 'הלכות תשובה'], dash: ['בראשית', 'שמות'],
+    shulchan: ['אורח חיים', 'יורה דעה', 'מפתח'], space: ['חולין'], tied: ['הגדה של פסח', 'הגדה של פסח עם פירוש'], lead: ['ברכות', 'פאה'],
+    untold: ['דברי יואל על התורה', 'דברי יואל על המועדים'], same: ['א על ב', 'ג', 'ד', 'ב'],
+  });
 });
 
 test('a private pool that marks its copy of an open book as an edition joins that book: one row, the open book shown first', async ({ page }) => {

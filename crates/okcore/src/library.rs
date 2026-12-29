@@ -121,7 +121,7 @@ impl Tractates {
 /// ברכות" → ברכות.
 fn own_name(title: &str) -> &str {
     let t = title.rsplit(" על ").next().unwrap_or(title);
-    let t = ["משנה תורה, ", "תלמוד ירושלמי ", "שולחן ערוך, ", "תוספתא ", "משנה ", "רי\"ף "].iter().find_map(|p| t.strip_prefix(p)).unwrap_or(t);
+    let t = ["משנה תורה, ", "תלמוד ירושלמי ", "שולחן ערוך, ", "ארבעה טורים, ", "תוספתא ", "משנה ", "רי\"ף "].iter().find_map(|p| t.strip_prefix(p)).unwrap_or(t);
     t.strip_prefix("הלכות ").unwrap_or(t)
 }
 
@@ -130,7 +130,7 @@ fn own_name(title: &str) -> &str {
 /// ברכות" → "חידושי רבי עקיבא איגר", "מסורת התוספתא תוספתא שבת" → "מסורת התוספתא".
 fn without_base<'a>(title: &'a str, names: &[&str]) -> &'a str {
     // what may stand between the two
-    const BETWEEN: [&str; 12] = ["משנה תורה", "תלמוד", "ירושלמי", "מסכת", "משנה", "תוספתא", "ספר", "פרקי", "מגילת", "הלכות", "שולחן ערוך", "שלחן ערוך"];
+    const BETWEEN: [&str; 14] = ["משנה תורה", "תלמוד", "ירושלמי", "מסכת", "משנה", "תוספתא", "ספר", "פרקי", "מגילת", "הלכות", "שולחן ערוך", "שלחן ערוך", "ארבעה טורים", "טור"];
     let ends = [' ', ',', '-', '–'];
     // a whole word at the end of a text, taken off
     let off = |s: &'a str, w: &str| s.strip_suffix(w).filter(|r| r.ends_with(ends)).map(|r| r.trim_end_matches(ends));
@@ -363,13 +363,28 @@ pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value>
             }
         }
     }
+    let mut shared: HashSet<(&[String], String)> = HashSet::new();
+    let mut said: HashSet<(&[String], String)> = HashSet::new();
+    for (i, f) in fs.iter().enumerate().filter(|(_, f)| !f.commish && f.role.is_none()) {
+        for al in alias_of[i].iter().map(|a| norm(a)).collect::<HashSet<_>>() {
+            if !said.insert((f.dirs.as_slice(), al.clone())) {
+                shared.insert((f.dirs.as_slice(), al));
+            }
+        }
+    }
     // a base book's other names find it too (after its own names, which win)
     for i in 0..fs.len() {
         if fs[i].commish || fs[i].role.is_some() {
             continue;
         }
         for al in &alias_of[i] {
-            set_key(&mut key_map, norm(al), i);
+            // a name that the parts of one book share ("טור", of the four parts of the Tur) names none of them
+            if !shared.contains(&(fs[i].dirs.as_slice(), norm(al))) {
+                set_key(&mut key_map, norm(al), i);
+            }
+        }
+        for k in code_names(&fs[i].title) {
+            set_key(&mut key_map, k, i);
         }
     }
     // commentaries
@@ -772,6 +787,27 @@ pub fn resolve_book(name: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------- Otzaria's commentaries
+
+/// The ways a part of the Tur and of the Shulchan Aruch is written in short, as they are typed and as books cite
+/// it: "טור או"ח", "שו"ע יו"ד" (as `norm` leaves them).
+fn code_names(title: &str) -> Vec<String> {
+    let codes: &[&str] = if title.starts_with("ארבעה טורים, ") {
+        &["טור", "ארבעה טורים"]
+    } else if title.starts_with("שולחן ערוך, ") {
+        &["שו\"ע", "שולחן ערוך"]
+    } else {
+        return vec![];
+    };
+    let part = title.split_once(", ").map_or("", |x| x.1);
+    let short: &[&str] = match part {
+        "אורח חיים" => &["או\"ח", "א\"ח"],
+        "יורה דעה" => &["יו\"ד", "י\"ד"],
+        "אבן העזר" => &["אה\"ע", "אבה\"ע"],
+        "חושן משפט" => &["חו\"מ", "ח\"מ"],
+        _ => return vec![],
+    };
+    codes.iter().flat_map(|c| std::iter::once(&part).chain(short).map(move |p| norm(&format!("{c} {p}")))).collect()
+}
 
 /// the reader's `\s+על\s+<name>$` taken off the end of a title
 fn strip_al(title: &str, name: &str) -> String {
@@ -1228,12 +1264,26 @@ mod tests {
             ("שיעורי הרב - יבמות", "יבמות", "שיעורי הרב"),
             ("מסורת התוספתא תוספתא שבת", "תוספתא שבת", "מסורת התוספתא"),
             ("יד אפרים על שלחן ערוך אורח חיים", "שולחן ערוך, אורח חיים", "יד אפרים"),
+            ("בית יוסף, אורח חיים", "ארבעה טורים, אורח חיים", "בית יוסף"),
+            ("כפי אהרן על טור חושן משפט", "ארבעה טורים, חושן משפט", "כפי אהרן"),
             ("רי\"ף ברכות", "ברכות", "רי\"ף"),
             ("משנה ברורה", "שולחן ערוך, אורח חיים", "משנה ברורה"),
             ("ברכות", "ברכות", "ברכות"),
         ] {
             assert_eq!(without_base(title, &[own_name(base), base]), want, "{title}");
         }
+    }
+    #[test]
+    fn a_part_of_the_tur_is_known_by_its_short_names() {
+        let tur = |id: usize, part: &str| json!({ "id": id, "path": format!("ספרייה/הלכה/טור/ארבעה טורים, {part}.txt"), "title": format!("ארבעה טורים, {part}"), "aliases": ["טור", format!("טור, {part}")], "fixed": true });
+        let sa = json!({ "id": 2, "path": "ספרייה/הלכה/שולחן ערוך/שולחן ערוך, יורה דעה.txt", "title": "שולחן ערוך, יורה דעה", "fixed": true });
+        let r = links(&json!({ "files": [tur(0, "אבן העזר"), tur(1, "אורח חיים"), sa] }), None).unwrap();
+        let of = |name: &str| r["keyMap"].as_array().unwrap().iter().find(|e| e[0] == json!(norm(name))).map(|e| e[1].as_u64().unwrap());
+        for (name, want) in [("טור או\"ח", Some(1)), ("טור אורח חיים", Some(1)), ("ארבעה טורים אה\"ע", Some(0)), ("שו\"ע יו\"ד", Some(2)), ("שו\"ע", None)] {
+            assert_eq!(of(name), want, "{name}");
+        }
+        // the name all the parts share names none of them
+        assert_eq!(of("טור"), None);
     }
     #[test]
     fn the_librarys_list_alone_says_what_a_book_comments_on() {

@@ -409,7 +409,7 @@ mod tests {
         let (id, _) = okpack::book_by_work(cut.to_str().unwrap(), "t:a.docx").unwrap().unwrap();
         let mut lines = vec!["<h1>א</h1>".to_string(), "<h2>ראשון</h2>".into(), "בלי תמונה".into(), "<h2>שני</h2>".into()];
         lines.extend(okpack::book_lines(cut.to_str().unwrap(), id).unwrap().into_iter().filter(|l| l.contains("docpic")));
-        okpack::rewrite_book(&cut, "t:a.docx", |old, _| Ok(Some(crate::fixes::Applied { map: vec![None; old.len()], lines, changed: Default::default() }))).unwrap();
+        okpack::rewrite_book(&cut, "t:a.docx", |old, _| Ok(Some(crate::fixes::Applied { map: vec![None; old.len()], lines, changed: Default::default(), pieces: Default::default() }))).unwrap();
         let parts = okpack::split_book(&cut, "t:a.docx", 2, &Default::default()).unwrap().unwrap();
         assert_eq!((pic(&cut, &parts[0].0), pic(&cut, &parts[1].0)), (None, shown(PNG)));
         assert_eq!(okpack::verify(cut.to_str().unwrap()).unwrap().1.len(), 0);

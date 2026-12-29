@@ -102,7 +102,7 @@ function mgOne(f, b){
 /** @param {Reader.Book} f */
 function mgSelKids(f, b){
   const out = selectedKids(f).slice();
-  const want = new Set(S.sel[corpusOf(f)] || []);
+  const want = new Set(selNames(f));
   for (const k of mgLinked(f, b)) if (want.has(comKey(mgLab(k)))) out.push(k);
   if (S.sortChrono !== false) out.sort((a, c) => chronoKey(a) - chronoKey(c));
   return out;
@@ -323,6 +323,7 @@ async function mgRender(f, b, token){
   if (ST.sel) { const v = $(`#baseText .v[data-k="${CSS.escape(ST.sel)}"]`); if (v) start = +v.dataset.i; }
   if (start < 0 && ST.line != null) { const v = $('#baseText .v.hit'); if (v) start = +v.dataset.i; }
   if (start < 0) { const v = $(`#baseText .mgu[data-u="${ST.unit}"] .v`) || $('#baseText .v'); if (v) start = +v.dataset.i; }
+  if (!ST.sel && ST.line == null) start = mgPastName(start);
   mgSelect(start, { scroll: start >= 0 && (ST.sel || ST.line != null), top: !(ST.sel || ST.line != null) });
   // a run of amudim: the amud opened begins at the top, the one before it is above
   // (the amud kept at the top, eshFlowTop, is of the place opened before: a passage opened lets it go)
@@ -564,6 +565,14 @@ function mgPathOnly(i){
   NAV.at = i;
   if (n !== ST.unit) { ST.unit = n; navHashAt(lineKey(b, b.E[i])); navUnitSoft(f, b); } else navPlaceAt(i);
 }
+// A line that is only the name of a subject ("הלכות ציצית", in bold, before the siman's first passage) and has no
+// commentary of its own: the place at hand is the passage it names, or a siman opened would show no commentary at all
+function mgPastName(i){
+  const b = MG.b, bare = n => { const e = b.E[n]; return !!e && !e.h && /^\s*<b>[^<]{1,60}<\/b>\s*$/.test(e.html || '') && !otzLinksFor(MG.f, b, e).some(x => x.type === 'commentary' || x.type === 'targum'); };
+  let n = i;
+  while (n >= 0 && bare(n) && b.E[n + 1] && !b.E[n + 1].h) n++;
+  return n;
+}
 // when the book is scrolled, the other texts and the path follow the passage at the top
 function mgOnScroll(){
   if (MG.ticking) return;
@@ -586,8 +595,9 @@ function mgOnScroll(){
     while (lo < hi) { const m = (lo + hi) >> 1; if (below(vs[m])) hi = m; else lo = m + 1; }
     // (past the last passage: its commentary is what is read)
     const v = MG.inline ? (vs[lo] ? mgInlineAt(vs[lo], top) : vs[vs.length - 1]) : vs[lo]; if (!v) return;
-    if (S.sync === false) { if (+v.dataset.i !== NAV.at) mgPathOnly(+v.dataset.i); }
-    else if (+v.dataset.i !== MG.cur) mgSelect(+v.dataset.i, { follow: true, top: true });
+    const at = mgPastName(+v.dataset.i);
+    if (S.sync === false) { if (at !== NAV.at) mgPathOnly(at); }
+    else if (at !== MG.cur) mgSelect(at, { follow: true, top: true });
     else MG.held = false;
   });
 }
@@ -868,9 +878,9 @@ function mgFlash(n){
 
 /* ---------- choosing the commentaries ---------- */
 function mgToggle(k, on, f = MG.f, b = MG.b){
-  const corp = corpusOf(f); const nl = comKey(mgLab(k));
-  const cur = S.sel[corp] || mgSelKids(f, b).map(x => comKey(mgLab(x)));
-  S.sel[corp] = on ? (cur.includes(nl) ? cur : cur.concat([nl])) : cur.filter(x => x !== nl);
+  const nl = comKey(mgLab(k));
+  const cur = S.sel[selCorp(f)] || mgSelKids(f, b).map(x => comKey(mgLab(x)));
+  S.sel[selCorp(f)] = on ? (cur.includes(nl) ? cur : cur.concat([nl])) : cur.filter(x => x !== nl);
   save(); mgAfterPick();
 }
 function mgAfterPick(){
@@ -937,7 +947,7 @@ function mgPicker(anchor){
   const sel = () => new Set(mgSelKids(f, b).map(k => k.id));
   const cnt = mgCounts(f, b, u);
   const groups = MG_ERAS.concat(['עוד']).map(g => /** @type {[string, Reader.Book[]]} */ ([g, list.filter(k => mgEra(k) === g)])).filter(([g, l]) => l.length);
-  const back = (S.mgBack || {})[corp];
+  const back = (S.mgBack || {})[selCorp(f)];
   const cntT = c => c ? 'מפרש ' + c + ' פסוקים או קטעים בפרק הזה' : 'אין לו פירוש על הפרק הזה';
   const row = k => { const c = cnt.has(k.id) ? cnt.get(k.id) : null; return `<label class="mgpr ${c === 0 ? 'zero' : ''}" data-n="${esc(norm(mgLab(k) + ' ' + (k.title || '')))}"><input type="checkbox" name="mgpk" value="${k.id}"><span class="n">${esc(mgLab(k))}</span><span class="c" title="${c == null ? '' : cntT(c)}">${c || ''}</span><button type="button" class="solo" data-solo="${k.id}" title="רק ${esc(mgLab(k))}: שאר המפרשים וההערות יוסתרו, ואפשר לחזור אליהם בלחיצה">רק זה</button></label>`; };
   const p = popAt(anchor, `<div class="mgp">
@@ -955,18 +965,18 @@ function mgPicker(anchor){
   $$('[data-q]', p).forEach(bt => bt.onclick = async () => {
     const q = bt.dataset.q;
     if (q === 'here') { bt.disabled = true; const ok = await all; bt.disabled = false; if (!ok || !p.isConnected) return; }
-    if (q === 'back') { S.sel[corp] = (S.mgBack || {})[corp] || []; delete S.mgBack[corp]; bt.hidden = true; if ((S.mgNoNotes || {})[corp] === 'solo') { delete S.mgNoNotes[corp]; const n = $('.mgpr.notes input', p); if (n) n.checked = mgNotesOn(f, b); rerender(); } }
-    else if (q === 'def') S.sel[corp] = defaultSel(f);
-    else if (q === 'none') S.sel[corp] = [];
-    else if (q === 'here') S.sel[corp] = list.filter(k => cnt.get(k.id)).map(k => comKey(mgLab(k)));
+    if (q === 'back') { S.sel[selCorp(f)] = (S.mgBack || {})[selCorp(f)] || []; delete S.mgBack[selCorp(f)]; bt.hidden = true; if ((S.mgNoNotes || {})[corp] === 'solo') { delete S.mgNoNotes[corp]; const n = $('.mgpr.notes input', p); if (n) n.checked = mgNotesOn(f, b); rerender(); } }
+    else if (q === 'def') S.sel[selCorp(f)] = defaultSel(f);
+    else if (q === 'none') S.sel[selCorp(f)] = [];
+    else if (q === 'here') S.sel[selCorp(f)] = list.filter(k => cnt.get(k.id)).map(k => comKey(mgLab(k)));
     save(); sync(); mgAfterPick();
   });
   // only this one: the choice of now is kept, to come back to
   $$('[data-solo]', p).forEach(bt => bt.onclick = ev => {
     ev.preventDefault(); ev.stopPropagation();
-    const cur = S.sel[corp] || mgSelKids(f, b).map(x => comKey(mgLab(x)));
-    S.mgBack = S.mgBack || {}; if (cur.length > 1) S.mgBack[corp] = cur;
-    S.sel[corp] = [comKey(mgLab(LIB.files[+bt.dataset.solo]))];
+    const cur = S.sel[selCorp(f)] || mgSelKids(f, b).map(x => comKey(mgLab(x)));
+    S.mgBack = S.mgBack || {}; if (cur.length > 1) S.mgBack[selCorp(f)] = cur;
+    S.sel[selCorp(f)] = [comKey(mgLab(LIB.files[+bt.dataset.solo]))];
     // (the book's own notes too: they come back with "חזרה לבחירה שלי")
     S.mgNoNotes = S.mgNoNotes || {}; if (!S.mgNoNotes[corp] && cur.length > 1) S.mgNoNotes[corp] = 'solo';
     save(); closePops(); mgAfterPick();

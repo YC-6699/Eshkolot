@@ -268,6 +268,32 @@ fn places(h: &Head, b: &Base) -> Vec<Place> {
     out
 }
 
+/// The paragraphs of one unit of a text (a siman of the Tur), to look in for the opening words of what is said on it.
+pub(crate) struct Paras {
+    all: Base,
+    from: Vec<usize>,
+}
+impl Paras {
+    pub(crate) fn new(lines: &[String]) -> Paras {
+        let mut p = Paras { all: Base { toks: vec![], words: vec![], opens: vec![] }, from: vec![] };
+        for l in lines {
+            let b = base_of(l);
+            p.from.push(p.all.words.len());
+            p.all.toks.extend(b.toks);
+            p.all.words.extend(b.words);
+            p.all.opens.extend(b.opens);
+        }
+        p
+    }
+}
+/// The paragraphs where a passage's opening words surely stand, in their order; none when they are not there.
+pub(crate) fn opening_places(html: &str, p: &Paras) -> Vec<usize> {
+    let mut v: Vec<usize> = places(&head(html), &p.all).iter().map(|x| p.from.partition_point(|&f| f <= x.s) - 1).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GlossLinksArgs"))]
 pub(crate) struct Args {
