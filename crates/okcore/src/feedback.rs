@@ -133,7 +133,7 @@ pub struct Flushed {
     pub sent: u32,
     pub left: u32,
     /// what is left was answered by something that is not the server's "taken" (a filter, a busy server): there is a
-    /// connection, so trying every few minutes would only send the same again
+    /// connection, so trying every few minutes would only send the same again. So too a report whose file cannot be read
     pub answered: bool,
 }
 
@@ -157,6 +157,7 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
             // a file that cannot be read now (held by an antivirus) waits; only one that is no report is removed
             let Ok(bytes) = std::fs::read(&f) else {
                 left += 1;
+                answered = true;
                 continue;
             };
             let Ok(rep) = serde_json::from_slice::<Value>(&bytes) else {
@@ -467,6 +468,11 @@ mod tests {
         // a filter's page: there is a connection, and the report still waits
         let (url, _) = server(|_| (200, json!("<html>")));
         let f = flush_to(&url, d.path()).unwrap();
+        assert_eq!((f.sent, f.left, f.answered), (0, 1, true));
+        // a waiting file that cannot be read (here a folder of that name): no reason to try every few minutes
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(outbox(d.path()).join("1.json")).unwrap();
+        let f = flush_to(dead, d.path()).unwrap();
         assert_eq!((f.sent, f.left, f.answered), (0, 1, true));
     }
 }

@@ -366,6 +366,26 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
 });
 
+test('a download of a new version that failed is not begun again at every check, only after six hours', async ({ page }) => {
+  await ready(page);
+  let n = 0;
+  await page.exposeFunction('fetchStopped', () => { n++; });
+  await page.evaluate("DESK.T = { invoke: async () => { await fetchStopped(); throw new Error('blocked'); } }");
+  const check = () => page.evaluate(() => updBanner({ version: '9.9.9', current: '1.0.0' }));
+  const calls = () => n;
+  await check();
+  await expect(page.locator('#updBar')).toBeVisible();
+  await check(); await check();
+  expect(calls()).toBe(1);
+  await page.evaluate(() => { UPD.failed.t -= 6 * 3600e3; });
+  await check();
+  await expect.poll(calls).toBe(2);
+  await expect.poll(() => page.evaluate('UPD.fetching')).toBe(false);
+  // another version is another file
+  await page.evaluate(() => updBanner({ version: '9.9.10', current: '1.0.0' }));
+  await expect.poll(calls).toBe(3);
+});
+
 test('a new version found by the automatic check downloads and waits for the program to close; with the setting off, the notice', async ({ page }) => {
   await ready(page);
   // the window's own connection is stubbed: the test server has none

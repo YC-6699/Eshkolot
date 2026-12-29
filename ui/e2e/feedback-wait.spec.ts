@@ -59,3 +59,19 @@ test('a report kept without a connection is sent when the connection comes back'
   await page.clock.runFor(3600_000);
   expect(flushes).toBe(n);
 });
+
+test('a report that something on the way refuses is tried less and less often', async ({ page }) => {
+  let flushes = 0;
+  await page.route('**/api/feedback_pending', r => r.fulfill({ json: { pending: 1 } }));
+  await page.route('**/api/feedback_flush', r => { flushes++; return r.fulfill({ json: { sent: 0, left: 1, answered: true } }); });
+  await page.clock.install();
+  await page.goto('/index.html?desk=1');
+  await page.locator('#tbFeed').waitFor({ state: 'attached' });
+  // a day of half hours: at first within minutes, then hours apart
+  for (let i = 0; i < 48; i++) {
+    await page.clock.runFor(1800_000);
+    await expect.poll(() => page.evaluate('FBW.busy')).toBe(false);
+  }
+  expect(flushes).toBeGreaterThan(4);
+  expect(flushes).toBeLessThan(13);
+});
