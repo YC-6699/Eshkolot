@@ -1,19 +1,22 @@
-# The narration of the training videos (videos/<id>.json), by Google's speech model with the repository's secret
-# GEMINI_API_KEY: scripts/video-voice.mjs. The sound files are kept only as the run's artifact "voice"; nothing is
-# published. The video itself is made from them by scripts/video.mjs.
+# The narration of the training videos (videos/<id>.json), by an open speech model that runs on this machine itself:
+# scripts/video-voice.py. No key and no outside service. The sound files are kept only as the run's artifact "voice";
+# nothing is published. The video itself is made from them by scripts/video.mjs.
 # Started by hand (or by Claude through the API): Actions → video-voice → Run workflow.
 name: video-voice
 
 on:
+  push:
+    branches: [claude/project-thread-kak0jv]
+    paths: [scripts/video-voice.py, .github/workflows/video-voice.yml]
   workflow_dispatch:
     inputs:
       video:
         description: "The video (videos/<id>.json)"
         default: "01-intro"
         required: true
-      voices:
-        description: "One voice: the whole narration. Several, with commas: a sample of each"
-        default: "Charon,Iapetus,Rasalgethi,Achird"
+      what:
+        description: "samples, or: full <variant> <takes>"
+        default: "samples"
         required: true
 
 permissions:
@@ -22,15 +25,25 @@ permissions:
 jobs:
   voice:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - run: node scripts/video-voice.mjs "$VIDEO" voice "$VOICES"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: video-voice-models-1
+      - run: |
+          pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q chatterbox-tts==0.1.7 faster-whisper soundfile "setuptools<81"
+      - run: python scripts/video-voice.py "$VIDEO" voice $WHAT
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          VIDEO: ${{ inputs.video }}
-          VOICES: ${{ inputs.voices }}
+          VIDEO: ${{ inputs.video || '01-intro' }}
+          WHAT: ${{ inputs.what || 'samples' }}
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: voice
           path: voice
