@@ -31,11 +31,15 @@ try { Object.assign(S, JSON.parse(localStorage.getItem('ohalei-kedem') || '{}'))
    own file once it is ready (a save made while the page still loads goes without them, as it always did):
    SAVE.write – may write in its own way, and says so (true): a desk's window writes only its own desk (55-desks.js)
    SAVE.after – what follows every writing of the user's data: the engine's copy hears of it (98-user-store.js)
-   SAVE.off   – nothing is written any more: other settings were loaded, and the page is about to load again (59-settings-backup.js) */
-const SAVE = { /** @type {(() => boolean)[]} */ write: [], /** @type {(() => void)[]} */ after: [], off: false };
+   SAVE.off   – nothing is written any more: other settings were loaded, and the page is about to load again (59-settings-backup.js)
+   SAVE.failed – how many saves in a row the window's storage refused (0 = the last one was written), and SAVE.told – the
+                 user was told of it: a save that fails is never silent (02-save-failed.ts) */
+const SAVE = { /** @type {(() => boolean)[]} */ write: [], /** @type {(() => void)[]} */ after: [], off: false, failed: 0, told: false };
 function save(){
   if (SAVE.off) return;
-  if (!SAVE.write.some(w => w())) { try { localStorage.setItem('ohalei-kedem', JSON.stringify(S)); } catch(e){} }
+  let ok = SAVE.write.some(w => w());
+  if (!ok) { try { localStorage.setItem('ohalei-kedem', JSON.stringify(S)); ok = true; } catch(e) { saveFailed(e); } }
+  if (ok && SAVE.failed) saveBack();
   for (const a of SAVE.after) a();
 }
 // how the divine name is shown (הגדרות ← טקסט ← שמות ה׳): '' as written, 'h' ה׳, 'ykvk' יקוק, 'ydvd' ידוד, 'yy' יי;
