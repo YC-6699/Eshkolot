@@ -30,7 +30,9 @@ function cmptJob(id: string | undefined): Reader.CmpJob | null { return cmptJobs
 function cmptKeep(job: Reader.CmpJob): void {
   const open = new Set((S.tabs || []).map(t => t.params && t.params['cmpt']).filter(Boolean));
   const rest = cmptJobs().filter(j => j && j.id !== job.id);
-  S.cmpJobs = [job].concat(rest.filter((j, i) => i < CMPT_KEEP - 1 || open.has(j.id)));
+  // (a comparison kept with a name stays for good, 86-compare-kept.ts)
+  let n = 0;
+  S.cmpJobs = [job].concat(rest.filter(j => !!j.name || open.has(j.id) || ++n < CMPT_KEEP));
   save();
 }
 function cmptTabOf(id: string): number { return (S.tabs || []).findIndex(t => !!t.params && t.params['cmpt'] === id); }
@@ -207,6 +209,7 @@ function cmptShow(): void {
       <span class="cmpseg">${seg('two', 'טורים', 'הנוסחים זה לצד זה, שורה מול שורה')}${seg('one', many ? 'נוסח ושינויים' : 'טקסט אחד', many ? 'הנוסח הראשי, ותחת כל שורה מה שונה בשאר הנוסחים' : 'טקסט אחד, וההבדלים בתוכו')}${seg('words', 'מילה מול מילה', 'כל מילה תחת המילה שכנגדה, בכל הנוסחים')}</span>
       <button class="mg2pick" id="cmpOpt" data-popkeep title="מה להשוות">אפשרויות<span class="car">▾</span></button>
       <button class="mg2pick" id="cmptMore" data-popkeep title="העתקה, שמירה והדפסה" ${ready ? '' : 'disabled'}>עוד<span class="car">▾</span></button>
+      <button class="mg2pick" id="cmptKept" data-popkeep title="ההשוואות ששמרתם, ושמירת ההשוואה הזאת בשם">${ICON('star')}<span>שמורות</span><span class="car">▾</span></button>
       <button class="cmpb" id="cmptNew" title="השוואה חדשה">${ICON('plus')}</button>
     </div><div class="cmp5b" id="cmpBody"></div><div class="cmp5f" id="cmptFoot"></div></section>`;
   // the tab is named by its texts, which change while it is open
@@ -221,6 +224,8 @@ function cmptShow(): void {
   const swap = $('#cmptSwap');
   if (swap) swap.addEventListener('click', () => { [J.a, J.b] = [J.b, J.a]; cmptKeep(J); cmptRedraw(); });
   need($('#cmptNew'), 'new').addEventListener('click', () => cmptStart(null, null));
+  const kept = need($('#cmptKept'), 'kept');
+  kept.addEventListener('click', e => { e.stopPropagation(); cmptKeptWire(popAt(kept, cmptKeptHtml(J), 'mgpop cmppop cmpkpop'), J); });
   $$('[data-cv]', view).forEach(x => x.addEventListener('click', () => { const k = x.getAttribute('data-cv'); S.cmpView = k === 'one' || k === 'words' ? k : 'two'; save(); cmptRedraw(); }));
   need($('#cmpOpt'), 'options').addEventListener('click', e => {
     e.stopPropagation();
@@ -240,8 +245,9 @@ function cmptShow(): void {
     // a text is still to be chosen: the chooser stands in the page itself
     const i = J.a ? 1 : 0;
     const wait = J.a && J.a.kind === 'text' && J.a.path ? '<div class="cmptnote">אפשר גם לסמן קטע בכל ספר, וללחוץ עליו בלחצן הימני: "השוואה לקטע שסימנתי".</div>' : '';
-    body.innerHTML = `<div class="cmpempty"><div>${J.a ? 'מול איזה טקסט להשוות את ' + esc(cmptSideName(J.a)) + '?' : 'בחרו את הטקסט הראשון: ספר מהספרייה, או טקסט שתדביקו.'}</div>${wait}<div class="cmpin cmptin">${cmptChooseHtml(J, i)}</div></div>`;
-    cmptChooseWire(body, J);
+    body.innerHTML = `<div class="cmpempty"><div>${J.a ? 'מול איזה טקסט להשוות את ' + esc(cmptSideName(J.a)) + '?' : 'בחרו את הטקסט הראשון: ספר מהספרייה, או טקסט שתדביקו.'}</div>${wait}<div class="cmpin cmptin">${cmptChooseHtml(J, i)}</div>${!J.a && cmptKept().length ? `<div class="cmptkept"><div class="cmptor">או אחת מההשוואות השמורות</div>${cmptKeptHtml(null)}</div>` : ''}</div>`;
+    cmptChooseWire(need($('.cmptin', body), 'the chooser'), J);
+    const kl = $('.cmptkept', body); if (kl) cmptKeptWire(kl, null);
     return;
   }
   body.innerHTML = '<div class="loading">משווה…</div>';
@@ -443,6 +449,7 @@ async function cmptExcel(): Promise<void> {
 
 function cmptTitle(): string {
   const j = cmptHere(); if (!j || !j.a || !j.b) return CMPT_NAME;
+  if (j.name) return j.name;
   const n = cmptSides(j).length;
   return n > 2 ? `${cmptSideName(j.a)} מול ${n - 1} נוסחים` : `${cmptSideName(j.a)} מול ${cmptSideName(j.b)}`;
 }

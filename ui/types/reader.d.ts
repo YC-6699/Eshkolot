@@ -1073,6 +1073,8 @@ declare namespace Reader {
     id: string; a: CmpSide | null; b: CmpSide | null;
     /** further texts, each compared with `a` like `b` (up to eight texts in all) */
     more?: CmpSide[];
+    /** the name the user kept it under: a kept comparison is never forgotten (86-compare-kept.ts) */
+    name?: string;
   }
 
   interface TabView {
