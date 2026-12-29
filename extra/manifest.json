@@ -3,31 +3,31 @@
   "id": "extra",
   "name": "השלמה לאוצריא",
   "kind": "extra",
-  "version": "2026.12.28.0859",
-  "books_hash": "2adbe57e8d1911a9",
+  "version": "2026.12.29.0844",
+  "books_hash": "1e8e9446176c2580",
   "file": {
     "name": "extra.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0859/extra.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.29.0844/extra.okpack",
     "size": 1080950784,
-    "sha256": "f1259d36b054615cac0ac7ee500ee89838978d9261114c5c76b094f44e811b2f"
+    "sha256": "3e14e9f00693e6eab12854219a2cde9c06a0c32db861e92746a25f710de5ddd2"
   },
   "deltas": [
     {
-      "name": "extra-from-14beae3ec8fd.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0859/extra-from-14beae3ec8fd.okdelta",
-      "size": 10813440,
-      "sha256": "4ef268244a0053e5a7a116a5bab03e60e0d9aa53d52de7f56fbaf50afbdbba74",
-      "from": "2026.12.28.0836",
-      "from_hash": "14beae3ec8fdc721"
+      "name": "extra-from-2adbe57e8d19.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.29.0844/extra-from-2adbe57e8d19.okdelta",
+      "size": 2056192,
+      "sha256": "145a676c80d9162aeb3a7dc770675a63d00e19483f5044b864577fe82e8738b4",
+      "from": "2026.12.28.0859",
+      "from_hash": "2adbe57e8d1911a9"
     }
   ],
   "index": {
     "name": "extra.okindex",
-    "size": 765178299,
-    "sha256": "fd9a9885fcfff1cac2de049c53e1834568d20fe90fa9a42245f4afd58aa58bc7",
+    "size": 766003410,
+    "sha256": "a1189a05e41044269937fd0e28b78158626858ded4d6d1fc38532065fdbcd64c",
     "corpus_version": 5,
-    "books_hash": "2adbe57e8d1911a9",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.28.0859/extra.okindex"
+    "books_hash": "1e8e9446176c2580",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.29.0844/extra.okindex"
   },
-  "source_version": "2f3ee242a15a+order-6bd1b826+bases-1375110f+fixes-cab30152+about-4d009b4d+ix5"
+  "source_version": "2f3ee242a15a+order-49790c41+bases-f2d65e37+fixes-5bbde3dd+about-c1480cbd+ix5"
 }
