@@ -14,6 +14,7 @@
 //! finds them in what it drew.
 
 use anyhow::{anyhow, Result};
+use rayon::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -825,9 +826,9 @@ fn back((l, s, e): Run, lines: &[Vec<String>], from: usize, to: usize) -> Vec<Ru
 pub(crate) fn word_links(_: &Path, a: Args) -> Result<WordLinks> {
     let lines: Vec<Vec<String>> = a.lines.iter().map(|l| base_words(&l.html)).collect();
     let own = a.lines.iter().position(|l| l.i == a.at).ok_or_else(|| anyhow!("השורה אינה בין השורות"))?;
-    let mut used = std::collections::BTreeSet::from([own]);
-    let mut books = vec![];
-    for b in &a.books {
+    // (with a hundred commentaries open: a book for each thread)
+    let one = |b: &BookIn| {
+        let mut used = vec![];
         let mut out = BookWords { links: vec![], words: vec![] };
         if let Some(of) = crate::wordtargum::word_for_word(&b.title) {
             let words: Vec<Vec<String>> = b.rows.iter().map(|r| base_words(&r.html)).collect();
@@ -848,14 +849,20 @@ pub(crate) fn word_links(_: &Path, a: Args) -> Result<WordLinks> {
             for same in b.rows.chunk_by(|x, y| span(x) == span(y)) {
                 for (r, links) in same.iter().zip(on_lines(same, &lines, span(&same[0]))) {
                     for ((l, s, e), part) in links {
-                        used.insert(l);
+                        used.push(l);
                         out.links.push(WordLink { c: r.i, i: a.lines[l].i, s, e, own: None, part });
                     }
                 }
             }
         }
-        books.push(out);
-    }
+        (used, out)
+    };
+    let found: Vec<(Vec<usize>, BookWords)> = match a.books.len() {
+        0..=3 => a.books.iter().map(one).collect(),
+        _ => crate::corpus::search_pool().install(|| a.books.par_iter().map(one).collect()),
+    };
+    let (used, books): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+    let used: std::collections::BTreeSet<usize> = std::iter::once(own).chain(used.into_iter().flatten()).collect();
     let lines = used.into_iter().map(|l| LineWords { i: a.lines[l].i, words: lines[l].clone() }).collect();
     Ok(WordLinks { lines, books })
 }
