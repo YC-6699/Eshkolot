@@ -66,6 +66,13 @@
 .nw-sec li a{color:var(--brand)}
 .nw-img{margin:12px 0 6px;border-radius:12px;border:1px solid rgba(20,38,44,.08);box-shadow:0 10px 30px rgba(20,38,44,.1);height:auto}
 
+/* what there was before 0.6: one summary, its subjects side by side */
+.nw-before{background:linear-gradient(180deg,#fffdf8,#f7f0e2);border-color:rgba(178,131,75,.3)}
+.nw-bk{margin:0 0 2px;color:var(--gold2);font-weight:700;font-size:15px}
+.nw-bg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 40px;padding-bottom:12px}
+@media (min-width:1001px){.nw-bg .nw-sec:last-child{grid-column:1/-1}.nw-bg .nw-sec:last-child ul{columns:2;column-gap:40px}.nw-bg .nw-sec:last-child li{break-inside:avoid}}
+@media (max-width:1000px){.nw-bg{grid-template-columns:1fr}}
+
 /* cards rise in one after another: a short delay inside each card's sections */
 .nw-ver.rv .nw-sec{opacity:0;transform:translateY(12px);transition:opacity .7s,transform .7s cubic-bezier(.2,.7,.2,1)}
 .nw-ver.rv.in .nw-sec{opacity:1;transform:none}
