@@ -534,11 +534,11 @@ async function showBook(asked = true){
   const hasMG = (b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b) || (b.depth > 0 && glossOn(f).length > 0); // bookHasNotes: 82-mg-view.js
   // a commentary with commentaries of its own (85-gloss-links.ts) opens as it always did, as text, until one of them is chosen
   if (!asked && ST.mode === 'mg' && !f.children.length && !f.versions.length && glossOn(f).length && !mgSelKids(f, b).length && !bookHasNotes(b)) ST.mode = 'plain';
-  if (!hasMG && !['plain', 'par', 'syn', 'cmp'].includes(ST.mode)) ST.mode = 'plain';
+  if (ST.mode === 'cmp') ST.mode = S.mode[corpusOf(f)] || 'mg';   // a place kept by an older version: the comparison is a tool now (86-compare-tool.ts)
+  if (!hasMG && !['plain', 'par', 'syn'].includes(ST.mode)) ST.mode = 'plain';
   pushHistory(f, b);
   renderBar(f, b, hasMG);
   if (ST.mode === 'plain') renderPlain(f, b);
-  else if (ST.mode === 'cmp') await renderCmp(f, b, token);
   else if (ST.mode === 'par') await renderPar(f, b, token);
   else if (ST.mode === 'syn') await renderSyn(f, b, token);
   else await renderMG(f, b, token);
@@ -589,7 +589,7 @@ function barBuild(f, b){
     <button class="bt" id="uNext" title="הבא (←)">הבא ›</button>
     ${parsha}
     <span class="grow"></span>
-    <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת הטקסט לטקסט אחר מהספרייה – ההבדלים מסומנים">השוואה</button>
+    <button class="bt" id="bCmp5" title="החלק הזה מול טקסט אחר מהספרייה, וההבדלים מסומנים">השוואת נוסחים</button>
     <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">מקור ותרגום</button>
     ${synInfoFor(f, b, b.units[ST.unit]) || grBookOk(f, b) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ"י</button>` : ''}
     ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}
@@ -605,8 +605,9 @@ function barBuild(f, b){
   $('#selUnit').onchange = e => go(place({ u: +e.target.value, k: null }));
   $('#uPrev').onclick = () => stepUnit(-1); $('#uNext').onclick = () => stepUnit(1);
   if ($('#selParsha')) $('#selParsha').onchange = e => { const p = b.parsha[+e.target.value]; if (p) go(place({ u: p.u, k: p.k })); };
-  $$('[data-mode]', bar).forEach(x => x.onclick = () => { ST.mode = x.dataset.mode; if (!['par', 'syn', 'cmp'].includes(ST.mode)) S.mode[corpusOf(f)] = ST.mode; save(); go(place({ m: ST.mode })); });
+  $$('[data-mode]', bar).forEach(x => x.onclick = () => { ST.mode = x.dataset.mode; if (!['par', 'syn'].includes(ST.mode)) S.mode[corpusOf(f)] = ST.mode; save(); go(place({ m: ST.mode })); });
   if ($('#bParent')) $('#bParent').onclick = () => openParentAt(f, b);
+  $('#bCmp5').onclick = () => cmptFromBook(f);
   $('#bToc').onclick = () => openToc(f, b);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
   $('#bNav').onclick = () => basePanel(); $('#bNewWin').onclick = () => openInNewTab(place());

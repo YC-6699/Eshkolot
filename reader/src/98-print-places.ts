@@ -62,14 +62,12 @@ async function printPlace(o: { title: string; root: Element | null; drop?: strin
   await printText({ title: o.title, key: o.key, html: `<h1>${esc(o.head ?? o.title)}</h1>${html}`, css: PRINT_SEEN_CSS + (o.css ?? ''), ...(o.def ? { def: o.def } : {}), noPdf: o.noPdf === true });
 }
 
-/* ---------- a book against another text (03-compare.js) ---------- */
-function printCompare(f: Reader.Book): void {
-  const text = (sel: string): string => $(sel)?.textContent?.trim() ?? '';
-  const other = CMP.other;
+/* ---------- the comparison shown (86-compare-tool.ts) ---------- */
+function printCompare(): void {
   const body = $('#cmpBody'), root = body && $('.cmp5t, .cmp5u', body) ? body : null;
   void printPlace({
-    title: `${text('.cmpA')} מול ${text('#cmpPick span')}`, root, key: 'compare', split: '.cmp5u', def: { size: 12, side: 14 },
-    noPdf: !!bookNoExport(f) || !!(other && bookNoExport(other)),
+    title: CMPT.title, root, key: 'compare', split: '.cmp5u', def: { size: 12, side: 14 },
+    noPdf: CMPT.noPdf,
     css: `.wpg .cmp5t{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit}.wpg .cmp5t td,.wpg .cmp5t th{font-size:1em;padding:.25em .6em;border-width:0 0 .4pt;border-style:solid;border-color:#bbb;color:#000}
 .wpg .cmp5t th *{font:inherit;display:inline}.wpg .cmp5t td.b{border-inline-start:.4pt solid #bbb}.wpg .cmp5t td.n,.wpg .cmp5t th:first-child{width:2.2em;padding-inline:0}.wpg .cur,.wpg .cur td{background:none}
 .wpg p.same,.wpg p.diff{margin:0 0 .3em;color:#000}.wpg .n{font-size:.8em;color:#555;margin-inline-end:.5em}.wpg ins{text-decoration:none;font-weight:700;background:#dff0e5}.wpg del{background:#f9e2e1}.wpg .cmpgap,.wpg .cmpgap td{background:none;color:#555;text-align:center;font-size:.8em}`,
@@ -169,13 +167,14 @@ function printTarget(at: Element | null): PrintTarget | null {
   if (inPane || at && !at.closest('#view, #navrow, #main')) return null;
   const h = parseHash();
   if (h.calc != null) return T('הדפסה', printCalc);
+  if (h['cmpt'] != null) return T('הדפסת ההשוואה', printCompare);
   if (h.gars != null) return GR.unit ? T('הדפסת הנוסחאות', () => grPrint(GR.unit, GR.host)) : null;
   if (h.sres != null) return SRCH.total ? T('הדפסת התוצאות', printResults) : null;
   if (h['write'] != null) { const w = wrPage(wrIdOf(h)); return w ? T('הדפסת החיבור', () => w.pages()) : null; }
   // another tool's tab has nothing to print: the results at its side are not what is in front of the user
   if (TABVIEWS.some(v => h[v.key] != null)) return null;
   const f = ST.bookId != null ? LIB.files[ST.bookId] : undefined;
-  if (f) return ST.mode === 'pdf' && $('#pdfv') ? T('הדפסת הספר', () => pdfPrint()) : ST.mode === 'cmp' ? T('הדפסת ההשוואה', () => printCompare(f)) : T('הדפסת הספר', () => printBook());
+  if (f) return ST.mode === 'pdf' && $('#pdfv') ? T('הדפסת הספר', () => pdfPrint()) : T('הדפסת הספר', () => printBook());
   if (!at && S.side === 'search') return aiOn() ? T('הדפסת השיחה', printChat) : SRCH.total ? T('הדפסת התוצאות', printResults) : null;
   return null;
 }

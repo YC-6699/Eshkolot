@@ -3,9 +3,6 @@
   "TS2362: The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 1,
   "TS2363: The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 2
  },
- "reader/src/03-compare.js": {
-  "TS2339: Property 'sure' does not exist on type 'any[]'.": 2
- },
  "reader/src/12-categories.js": {
   "TS2339: Property 'test' does not exist on type 'string | RegExp'.": 1
  },

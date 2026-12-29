@@ -327,7 +327,7 @@ pub(crate) fn align_pars_many(_: &Path, a: AlignParsArgs) -> Result<Vec<Vec<[[us
 // ---------------------------------------------------------------- comparing two texts word by word
 
 /// the reader's cmpNorm: Hebrew letters and digits only, no final forms; full spelling loosened when asked
-fn cmp_norm(w: &str, plene: bool) -> String {
+pub(crate) fn cmp_norm(w: &str, plene: bool) -> String {
     let s: String = strip_all_marks(w).chars().filter(|c| ('א'..='ת').contains(c) || c.is_ascii_digit()).map(final_plain).collect();
     if plene {
         loose(s)
@@ -473,6 +473,100 @@ pub(crate) fn text_compare_cmd(_: &Path, a: CompareArgs) -> Result<Untyped> {
         rows.push(r["rows"][0].take());
     }
     Ok(Untyped(json!({ "changes": changes, "rows": rows })))
+}
+
+// ---------------------------------------------------------------- where a passage stands in a book
+
+/// Where the words of `text` stand in a book whose paragraphs' plain words are `pars` (`None` = a heading, which
+/// holds none of them): the run of paragraphs, first and last, that holds the
+/// most of the passage's pairs of words side by side, about as long as the passage. Words are compared without
+/// niqqud, punctuation and the difference of full and defective spelling. `None` when under a sixth of the pairs is
+/// found anywhere: the book does not hold the passage.
+pub(crate) fn locate(text: &str, pars: &[Option<String>]) -> Option<(usize, usize, f32)> {
+    use std::collections::HashMap;
+    let norm = |t: &str| -> Vec<String> { ws_words(t).into_iter().map(|w| cmp_norm(w, true)).filter(|w| !w.is_empty()).collect() };
+    let q = norm(text);
+    if q.len() < 2 {
+        return None;
+    }
+    // the passage's pairs, each once
+    let mut ids: HashMap<(&str, &str), usize> = HashMap::new();
+    for w in q.windows(2) {
+        let n = ids.len();
+        ids.entry((w[0].as_str(), w[1].as_str())).or_insert(n);
+    }
+    // of every paragraph: how many words, and which of the pairs it holds
+    let mut len = Vec::with_capacity(pars.len());
+    let mut has: Vec<Vec<usize>> = Vec::with_capacity(pars.len());
+    for p in pars {
+        let w = p.as_deref().map(norm).unwrap_or_default();
+        let mut h: Vec<usize> = w.windows(2).filter_map(|x| ids.get(&(x[0].as_str(), x[1].as_str())).copied()).collect();
+        h.sort_unstable();
+        h.dedup();
+        len.push(w.len());
+        has.push(h);
+    }
+    // a window over the paragraphs, at most about the passage's length (and always one paragraph at least)
+    let room = q.len() + q.len() / 2 + 12;
+    let mut count = vec![0u32; ids.len()];
+    let (mut found, mut words, mut start) = (0usize, 0usize, 0usize);
+    let mut best: Option<(usize, usize, usize, usize)> = None; // found, -words, start, end
+    for end in 0..pars.len() {
+        for &i in &has[end] {
+            count[i] += 1;
+            if count[i] == 1 {
+                found += 1;
+            }
+        }
+        words += len[end];
+        while start < end && words > room {
+            for &i in &has[start] {
+                count[i] -= 1;
+                if count[i] == 0 {
+                    found -= 1;
+                }
+            }
+            words -= len[start];
+            start += 1;
+        }
+        if found > 0 && best.is_none_or(|(f, w, _, _)| found > f || (found == f && words < w)) {
+            best = Some((found, words, start, end));
+        }
+    }
+    let (found, _, mut from, mut to) = best?;
+    if found * 6 < ids.len() {
+        return None;
+    }
+    // the paragraphs at its ends that hold nothing of the passage are not part of it
+    while from < to && has[from].is_empty() {
+        from += 1;
+    }
+    while to > from && has[to].is_empty() {
+        to -= 1;
+    }
+    Some((from, to, found as f32 / ids.len() as f32))
+}
+
+#[cfg(test)]
+mod locate_tests {
+    use super::locate;
+    fn pars(x: &[&str]) -> Vec<Option<String>> {
+        x.iter().map(|s| if s.is_empty() { None } else { Some(s.to_string()) }).collect()
+    }
+    #[test]
+    fn a_passage_is_found_where_its_words_stand() {
+        let book = pars(&["", "מאימתי קורין את שמע בערבית", "משעה שהכהנים נכנסים לאכול בתרומתן", "עד סוף האשמורה הראשונה דברי רבי אליעזר", "", "וחכמים אומרים עד חצות", "רבן גמליאל אומר עד שיעלה עמוד השחר"]);
+        // other spelling, niqqud, a word more: still the same two paragraphs
+        let r = locate("משעה שהכהנים נכנסין לאכול בתרומתן עד סוף הָאַשְׁמוּרָה הראשונה דברי ר' אליעזר", &book).unwrap();
+        assert_eq!((r.0, r.1), (2, 3));
+        assert!(r.2 > 0.5);
+        // across a heading
+        let r = locate("דברי רבי אליעזר וחכמים אומרים עד חצות", &book).unwrap();
+        assert_eq!((r.0, r.1), (3, 5));
+        // a passage the book does not hold
+        assert!(locate("בראשית ברא אלהים את השמים ואת הארץ", &book).is_none());
+        assert!(locate("שמע", &book).is_none());
+    }
 }
 
 #[cfg(test)]

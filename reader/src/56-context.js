@@ -67,6 +67,9 @@ const CTX_ITEMS = {
   // into the notebook used last; the arrow at the row's end lists the other notebooks and the books being written (76-mine-docs.ts).
   // `more` = the rows of that list; `moreName` + `moreRun` = the same choice as one row, where the item was put inside a group
   clip: { t: () => mineClipName(), ic: 'notebook', run: si => mineClip(si), more: si => mineClipRows(si), moreName: 'מחברת אחרת או חיבור…', moreRun: si => mineClip(si, 'ask') },
+  // the words chosen as a text of the tool השוואת נוסחים (86-compare-tool.ts): the first text, then the second
+  cmpsel: { t: 'השוואת נוסחים', ic: 'compare', run: si => cmptFromSel(si) },
+  cmpsel2: { t: 'השוואה לקטע שסימנתי', ic: 'compare', when: () => !!cmptWaiting(), run: si => cmptSelSecond(si) },
   searchbook: { t: 'בספר', ic: 'find', run: si => { openSearch('family'); $('#sq').value = si.text; runSearch(); } },
   search: { t: 'בספרייה', ic: 'library', run: si => { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
   parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
@@ -88,7 +91,7 @@ const CTX_ITEMS = {
   mesorat: { t: 'מסורת התלמוד', ic: 'link', when: si => mesoretCtxHas(si, 'mesorat'), run: si => mesoretCtxOpen(si, 'mesorat') },
   einm: { t: 'עין משפט', ic: 'list', when: si => mesoretCtxHas(si, 'ein_mishpat'), run: si => mesoretCtxOpen(si, 'ein_mishpat') },
 };
-const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', 'link', '-', 'bm', 'note', 'clip', '-',
+const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', 'link', '-', 'bm', 'note', 'clip', 'cmpsel2', 'cmpsel', '-',
   { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc', 'extresp', 'extotzar'] },
   { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
   { g: 'more', t: 'מראי מקום', ic: 'quote', items: ['base', 'cited', 'mesorat', 'einm'] },

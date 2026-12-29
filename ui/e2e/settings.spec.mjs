@@ -391,7 +391,7 @@ test('כלים: every tool has a switch in the settings (off = not in the menu) 
   await ready(page);
   await page.evaluate(() => { S.toolsOff = []; save(); });
   await page.locator('#tbTools').click();
-  expect(await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t))).toEqual(['gloss', 'calc', 'yk', 'cal', 'mikdash', 'garsinan', 'work']);
+  expect(await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t))).toEqual(['gloss', 'calc', 'yk', 'cal', 'mikdash', 'garsinan', 'compare', 'work']);
   // the menu's last row opens the list in the settings
   await page.locator('#tlSet').click();
   await expect(page.locator('.setbody h2')).toHaveText('כלים');

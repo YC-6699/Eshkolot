@@ -474,6 +474,8 @@ declare namespace Reader {
     cmpWith?: Record<string, string>;
     cmpRecent?: string[];
     cmpView?: string;
+    /** the comparisons of the tool השוואת נוסחים (86-compare-tool.ts), the newest first: a tab names its own by `id` */
+    cmpJobs?: CmpJob[];
     /** folder|title → the work id of the edition the user chose */
     edPick?: Record<string, string>;
 
@@ -1042,6 +1044,24 @@ declare namespace Reader {
   }
 
   /** A view shown in a tab of its own (an entry of `TABVIEWS`, 10-navigation.js): a tool's tab. */
+  /** One of the two texts of a comparison (86-compare-tool.ts): a part of a book of the library, or words (pasted, or
+      chosen in a book: then `path` and `at` say where they were taken from). */
+  interface CmpSide {
+    kind: 'book' | 'text';
+    /** the book's path in the library */
+    path?: string;
+    /** the book's unit compared; not set = the one that stands against the other text */
+    u?: number;
+    /** the words themselves, a paragraph a line */
+    text?: string;
+    /** what the words are called at the head of their column */
+    label?: string;
+    /** the line of `path` the words were chosen in */
+    at?: number;
+  }
+  /** A comparison of the tool השוואת נוסחים: its two texts, each there or still to be chosen. */
+  interface CmpJob { id: string; a: CmpSide | null; b: CmpSide | null }
+
   interface TabView {
     /** its parameter of the place: `#yk=1` → 'yk' */
     key: string;

@@ -256,6 +256,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("text", crate::api::text),
     cmd!("text_compare", crate::synopsis::text_compare_cmd),
     cmd!("text_grep", crate::grep::text_grep),
+    cmd!("text_locate", crate::bookmap::text_locate),
     cmd!("touch", crate::api::touch),
     cmd!("user_all", crate::api::user_all),
     cmd!("user_put", crate::api::user_put),

@@ -1953,6 +1953,20 @@ declare namespace Engine {
    * at most so many lines (3000), in about so many milliseconds (250)
    */
   max?: number | null, ms?: number | null, };
+  type TextLocate = {
+  /**
+   * the first and the last entry of the book that hold the passage; none when the book does not hold it
+   */
+  from: number | null, to: number | null,
+  /**
+   * how much of the passage was found there, 0–1
+   */
+  part: number, };
+  type TextLocateArgs = { c: BookRef,
+  /**
+   * the passage's words
+   */
+  text: string, };
   type TouchArgs = { which: string, path: string,
   /**
    * into the list (the default) or out of it
@@ -3118,6 +3132,7 @@ declare namespace Engine {
     text: { args: OfPath; answer: string };
     text_compare: { args: TextCompareArgs; answer: Untyped };
     text_grep: { args: TextGrepArgs; answer: Untyped };
+    text_locate: { args: TextLocateArgs; answer: TextLocate };
     touch: { args: TouchArgs; answer: boolean };
     user_all: { args: Nothing; answer: UserAll };
     user_put: { args: UserPut; answer: UserKept };
