@@ -22,7 +22,13 @@ async function updFetch(u){
 // downloaded and waits for the program to close; else, or when the download fails, the notice
 function updBanner(u){
   if (!u || !u.version || S.updSkip === u.version) return;
-  if (updOnClose()) { updFetch(u).then(v => { if (!v) updNotice(u); }); return; }
+  if (UPD.fetching) return;   // a slow connection: the download of the check before is still under way
+  // a download that failed is not begun again at every check (each hour): a filter that stops the file stops it every time
+  const f = UPD.failed;
+  if (updOnClose() && !(f && f.v === u.version && Date.now() - f.t < 6 * 3600e3 - 60e3)) {
+    updFetch(u).then(v => { if (v) return; UPD.failed = { v: u.version, t: Date.now() }; updNotice(u); });
+    return;
+  }
   updNotice(u);
 }
 // turned off: the downloaded version is forgotten (nothing is installed on close)

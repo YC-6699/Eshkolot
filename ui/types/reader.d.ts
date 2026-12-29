@@ -1004,6 +1004,8 @@ declare namespace Reader {
     readyShown?: string;
     /** the version whose notice was shown last, and when */
     noticed?: { v: string; t: number };
+    /** the version whose download in the background failed, and when: not begun again for 6 hours */
+    failed?: { v: string; t: number };
   }
 
   /** The installed packs (`PACKS`, 41-packs.js). */

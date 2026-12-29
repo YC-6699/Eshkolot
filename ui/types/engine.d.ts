@@ -740,7 +740,7 @@ declare namespace Engine {
   type FeedbackFlushed = { sent: number, left: number,
   /**
    * what is left was answered by something that is not the server's "taken" (a filter, a busy server): there is a
-   * connection, so trying every few minutes would only send the same again
+   * connection, so trying every few minutes would only send the same again. So too a report whose file cannot be read
    */
   answered: boolean, };
   type FeedbackPending = {
