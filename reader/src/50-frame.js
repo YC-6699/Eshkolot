@@ -344,4 +344,4 @@ document.addEventListener('keydown', e => { const p = $('#toolsPop'); if (e.key 
 S.treeMode = 'cat';
 
 // (a fix) "מקור ותרגום" was once saved as the default view of a whole corpus, so every book of it opened empty
-if (S.mode) for (const k of Object.keys(S.mode)) if (S.mode[k] === 'par' || S.mode[k] === 'syn') delete S.mode[k]; else if (S.mode[k] === 'mgv') S.mode[k] = 'mg'; else if (S.mode[k] === 'verse') S.mode[k] = 'one';
+if (S.mode) for (const k of Object.keys(S.mode)) if (S.mode[k] === 'par' || S.mode[k] === 'syn' || S.mode[k] === 'cmp') delete S.mode[k]; else if (S.mode[k] === 'mgv') S.mode[k] = 'mg'; else if (S.mode[k] === 'verse') S.mode[k] = 'one';
