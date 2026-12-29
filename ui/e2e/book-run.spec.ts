@@ -72,9 +72,9 @@ for (const mode of ['plain', 'mg', 'one'] as const) {
     // a verse chosen in the path
     await page.locator('#crVs').click();
     await page.locator('#crPop [data-n="9"]').click();
-    await expect(page.locator('#crVs')).toContainText('ט');
+    await expect(page.locator('#crVs')).toHaveText('פסוק ט');
     await page.locator('[data-vs="1"]').click();
-    await expect(page.locator('#crVs')).toContainText('י');
+    await expect(page.locator('#crVs')).toHaveText('פסוק י');
   });
 
   test(`a book opened at its last chapter stays there, with the one before above it (${mode})`, async ({ page }) => {

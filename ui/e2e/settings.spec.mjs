@@ -521,9 +521,9 @@ test('תצוגת הספרים: a size for each book apart, punctuation hidden, h
   await page.evaluate(() => { S.keys = {}; KEYS.map = null; S.bookZoom = false; S.bookFs = {}; S.punct = true; S.fs = 22; S.cfs = 17; S.side = null; save(); frameApply(); applySettings(); });
   await open('בראשית');
   await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
-  // without the setting, + changes the general size
+  // without the setting, + changes the size of this tab alone (the general size stays)
   await page.keyboard.press('Equal');
-  expect(await fs()).toEqual([24, '24px']);
+  expect(await fs()).toEqual([22, '24px']);
   await page.keyboard.press('Minus');
   // with it, + inside a book is kept for that book only
   await page.evaluate(() => openSettings(['text', 'font']));

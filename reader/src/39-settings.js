@@ -201,7 +201,7 @@ function setSections(){
           Object.assign(sw('parAlign', 'מקור ותרגום: פסקה מול פסקה', 'בתצוגה המקבילה של מקור ותרגום.'), { on: () => S.parAlign !== false, get: () => S.parAlign !== false }),
           sw('jaArabic', 'ערבית־יהודית באותיות ערביות', ''),
         ]),
-      ], { kw: 'מקראות גדולות טקסטים מרובים', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgMinLines: 5, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgSrc: {}, mgNoNotes: {}, mgNoteH: 38, mgSideAt: 'left', mgLowAt: 'below' }); } }),
+      ], { kw: 'מקראות גדולות טקסטים מרובים', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgMinLines: 5, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgTrMoved: {}, mgSrc: {}, mgNoNotes: {}, mgNoteH: 38, mgSideAt: 'left', mgLowAt: 'below' }); } }),
       P('pdf', 'PDF', [G('', [])]),                               // 52-frame-settings.js
     ] },
     { id: 'lib', name: 'ספרייה', icon: 'library', subs: [

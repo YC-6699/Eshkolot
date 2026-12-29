@@ -1,7 +1,7 @@
 /* =====================================================================
    The size of the letters by the touchpad's pinch and by Ctrl + the wheel (a user's request, the owner's decision,
    Dec 27 2026): over the book's text it changes the text's size, over a commentary or a note the commentaries' —
-   the same sizes as in the settings (S.fs, S.cfs; with a size for each book apart, that book's: 81-book-view.js).
+   in this tab alone (`Tab.fs`, `Tab.cfs`; with a size for each book apart, that book's: 81-book-view.js).
    The pinch reaches the page as Ctrl + the wheel in many small steps (36-pdf-viewer.js, where the PDF viewer has a
    zoom of its own); a notch of the wheel is a step of about a tenth, as there. The line under the mouse stays there.
    ===================================================================== */
@@ -13,8 +13,9 @@ function textZoomNow(kind: string): number {
 }
 
 function textZoomSet(kind: string, px: number): void {
-  const f = ST.bookId != null ? LIB.files[ST.bookId] : undefined;
+  const f = ST.bookId != null ? LIB.files[ST.bookId] : undefined, t = tabFsOf();
   if (S.bookZoom && f) {
+    if (t) { delete t.fs; delete t.cfs; }
     const own = (S.bookCfs = S.bookCfs || {});
     if (kind === 'c') own[f.path] = px - S.cfs;
     else {
@@ -22,12 +23,12 @@ function textZoomSet(kind: string, px: number): void {
       if (own[f.path] == null && document.getElementById('mg2')) own[f.path] = textZoomNow('c') - S.cfs;
       (S.bookFs = S.bookFs || {})[f.path] = px - S.fs;
     }
-    bookFsApply();
-  } else {
-    if (kind === 'c') S.cfs = px;
-    else S.fs = px;
-    document.documentElement.style.setProperty(kind === 'c' ? '--cfs' : '--fs', px + 'px');
+  } else if (t) {
+    // this tab alone (the owner's rule, Dec 28 2026); the text alone changes, the commentaries beside it stay as they are
+    if (kind === 'c') t.cfs = px;
+    else t.fs = px;
   }
+  bookFsApply();
 }
 
 /** the line at a point and what scrolls it, to put it back there after the letters changed */

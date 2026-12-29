@@ -41,7 +41,7 @@ function navCrumbs(f, b){
   h += (steps.length ? crSep() : '') + `<button class="cr crbook" data-cb="1" title="${esc(f.title)}">${esc(f.title)}</button>`;
   const u = b && b.units[ST.unit];
   if (b && (b.units.length > 1 || (u && u.title))) {
-    const lbl = u && u.title ? (crIsDaf(f, b.units.map(x => x.ph)) ? u.title : crPlain(u.title)) : ('חלק ' + heb(ST.unit + 1));
+    const lbl = u && u.title ? (crIsDaf(f, b.units.map(x => x.ph)) ? u.title : crPlain(u.title)) : ('חלק ' + pathNum(ST.unit + 1));
     h += crSep() + `<span class="crstep"><button class="crar" data-cs="-1" title="הקודם (→)" ${ST.unit <= 0 ? 'disabled' : ''}>${ICON('prev')}</button><button class="cr crhere" data-cu="1">${esc(lbl)}</button><button class="crar" data-cs="1" title="הבא (←)" ${ST.unit >= b.units.length - 1 ? 'disabled' : ''}>${ICON('next')}</button></span>`;
   }
   if (NAV.subs.length) h += crSep() + `<span class="crstep" id="crSubStep"><button class="crar" data-ss="-1" title="הקודם">${ICON('prev')}</button><button class="cr crhere" data-csub="1" id="crSub"></button><button class="crar" data-ss="1" title="הבא">${ICON('next')}</button></span>`;
@@ -149,7 +149,7 @@ function crIsDaf(f, phs){
 }
 function crUnits(anchor, b){
   const daf = crIsDaf(NAV.f, b.units.map(u => u.ph));
-  const list = b.units.map((u, i) => { const n = daf ? numOf(u) : (u.ph && u.ph.kind === 'num' ? numOf(u) : crNum(u.title)); return { i, n, on: i === ST.unit, title: u.title || ('חלק ' + heb(i + 1)), label: n == null ? '' : daf ? heb(Math.floor(n / 2)) + (n % 2 ? ':' : '.') : heb(n) }; });
+  const list = b.units.map((u, i) => { const n = daf ? numOf(u) : (u.ph && u.ph.kind === 'num' ? numOf(u) : crNum(u.title)); return { i, n, on: i === ST.unit, title: u.title || ('חלק ' + pathNum(i + 1)), label: n == null ? '' : daf ? heb(Math.floor(n / 2)) + (n % 2 ? ':' : '.') : heb(n) }; });
   crTens(anchor, list, daf, x => { go(place({ u: x.i, k: null, l: null })); $('#main').scrollTop = 0; });
 }
 function crSubs(anchor, b){

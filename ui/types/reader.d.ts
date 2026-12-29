@@ -30,6 +30,11 @@ declare namespace Reader {
     pz?: string | number;
     /** the document (its path) that `pz` was set in: another document shown in the tab begins at its own kept size */
     pzb?: string;
+    /** the size of the text's letters in this tab, in pixels, once it was changed inside the tab (the pinch, Ctrl + the
+        wheel, + and −): each tab has its own, the settings' size is where a tab begins (81-book-view.js) */
+    fs?: number;
+    /** the same for the commentaries' letters */
+    cfs?: number;
     /** split view: the place shown beside the tab's own, a tab of its own (57-split-view.ts) */
     split?: Tab;
     /** a pane's mark, so the pane knows which tab's pane it shows (57-split-view.ts) */
@@ -458,6 +463,8 @@ declare namespace Reader {
     /** a corpus → the commentaries' order; a commentary's name → the part it is in */
     mgOrder?: Record<string, string[]>;
     mgWhere?: Record<string, string>;
+    /** the windows the user himself dragged to a place, by their keys: a translation among them is no longer put first, by the text (82-mg-view.js) */
+    mgTrMoved?: Record<string, boolean>;
     /** one commentary chosen: where it is shown (between the passages, beside the text, below it) */
     oneHow?: 'one' | 'side' | 'low';
     /** kept by versions before Dec 23 2026 (the one commentary of the view "מפרש אחד"); not read any more */
@@ -1015,6 +1022,8 @@ declare namespace Reader {
     bookId: number | null;
     /** the part (chapter, daf …) shown */
     unit: number;
+    /** the settings' sizes of letters as they were last applied, "fs/cfs": a change of them sends every tab back to them (81-book-view.js) */
+    genFs?: string;
     /** the key of the passage chosen */
     sel: string | null;
     /** the view: 'mg', 'plain', 'one', 'dbl', 'pdf', 'syn', 'cmp', 'par' … */

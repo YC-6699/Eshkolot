@@ -10,6 +10,9 @@ interface PathBook {
   parsha?: { name: string; u: number; k: string | null; i: number }[];
 }
 
+/** A number in the path, as the books write their chapters: the letters alone, "פסוק א", "פסוק יב" (the owner's wish, Dec 28 2026). */
+function pathNum(n: number): string { return heb(n).replace(/["']/g, ''); }
+
 /** The first line of text of a unit (its headings passed over), or its start. */
 function navFirstLine(b: PathBook, n: number): number {
   const u = b.units[n];
@@ -41,7 +44,7 @@ function navVerseWire(b: PathBook | null): void {
     const list: { i: number; n: number; on: boolean; title: string; label: string }[] = [];
     for (let i = u.start; i < u.end; i++) {
       const n = b.E[i]?.ord;
-      if (n && navIsVerse(b, i)) list.push({ i, n, on: i === NAV.at, title: 'פסוק ' + heb(n), label: heb(n) });
+      if (n && navIsVerse(b, i)) list.push({ i, n, on: i === NAV.at, title: 'פסוק ' + pathNum(n), label: pathNum(n) });
     }
     crTens(bt, list, false, (x: { i: number }) => navLineGo(b, x.i));
   };
@@ -68,7 +71,7 @@ function navPlaceAt(i: number): void {
   if (!b || !b.E[i]) return;
   NAV.at = i;
   const vs = $('#crVs'), n = b.E[i]?.ord;
-  if (vs && n) vs.textContent = 'פסוק ' + heb(n);
+  if (vs && n) vs.textContent = 'פסוק ' + pathNum(n);
   const st = $('#crVsStep');
   if (st) $$<HTMLButtonElement>('[data-vs]', st).forEach(x => { x.disabled = x.dataset.vs === '1' ? i >= b.E.length - 1 : i <= navFirstLine(b, 0); });
   if (NAV.subs.length) {

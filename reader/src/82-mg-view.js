@@ -644,7 +644,10 @@ function mgCommsAt(scrolled){
 }
 const mgWhere = k => (S.mgWhere || {})[comKey(mgLab(k))] || '';
 // where a window goes: where the user put it; a translation, until he moves it, beside the text (the setting)
-const mgWhereOf = k => mgWhere(k) || (mgIsTr(k) && S.mgTr !== false ? 'side' : '');
+const mgWhereOf = k => mgTrFirst(k) ? 'side' : mgWhere(k) || (mgIsTr(k) && S.mgTr !== false ? 'side' : '');
+// a translation stands right by the text's window, before every commentary (the owner's wish, Dec 28 2026), until the
+// user himself drags it elsewhere (`S.mgTrMoved`): the order and the parts kept for the other windows never move it
+const mgTrFirst = k => mgIsTr(k) && S.mgTr !== false && !(S.mgTrMoved || {})[comKey(mgLab(k))];
 function mgComms(){
   const box = $('#mg2cb'); if (!box || !MG.b) return;
   if (MG.inline) return;
@@ -666,7 +669,7 @@ function mgComms(){
       if (!r) { wait.push(k); continue; }
       const mine = r.m.filter(cov);
       if (!mine.length) { none.push(k); continue; }
-      parts.push({ key: comKey(mgLab(k)), where: around ? mgWhereOf(k) : '', html: mgCard(k, r, mine, { around }) });
+      parts.push({ key: comKey(mgLab(k)), where: around ? mgWhereOf(k) : '', tr: mgTrFirst(k), html: mgCard(k, r, mine, { around }) });
     }
   } else wait.length = 0;
   let foot = '';
@@ -756,14 +759,16 @@ const mgSz = p => p.sz != null ? p.sz : (p.sz = Math.min(stripTags(p.html).lengt
 // where each window goes: the part (beside / below the text) and the column in it
 function mgPlan(boxes, parts){
   const o = (S.mgOrder || {})[corpusOf(MG.f)] || []; const ix = new Map(o.map((k, i) => [k, i]));
-  const ord = parts.map((p, i) => [p, ix.has(p.key) ? ix.get(p.key) : 1e6 + i]).sort((a, c) => a[1] - c[1]).map(x => x[0]);
+  const ord = parts.map((p, i) => [p, p.tr ? i - 1e6 : ix.has(p.key) ? ix.get(p.key) : 1e6 + i]).sort((a, c) => a[1] - c[1]).map(x => x[0]);
   const regs = boxes.map(box => ({ w: Math.max(200, box.clientWidth - 16), h: mgRoom(box), list: [], load: 0 }));
   for (const p of ord) {
     const want = p.where === 'side' ? 0 : p.where === 'below' && regs.length > 1 ? 1 : -1;
     const r = want >= 0 ? regs[want] : regs.reduce((a, x) => (x.load + mgSz(p)) / (x.w * x.h) < (a.load + mgSz(p)) / (a.w * a.h) ? x : a);
     r.list.push(p); r.load += mgSz(p);
   }
-  return regs.map(r => {
+  // the windows right of the text: the first column is the one by the text there too
+  const mg = $('#mg2'), flip = !!mg && mg.classList.contains('onR') && !mg.classList.contains('below');
+  return regs.map((r, ri) => {
     if (!r.list.length) return [];
     const n = Math.max(1, Math.min(+S.mgcols || 3, 4, r.list.length, Math.floor(r.w / 250) || 1));
     const cols = [[]]; let acc = 0;
@@ -772,12 +777,12 @@ function mgPlan(boxes, parts){
       if (cols.length < n && cur.length && (acc >= r.load * cols.length / n || r.list.length - i <= n - cols.length)) cols.push([]);
       cols[cols.length - 1].push(p); acc += mgSz(p);
     });
-    return cols;
+    return flip && !ri ? cols.reverse() : cols;
   });
 }
 function mgTiles(boxes, parts){
   if (!parts.length) return boxes.map(() => '');
-  return mgPlan(boxes, parts).map(cols => cols.length ? `<div class="mgcols tiles" style="--n:${cols.length}">${cols.map(c => `<div class="mgcol">${c.map(p => p.html.replace('<article ', `<article data-sz="${mgSz(p)}" data-w="${p.where || ''}" `)).join('')}</div>`).join('')}</div>` : '');
+  return mgPlan(boxes, parts).map(cols => cols.length ? `<div class="mgcols tiles" style="--n:${cols.length}">${cols.map(c => `<div class="mgcol">${c.map(p => p.html.replace('<article ', `<article data-sz="${mgSz(p)}" data-w="${p.where || ''}"${p.tr ? ' data-tr="1"' : ''} `)).join('')}</div>`).join('')}</div>` : '');
 }
 // the parts changed size (a line between them dragged, the window resized): the windows already drawn are placed
 // again as they are — never drawn anew, which with eighty commentaries took seconds and lost where each was scrolled
@@ -787,7 +792,7 @@ function mgRetile(){
   const tiles = [box, low].filter(Boolean).flatMap(b => $$(':scope > .mgcols > .mgcol > .mgc.tile', b));
   if (!tiles.length) return;
   const around = boxes.length > 1;
-  const parts = tiles.map(el => ({ key: el.dataset.key, el, sz: +el.dataset.sz || 300, where: around ? (S.mgWhere || {})[el.dataset.key] || el.dataset.w || '' : '' }));
+  const parts = tiles.map(el => ({ key: el.dataset.key, el, sz: +el.dataset.sz || 300, tr: el.dataset.tr === '1', where: around ? (el.dataset.tr === '1' ? 'side' : (S.mgWhere || {})[el.dataset.key] || el.dataset.w || '') : '' }));
   const plan = mgPlan(boxes, parts);
   const now = b => $$(':scope > .mgcols > .mgcol', b).map(c => $$(':scope > .mgc.tile', c).map(t => t.dataset.key).join('|')).join('/');
   const want = [box, low].filter(Boolean).map((b, i) => (plan[i] || []).map(c => c.map(p => p.key).join('|')).join('/'));
@@ -837,6 +842,9 @@ function mgMove(key, region, before, after){
   if (i < 0) { const reg = $$(`#${region === 'below' ? 'mg2cb2' : 'mg2cb'} .mgc.tile`).map(t => t.dataset.key).filter(k => k !== key); i = reg.length ? list.indexOf(reg[reg.length - 1]) + 1 : list.length; }
   list.splice(i, 0, key);
   S.mgOrder[corp] = list;
+  // a translation the user placed stays where he put it, and so does one he put another window before
+  S.mgTrMoved = S.mgTrMoved || {}; S.mgTrMoved[key] = true;
+  for (const t of $$('#mg2 .mgc.tile[data-tr]')) if (list.indexOf(t.dataset.key) > i) S.mgTrMoved[t.dataset.key] = true;
   // after a move the windows stay where they are now (none jumps to make room), and the moved one where it was put
   const el = $('#mg2'); if (el.classList.contains('around') && !el.classList.contains('nolow')) {
     S.mgWhere = S.mgWhere || {};

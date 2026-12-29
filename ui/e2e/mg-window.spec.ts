@@ -151,10 +151,12 @@ test('the text as small as one line, and the lines that move the parts in reach 
   await expect(page.locator('#baseText .v.cur')).toBeInViewport({ ratio: 0.9 });
 });
 
-test('Ctrl + the wheel changes the letters under the mouse: the text, or the commentaries', async ({ page }) => {
+test('Ctrl + the wheel changes the letters under the mouse, the text or the commentaries, in this tab alone', async ({ page }) => {
   await open(page);
-  const sizes = () => page.evaluate('[S.fs, S.cfs]') as Promise<[number, number]>;
+  const sizes = () => page.evaluate(`{ const c = getComputedStyle(document.documentElement); [parseFloat(c.getPropertyValue('--fs')), parseFloat(c.getPropertyValue('--cfs'))] }`) as Promise<[number, number]>;
+  const general = () => page.evaluate('[S.fs, S.cfs]') as Promise<[number, number]>;
   const [fs, cfs] = await sizes();
+  expect(await general()).toEqual([fs, cfs]);
   await page.locator('#baseText .v').first().hover();
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -120);
@@ -165,11 +167,31 @@ test('Ctrl + the wheel changes the letters under the mouse: the text, or the com
   await page.mouse.wheel(0, 120);
   await expect.poll(async () => (await sizes())[1]).toBeLessThan(cfs);
   expect((await sizes())[0]).toBe(big);
+  const small = (await sizes())[1];
+  await page.keyboard.up('Control');
+  // the settings' sizes are as they were, and another tab has them (the owner's rule: a zoom in one tab never changes another)
+  expect(await general()).toEqual([fs, cfs]);
+  await page.evaluate(`openInNewTab({ p: LIB.files.find(f => f.title === 'בראשית').path, u: 0, m: 'mg' })`);
+  await expect.poll(sizes).toEqual([fs, cfs]);
+  // back in the first tab its own sizes, and + in the second changes the second alone
+  await page.evaluate('$("#bZoomIn").click()');
+  await expect.poll(async () => (await sizes())[0]).toBe(fs + 2);
+  await page.locator('.tab[data-t="0"]').click();
+  await expect.poll(sizes).toEqual([big, small]);
+  // a copy of a tab begins at its tab's sizes
+  await page.evaluate('tabDouble(S.tabs[0])');
+  await expect.poll(sizes).toEqual([big, small]);
+  // the general size changed in the settings: every tab goes back to it
+  await page.evaluate('S.fs += 1; applySettings()');
+  await expect.poll(async () => (await sizes())[0]).toBe(fs + 1);
+  expect(await page.evaluate('S.tabs.some(t => t.fs || t.cfs)')).toBe(false);
+  await page.evaluate('S.fs -= 1; applySettings()');
   // with a size for each book apart, only this book's
   await page.evaluate('S.bookZoom = true; S.bookFs = {}; applySettings()');
   await page.locator('#baseText .v').first().hover();
+  await page.keyboard.down('Control');
   await page.mouse.wheel(0, 120);
   await expect.poll(() => page.evaluate('Object.values(S.bookFs || {})')).toHaveLength(1);
-  expect((await sizes())[0]).toBe(big);
+  expect((await general())[0]).toBe(fs);
   await page.keyboard.up('Control');
 });
