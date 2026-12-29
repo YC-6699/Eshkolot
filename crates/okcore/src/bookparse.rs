@@ -7,6 +7,7 @@ use crate::hebnum::{gem, heb, js_space, js_trim, parse_heading, strip_tags, Ph, 
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 /// `undefined`, `null` or a list: the reader tells the three apart
@@ -98,7 +99,7 @@ fn brackets() -> &'static Regex {
 /// A line that opens with a number of its own, "(ג)": the verse as the book itself writes it.
 fn written(html: &str) -> Option<i64> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = R.get_or_init(|| Regex::new(r#"^\s*(?:<[^>]+>\s*)*\(([א-ת]{1,3}|[א-ת]{1,2}["'׳״][א-ת]?)\)"#).unwrap());
+    let r = R.get_or_init(|| Regex::new(r#"^\s*(?:<[^>]+>\s*)*\((?:<[^>]+>)*([א-ת]{1,3}|[א-ת]{1,2}["'׳״][א-ת]?)(?:<[^>]+>)*\)"#).unwrap());
     r.captures(html).and_then(|c| gem(&c[1])).map(|g| g as i64)
 }
 
@@ -255,6 +256,9 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
     let mut cur: [Option<Option<Val>>; 7] = Default::default();
     let mut cur_end: [Option<Val>; 7] = Default::default();
     let (mut ord, mut last_br) = (0i64, 0i64);
+    // the numbers written since the heading, and whether they began anew under it: two series of (א), (ב) in one
+    // siman must not give two lines one place, so from the second series on the lines go on by their order
+    let (mut seen, mut anew) = (HashSet::<i64>::new(), false);
     let mut units: Vec<Unit> = vec![];
     let first_al: Option<usize> = addr_levels.iter().copied().find(|&lv| numbered(dom[lv])).or(addr_levels.first().copied());
     let ud = first_al.map(|f| addr_levels.iter().position(|&x| x == f).unwrap() + 1).unwrap_or(0);
@@ -303,8 +307,8 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
                             cur[lv] = None;
                         }
                     }
-                    ord = 0;
-                    last_br = 0;
+                    (ord, last_br, anew) = (0, 0, false);
+                    seen.clear();
                     e[idx].sets = true;
                 } else if p.kind == "other" {
                     cur[h] = Some(None);
@@ -313,7 +317,8 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
                             cur[lv] = None;
                         }
                     }
-                    ord = 0;
+                    (ord, last_br, anew) = (0, 0, false);
+                    seen.clear();
                     e[idx].sets = true;
                 } else {
                     e[idx].label = true;
@@ -345,9 +350,14 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
         if use_brackets || use_written {
             let n = if use_written { written(&e[idx].html) } else { brackets().captures(&e[idx].html).and_then(|bm| gem(&bm[1])).map(|g| g as i64) };
             if let Some(n) = n {
+                if use_written && !anew && n < last_br && seen.contains(&n) {
+                    anew = true;
+                    ord = seen.iter().copied().max().unwrap_or(ord);
+                }
                 last_br = n;
+                seen.insert(n);
             }
-            if last_br != 0 {
+            if last_br != 0 && !anew {
                 ord = last_br;
             } else {
                 ord += 1;
@@ -424,6 +434,8 @@ mod tests {
         let ords = |t: &str| parse_book(t, "ספר").e.iter().filter(|e| e.h.is_none()).map(|e| e.ord.unwrap()).collect::<Vec<_>>();
         // a psalm whose title is no verse, a line with no number of its own, and a verse in its other place
         assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ג) מלה\n<b>(ד)</b> מלה\n(ו) מלה\n(ז) מלה"), [1, 2, 3, 4, 6, 7]);
+        // a series that begins anew under one heading goes on by the order of the lines; a verse moved from its place keeps its number
+        assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n(ד) מלה\n(ג) מלה\n(<b>ה)</b> מלה\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ב) מלה"), [1, 2, 4, 3, 5, 6, 7, 2]);
         // marks that run on from chapter to chapter are no verses
         assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ג) מלה\n(ד) מלה\n<h2>פרק ג</h2>\n(ה) מלה\n<h2>פרק ד</h2>\n(ו) מלה"), [1, 2, 1, 2, 1, 1]);
         // a book where only some lines have one is counted by its lines
