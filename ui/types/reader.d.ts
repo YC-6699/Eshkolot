@@ -458,6 +458,8 @@ declare namespace Reader {
     mgNoteH?: number;
     /** per corpus: the window of the book's own notes is closed in the view of many texts (by its button, or by "רק זה") */
     mgNoNotes?: Record<string, 'closed' | 'solo'>;
+    /** the text a commentary was written on is not shown beside it (the user closed its window; 85-base-beside.ts) */
+    mgBaseOff?: boolean;
     /** per corpus: the commentaries that were chosen before "רק זה" left one, to come back to */
     mgBack?: Record<string, string[]>;
     /** a translation's name → its source is shown (off only when false) */

@@ -533,9 +533,10 @@ async function showBook(asked = true){
   if (ST.line != null) { const ei = rawToEntry(b, ST.line); ST.unit = unitIndexOfEntry(b, ei); }
   if (ST.unit >= b.units.length) ST.unit = b.units.length - 1;
   if (ST.unit < 0) ST.unit = 0;
-  const hasMG = (b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b) || (b.depth > 0 && glossOn(f).length > 0); // bookHasNotes: 82-mg-view.js
+  const hasMG = (b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b) || (b.depth > 0 && (glossOn(f).length > 0 || !!baseOf(f))); // bookHasNotes: 82-mg-view.js
   // a commentary with commentaries of its own (85-gloss-links.ts) opens as it always did, as text, until one of them is chosen
-  if (!asked && ST.mode === 'mg' && !f.children.length && !f.versions.length && glossOn(f).length && !mgSelKids(f, b).length && !bookHasNotes(b)) ST.mode = 'plain';
+  // (and so one whose other text is only the text it was written on, 85-base-beside.ts)
+  if (!asked && ST.mode === 'mg' && !f.children.length && !f.versions.length && (glossOn(f).length || baseOf(f)) && !mgSelKids(f, b).some(k => !baseIs(k, f)) && !bookHasNotes(b)) ST.mode = 'plain';
   if (ST.mode === 'cmp') ST.mode = S.mode[corpusOf(f)] || 'mg';   // a place kept by an older version: the comparison is a tool now (86-compare-tool.ts)
   if (!hasMG && !['plain', 'par', 'syn'].includes(ST.mode)) ST.mode = 'plain';
   pushHistory(f, b);
