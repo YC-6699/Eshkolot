@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// השוואת נוסחים (03-compare.js): the book against any other text of the library; the engine's text_compare
+// השוואת נוסחים (86-compare-tool.ts): two texts, each a book's part or words; the engine's texts_compare
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
 const dir = join(lib.base, 'השוואה');
