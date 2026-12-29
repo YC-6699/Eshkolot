@@ -1,5 +1,5 @@
 //! What MAM keeps beside the bare text of the Bible, put into our verses (the owner's decisions of Dec
-//! 2026, after the audit of על התורה's Bible against ours): MAM's notes on the text (`נוסח`) as the
+//! 2026, after the audit of our Bible's text): MAM's notes on the text (`נוסח`) as the
 //! reader's footnotes, the readings of the Torah (`מ:עלייה`) as a mark at the verse's start and as the
 //! book's other division of the weekly portions, the poetic lines (`ר1`–`ר3`) as marks where a line
 //! breaks, and the vocal shewa and the strong dagesh (שווא נע, דגש חזק) — MAM's rules with its

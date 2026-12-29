@@ -1181,12 +1181,12 @@ mod tests {
     }
     #[test]
     fn each_packs_commentaries_go_to_its_own_edition() {
-        // the owner's rule (Dec 2026): a private pool's edition ("על התורה", marked as another edition) stands
+        // the owner's rule (Dec 2026): a private pool's edition (marked as another edition) stands
         // beside the main book of its name; the other packs' commentaries go to the main book, its own pool's to it
         for flip in [false, true] {
             let mut list = vec![
                 json!({ "id": 0, "path": "ספרייה/מקרא/תורה/בראשית.txt", "title": "בראשית", "pool": "eshkolot" }),
-                json!({ "id": 1, "path": "ספרייה/מקרא/תורה/בראשית (77).txt", "title": "בראשית", "pool": "private-c", "edition": false }),
+                json!({ "id": 1, "path": "ספרייה/מקרא/תורה/בראשית (77).txt", "title": "בראשית", "pool": "private-x", "edition": false }),
             ];
             if flip {
                 // which of them the scan lists first must not matter
@@ -1195,13 +1195,13 @@ mod tests {
             list.extend([
                 json!({ "id": 2, "path": "ספרייה/מקרא/ראשונים/רשי/רש\"י על בראשית.txt", "title": "רש\"י על בראשית", "pool": "otzaria" }),
                 json!({ "id": 3, "path": "ספרייה/מקרא/תרגומים/תרגום אונקלוס על בראשית.txt", "title": "תרגום אונקלוס על בראשית", "pool": "otzaria" }),
-                json!({ "id": 4, "path": "ספרייה/מקרא/ראשונים/רדק/רד\"ק על בראשית.txt", "title": "רד\"ק על בראשית", "pool": "private-c" }),
+                json!({ "id": 4, "path": "ספרייה/מקרא/ראשונים/רדק/רד\"ק על בראשית.txt", "title": "רד\"ק על בראשית", "pool": "private-x" }),
                 json!({ "id": 5, "path": "ספרייה/מקרא/ראשונים/רשבם/רשב\"ם על בראשית.txt", "title": "רשב\"ם על בראשית" }),
                 // a Talmud tractate twin: the number the scan adds to the path is no part of its name
-                json!({ "id": 6, "path": "ספרייה/תלמוד בבלי/סדר מועד/שבת (81).txt", "title": "שבת", "pool": "private-c", "edition": false }),
+                json!({ "id": 6, "path": "ספרייה/תלמוד בבלי/סדר מועד/שבת (81).txt", "title": "שבת", "pool": "private-x", "edition": false }),
                 json!({ "id": 7, "path": "ספרייה/תלמוד בבלי/סדר מועד/שבת.txt", "title": "שבת", "pool": "otzaria" }),
                 json!({ "id": 8, "path": "ספרייה/תלמוד בבלי/מפרשים/תוספות/תוספות על שבת.txt", "title": "תוספות על שבת", "pool": "otzaria" }),
-                json!({ "id": 9, "path": "ספרייה/תלמוד בבלי/מפרשים/ריטבא/ריטב\"א על שבת.txt", "title": "ריטב\"א על שבת", "pool": "private-c" }),
+                json!({ "id": 9, "path": "ספרייה/תלמוד בבלי/מפרשים/ריטבא/ריטב\"א על שבת.txt", "title": "ריטב\"א על שבת", "pool": "private-x" }),
             ]);
             let r = links(&json!({ "files": list }), None).unwrap();
             let row = |id: i64| r["files"].as_array().unwrap().iter().zip(list.iter()).find(|(_, f)| f["id"] == id).map(|(x, _)| x.clone()).unwrap();

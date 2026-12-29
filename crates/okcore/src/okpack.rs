@@ -1580,7 +1580,7 @@ fn mix_by_name(
             })
             .collect();
         // the folders of an era (ראשונים, אחרונים …) come after the others, in the order of the generations:
-        // under תוספתא, "דפוס וילנא", "מהדורת ליברמן", "נוסח על התורה", then "אחרונים", "מחברי זמננו"
+        // under תוספתא, "דפוס וילנא", "מהדורת ליברמן", "נוסח אחר", then "אחרונים", "מחברי זמננו"
         free.sort_by(|a, b| (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)));
         // where an ordered pack puts the texts first and then the folders of the eras (משנה: the six
         // orders, then ראשונים …), a free folder that is not an era's — another text, "משנה כתב יד
@@ -3823,12 +3823,12 @@ mod tests {
             path.to_string_lossy().to_string()
         };
         let a = mk("a", &["דפוס וילנא", "מהדורת ליברמן"]);
-        let b = mk("b", &["מחברי זמננו", "אחרונים", "נוסח על התורה"]);
+        let b = mk("b", &["מחברי זמננו", "אחרונים", "נוסח אחר"]);
         let cat = catalog(&[a, b]).unwrap();
         let mut kids: Vec<(i64, String)> = cat["cats"].as_array().unwrap().iter().filter(|c| c["path"].as_array().unwrap().len() == 2).map(|c| (c["ord"].as_i64().unwrap(), c["path"][1].as_str().unwrap().to_string())).collect();
         kids.sort();
         let names: Vec<&str> = kids.iter().map(|k| k.1.as_str()).collect();
-        assert_eq!(names, ["דפוס וילנא", "מהדורת ליברמן", "נוסח על התורה", "אחרונים", "מחברי זמננו"]);
+        assert_eq!(names, ["דפוס וילנא", "מהדורת ליברמן", "נוסח אחר", "אחרונים", "מחברי זמננו"]);
     }
 
     #[test]

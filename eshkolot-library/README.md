@@ -13,7 +13,7 @@ lesson tool would take this text), and only then are they part of the pack's sou
   resolves its quoted verses (`span.es-vs[data-r]`) with the book's references (`refs.rs`).
 
 - `fixes/<tractate>.json` – the other 36 tractates, made the same way (Dec 2026) by a pipeline of rules learned from
-  Berakhot: niqqud from Dicta's vocalized Bavli (CC BY-SA), checked against the editions of על התורה and Koren (a word
+  Berakhot: niqqud from Dicta's vocalized Bavli (CC BY-SA), checked against two other editions (a word
   is changed only where both agree against it), abbreviations written out only where sure, the censors' words given
   back where the manuscripts of the Friedberg synopsis read otherwise, and punctuation and paragraphs by a model trained
   on Berakhot as the owner corrected it. Every line strips back, letter for letter, to Wikisource's.
