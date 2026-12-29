@@ -85,6 +85,22 @@ test('the tab AI: with no key the way to one, an answer from the library, its wa
     await dlg.locator('.okdlg-ok').click();
     await expect(body).toContainText('המפתח שמור');
     await expect(body.locator('select[aria-label="מודל"]')).toHaveValue('gemini-9-flash');
+    // a model that only a paying key may use is marked, and told of before it is chosen
+    const model = body.locator('select[aria-label="מודל"]');
+    await expect(model.locator('option[value="gemini-9-pro"]')).toHaveText('gemini-9-pro (בתשלום)');
+    await expect(model.locator('option[value="gemini-9-flash"]')).toHaveText('gemini-9-flash');
+    await model.selectOption('gemini-9-pro');
+    await expect(dlg).toContainText('מודל בתשלום');
+    await dlg.locator('.okdlg-no').click();
+    await expect(model).toHaveValue('gemini-9-flash');
+    await model.selectOption('gemini-9-pro');
+    await dlg.locator('.okdlg-ok').click();
+    await expect.poll(async () => (await request.post('/api/chat_status', { data: {} })).text()).toContain('"model":"gemini-9-pro"');
+    await expect(model).toHaveValue('gemini-9-pro');
+    // the way back asks nothing
+    await model.selectOption('gemini-9-flash');
+    await expect(dlg).toHaveCount(0);
+    await expect.poll(async () => (await request.post('/api/chat_status', { data: {} })).text()).toContain('"model":"gemini-9-flash"');
     // the user's own books are read until he turns it off
     const own = body.getByRole('switch', { name: 'גם מהספרים הפרטיים שלי' });
     await expect(own).toBeChecked();

@@ -230,6 +230,14 @@ function aiOwnSet(on: boolean): Promise<void> {
     await aiStatus(st); setRedraw();
   });
 }
+/** Another model: one that only a paying key may use is told of first (the owner's wish, Dec 29 2026). */
+async function aiModelSet(id: string): Promise<void> {
+  const m = AICH.st?.models.find(x => x.id === id);
+  const yes = !m?.paid || await okConfirm(`${m.name} הוא מודל בתשלום.\nבמפתח חינמי הוא לא יענה. במפתח שהוגדר בו תשלום, Google תחייב אותך על כל שאלה לפי המחירון שלה.`,
+    { title: 'מודל בתשלום', ok: 'לבחור בו', cancel: 'להשאיר את הקודם', link: ['המחירון של Google', 'https://aistudio.google.com/docs/pricing'] });
+  if (yes) try { await aiStatus(await DESK.call('chat_model', { model: id })); } catch(e) { toast(aiErr(e), 5000); }
+  setRedraw();
+}
 SET_MORE.push(secs => {
   const rows = setAt(secs, "search/ai/צ'אט בתוך התוכנה");
   const part = secs.find(s => s.id === 'search')?.subs.find(p => p.id === 'ai'), g = part?.groups.find(x => x.rows === rows);
@@ -247,8 +255,8 @@ SET_MORE.push(secs => {
       } },
   );
   const st = AICH.st;
-  if (st?.key) rows.push({ kind: 'select', k: 'aiModel', t: 'מודל', d: 'Flash, Helium ו־Hydrogen פתוחים גם למפתח חינמי. Pro, Neon ו־Carbon מעמיקים יותר, ורק בתשלום.', opts: st.models.map(m => [m.id, m.name]), get: () => AICH.st?.model,
-    set: (v: string) => { void DESK.call('chat_model', { model: v }).then(s => aiStatus(s), e => toast(aiErr(e), 5000)); } }, {
+  if (st?.key) rows.push({ kind: 'select', k: 'aiModel', t: 'מודל', d: 'מודל שמסומן "בתשלום" עונה רק למפתח שהוגדר בו תשלום אצל Google. האחרים פתוחים גם למפתח חינמי.', opts: st.models.map(m => [m.id, m.paid ? m.name + ' (בתשלום)' : m.name]), get: () => AICH.st?.model,
+    set: (v: string) => { void aiModelSet(v); } }, {
     kind: 'toggle', k: 'aiOwn', t: 'גם מהספרים הפרטיים שלי', kw: 'AI מאגרים פרטיים תיקיות פרטיות',
     d: 'נשלחים גם קטעים מהמאגרים הפרטיים, מהתיקיות שלך ומספרים שבעליהם הגבילו. בכיבוי: מהמאגרים הפתוחים בלבד.',
     get: () => !!AICH.st?.own, on: () => !!AICH.st?.own,

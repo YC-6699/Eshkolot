@@ -14,6 +14,9 @@ use std::time::Duration;
 pub struct Model {
     pub id: String,
     pub name: String,
+    /// it does not answer a free key (`paid`; said anew each time the list is offered)
+    #[serde(default)]
+    pub paid: bool,
 }
 
 /// Why an answer did not come.
@@ -64,6 +67,8 @@ fn refused(status: u16, body: &str) -> Fail {
         400 | 401 if details.contains("API_KEY_INVALID") || msg.contains("API key") || status == 401 => told("המפתח אינו תקף. אפשר להחליף אותו בהגדרות ← חיפוש ← חיבור ל־AI."),
         403 => told(format!("Google אינו מאפשר להשתמש במפתח הזה: {msg}")),
         404 => told("המודל שנבחר אינו זמין יותר. אפשר לבחור מודל אחר בהגדרות ← חיפוש ← חיבור ל־AI."),
+        // a free key's ration for this model is none at all: waiting does not help
+        429 if no_free_ration(&e["details"], msg) => told("המודל שנבחר פתוח רק למפתח בתשלום, והמפתח שלך חינמי. אפשר לבחור בהגדרות ← חיפוש ← חיבור ל־AI מודל שאינו מסומן \"בתשלום\"."),
         429 => {
             let day = details.contains("PerDay");
             let secs = e["details"].as_array().into_iter().flatten().find_map(|d| d["retryDelay"].as_str()).and_then(|s| s.trim_end_matches('s').parse::<f64>().ok()).map(|s| s.ceil() as u64);
@@ -76,6 +81,12 @@ fn refused(status: u16, body: &str) -> Fail {
         500..=599 => Fail::Wait(5),
         _ => told(format!("Google החזיר שגיאה {status}: {msg}")),
     }
+}
+
+/// Whether the ration that ran out is a free key's ration of nothing.
+fn no_free_ration(details: &Value, msg: &str) -> bool {
+    let none = |v: &Value| v["quotaMetric"].as_str().is_some_and(|m| m.contains("free_tier")) && (v["quotaValue"] == "0" || v["quotaValue"] == 0);
+    details.as_array().into_iter().flatten().filter_map(|d| d["violations"].as_array()).flatten().any(none) || (msg.contains("free_tier") && msg.split("limit: ").skip(1).any(|r| r.split(|c: char| !c.is_ascii_digit()).next() == Some("0")))
 }
 
 /// The models the key may use for a conversation, the newest first as the service lists them.
@@ -105,7 +116,7 @@ fn chat_models(v: &Value) -> Vec<Model> {
         .filter_map(|m| {
             let id = m["name"].as_str()?.strip_prefix("models/")?;
             let words = id.starts_with("gemini-") && !OTHER.iter().any(|o| id.contains(o));
-            words.then(|| Model { id: id.to_string(), name: m["displayName"].as_str().unwrap_or(id).to_string() })
+            words.then(|| Model { id: id.to_string(), name: m["displayName"].as_str().unwrap_or(id).to_string(), paid: false })
         })
         .collect();
     // a picture model may be named so only for the user ("Nano Banana 3")
@@ -122,6 +133,13 @@ fn number(id: &str) -> Option<(u32, u32)> {
 /// The service's own names for its newest first, then a name with no number, then by the number.
 fn order(m: &Model) -> (bool, (u32, u32)) {
     (m.id.ends_with("-latest"), number(&m.id).unwrap_or((u32::MAX, 0)))
+}
+
+/// Whether a model answers only a key that pays. The service's list does not tell, so it is by the family's name, as
+/// Google's price list has it (aistudio.google.com/docs/pricing, read Dec 29 2026): Pro, Neon and Carbon have no free
+/// ration; Flash, Flash-Lite, Helium and Hydrogen have one.
+fn paid(id: &str) -> bool {
+    id.split('-').any(|w| matches!(w, "pro" | "neon" | "carbon"))
 }
 
 /// Of these, the ones worth choosing between (the owner's wish, Dec 29 2026: a short list, nothing old): the
@@ -145,7 +163,7 @@ pub fn worth(all: &[Model], chosen: &str) -> Vec<Model> {
             Some(n) => Some(n.0) == top && !id.contains("flash") && !id.ends_with(|c: char| c.is_ascii_digit()) && !twice(),
         }
     };
-    all.iter().filter(|m| keep(m)).cloned().collect()
+    all.iter().filter(|m| keep(m)).map(|m| Model { paid: paid(&m.id), ..m.clone() }).collect()
 }
 
 /// The model used until the user chooses: the service's own name for its newest quick one, which is also of the
@@ -239,6 +257,8 @@ mod tests {
         let got = |chosen: &str| worth(&all, chosen).into_iter().map(|m| m.id).collect::<Vec<_>>();
         let short = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest", "gemini-helium", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
         assert_eq!(got("gemini-flash-latest"), short);
+        let pay: Vec<String> = worth(&all, "").into_iter().filter(|m| m.paid).map(|m| m.id).collect();
+        assert_eq!(pay, ["gemini-pro-latest", "gemini-4-carbon", "gemini-4-neon"]);
         // an older one the user chose stays until he chooses another
         assert_eq!(got("gemini-2.5-pro").last().unwrap(), "gemini-2.5-pro");
         assert_eq!(got("gemini-2.5-pro").len(), short.len() + 1);
@@ -252,7 +272,7 @@ mod tests {
         assert_eq!(got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
         assert_eq!(usual(&got), "gemini-3.8-flash");
         let mut more = got.clone();
-        more.push(Model { id: "gemini-flash-latest".into(), name: "x".into() });
+        more.push(Model { id: "gemini-flash-latest".into(), name: "x".into(), paid: false });
         assert_eq!(usual(&more), "gemini-flash-latest");
         assert_eq!(usual(&[]), "");
     }
@@ -263,6 +283,13 @@ mod tests {
         assert!(matches!(e(400, json!([{ "reason": "API_KEY_INVALID" }])), Fail::Told(t) if t.contains("אינו תקף")));
         assert!(matches!(e(429, json!([{ "retryDelay": "12.4s" }])), Fail::Wait(13)));
         assert!(matches!(e(429, json!([{ "violations": [{ "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier" }] }, { "retryDelay": "12s" }])), Fail::Told(t) if t.contains("היומית")));
+        // a free key with a model that has no free ration: told, never waited for
+        let none = |n: &str| json!([{ "violations": [{ "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests", "quotaValue": n }] }, { "retryDelay": "12s" }]);
+        assert!(matches!(e(429, none("0")), Fail::Told(t) if t.contains("בתשלום")));
+        assert!(matches!(e(429, none("10")), Fail::Wait(12)));
+        let said = |n: &str| refused(429, &json!({ "error": { "message": format!("* Quota exceeded for metric: x/generate_content_free_tier_requests, limit: {n}, model: m") } }).to_string());
+        assert!(matches!(said("0"), Fail::Told(_)));
+        assert!(matches!(said("20"), Fail::Wait(_)));
         assert!(matches!(e(503, json!([])), Fail::Wait(_)));
         // a filter's page is no answer of the service
         assert!(matches!(refused(418, "<html>"), Fail::Told(t) if t.contains("סינון")));
