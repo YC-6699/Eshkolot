@@ -164,7 +164,7 @@ function printTarget(at: Element | null): PrintTarget | null {
   }
   if (toolSheetOn()) return null;
   const inPane = at ? !!at.closest('#side') : false;
-  if (at ? at.closest('#aiPane') : AICH.on && S.side === 'search' && document.activeElement?.closest('#aiPane')) return T('הדפסת השיחה', printChat);
+  if (at ? at.closest('#aiPane') : aiOn() && S.side === 'search' && document.activeElement?.closest('#aiPane')) return T('הדפסת השיחה', printChat);
   if (at && at.closest('#sResBox')) return SRCH.total ? T('הדפסת התוצאות', printResults) : null;
   if (inPane || at && !at.closest('#view, #navrow, #main')) return null;
   const h = parseHash();
@@ -176,7 +176,7 @@ function printTarget(at: Element | null): PrintTarget | null {
   if (TABVIEWS.some(v => h[v.key] != null)) return null;
   const f = ST.bookId != null ? LIB.files[ST.bookId] : undefined;
   if (f) return ST.mode === 'pdf' && $('#pdfv') ? T('הדפסת הספר', () => pdfPrint()) : ST.mode === 'cmp' ? T('הדפסת ההשוואה', () => printCompare(f)) : T('הדפסת הספר', () => printBook());
-  if (!at && S.side === 'search') return AICH.on ? T('הדפסת השיחה', printChat) : SRCH.total ? T('הדפסת התוצאות', printResults) : null;
+  if (!at && S.side === 'search') return aiOn() ? T('הדפסת השיחה', printChat) : SRCH.total ? T('הדפסת התוצאות', printResults) : null;
   return null;
 }
 /** Ctrl+P, and the row הדפסה of the book's menu */

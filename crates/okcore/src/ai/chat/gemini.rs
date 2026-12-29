@@ -93,9 +93,10 @@ pub fn models(key: &str) -> Result<Vec<Model>> {
     Ok(chat_models(&v))
 }
 
-/// Of the service's whole list, the models that hold a conversation in words (never those of pictures, voice …).
+/// Of the service's whole list, the models that hold a conversation in words (never those of pictures, voice …, nor
+/// Argon, which Google closed and serves with Carbon).
 fn chat_models(v: &Value) -> Vec<Model> {
-    const OTHER: &[&str] = &["image", "tts", "live", "audio", "embedding", "robotics", "computer-use", "deep-research", "customtools", "omni"];
+    const OTHER: &[&str] = &["image", "tts", "live", "audio", "embedding", "robotics", "computer-use", "deep-research", "customtools", "omni", "transcribe", "banana", "argon"];
     let mut out: Vec<Model> = v["models"]
         .as_array()
         .into_iter()
@@ -107,8 +108,44 @@ fn chat_models(v: &Value) -> Vec<Model> {
             words.then(|| Model { id: id.to_string(), name: m["displayName"].as_str().unwrap_or(id).to_string() })
         })
         .collect();
-    out.sort_by(|a, b| b.id.contains("latest").cmp(&a.id.contains("latest")).then_with(|| b.id.cmp(&a.id)));
+    // a picture model may be named so only for the user ("Nano Banana 3")
+    out.retain(|m| !["banana", "transcribe"].iter().any(|o| m.name.to_lowercase().contains(o)));
+    out.sort_by(|a, b| order(b).cmp(&order(a)).then_with(|| a.id.cmp(&b.id)));
     out
+}
+/// The number of a model, "gemini-3.8-flash" → (3, 8); none = a name that has no number.
+fn number(id: &str) -> Option<(u32, u32)> {
+    let n = id.strip_prefix("gemini-")?.split('-').next()?;
+    let (a, b) = n.split_once('.').unwrap_or((n, "0"));
+    Some((a.parse().ok()?, b.parse().ok()?))
+}
+/// The service's own names for its newest first, then a name with no number, then by the number.
+fn order(m: &Model) -> (bool, (u32, u32)) {
+    (m.id.ends_with("-latest"), number(&m.id).unwrap_or((u32::MAX, 0)))
+}
+
+/// Of these, the ones worth choosing between (the owner's wish, Dec 29 2026: a short list, nothing old): the
+/// service's own names for its newest, the models of the newest generation, and of the ones before it only the newest
+/// quick model and the newest light one. The one the user chose stays, whatever it is. By the names' form alone, so a
+/// new generation takes the place of the one before by itself.
+pub fn worth(all: &[Model], chosen: &str) -> Vec<Model> {
+    let numbered = |m: &&Model| !m.id.contains("preview") && number(&m.id).is_some();
+    let top = all.iter().filter(numbered).filter_map(|m| number(&m.id)).map(|n| n.0).max();
+    let newest = |end: &str| all.iter().filter(numbered).filter(|m| m.id.ends_with(end)).max_by_key(|m| number(&m.id)).map(|m| m.id.as_str());
+    let (quick, light) = (newest("-flash"), newest("-flash-lite"));
+    let keep = |m: &Model| {
+        let id = m.id.as_str();
+        // "gemini-4-helium" beside "gemini-helium": one model under two names
+        let twice = || id.strip_prefix("gemini-").and_then(|r| r.split_once('-')).is_some_and(|(_, name)| all.iter().any(|o| o.id.strip_prefix("gemini-") == Some(name)));
+        match number(id) {
+            _ if id == chosen => true,
+            _ if id.contains("preview") => false,
+            None => true,
+            Some(_) if quick == Some(id) || light == Some(id) => true,
+            Some(n) => Some(n.0) == top && !id.contains("flash") && !id.ends_with(|c: char| c.is_ascii_digit()) && !twice(),
+        }
+    };
+    all.iter().filter(|m| keep(m)).cloned().collect()
 }
 
 /// The model used until the user chooses: the service's own name for its newest quick one, which is also of the
@@ -186,6 +223,26 @@ pub(super) fn ask(key: &str, model: &str, system: &str, contents: &[Value], tool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_offered_is_short_and_new() {
+        let name = |id: &str| match id {
+            "gemini-pic-3" => "Nano Banana 3".to_string(),
+            _ => id.replace('-', " "),
+        };
+        let ids = [
+            "gemini-pro-latest", "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-transcribe-1", "gemini-pic-3", "gemini-helium", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-helium", "gemini-4-carbon", "gemini-4-argon",
+            "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-transcribe", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite", "gemini-2.5-pro",
+        ];
+        let v = json!({ "models": ids.map(|id| json!({ "name": format!("models/{id}"), "displayName": name(id), "supportedGenerationMethods": ["generateContent"] })) });
+        let all = chat_models(&v);
+        let got = |chosen: &str| worth(&all, chosen).into_iter().map(|m| m.id).collect::<Vec<_>>();
+        let short = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest", "gemini-helium", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+        assert_eq!(got("gemini-flash-latest"), short);
+        // an older one the user chose stays until he chooses another
+        assert_eq!(got("gemini-2.5-pro").last().unwrap(), "gemini-2.5-pro");
+        assert_eq!(got("gemini-2.5-pro").len(), short.len() + 1);
+    }
 
     #[test]
     fn the_models_of_a_conversation_and_the_usual_one() {

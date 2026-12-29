@@ -1,5 +1,5 @@
-// צ'אט עם AI (the engine's ai/chat, reader/src/97-ai-chat.ts): the tab AI beside the kinds of search is there only
-// with a key; a question is answered from the library, its source opens in the book, a quotation that was not read is
+// צ'אט עם AI (the engine's ai/chat, reader/src/97-ai-chat.ts): the tab AI beside the kinds of search leads, with
+// no key, to its place in the settings; a question is answered from the library, its source opens in the book, a quotation that was not read is
 // told, a conversation is kept and deleted. The service is a pretend one here: nothing is ever sent out.
 import { test, expect, type Page } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
@@ -41,7 +41,7 @@ async function openLibrary(page: Page): Promise<void> {
   await page.waitForFunction(() => { const st = FAST.st as unknown as { ready?: boolean } | null; return !!st && !!st.ready; }, null, { timeout: 60_000 });
 }
 
-test('the tab AI: only with a key, an answer from the library, its warning, a stop, and the conversations kept', async ({ page, request, baseURL }) => {
+test('the tab AI: with no key the way to one, an answer from the library, its warning, a stop, and the conversations kept', async ({ page, request, baseURL }) => {
   const call = (name: string, args: Part): Part => ({ functionCall: { name, args } });
   const { server, asked } = await service(Number(new URL(baseURL ?? '').port) + 1, [
     [call('eshkolot_find_book', { name: 'הלכות' }), call('eshkolot_search', { query: 'נר חנוכה' })],
@@ -53,11 +53,19 @@ test('the tab AI: only with a key, an answer from the library, its warning, a st
     await openLibrary(page);
     await page.goto(READER + '#search=1');
     await expect(page.locator('.spmodes [data-smode=basic]')).toBeVisible();
-    await expect(page.locator('[data-ai]')).toHaveCount(0);
-
-    // the key, in the settings: a wrong one is refused and not kept
-    await page.evaluate('openSettings(["search", "ai"])');
+    // with no key the tab is there, and leads to the settings, where it is told how to get one
+    await page.locator('[data-ai]').click();
     const body = page.locator('#okSet .setbody');
+    await expect(body.locator('#aiKeyIn')).toBeInViewport();
+    await expect(body.getByText('Create API key')).toBeInViewport();
+    await expect(body.getByRole('button', { name: 'פתיחת האתר' })).toBeInViewport();
+    // left with no key: the search as it was
+    await page.evaluate('setClose()');
+    await expect(page.locator('#sBasic')).toBeVisible();
+    await expect(page.locator('.spmodes .on')).toHaveText('בסיסי');
+    await page.locator('[data-ai]').click();
+
+    // a wrong key is refused and not kept
     await body.locator('#aiKeyIn').fill('wrong-key-000');
     await body.locator('[data-aikey=on]').click();
     // the service's terms first: with no tick there is no going on, and Enter does not pass it either
@@ -103,8 +111,7 @@ test('the tab AI: only with a key, an answer from the library, its warning, a st
     await page.evaluate('setClose()');
 
     // the tab: the form's other rows and the results give their place to the conversation
-    await page.locator('[data-ai]').click();
-    await expect(page.locator('#aiQ')).toBeFocused();
+    await expect(page.locator('#aiQ')).toBeVisible();
     await expect(page.locator('#sBasic')).toBeHidden();
     await expect(page.locator('.spmodes .on')).toHaveText('AI');
     await page.locator('#aiQ').fill('מה דין נר חנוכה?');
@@ -137,7 +144,7 @@ test('the tab AI: only with a key, an answer from the library, its warning, a st
     await page.getByRole('button', { name: 'מחיקה', exact: true }).click();
     await expect(page.locator('.aiq')).toHaveCount(0);
 
-    // back to the search: its form as it was; the key taken out takes the tab away
+    // back to the search: its form as it was; the key taken out, the tab leads to the settings again
     await page.locator('[data-smode=basic]').click();
     await expect(page.locator('#sBasic')).toBeVisible();
     await expect(page.locator('#aiPane')).toHaveCount(0);
@@ -145,7 +152,8 @@ test('the tab AI: only with a key, an answer from the library, its warning, a st
     await body.locator('[data-aikey=off]').click();
     await expect(body.locator('#aiKeyIn')).toBeVisible();
     await page.evaluate('setClose()');
-    await expect(page.locator('[data-ai]')).toHaveCount(0);
+    await page.locator('[data-ai]').click();
+    await expect(body.locator('#aiKeyIn')).toBeInViewport();
   } finally { server.closeAllConnections(); server.close(); }
 });
 

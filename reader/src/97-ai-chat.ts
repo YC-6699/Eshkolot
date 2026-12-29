@@ -1,6 +1,7 @@
 /* =====================================================================
-   צ'אט עם AI בחלונית החיפוש (the owner's decision, Dec 28 2026): a tab "AI" beside the kinds of search, there only
-   for a user who entered a key of his own in the settings (חיפוש ← חיבור ל־AI). The answers come from the library.
+   צ'אט עם AI בחלונית החיפוש (the owner's decision, Dec 28 2026): a tab "AI" beside the kinds of search. It works
+   with a key of the user's own, entered in the settings (חיפוש ← חיבור ל־AI); without one the tab leads there,
+   where it is told how to get it (the owner's decision, Dec 29 2026: always there, or nobody knows of it). The answers come from the library.
    The conversation itself is the engine's (crates/okcore/src/ai/chat): the key, the service, the tools, the
    conversations kept. Here: the tab, the conversation as it is shown, and the key's rows in the settings.
    The window asks how an answer stands (`chat_live`) only while one is being written and the tab is shown.
@@ -8,7 +9,7 @@
 type AiShown = Engine.Commands['chat_open']['answer'];
 const AICH: {
   st: Engine.Commands['chat_status']['answer'] | null;
-  /** the tab AI is the one shown in the panel */
+  /** the tab AI is the one chosen in the panel (shown once there is a key) */
   on: boolean;
   /** the conversation shown; null = a new one */
   chat: AiShown | null;
@@ -19,23 +20,37 @@ const AICH: {
   busy: boolean;
 } = { st: null, on: false, chat: null, draft: '', timer: 0, busy: false };
 
+/** where Google gives a key */
+const AIKEYS = 'https://aistudio.google.com/apikey';
 const aiErr = (e: unknown): string => String(e instanceof Error ? e.message : e);
 /** the tab AI is shown now */
 function aiOn(): boolean { return AICH.on && !!AICH.st?.key; }
 /** its button, the last of the kinds of search (spFormHtml, 57-search-pane.js) */
 function aiTabHtml(): string {
-  return AICH.st?.key ? `<button data-ai="1" class="${aiOn() ? 'on' : ''}" title="שאלה חופשית: AI מחפש וקורא בספרייה, ועונה עם המקורות">AI</button>` : '';
+  return `<button data-ai="1" class="${aiOn() ? 'on' : ''}" title="שאלה חופשית: AI מחפש וקורא בספרייה, ועונה עם המקורות">AI</button>`;
 }
 /** the form was drawn (renderSearchPage): the tab's button, and the conversation in place of the search */
 function aiPlace(): void {
   const pane = $('#srchPane'); if (!pane) return;
   const b = pane.querySelector<HTMLElement>('[data-ai]');
-  if (b) b.onclick = () => { if (aiOn()) return; readSearchFormSafe(); AICH.on = true; renderSearchPage(); };
+  if (b) b.onclick = () => { void aiChoose(); };
   pane.classList.toggle('ai', aiOn());
   let box = document.getElementById('aiPane');
   if (!aiOn()) { box?.remove(); aiWatch(false); return; }
   if (!box) { box = document.createElement('div'); box.id = 'aiPane'; pane.appendChild(box); }
   aiDraw();
+}
+/** the tab was chosen: the conversation, or with no key its place in the settings; once a key is kept there the
+    conversation is what the panel shows */
+async function aiChoose(): Promise<void> {
+  if (aiOn()) return;
+  if (!AICH.st) await aiStatus();
+  AICH.on = true;
+  if (AICH.st?.key) { readSearchFormSafe(); renderSearchPage(); return; }
+  openSettings(['search', 'ai']);
+  // to its explanation: only the settings' own part is scrolled, as they are still on their way down
+  const body = document.querySelector('#okSet .setbody'), lead = document.getElementById('aiKeyIn')?.closest('.setcard')?.previousElementSibling, name = lead?.previousElementSibling;
+  if (body && name) body.scrollTop += name.getBoundingClientRect().top - body.getBoundingClientRect().top - 12;
 }
 /** another kind of search was chosen, or a search was asked for */
 function aiOff(): void { AICH.on = false; }
@@ -197,7 +212,7 @@ const aiAgree = (): Promise<boolean> => okConfirm(
 async function aiKeySet(key: string): Promise<void> {
   if (key && !await aiAgree()) return;
   AICH.busy = true; setRedraw();
-  try { await aiStatus(await DESK.call('chat_key', { key, agreed: !!key })); toast(key ? 'המפתח נשמר. בחלונית החיפוש נוספה הלשונית AI.' : 'המפתח הוסר מהמחשב', 6000); }
+  try { await aiStatus(await DESK.call('chat_key', { key, agreed: !!key })); toast(key ? 'המפתח נשמר. אפשר לשאול בלשונית AI שבחלונית החיפוש.' : 'המפתח הוסר מהמחשב', 6000); }
   catch(e) { toast(aiErr(e), 9000); }
   AICH.busy = false; setRedraw();
 }
@@ -218,18 +233,21 @@ function aiOwnSet(on: boolean): Promise<void> {
 SET_MORE.push(secs => {
   const rows = setAt(secs, "search/ai/צ'אט בתוך התוכנה");
   const part = secs.find(s => s.id === 'search')?.subs.find(p => p.id === 'ai'), g = part?.groups.find(x => x.rows === rows);
-  if (g) g.lead = 'השאלות וקטעים מהספרים נשלחים ל־Google. במפתח חינמי היא רשאית להשתמש בהם, ועובדיה עשויים לקרוא אותם. מגיל 18.';
+  const how = 'שואלים בלשון חופשית בלשונית AI שבחלונית החיפוש. ה־AI מחפש וקורא בספרים, ועונה עם קישור לכל מקור.<br>'
+    + 'לשם כך צריך מפתח אישי של Google. יש מכסה חינמית, והיא נקבעת בידי Google.<br>'
+    + '1. לוחצים "פתיחת האתר" ונכנסים עם חשבון Google.<br>2. לוחצים שם על <bdi>Create API key</bdi> ומעתיקים את המפתח.<br>3. מדביקים אותו כאן ולוחצים "שמירה".<br>';
+  if (g) g.lead = (AICH.st?.key ? '' : how) + 'השאלות וקטעים מהספרים נשלחים ל־Google. במפתח חינמי היא רשאית להשתמש בהם, ועובדיה עשויים לקרוא אותם. מגיל 18.';
   rows.push(
-    { kind: 'html', t: 'מפתח API של Google', kw: 'AI צאט שיחה Gemini ג\'מיני גוגל AI Studio מפתח בינה מלאכותית שאל את הספרים', d: 'עם מפתח תופיע הלשונית AI בחלונית החיפוש. הוא נשמר רק במחשב הזה, ונשלח רק ל־Google.', html: aiKeyHtml,
+    act('קבלת מפתח', 'נכנסים עם חשבון Google, לוחצים Create API key, ומעתיקים. יש מכסה חינמית, והיא נקבעת בידי Google.', 'פתיחת האתר', () => okOpenUrl(AIKEYS)),
+    { kind: 'html', t: 'מפתח API של Google', kw: 'AI צאט שיחה Gemini ג\'מיני גוגל AI Studio מפתח בינה מלאכותית שאל את הספרים', d: 'עם מפתח אפשר לשאול בלשונית AI שבחלונית החיפוש. הוא נשמר רק במחשב הזה, ונשלח רק ל־Google.', html: aiKeyHtml,
       wire: (box: HTMLElement) => {
         const i = box.querySelector<HTMLInputElement>('#aiKeyIn'), b = box.querySelector<HTMLElement>('[data-aikey]');
         if (b) b.onclick = () => { if (b.dataset.aikey === 'off') void aiKeySet(''); else if (i?.value.trim()) void aiKeySet(i.value); };
         if (i) i.onkeydown = e => { if (e.key === 'Enter' && i.value.trim()) void aiKeySet(i.value); };
       } },
-    act('קבלת מפתח', 'נכנסים עם חשבון Google, לוחצים Create API key, ומעתיקים. יש מכסה חינמית, והיא נקבעת בידי Google.', 'פתיחת האתר', () => okOpenUrl('https://aistudio.google.com/apikey')),
   );
   const st = AICH.st;
-  if (st?.key) rows.push({ kind: 'select', k: 'aiModel', t: 'מודל', d: 'מודל Flash מהיר ומתאים למפתח חינמי. מודל Pro מעמיק יותר, ובדרך כלל בתשלום.', opts: st.models.map(m => [m.id, m.name]), get: () => AICH.st?.model,
+  if (st?.key) rows.push({ kind: 'select', k: 'aiModel', t: 'מודל', d: 'Flash, Helium ו־Hydrogen פתוחים גם למפתח חינמי. Pro, Neon ו־Carbon מעמיקים יותר, ורק בתשלום.', opts: st.models.map(m => [m.id, m.name]), get: () => AICH.st?.model,
     set: (v: string) => { void DESK.call('chat_model', { model: v }).then(s => aiStatus(s), e => toast(aiErr(e), 5000)); } }, {
     kind: 'toggle', k: 'aiOwn', t: 'גם מהספרים הפרטיים שלי', kw: 'AI מאגרים פרטיים תיקיות פרטיות',
     d: 'נשלחים גם קטעים מהמאגרים הפרטיים, מהתיקיות שלך ומספרים שבעליהם הגבילו. בכיבוי: מהמאגרים הפתוחים בלבד.',
