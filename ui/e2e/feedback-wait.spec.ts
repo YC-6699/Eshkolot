@@ -67,9 +67,9 @@ test('a report that something on the way refuses is tried less and less often', 
   await page.clock.install();
   await page.goto('/index.html?desk=1');
   await page.locator('#tbFeed').waitFor({ state: 'attached' });
-  // a day of half hours: at first within minutes, then hours apart
+  // a day of half hours: at first within minutes, then hours apart (the clock jumps: every timer of a day run one by one takes a slow computer a minute)
   for (let i = 0; i < 48; i++) {
-    await page.clock.runFor(1800_000);
+    await page.clock.fastForward(1800_000);
     await expect.poll(() => page.evaluate('FBW.busy')).toBe(false);
   }
   expect(flushes).toBeGreaterThan(4);
