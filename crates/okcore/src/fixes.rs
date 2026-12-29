@@ -385,7 +385,7 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
 /// Puts a correction's line links into the pack: those to a book of this pack among its own (`own_links`),
 /// those to other packs' books into the book's `links_out`, in place of those it had to the same titles in
 /// the same direction. False: no such book.
-fn add_links_out(pack: &Path, work: &str, add: &[Value]) -> Result<bool> {
+pub(crate) fn add_links_out(pack: &Path, work: &str, add: &[Value]) -> Result<bool> {
     let p = pack.to_string_lossy().to_string();
     let Some((id, _)) = crate::okpack::book_by_work(&p, work)? else { return Ok(false) };
     let add = own_links(pack, id, add)?;
