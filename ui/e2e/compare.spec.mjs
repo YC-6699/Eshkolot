@@ -115,3 +115,21 @@ test("a text book has no contents button beside it (only the PDF viewer has a si
   await page.locator('#bMore5').click();
   await expect(page.locator('#barMore .bt:visible', { hasText: 'תוכן עניינים' })).toHaveCount(0);
 });
+
+test('the comparison is a view of this tab alone: another book of the same section opens as usual', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'ספר המידות'));
+  const [p, other] = await page.evaluate(() => [
+    LIB.files.find(f => f.title === 'ספר המידות' && !/מהדורה נוספת/.test(f.path)).path,
+    LIB.files.find(f => f.title === 'ספר המידות' && /מהדורה נוספת/.test(f.path)).path]);
+  await page.evaluate(p => go({ p, u: 0, m: 'plain' }), p);
+  await expect(page.locator('#content')).toContainText('פרק א');
+  await page.locator('#bMore5').click();
+  await page.locator('#barMore [data-mode="cmp"]').click();
+  await expect(page.locator('#cmpPick')).toBeVisible();
+  expect(await page.evaluate(() => Object.values(S.mode))).not.toContain('cmp');
+  await page.evaluate(p => go({ p, u: 0 }), other);
+  await expect(page.locator('#content')).toContainText('פרק א');
+  await expect(page.locator('#cmpPick')).toHaveCount(0);
+  expect(await page.evaluate(() => ST.mode)).not.toBe('cmp');
+});
