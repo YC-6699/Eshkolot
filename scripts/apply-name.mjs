@@ -27,7 +27,7 @@ export function appInfo() {
 }
 /** fills the name into a text of the user interface */
 export function fillName(text, a = appInfo()) {
-  return text.split('@@APP_MAKER_EN@@').join(a.makerEn || a.nameEn).split('@@APP_MAKER@@').join(a.maker || a.name).split('@@APP_NAME_EN@@').join(a.nameEn).split('@@APP_NAME@@').join(a.name).split('@@APP_SITE_SHORT@@').join(a.site.replace(/^https?:\/\//, '').replace(/\/$/, '')).split('@@APP_SITE@@').join(a.site);
+  return text.split('@@APP_MAKER_EN@@').join(a.makerEn || a.nameEn).split('@@APP_MAKER@@').join(a.maker || a.name).split('@@APP_NAME_EN@@').join(a.nameEn).split('@@APP_NAME@@').join(a.name).split('@@APP_SITE_SHORT@@').join(a.site.replace(/^https?:\/\//, '').replace(/\/$/, '')).split('@@APP_SITE@@').join(a.site).split('@@APP_MAIL@@').join(a.mail || '');
 }
 
 /** the name of the Start menu shortcut: both names, so that Windows search finds either */

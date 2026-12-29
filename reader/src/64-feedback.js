@@ -9,11 +9,17 @@ Object.assign(ICONS, {
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
 });
 const FB = { kind: 'bug', text: '', email: localStorage.getItem('ok-feedback-email') || '', imgs: [], busy: false };
-const FB_KINDS = [['bug', 'תקלה'], ['idea', 'בקשת פונקציה'], ['typo', 'טעות בספר'], ['other', 'אחר']];
+// each kind: its name, and what the empty box asks
+const FB_KINDS = [
+  ['bug', 'תקלה', 'ספרו לנו מה קרה, ומה עשיתם רגע לפני כן…'],
+  ['idea', 'רעיון או בקשה', 'מה הייתם רוצים שיהיה בתוכנה?'],
+  ['typo', 'טעות בספר', 'באיזה ספר ובאיזה מקום, ומה צריך להיות כתוב שם?'],
+  ['other', 'משהו אחר', 'כתבו לנו כל מה שתרצו…'],
+];
 
 (function(){
   const t = $('#tbTools'); if (!t) return;
-  t.insertAdjacentHTML('beforebegin', `<button class="tb2" id="tbFeed" title="כתבו לנו: תקלה, הצעה או כל דבר אחר">${ICON('mail')}<span>כתבו לנו</span></button>`);
+  t.insertAdjacentHTML('beforebegin', `<button class="tb2" id="tbFeed" title="כתבו לנו: תקלה, רעיון או כל דבר אחר. נשמח לשמוע מכם">${ICON('mail')}<span>כתבו לנו</span></button>`);
   $('#tbFeed').onclick = feedbackPanel;
   const st = document.createElement('style');
   st.textContent = `
@@ -26,6 +32,8 @@ const FB_KINDS = [['bug', 'תקלה'], ['idea', 'בקשת פונקציה'], ['ty
 .fbbody{flex:1;min-height:0;overflow:auto;padding:24px 28px 8px;display:flex;flex-direction:column;gap:14px}
 .fbbody h2{margin:0;font-size:19px;font-weight:700;color:var(--ink)}
 .fblead{margin:-8px 0 0;font-size:13.5px;color:var(--muted);line-height:1.6}
+.fblead + .fblead{margin-top:-10px}
+.fbaddr{border:0;background:transparent;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .fbseg{display:inline-flex;align-self:flex-start;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
 .fbseg button{border:0;background:transparent;color:var(--ink);padding:6px 15px;font:13.5px var(--ui);cursor:pointer}
 .fbseg button + button{border-inline-start:1px solid var(--line)}
@@ -58,21 +66,24 @@ function feedbackPanel(){
   const p = document.createElement('div'); p.id = 'fbp'; p.className = 'fbbg';
   p.innerHTML = `<div class="fbwin" role="dialog" aria-label="כתבו לנו"><button class="fbx" id="fbX" title="סגירה (Esc)">${ICON('close')}</button>
     <div class="fbbody">
-      <h2>כתבו לנו</h2>
-      <p class="fblead">נשמח לשמוע מכם: תקלה שמצאתם, פונקציה שחסרה לכם, טעות בספר, או כל דבר אחר. כל הודעה נקראת.</p>
+      <h2>נשמח לשמוע מכם</h2>
+      <p class="fblead">נתקלתם בתקלה? חסר לכם משהו? יש לכם רעיון? כתבו לנו במילים שלכם. כל הודעה עוזרת לנו לשפר את @@APP_NAME@@.</p>
+      <p class="fblead">אנחנו קוראים כל תגובה וכל בקשה, רק שלפעמים עוברים כמה ימים עד שאנחנו משיבים.</p>
       <div class="fbseg" role="radiogroup">${FB_KINDS.map(([k, n]) => `<button data-k="${k}" role="radio">${n}</button>`).join('')}</div>
-      <textarea class="fbin" id="fbText" placeholder="כתבו כאן…"></textarea>
-      <div><div class="fblbl">צילום מסך (מומלץ)</div>
+      <textarea class="fbin" id="fbText"></textarea>
+      <div><div class="fblbl">צילום מסך עוזר לנו מאוד להבין במה מדובר (לא חובה)</div>
         <div class="fbshots" id="fbShots"></div></div>
-      <div><div class="fblbl">מייל, אם נצטרך לברר פרטים (רצוי)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="fbhint" style="margin-top:5px">המייל נשמר, ובפעם הבאה הוא כבר יופיע כאן.</div></div>
+      <div><div class="fblbl">המייל שלכם, כדי שנוכל להשיב (לא חובה)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="fbhint" style="margin-top:5px">נזכור אותו בשבילכם לפעם הבאה.</div></div>
+      <p class="fbhint" style="margin:0;font-size:13px">נוח לכם יותר לכתוב במייל? כתבו לנו אל <button class="fbaddr" id="fbAddr" dir="ltr" title="העתקת הכתובת">@@APP_MAIL@@</button></p>
     </div>
-    <div class="fbfoot"><span class="fbmsg" id="fbMsg">יצורפו גם מספר הגרסה וסוג מערכת ההפעלה.</span><button class="setbtn" id="fbCancel">ביטול</button><button class="setbtn pri" id="fbSend">שליחה</button></div></div>`;
+    <div class="fbfoot"><span class="fbmsg" id="fbMsg">נצרף גם את מספר הגרסה ופרטים טכניים על המחשב.</span><button class="setbtn" id="fbCancel">ביטול</button><button class="setbtn pri" id="fbSend">שליחה</button></div></div>`;
   document.body.appendChild(p);
   $('#tbFeed').classList.add('on');
   $('#fbText').value = FB.text; $('#fbMail').value = FB.email;
   $('#fbX').onclick = $('#fbCancel').onclick = feedbackClose;
   $$('[data-k]', p).forEach(b => b.onclick = () => { FB.kind = b.dataset.k; feedbackKinds(); });
   $('#fbSend').onclick = feedbackSend;
+  $('#fbAddr').onclick = () => { navigator.clipboard.writeText('@@APP_MAIL@@').then(() => toast('הכתובת הועתקה'), () => toast('ההעתקה לא הצליחה')); };
   $('#fbMail').onchange = () => { FB.email = $('#fbMail').value.trim(); feedbackMailKeep(); };
   p.addEventListener('paste', e => {
     const it = [...(e.clipboardData && e.clipboardData.items || [])].find(x => x.type.startsWith('image/'));
@@ -83,7 +94,8 @@ function feedbackPanel(){
   feedbackKinds(); feedbackShots();
   $('#fbText').focus();
 }
-function feedbackKinds(){ $$('#fbp [data-k]').forEach(b => { b.classList.toggle('on', b.dataset.k === FB.kind); b.setAttribute('aria-checked', b.dataset.k === FB.kind); }); }
+function feedbackKinds(){ $$('#fbp [data-k]').forEach(b => { b.classList.toggle('on', b.dataset.k === FB.kind); b.setAttribute('aria-checked', b.dataset.k === FB.kind); });
+  const t = $('#fbText'), k = FB_KINDS.find(x => x[0] === FB.kind); if (t && k) t.placeholder = k[2]; }
 
 function feedbackShots(){
   const h = $('#fbShots'); if (!h) return;
@@ -150,8 +162,8 @@ async function feedbackSend(){
   feedbackKeep();
   const msg = $('#fbMsg');
   const say = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); };
-  if (!FB.text.trim()) { say('כתבו כמה מילים לפני השליחה.', true); $('#fbText').focus(); return; }
-  if (FB.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(FB.email)) { say('כתובת המייל אינה תקינה (אפשר גם להשאיר ריק).', true); $('#fbMail').focus(); return; }
+  if (!FB.text.trim()) { say('נשמח אם תכתבו לנו כמה מילים לפני השליחה.', true); $('#fbText').focus(); return; }
+  if (FB.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(FB.email)) { say('נראה שיש טעות בכתובת המייל. אפשר לתקן, או להשאיר ריק.', true); $('#fbMail').focus(); return; }
   FB.busy = true; $('#fbSend').disabled = true; say('שולח…');
   try { localStorage.setItem('ok-feedback-email', FB.email); } catch(e) {}
   const ua = navigator.userAgent, win = (ua.match(/Windows NT [\d.]+/) || [''])[0];
@@ -160,9 +172,9 @@ async function feedbackSend(){
     const r = await DESK.call('feedback_send', { kind: FB.kind, text: FB.text, email: FB.email, version: '@@APP_VERSION@@', info, images: FB.imgs });
     FB.text = ''; FB.imgs = [];
     const p = $('#fbp'); if (p) p.remove(); $('#tbFeed').classList.remove('on');
-    toast(r && r.ok ? 'ההודעה נשלחה. תודה רבה!' : 'אין חיבור כרגע. ההודעה נשמרה ותישלח מעצמה בפעם הבאה שהתוכנה תיפתח.', 4200);
+    toast(r && r.ok ? 'ההודעה הגיעה אלינו. תודה רבה שכתבתם!' : 'תודה שכתבתם! אין חיבור כרגע, וההודעה תישלח מעצמה בפעם הבאה שהתוכנה תיפתח.', 4200);
   } catch(e) {
-    say('השליחה נכשלה: ' + (e && e.message || e), true);
+    say('ההודעה לא נשלחה: ' + (e && e.message || e), true);
   }
   FB.busy = false; const b = $('#fbSend'); if (b) b.disabled = false;
 }
@@ -172,5 +184,5 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#fbp'))
 
 // reports that waited are sent a little after the start (the main window only)
 if (!/[?&](ws|split)=/.test(location.search)) setTimeout(() => {
-  DESK.call('feedback_pending', {}).then(r => { if (r && r.pending) DESK.call('feedback_flush', {}).then(f => { if (f && f.sent) toast(f.sent === 1 ? 'ההודעה ששמרתם נשלחה. תודה!' : `${f.sent} ההודעות ששמרתם נשלחו. תודה!`, 3500); }).catch(() => {}); }).catch(() => {});
+  DESK.call('feedback_pending', {}).then(r => { if (r && r.pending) DESK.call('feedback_flush', {}).then(f => { if (f && f.sent) toast(f.sent === 1 ? 'ההודעה ששמרנו לכם נשלחה. תודה!' : `${f.sent} ההודעות ששמרנו לכם נשלחו. תודה!`, 3500); }).catch(() => {}); }).catch(() => {});
 }, 20000);
