@@ -1,0 +1,102 @@
+// השוואת נוסחים with more than two texts, its three views and what is no difference (reader/src/86-compare-tool.ts;
+// the engine's texts_compare)
+import { test, expect, type Page } from '@playwright/test';
+
+const lib: { lib: string; second: string } = JSON.parse(process.env.OK_E2E ?? '');
+const READER = '/index.html?desk=1';
+
+async function reader(page: Page) {
+  const answers = [lib.lib, lib.second];
+  page.on('dialog', d => { void (d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept()); });
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await page.waitForFunction('!!document.querySelector("#welcome") || (LIB.ready && LIB.files.length > 0)');
+  if (await page.locator('#welcome #fxAdd').count()) {
+    for (let n = 0; n < 2; n++) await page.locator('#fxAdd').click();
+    await page.locator('#fxGo').click();
+  }
+  await page.waitForFunction('LIB.ready && LIB.files.length > 0');
+}
+
+const A = 'אמר רבי יוחנן הלכה כרבי מאיר\\nשורה שנייה זהה';
+const B = "אמר ר' יוחנן הלכה כרבי יהודה\\nשורה שנייה זהה";
+const C = 'אמר רבי יוחנן אין הלכה כרבי מאיר\\nשורה שנייה זהה';
+
+test('three texts: columns, the main text with what differs under it, word against word; a text made the main one, taken out, added', async ({ page }) => {
+  await reader(page);
+  await page.evaluate(`S.cmpView = 'two'; S.cmpOnly = false; S.cmpAbbr = false; S.cmpIgnore = true; S.cmpPlene = false;
+    S.cmpJobs = [{ id: 't3', a: { kind: 'text', text: '${A}', label: 'ראשון' }, b: { kind: 'text', text: "${B}", label: 'שני' }, more: [{ kind: 'text', text: '${C}', label: 'שלישי' }] }]; save(); go({ cmpt: 't3' });`);
+  const picks = page.locator('.cmptpick');
+  await expect(picks).toHaveCount(3);
+  await expect(picks.nth(2)).toContainText('שלישי');
+  await expect(page.locator('#cmptSwap')).toHaveCount(0);
+  // columns: a column a text; the short word is the same word written otherwise, the other name another reading
+  await expect(page.locator('.cmp5t.many thead th')).toHaveCount(4);
+  await expect(page.locator('#cmpN')).toHaveText('3 הבדלים בשורה אחת מתוך 2');
+  const row = page.locator('#cmpBody tr[data-r="0"]');
+  await expect(row.locator('td').nth(2).locator('.cmpm')).toHaveText(["ר'"]);
+  await expect(row.locator('td').nth(2).locator('.cmpo')).toHaveText(['יהודה']);
+  await expect(row.locator('td').nth(3).locator('ins')).toHaveText(['אין']);
+  await expect(row.locator('td').nth(1).locator('.cmpv')).toHaveText(['מאיר']);
+  await expect(page.locator('#cmpBody tr[data-r="1"]')).toHaveClass(/same/);
+  await expect(page.locator('#cmptFoot')).toContainText('ב שני');
+  // the main text, and under the row what each of the others reads
+  await page.locator('[data-cv="one"]').click();
+  const ap = page.locator('#cmpBody p[data-r="0"] .cmpae');
+  await expect(ap).toHaveCount(3);
+  await expect(ap.nth(0)).toHaveText("רבי] ר' ב");
+  await expect(ap.nth(1)).toHaveText('יוחנן +] אין ג');
+  await expect(ap.nth(2)).toHaveText('מאיר] יהודה ב');
+  await expect(page.locator('#cmpBody p[data-r="1"] .cmpae')).toHaveCount(0);
+  // word against word: a line a text
+  await page.locator('[data-cv="words"]').click();
+  const tab = page.locator('#cmpBody .cmpw[data-r="0"] .cmpwt').first();
+  await expect(tab.locator('tr')).toHaveCount(3);
+  await expect(tab.locator('td.k4')).toHaveText(['אין']);
+  await expect(tab.locator('td.k2')).toHaveText(['יהודה']);
+  await expect(tab.locator('td.k1')).toHaveText(["ר'"]);
+  // words written short are no difference when asked
+  await page.locator('#cmpOpt').click();
+  await page.locator('input[data-o="cmpAbbr"]').check();
+  await expect(page.locator('#cmpN')).toHaveText('2 הבדלים בשורה אחת מתוך 2');
+  await expect(page.locator('#cmpBody .cmpw[data-r="0"] td.k1')).toHaveCount(0);
+  // only the rows that differ
+  await page.locator('#cmpOpt').click();
+  await page.locator('input[data-o="cmpOnly"]').check();
+  await expect(page.locator('#cmpBody .cmpw')).toHaveCount(1);
+  await expect(page.locator('#cmpBody .cmpgap')).toHaveText('שורה אחת זהה');
+  // the second text becomes the main one
+  await picks.nth(1).click();
+  await page.locator('.cmptpop [data-act="base"]').click();
+  await expect(picks.nth(0)).toContainText('שני');
+  await expect(picks.nth(1)).toContainText('ראשון');
+  // a text taken out: two are left, and they can change places again
+  await picks.nth(2).click();
+  await page.locator('.cmptpop [data-act="out"]').click();
+  await expect(picks).toHaveCount(2);
+  await expect(page.locator('#cmptSwap')).toBeVisible();
+  // and one added
+  await page.locator('#cmptAdd').click();
+  await page.locator('.cmptpop .cmptta').fill('אמר רבי יוחנן');
+  await page.locator('.cmptpop .cmptok').click();
+  await expect(picks).toHaveCount(3);
+  await expect(page.locator('.tab.cur')).toContainText('שני מול 2 נוסחים');
+  // the kept comparison comes back with its three texts
+  await page.reload();
+  await page.waitForFunction('LIB.ready && LIB.files.length > 0');
+  await expect(page.locator('.cmptpick')).toHaveCount(3);
+});
+
+test('two texts: the same word written otherwise has a softer colour, and an acronym stands against its words', async ({ page }) => {
+  await reader(page);
+  await page.evaluate(`S.cmpView = 'two'; S.cmpOnly = false; S.cmpAbbr = false; S.cmpIgnore = true; S.cmpPlene = false;
+    cmptStart({ kind: 'text', text: 'אמר ליה רבי יוחנן שלום', label: 'ראשון' }, { kind: 'text', text: 'א"ל רבי יוחנן שלם ברכה', label: 'שני' });`);
+  const row = page.locator('#cmpBody tr[data-r="0"]');
+  await expect(row.locator('td.b ins.m')).toHaveText(['א"ל', 'שלם']);
+  await expect(row.locator('td.b ins:not(.m)')).toHaveText(['ברכה']);
+  await expect(row.locator('td.a del.m')).toHaveText(['אמר', 'ליה', 'שלום']);
+  await expect(page.locator('#cmptFoot')).toContainText('מהמילים זהות');
+  await page.locator('[data-cv="one"]').click();
+  await expect(page.locator('#cmpBody p[data-r="0"]')).toHaveText('אמר א"ל ליה רבי יוחנן שלום שלם ברכה');
+});

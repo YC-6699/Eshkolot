@@ -56,7 +56,7 @@ fn final_plain(c: char) -> char {
 }
 
 /// The Hebrew letters of a word (no points, no marks, no final forms).
-fn letters(w: &str) -> String {
+pub(crate) fn letters(w: &str) -> String {
     strip_all_marks(w).chars().filter(|c| ('א'..='ת').contains(c)).map(final_plain).collect()
 }
 
@@ -71,16 +71,16 @@ fn damaged(w: &str) -> bool {
 }
 
 /// Written short: a geresh (אמ', ר') or gershayim (א"ל).
-fn has_geresh(w: &str) -> bool {
+pub(crate) fn has_geresh(w: &str) -> bool {
     w.contains('\'') || w.contains('׳')
 }
-fn has_gershayim(w: &str) -> bool {
+pub(crate) fn has_gershayim(w: &str) -> bool {
     w.contains('"') || w.contains('״')
 }
 
 /// Spelling only: the same letters but for ו and י inside the word (not the first letter nor the last),
 /// ין / ים at the end, א / ה at the end. אליעזר / אלעזר are two names.
-fn spelling_only(a: &str, b: &str) -> bool {
+pub(crate) fn spelling_only(a: &str, b: &str) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;
     }
@@ -133,7 +133,7 @@ fn word_class(base: &str, wit: &str) -> u8 {
 
 /// The letters of an acronym (א"ל) match the given words, one or more letters of each word in its order
 /// (כנה"ג = כנסת הגדולה, מנ"ל = מנא ליה); a ו may stand for the connecting ו of the next word.
-fn acronym_of(acr: &str, words: &[String]) -> bool {
+pub(crate) fn acronym_of(acr: &str, words: &[String]) -> bool {
     if !has_gershayim(acr) || words.len() < 2 {
         return false;
     }

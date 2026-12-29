@@ -44,7 +44,7 @@ const BOOKPICS: { seen: IntersectionObserver | null } = { seen: null };
 function bookPicOf(el: Element): Reader.Book | null {
   const box = el.closest<HTMLElement>('.mgc[data-cid]');
   if (box) return LIB.files[Number(box.dataset['cid'])] ?? null;
-  return ST.bookId != null && !['par', 'syn', 'cmp', 'pdf'].includes(String(ST.mode)) ? LIB.files[ST.bookId] ?? null : null;
+  return ST.bookId != null && !['par', 'syn', 'pdf'].includes(String(ST.mode)) ? LIB.files[ST.bookId] ?? null : null;
 }
 
 async function bookPicLoad(el: HTMLElement): Promise<void> {

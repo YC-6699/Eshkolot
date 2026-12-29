@@ -238,7 +238,7 @@ test('the search results are printed from the export list, and a comparison as i
   expect(t).toContain('תוצאות חיפוש');
   expect(t).toContain('בראשית');
 
-  await page.evaluate(() => { const f = LIB.files.find(x => x.title === 'בראשית' && !x.pack), g = LIB.files.find(x => x.title === 'בראשית' && x.pack); if (f && g) { S.cmpWith = { [f.path]: g.path }; go({ p: f.path, u: 0, m: 'cmp' }); } });
+  await page.evaluate(() => { const f = LIB.files.find(x => x.title === 'בראשית' && !x.pack), g = LIB.files.find(x => x.title === 'בראשית' && x.pack); if (f && g) cmptStart({ kind: 'book', path: f.path, u: 0 }, { kind: 'book', path: g.path }); });
   await expect(page.locator('#cmpBody [data-r]').first()).toBeVisible();
   await page.keyboard.press('Control+p');
   expect(await pages(page)).toContain('מול');

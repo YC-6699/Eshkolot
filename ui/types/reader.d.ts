@@ -378,6 +378,8 @@ declare namespace Reader {
     cmpIgnore: boolean;
     cmpPlene: boolean;
     cmpOnly: boolean;
+    /** השוואת נוסחים: a word written short and an acronym against its words are no difference */
+    cmpAbbr?: boolean;
     /** the Bible of אשכולות: the vocal shewa and the strong dagesh marked inside the letter, in its own font (default on) */
     sds?: boolean;
     /** the Bible of אשכולות: its poetry a line for each stich (default on) */
@@ -473,7 +475,10 @@ declare namespace Reader {
     // ---- comparing texts (03-compare.js), editions (84-editions.js) ----
     cmpWith?: Record<string, string>;
     cmpRecent?: string[];
+    /** השוואת נוסחים: the texts in columns ('two', also when not set), one text with what differs ('one'), word against word ('words') */
     cmpView?: string;
+    /** the comparisons of the tool השוואת נוסחים (86-compare-tool.ts), the newest first: a tab names its own by `id` */
+    cmpJobs?: CmpJob[];
     /** folder|title → the work id of the edition the user chose */
     edPick?: Record<string, string>;
 
@@ -1046,6 +1051,28 @@ declare namespace Reader {
   }
 
   /** A view shown in a tab of its own (an entry of `TABVIEWS`, 10-navigation.js): a tool's tab. */
+  /** One of the two texts of a comparison (86-compare-tool.ts): a part of a book of the library, or words (pasted, or
+      chosen in a book: then `path` and `at` say where they were taken from). */
+  interface CmpSide {
+    kind: 'book' | 'text';
+    /** the book's path in the library */
+    path?: string;
+    /** the book's unit compared; not set = the one that stands against the other text */
+    u?: number;
+    /** the words themselves, a paragraph a line */
+    text?: string;
+    /** what the words are called at the head of their column */
+    label?: string;
+    /** the line of `path` the words were chosen in */
+    at?: number;
+  }
+  /** A comparison of the tool השוואת נוסחים: its two texts, each there or still to be chosen. */
+  interface CmpJob {
+    id: string; a: CmpSide | null; b: CmpSide | null;
+    /** further texts, each compared with `a` like `b` (up to eight texts in all) */
+    more?: CmpSide[];
+  }
+
   interface TabView {
     /** its parameter of the place: `#yk=1` → 'yk' */
     key: string;
