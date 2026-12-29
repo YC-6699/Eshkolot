@@ -997,6 +997,8 @@ declare namespace Reader {
     fetching?: boolean;
     /** the version whose "ready" card was already shown */
     readyShown?: string;
+    /** the version whose notice was shown last, and when */
+    noticed?: { v: string; t: number };
   }
 
   /** The installed packs (`PACKS`, 41-packs.js). */

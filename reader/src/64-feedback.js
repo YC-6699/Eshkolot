@@ -172,7 +172,11 @@ async function feedbackSend(){
     const r = await DESK.call('feedback_send', { kind: FB.kind, text: FB.text, email: FB.email, version: '@@APP_VERSION@@', info, images: FB.imgs });
     FB.text = ''; FB.imgs = [];
     const p = $('#fbp'); if (p) p.remove(); $('#tbFeed').classList.remove('on');
-    toast(r && r.ok ? 'ההודעה הגיעה אלינו. תודה רבה שכתבתם!' : 'תודה שכתבתם! אין חיבור כרגע, וההודעה תישלח מעצמה בפעם הבאה שהתוכנה תיפתח.', 4200);
+    if (r && r.ok) toast('ההודעה הגיעה אלינו. תודה רבה שכתבתם!', 4200);
+    else {
+      toast(r && r.answered ? 'תודה שכתבתם! השליחה לא הצליחה כרגע. ההודעה שמורה, והתוכנה תנסה לשלוח אותה שוב מעצמה.' : 'תודה שכתבתם! אין חיבור כרגע. ההודעה שמורה, והיא תישלח מעצמה כשיהיה חיבור.', 5000);
+      feedbackWaits();
+    }
   } catch(e) {
     say('ההודעה לא נשלחה: ' + (e && e.message || e), true);
   }
@@ -181,8 +185,3 @@ async function feedbackSend(){
 
 document.addEventListener('mousedown', e => { if (e.target.id === 'fbp' && !FB.busy) feedbackClose(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#fbp')) { e.stopPropagation(); feedbackClose(); } }, true);
-
-// reports that waited are sent a little after the start (the main window only)
-if (!/[?&](ws|split)=/.test(location.search)) setTimeout(() => {
-  DESK.call('feedback_pending', {}).then(r => { if (r && r.pending) DESK.call('feedback_flush', {}).then(f => { if (f && f.sent) toast(f.sent === 1 ? 'ההודעה ששמרנו לכם נשלחה. תודה!' : `${f.sent} ההודעות ששמרנו לכם נשלחו. תודה!`, 3500); }).catch(() => {}); }).catch(() => {});
-}, 20000);

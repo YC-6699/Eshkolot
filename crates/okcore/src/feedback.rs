@@ -6,7 +6,8 @@
 //! (a key inside a distributed program can be taken out of it, and that one could read every
 //! user's report). Each picture goes in a request of its own, then the report itself.
 //! A report that cannot be sent now (no internet, a filter) waits in `<data>/feedback-outbox`
-//! and is sent at the next start. The window also takes a picture of the program's window
+//! and is sent by itself: the window tries again while a report waits (`64-feedback-wait.ts`),
+//! when the connection comes back and at every start. The window also takes a picture of the program's window
 //! (`screen_capture`, Windows only).
 
 use anyhow::{anyhow, bail, Result};
@@ -71,16 +72,22 @@ pub struct Sent {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub error: Option<String>,
+    /// kept though there is a connection: something answered, but not the server's "taken" (a filter's page, the
+    /// server busy or stopped), so the user is not told that he has no internet
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub answered: Option<bool>,
 }
 
-/// Why a report was not sent: for now (no internet, a filter, the server busy or stopped: the report waits and
-/// is tried again), or never (the server read it and refused it, and would answer the same every time: a
+/// Why a report was not sent: for now (`Offline`: nothing answered; `Later`: a filter, the server busy or stopped;
+/// the report waits and is tried again), or never (the server read it and refused it, and would answer the same every time: a
 /// picture too heavy, the computer's clock days ahead).
 enum Fail {
+    Offline(anyhow::Error),
     Later(anyhow::Error),
     Never(anyhow::Error),
 }
-use Fail::{Later, Never};
+use Fail::{Later, Never, Offline};
 
 /// Sends the report, or keeps it to send later.
 pub fn send(data: &Path, a: &Report) -> Result<Sent> {
@@ -101,16 +108,20 @@ fn send_to(url: &str, data: &Path, a: &Report) -> Result<Sent> {
     let mut rep = serde_json::to_value(a)?;
     rep["at"] = json!(now_ms() as u64);
     match post(url, &rep) {
-        Ok(n) => Ok(Sent { ok: true, number: Some(n), queued: None, error: None }),
+        Ok(n) => Ok(Sent { ok: true, number: Some(n), queued: None, error: None, answered: None }),
         // said to the user now, while the window still holds what was written: waiting would never send it
         Err(Never(e)) => Err(e),
-        Err(Later(e)) => {
-            // kept, and sent at the next start
+        Err(e @ (Offline(_) | Later(_))) => {
+            let answered = matches!(e, Later(_));
+            let (Offline(e) | Later(e) | Never(e)) = e;
+            // kept, and sent when it can be; whole at once, as another window may be sending what waits
             let dir = outbox(data);
             std::fs::create_dir_all(&dir)?;
             let f = dir.join(format!("{}.json", now_ms()));
-            std::fs::write(&f, serde_json::to_vec(&rep)?)?;
-            Ok(Sent { ok: false, number: None, queued: Some(true), error: Some(e.to_string()) })
+            let part = f.with_extension("part");
+            std::fs::write(&part, serde_json::to_vec(&rep)?)?;
+            std::fs::rename(&part, &f)?;
+            Ok(Sent { ok: false, number: None, queued: Some(true), error: Some(e.to_string()), answered: Some(answered) })
         }
     }
 }
@@ -121,10 +132,16 @@ fn send_to(url: &str, data: &Path, a: &Report) -> Result<Sent> {
 pub struct Flushed {
     pub sent: u32,
     pub left: u32,
+    /// what is left was answered by something that is not the server's "taken" (a filter, a busy server): there is a
+    /// connection, so trying every few minutes would only send the same again
+    pub answered: bool,
 }
 
-/// Sends the reports that waited (called once after the start, in the background).
+/// Sends the reports that waited (asked by the window, in the background). One at a time: two together would send
+/// a report twice.
 pub fn flush(data: &Path) -> Result<Flushed> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     flush_to(&url(), data)
 }
 
@@ -132,11 +149,17 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
     let dir = outbox(data);
     let mut sent = 0;
     let mut left = 0;
+    let mut answered = false;
     if let Ok(rd) = std::fs::read_dir(&dir) {
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
         files.sort();
         for f in files {
-            let Ok(rep) = std::fs::read(&f).map_err(anyhow::Error::from).and_then(|b| Ok(serde_json::from_slice::<Value>(&b)?)) else {
+            // a file that cannot be read now (held by an antivirus) waits; only one that is no report is removed
+            let Ok(bytes) = std::fs::read(&f) else {
+                left += 1;
+                continue;
+            };
+            let Ok(rep) = serde_json::from_slice::<Value>(&bytes) else {
                 let _ = std::fs::remove_file(&f);
                 continue;
             };
@@ -155,14 +178,15 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
                 Err(Never(_)) => {
                     let _ = std::fs::rename(&f, f.with_extension("refused"));
                 }
-                Err(Later(_)) => {
+                Err(e @ (Offline(_) | Later(_))) => {
+                    answered = matches!(e, Later(_));
                     left += 1;
                     break;
                 }
             }
         }
     }
-    Ok(Flushed { sent, left })
+    Ok(Flushed { sent, left, answered })
 }
 
 /// A waiting report's words alone: no pictures, the time of now, and a line saying so with the computer's details.
@@ -188,7 +212,7 @@ fn api(url: &str, body: &Value) -> Result<Value, Fail> {
         return Err(Later(anyhow!("לא הוגדר לאן לשלוח משוב")));
     }
     let bytes = serde_json::to_vec(body).map_err(|e| Never(e.into()))?;
-    let res = crate::packget::agent().post(url).header("User-Agent", "eshkolot-feedback").header("Content-Type", "application/json").send(bytes.as_slice()).map_err(|e| Later(anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})")))?;
+    let res = crate::packget::agent().post(url).header("User-Agent", "eshkolot-feedback").header("Content-Type", "application/json").send(bytes.as_slice()).map_err(|e| Offline(anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})")))?;
     let st = res.status().as_u16();
     let mut res = res;
     let txt = res.body_mut().with_config().limit(1024 * 1024).read_to_string().unwrap_or_default();
@@ -346,7 +370,7 @@ mod tests {
     fn unsent_waits() {
         let d = tempfile::tempdir().unwrap();
         let r = send(d.path(), &Report { kind: Some("bug".into()), text: "בדיקה".into(), ..Default::default() }).unwrap();
-        assert_eq!((r.ok, r.queued), (false, Some(true)));
+        assert_eq!((r.ok, r.queued, r.answered), (false, Some(true), Some(false)));
         assert_eq!(pending(d.path()), 1);
         // the report waits as it was given, with its time
         let kept = std::fs::read_dir(outbox(d.path())).unwrap().flatten().next().unwrap().path();
@@ -407,7 +431,7 @@ mod tests {
             let d = tempfile::tempdir().unwrap();
             let (url, _) = server(move |_| (st, body.clone()));
             let r = send_to(&url, d.path(), &with).unwrap();
-            assert_eq!((r.ok, r.queued, pending(d.path())), (false, Some(true), 1), "{st}");
+            assert_eq!((r.ok, r.queued, r.answered, pending(d.path())), (false, Some(true), Some(true), 1), "{st}");
         }
     }
 
@@ -439,6 +463,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         send_to(dead, d.path(), &Report { text: "א".into(), ..Default::default() }).unwrap();
         let f = flush_to(dead, d.path()).unwrap();
-        assert_eq!((f.sent, f.left, pending(d.path())), (0, 1, 1));
+        assert_eq!((f.sent, f.left, f.answered, pending(d.path())), (0, 1, false, 1));
+        // a filter's page: there is a connection, and the report still waits
+        let (url, _) = server(|_| (200, json!("<html>")));
+        let f = flush_to(&url, d.path()).unwrap();
+        assert_eq!((f.sent, f.left, f.answered), (0, 1, true));
     }
 }
