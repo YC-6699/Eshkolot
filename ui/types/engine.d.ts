@@ -719,7 +719,12 @@ declare namespace Engine {
    * A search can be typed into another program on this computer (Windows).
    */
   can: boolean, programs: Array<ExtSearchProgram>, };
-  type FeedbackFlushed = { sent: number, left: number, };
+  type FeedbackFlushed = { sent: number, left: number,
+  /**
+   * what is left was answered by something that is not the server's "taken" (a filter, a busy server): there is a
+   * connection, so trying every few minutes would only send the same again
+   */
+  answered: boolean, };
   type FeedbackPending = {
   /**
    * how many reports wait to be sent

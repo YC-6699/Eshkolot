@@ -872,7 +872,7 @@ test('references written in a book, like (בראשית א, ב) or (בראשית 
   expect(got.re).toBe(false);   // the window has no recognizer of its own
 });
 
-test('a new version downloaded in the background: a card with "הפעלה מחדש" and "אחר כך", once for each version; the checks repeat every 6 hours', async ({ page }) => {
+test('a new version downloaded in the background: a card with "הפעלה מחדש" and "אחר כך", once for each version; the program is checked every hour', async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => typeof updReadyCard === 'function');
   await page.evaluate(() => updReadyCard('9.9.9'));
@@ -882,7 +882,15 @@ test('a new version downloaded in the background: a card with "הפעלה מחד
   await expect(page.locator('#updReady')).toHaveCount(0);
   await page.evaluate(() => updReadyCard('9.9.9'));   // the next check finds the same version: no second card
   await expect(page.locator('#updReady')).toHaveCount(0);
-  expect(await page.evaluate(() => [typeof checksPeriodic, CHECK_EVERY / 3600e3])).toEqual(['function', 6]);
+  expect(await page.evaluate(() => [typeof checksPeriodic, CHECK_EVERY / 3600e3, PACKS_EVERY])).toEqual(['function', 1, 6]);
+  // the notice of a version put aside does not come back with the next hourly check, only after some hours
+  const notice = () => page.evaluate(() => { updNotice({ version: '9.9.8', current: '1' }); return !!document.querySelector('#updBar'); });
+  expect(await notice()).toBe(true);
+  await page.locator('#updBar #updLater').click();
+  await expect(page.locator('#updBar')).toHaveCount(0);
+  expect(await notice()).toBe(false);
+  await page.evaluate(() => { UPD.noticed.t -= 6 * 3600e3; });
+  expect(await notice()).toBe(true);
 });
 
 test('a library file dropped on the window is never added as a book: it goes to the library import', async ({ page }) => {

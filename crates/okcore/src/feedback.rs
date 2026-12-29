@@ -132,6 +132,9 @@ fn send_to(url: &str, data: &Path, a: &Report) -> Result<Sent> {
 pub struct Flushed {
     pub sent: u32,
     pub left: u32,
+    /// what is left was answered by something that is not the server's "taken" (a filter, a busy server): there is a
+    /// connection, so trying every few minutes would only send the same again
+    pub answered: bool,
 }
 
 /// Sends the reports that waited (asked by the window, in the background). One at a time: two together would send
@@ -146,6 +149,7 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
     let dir = outbox(data);
     let mut sent = 0;
     let mut left = 0;
+    let mut answered = false;
     if let Ok(rd) = std::fs::read_dir(&dir) {
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
         files.sort();
@@ -174,14 +178,15 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
                 Err(Never(_)) => {
                     let _ = std::fs::rename(&f, f.with_extension("refused"));
                 }
-                Err(Offline(_) | Later(_)) => {
+                Err(e @ (Offline(_) | Later(_))) => {
+                    answered = matches!(e, Later(_));
                     left += 1;
                     break;
                 }
             }
         }
     }
-    Ok(Flushed { sent, left })
+    Ok(Flushed { sent, left, answered })
 }
 
 /// A waiting report's words alone: no pictures, the time of now, and a line saying so with the computer's details.
@@ -458,6 +463,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         send_to(dead, d.path(), &Report { text: "א".into(), ..Default::default() }).unwrap();
         let f = flush_to(dead, d.path()).unwrap();
-        assert_eq!((f.sent, f.left, pending(d.path())), (0, 1, 1));
+        assert_eq!((f.sent, f.left, f.answered, pending(d.path())), (0, 1, false, 1));
+        // a filter's page: there is a connection, and the report still waits
+        let (url, _) = server(|_| (200, json!("<html>")));
+        let f = flush_to(&url, d.path()).unwrap();
+        assert_eq!((f.sent, f.left, f.answered), (0, 1, true));
     }
 }

@@ -13,7 +13,7 @@ test('a report kept without a connection is sent when the connection comes back'
     flushes++;
     const sent = up ? waiting : 0;
     waiting -= sent;
-    return r.fulfill({ json: { sent, left: waiting } });
+    return r.fulfill({ json: { sent, left: waiting, answered: false } });
   });
   await page.clock.install();
   await page.goto('/index.html?desk=1');
@@ -33,6 +33,9 @@ test('a report kept without a connection is sent when the connection comes back'
   // still no connection: tried, and it goes on waiting
   await page.clock.runFor(31_000);
   await expect.poll(() => flushes).toBe(1);
+  expect(waiting).toBe(1);
+  // hours without a connection: still tried every two minutes, so it goes out minutes after the connection
+  for (let i = 0; i < 20; i++) { const n = flushes; await page.clock.runFor(121_000); await expect.poll(() => flushes).toBeGreaterThan(n); }
   expect(waiting).toBe(1);
   // the connection is back: sent a few seconds later, not at the next start
   up = true;
