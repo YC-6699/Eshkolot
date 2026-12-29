@@ -111,9 +111,10 @@ pub fn tools() -> Value {
         tool(
             "eshkolot_contents",
             "תוכן העניינים של ספר",
-            "The table of contents of a book: its headings (chapters, simanim, dapim…) with the line number of each, to read from with eshkolot_read. A long book is shown to the depth that fits; `from_line`/`to_line` or `depth` show the inner headings of a part.",
+            "The table of contents of a book: its headings (chapters, simanim, dapim…) with the line number of each, to read from with eshkolot_read. To reach one siman, chapter or topic of a long book give `find` (its number in letters or words of its heading): only the headings that have it are listed. Without it a long book is shown to the depth that fits; `from_line`/`to_line` or `depth` show the inner headings of a part.",
             json!({
                 "book": book,
+                "find": { "type": "string", "description": "Only the headings that have these words, whole and side by side: \"סימן קצו\", \"קצו\", \"הלכות שבת\"." },
                 "depth": { "type": "integer", "description": "How many levels of headings to show." },
                 "from_line": { "type": "integer", "description": "Only headings from this line." },
                 "to_line": { "type": "integer", "description": "Only headings up to this line." }
