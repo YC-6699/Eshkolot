@@ -394,16 +394,30 @@ fn updating(data_dir: &Path) -> bool {
 /// Asks the host for a tool. `start`: starts the program (with no window) when no host answers; it is then
 /// waited for. It says `false` when there is no program to start any more (it was uninstalled): told at once.
 fn ask_host(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn Fn() -> bool) -> Result<String> {
+    ask_host_for(data_dir, tool, args, start, ANSWER_WITHIN)
+}
+
+/// A tool that did not answer by then is told so, with what to do: the AI program itself gives up a little later
+/// (some after two minutes), and then says nothing of why.
+const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn ask_host_for(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn Fn() -> bool, within: std::time::Duration) -> Result<String> {
     let once = || -> Result<String> {
         let at: HostAt = serde_json::from_slice(&std::fs::read(dir(data_dir).join("host.json"))?)?;
         let conn = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], at.port)), std::time::Duration::from_secs(2))?;
-        conn.set_read_timeout(Some(std::time::Duration::from_secs(300)))?;
+        conn.set_read_timeout(Some(within))?;
         let mut out = conn.try_clone()?;
         out.write_all(serde_json::json!({ "token": at.token, "tool": tool, "args": args }).to_string().as_bytes())?;
         out.write_all(b"\n")?;
         out.flush()?;
         let mut line = String::new();
-        BufReader::new(conn).read_line(&mut line)?;
+        if let Err(e) = BufReader::new(conn).read_line(&mut line) {
+            // the host is there and took the request, and is still at it: asking again would only add to its work
+            if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) {
+                return Ok(format!("{FAILED}הכלי לא סיים תוך {} שניות, והבקשה נעצרה. אפשר לנסות פעם אחת בקשה קטנה יותר (פחות שורות, או חיפוש מצומצם יותר); אם גם היא לא נענית, יש לומר זאת למשתמש.", within.as_secs()));
+            }
+            return Err(e.into());
+        }
         let v: serde_json::Value = serde_json::from_str(&line)?;
         let text = v["text"].as_str().unwrap_or("").to_string();
         // a tool's own failure is its answer (the AI reads why); only a host that did not answer is tried again
@@ -438,15 +452,50 @@ fn ask_host(data_dir: &Path, tool: &str, args: &serde_json::Value, start: &dyn F
 /// What a failed tool's text begins with on its way from the host to the bridge.
 pub(crate) const FAILED: &str = "\u{1}failed\u{1}";
 
+/// The bridge's own note of each tool asked for, `<data>/ai/calls.log`: when it came (UTC), the tool, how long it
+/// took, how many bytes were answered, and whether the answer was handed over to the AI program. So a call that
+/// "got no answer" can be told apart: it never came here, or it was answered and lost on its way. Never what was
+/// asked or answered. One older file is kept beside it.
+fn note_call(data_dir: &Path, at: std::time::SystemTime, tool: &str, ms: u128, bytes: usize, end: &str) {
+    const MOST: u64 = 256 * 1024;
+    let file = dir(data_dir).join("calls.log");
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > MOST) {
+        let _ = std::fs::rename(&file, dir(data_dir).join("calls.old.log"));
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+        let _ = f.write_all(format!("{} pid={} {tool} {ms}ms {bytes}B {end}\n", utc(at), std::process::id()).as_bytes());
+    }
+}
+/// A moment as "2026-12-29T15:26:22Z".
+fn utc(at: std::time::SystemTime) -> String {
+    let secs = at.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (days, s) = ((secs / 86_400) as i64, secs % 86_400);
+    // the civil date of a day's number (Howard Hinnant's algorithm)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s / 60 % 60, s % 60)
+}
+
 /// The bridge: reads the protocol's messages from `input`, a line each, and writes the answers to `output`
 /// (the process's standard streams). It ends when the input does.
 pub fn bridge(data_dir: &Path, input: impl BufRead, mut output: impl Write, start: &dyn Fn() -> bool) -> Result<()> {
+    // the tools asked for in the message at hand, for the note
+    let asked = std::cell::RefCell::new(Vec::<(String, &'static str)>::new());
     let call = |tool: &str, args: &serde_json::Value| {
         // turned off in the program's settings: said at once, and no program is started
         if !is_on(data_dir) {
             return Ok(format!("{FAILED}{}", off_text()));
         }
-        ask_host(data_dir, tool, args, start)
+        let res = ask_host(data_dir, tool, args, start);
+        let end = if res.as_ref().is_ok_and(|t| !t.starts_with(FAILED)) { "ok" } else { "failed" };
+        asked.borrow_mut().push((tool.to_string(), end));
+        res
     };
     for line in input.lines() {
         let line = line?;
@@ -455,10 +504,13 @@ pub fn bridge(data_dir: &Path, input: impl BufRead, mut output: impl Write, star
         if line.trim().is_empty() {
             continue;
         }
+        let (at, t0) = (std::time::SystemTime::now(), std::time::Instant::now());
         if let Some(answer) = mcp::handle(line, &call) {
-            output.write_all(answer.as_bytes())?;
-            output.write_all(b"\n")?;
-            output.flush()?;
+            let written = output.write_all(answer.as_bytes()).and_then(|_| output.write_all(b"\n")).and_then(|_| output.flush());
+            for (tool, end) in asked.borrow_mut().drain(..) {
+                note_call(data_dir, at, &tool, t0.elapsed().as_millis(), answer.len(), if written.is_ok() { end } else { "not-delivered" });
+            }
+            written?;
         }
     }
     Ok(())
@@ -509,6 +561,38 @@ mod tests {
         let e = ask_host(d.path(), "eshkolot_guide", &serde_json::json!({}), &|| false).unwrap_err();
         assert!(e.to_string().contains("אינה מותקנת"));
         assert!(t0.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_tool_that_does_not_end_is_told_and_not_asked_again() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir(d.path())).unwrap();
+        // a host that takes the request and never answers
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let at = HostAt { port: l.local_addr().unwrap().port(), token: "x".into(), pid: 0 };
+        std::fs::write(dir(d.path()).join("host.json"), serde_json::to_vec(&at).unwrap()).unwrap();
+        let t0 = std::time::Instant::now();
+        let t = ask_host_for(d.path(), "eshkolot_read", &serde_json::json!({}), &|| panic!("the host is there"), std::time::Duration::from_secs(1)).unwrap();
+        assert!(t.starts_with(FAILED) && t.contains("לא סיים"), "{t}");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn each_call_is_noted_with_its_time_and_size_and_no_word_of_it() {
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path();
+        std::fs::create_dir_all(dir(data)).unwrap();
+        std::fs::write(dir(data).join("on"), "1").unwrap();
+        host_begin(data).unwrap();
+        let ask = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eshkolot_guide","arguments":{"q":"סוד"}}}"#;
+        let mut out = Vec::new();
+        bridge(data, format!("{ask}\n").as_bytes(), &mut out, &|| panic!("the host is there")).unwrap();
+        let log = std::fs::read_to_string(dir(data).join("calls.log")).unwrap();
+        assert!(log.contains(" eshkolot_guide ") && log.contains(&format!(" {}B ok", out.len() - 1)), "{log}");
+        assert!(!log.contains("סוד") && log.lines().count() == 1, "{log}");
+        let day = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_798_557_982);
+        assert_eq!(utc(day), "2026-12-29T15:26:22Z");
+        assert_eq!(utc(std::time::UNIX_EPOCH + std::time::Duration::from_secs(951_782_400)), "2000-02-29T00:00:00Z");
     }
 
     #[test]
