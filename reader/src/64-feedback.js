@@ -31,7 +31,7 @@ const FB_KINDS = [
 .fbx .ic{width:18px;height:18px;pointer-events:none}
 .fbbody{flex:1;min-height:0;overflow:auto;padding:24px 28px 8px;display:flex;flex-direction:column;gap:14px}
 .fbbody h2{margin:0;font-size:19px;font-weight:700;color:var(--ink)}
-.fblead{margin:-8px 0 0;font-size:13.5px;color:var(--muted);line-height:1.6}
+.fblead{text-wrap:balance;margin:-8px 0 0;font-size:13.5px;color:var(--muted);line-height:1.6}
 .fblead + .fblead{margin-top:-10px}
 .fbaddr{border:0;background:transparent;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .fbseg{display:inline-flex;align-self:flex-start;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
@@ -73,7 +73,7 @@ function feedbackPanel(){
       <textarea class="fbin" id="fbText"></textarea>
       <div><div class="fblbl">צילום מסך עוזר לנו מאוד להבין במה מדובר (לא חובה)</div>
         <div class="fbshots" id="fbShots"></div></div>
-      <div><div class="fblbl">המייל שלכם, כדי שנוכל להשיב לכם, וגם להודות לכם (לא חובה)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="fbhint" style="margin-top:5px">נזכור אותו בשבילכם לפעם הבאה.</div></div>
+      <div><div class="fblbl">המייל שלכם, כדי שנוכל לברר פרטים נוספים אם יש צורך, וגם להודות לכם (לא חובה)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="fbhint" style="margin-top:5px">נזכור אותו בשבילכם לפעם הבאה.</div></div>
       <p class="fbhint" style="margin:0;font-size:13px">נוח לכם יותר לכתוב במייל? כתבו לנו אל <button class="fbaddr" id="fbAddr" dir="ltr" title="העתקת הכתובת">@@APP_MAIL@@</button></p>
     </div>
     <div class="fbfoot"><span class="fbmsg" id="fbMsg">נצרף גם את מספר הגרסה ופרטים טכניים על המחשב.</span><button class="setbtn" id="fbCancel">ביטול</button><button class="setbtn pri" id="fbSend">שליחה</button></div></div>`;
