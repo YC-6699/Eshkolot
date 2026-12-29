@@ -83,9 +83,9 @@ function mgLinked(f, b){
   const names = new Set(childMetas(f).map(k => norm(mgLab(k))));
   const out = new Map();
   const own = new Map();
-  for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if (x.type === 'commentary' || x.type === 'targum') { own.set(x.id, (own.get(x.id) || 0) + 1); if (have.has(x.id) || out.has(x.id)) continue; const k = LIB.files[x.id]; if (k && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
+  for (const e of b.E) { if (e.h) continue; for (const x of otzLinksFor(f, b, e)) if (x.type === 'commentary' || x.type === 'targum') { own.set(x.id, (own.get(x.id) || 0) + 1); if (have.has(x.id) || out.has(x.id)) continue; const k = LIB.files[x.id]; if (commOk(k) && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(x.id, k); } } }
   // the commentaries on this commentary (מזרחי, when רש"י is the book open), also where its text is another edition with no links
-  for (const k of glossOn(f)) if (!have.has(k.id) && !out.has(k.id) && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(k.id, k); }
+  for (const k of glossOn(f)) if (commOk(k) && !have.has(k.id) && !out.has(k.id) && !names.has(norm(mgLab(k)))) { names.add(norm(mgLab(k))); out.set(k.id, k); }
   // the text it was written on, first (85-base-beside.ts): always offered, whether a line link leads to it or not
   const base = baseOf(f);
   if (base) out.delete(base.id);
@@ -1077,7 +1077,7 @@ function mgNotesOnly(f, b){ if (ST.mode === 'mg' && b && bookHasNotes(b) && !mgA
 /** @param {Reader.Book} f */
 function mgBarViews(f, b, hasMG){
   const tools = $('#nvTools'); if (!tools) return;
-  const kids = childMetas(f).length || (b && mgLinked(f, b).length);
+  const kids = commKids(f).length || (b && mgLinked(f, b).length);
   if (hasMG && !kids) mgNotesOnly(f, b);
   // two views: the text alone, and the text with others (with one of them: where it is, `mgPickDraw`)
   const m5 = $('.modes5', tools);

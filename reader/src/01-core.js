@@ -533,7 +533,7 @@ async function showBook(asked = true){
   if (ST.line != null) { const ei = rawToEntry(b, ST.line); ST.unit = unitIndexOfEntry(b, ei); }
   if (ST.unit >= b.units.length) ST.unit = b.units.length - 1;
   if (ST.unit < 0) ST.unit = 0;
-  const hasMG = (b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b) || (b.depth > 0 && (glossOn(f).length > 0 || !!baseOf(f))); // bookHasNotes: 82-mg-view.js
+  const hasMG = (b.depth > 0 && (commKids(f).length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b) || (b.depth > 0 && (glossOn(f).length > 0 || !!baseOf(f))); // bookHasNotes: 82-mg-view.js
   // a commentary with commentaries of its own (85-gloss-links.ts) opens as it always did, as text, until one of them is chosen
   // (and so one whose other text is only the text it was written on, 85-base-beside.ts)
   if (!asked && ST.mode === 'mg' && !f.children.length && !f.versions.length && (glossOn(f).length || baseOf(f)) && !mgSelKids(f, b).some(k => !baseIs(k, f)) && !bookHasNotes(b)) ST.mode = 'plain';
@@ -641,7 +641,7 @@ function selNames(f){
 }
 /** @param {Reader.Book} f */
 function defaultSel(f){
-  const kids = childMetas(f); const corp = corpusOf(f);
+  const kids = commKids(f); const corp = corpusOf(f); // (85-comm-kids.ts: never a PDF book)
   const pref = corp === 'תנך' ? ['תרגום אונקלוס','תרגום יונתן','רש"י','אבן עזרא','רמב"ן','רד"ק','ספורנו','מצודות']
     : corp === 'משנה' ? ['ברטנורא','רמב"ם','תוספות יום טוב','כתב יד קאופמן','משנת ארץ ישראל']
     : corp === 'בבלי' ? ['רש"י','תוספות','ביאור שטיינזלץ']
@@ -654,7 +654,7 @@ function defaultSel(f){
 }
 /** @param {Reader.Book} f */
 function selectedKids(f){
-  const want = selNames(f); const kids = childMetas(f);
+  const want = selNames(f); const kids = commKids(f);
   const out = [];
   for (const w of want) { const k = kids.find(c => comKey(c.label) === w); if (k && !out.includes(k)) out.push(k); }
   if (S.sortChrono !== false) out.sort((a, c) => chronoKey(a) - chronoKey(c));
