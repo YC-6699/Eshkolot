@@ -603,7 +603,7 @@ function barBuild(f, b){
   $('#selUnit').onchange = e => go(place({ u: +e.target.value, k: null }));
   $('#uPrev').onclick = () => stepUnit(-1); $('#uNext').onclick = () => stepUnit(1);
   if ($('#selParsha')) $('#selParsha').onchange = e => { const p = b.parsha[+e.target.value]; if (p) go(place({ u: p.u, k: p.k })); };
-  $$('[data-mode]', bar).forEach(x => x.onclick = () => { ST.mode = x.dataset.mode; if (!['par', 'syn'].includes(ST.mode)) S.mode[corpusOf(f)] = ST.mode; save(); go(place({ m: ST.mode })); });
+  $$('[data-mode]', bar).forEach(x => x.onclick = () => { ST.mode = x.dataset.mode; if (!['par', 'syn', 'cmp'].includes(ST.mode)) S.mode[corpusOf(f)] = ST.mode; save(); go(place({ m: ST.mode })); });
   if ($('#bParent')) $('#bParent').onclick = () => openParentAt(f, b);
   $('#bToc').onclick = () => openToc(f, b);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
@@ -788,9 +788,10 @@ function openToc(f, b){
 
 /* bookmarks */
 function addBookmark(){
-  const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); if (!f || !b) return;
-  const u = b.units[ST.unit]; let label = u ? u.title : '';
-  if (ST.sel) { const e = b.E.find(x => !x.h && lineKey(b, x) === ST.sel); if (e) label += ':' + heb(e.ord); }
+  const pdf = ST.mode === 'pdf';   // a PDF shown as its pages: the place is the page, and the book's text need not have been read
+  const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); if (!f || (!b && !pdf)) return;
+  const u = pdf ? null : b.units[ST.unit]; let label = pdf ? 'עמוד ' + (ST.pg || 1) : u ? u.title : '';
+  if (ST.sel && !pdf) { const e = b.E.find(x => !x.h && lineKey(b, x) === ST.sel); if (e) label += ':' + heb(e.ord); }
   S.bookmarks = S.bookmarks || []; S.bookmarks.unshift({ title: f.title, label, params: place(), t: Date.now() }); save(); toast('נוספה סימניה');
   if (S.side === 'lib' && S.sideView === 'fav') sideDraw();   // the library panel's favourites show it (50-frame.js)
 }
