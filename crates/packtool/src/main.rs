@@ -265,7 +265,11 @@ fn main() -> Result<()> {
         Some("diff") => {
             let a = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| anyhow!("usage: diff <old> <new> <out>"));
             let (changed, kept) = okpack::diff(&a(1)?, &a(2)?, &a(3)?)?;
-            println!("{changed} books in the update, {kept} unchanged");
+            let (pics, files, any) = okpack::delta_carries(&a(3)?)?;
+            println!("{changed} books in the update, {kept} unchanged; {pics} new pictures, {files} books with a new file of their own");
+            if !any {
+                println!("NOTHING CHANGED: the two versions hold the same");
+            }
         }
         Some("apply") => {
             let a = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| anyhow!("usage: apply <old> <update> <out>"));

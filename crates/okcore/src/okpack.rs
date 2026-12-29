@@ -1144,7 +1144,7 @@ pub fn book_extra(path: &str, id: i64, key: &str) -> Result<Value> {
 
 /// Sets one key of a pack's own table (e.g. a private pack's `update_token`). Standard keys are refused.
 pub fn set_key(path: &Path, key: &str, value: &str) -> Result<()> {
-    if ["format", "id", "books_hash", "delta_from", "delta_from_hash", "target_hash"].contains(&key) {
+    if ["format", "id", "books_hash", "delta_from", "delta_from_hash", "target_hash", "needs"].contains(&key) {
         bail!("the key {key} cannot be set");
     }
     let conn = Connection::open(path)?;
@@ -2285,6 +2285,14 @@ pub fn split_book(path: &Path, work: &str, level: i64, titles: &HashMap<String, 
             }
         }
     }
+    // the book's pictures go with the lines that name them
+    if has_table(&tx, "main", "book_pic")? {
+        for (nid, _, _, out) in &parts {
+            for name in crate::bookrich::named(out) {
+                tx.execute("INSERT OR IGNORE INTO book_pic (book, name, sha256) SELECT ?2, name, sha256 FROM book_pic WHERE book = ?1 AND name = ?3", params![id, nid, name])?;
+            }
+        }
+    }
     // Otzaria's own link rows name the book by its work id and count its lines from 1
     if has_table(&tx, "main", "link")? {
         for side in ["from", "to"] {
@@ -2457,13 +2465,30 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
     let target = books_hash_of(&conn, "main")?;
     w.next_book = i64::MAX; // nothing more is added
                             // the new version's own keys beyond the standard ones (e.g. a private pack's update_token) go with the update
-    const OWN: [&str; 9] = ["format", "id", "name", "priority", "kind", "version", "update_url", "created", "books_hash"];
+    const OWN: [&str; 10] = ["format", "id", "name", "priority", "kind", "version", "update_url", "created", "books_hash", "needs"];
     let mut extra: Vec<(&str, String)> = nm.iter().filter(|(k, _)| !OWN.contains(&k.as_str())).map(|(k, v)| (k.as_str(), v.clone())).collect();
     extra.sort();
+    // a program that does not know what this update holds says so, instead of failing at its fingerprint
+    if w.conn.query_row("SELECT EXISTS (SELECT 1 FROM book_pic)", [], |r| r.get(0))? {
+        extra.push(("needs", "pictures".into()));
+    }
     extra.extend([("delta_from", om.get("version").cloned().unwrap_or_default()), ("delta_from_hash", om.get("books_hash").cloned().unwrap_or_default()), ("target_hash", target)]);
     w.finish_with(&extra)?;
     Ok((changed, kept))
 }
+
+/// What an update made by `diff` carries besides the books' texts: (new pictures, books with a file of their
+/// own, whether it changes the pack at all). A picture replaced in a book whose words are the same leaves
+/// `diff`'s count of books at 0.
+pub fn delta_carries(delta: &Path) -> Result<(i64, i64, bool)> {
+    let conn = plain_conn(delta)?;
+    let m = meta_map(&conn, "main")?;
+    let count = |t: &str, sql: &str| -> Result<i64> { Ok(if has_table(&conn, "main", t)? { conn.query_row(sql, [], |r| r.get(0))? } else { 0 }) };
+    Ok((count("pic", "SELECT count(*) FROM pic")?, count("book_file_part", "SELECT count(DISTINCT book) FROM book_file_part")?, m.get("delta_from_hash") != m.get("target_hash")))
+}
+
+/// What an update may ask of the program that applies it (its key `needs`, names with a space between them).
+const KNOWN_NEEDS: [&str; 1] = ["pictures"];
 
 /// The links, relations and extras of the new version (`conn` = new pack, with the old one as `o`)
 /// into the update (`w`): link pairs and extras that did not change carry no data, and are taken from
@@ -2600,6 +2625,9 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
     if om.get("id") != dm.get("id") {
         bail!("העדכון שייך לחבילה אחרת");
     }
+    if dm.get("needs").is_some_and(|n| n.split_whitespace().any(|x| !KNOWN_NEEDS.contains(&x))) {
+        bail!("העדכון הזה נעשה לגרסה חדשה יותר של התוכנה. עדכנו את התוכנה ונסו שוב. הספרייה הקיימת לא שונתה.");
+    }
     if om.get("books_hash") != dm.get("delta_from_hash") {
         bail!("העדכון מתאים לגרסה אחרת של החבילה ({} ולא {})", dm.get("delta_from").cloned().unwrap_or_default(), om.get("version").cloned().unwrap_or_default());
     }
@@ -2636,7 +2664,7 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
     conn.execute_batch(
         "INSERT INTO link SELECT * FROM d.link;
          INSERT INTO placement SELECT * FROM d.placement;
-         INSERT INTO pack SELECT key, value FROM d.pack WHERE key NOT IN ('delta_from', 'delta_from_hash', 'target_hash');
+         INSERT INTO pack SELECT key, value FROM d.pack WHERE key NOT IN ('delta_from', 'delta_from_hash', 'target_hash', 'needs');
          COMMIT;",
     )?;
     // links, relations and extras: what did not change comes from the installed pack

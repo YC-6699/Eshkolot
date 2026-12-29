@@ -390,10 +390,29 @@ mod tests {
         let (d, got) = (dir.join("u.okdelta"), dir.join("got.okpack"));
         assert_eq!(okpack::diff(&v1, &v2, &d).unwrap(), (0, 2));
         assert_eq!(kept(&d), 1);
+        assert_eq!(okpack::delta_carries(&d).unwrap(), (1, 0, true), "a new picture is an update, though no book's words changed");
         okpack::apply_delta(&v1, &d, &got).unwrap();
         assert_eq!((pic(&got, "t:a.docx"), pic(&got, "t:b.docx")), (shown(PNG), shown(&other)));
         assert_eq!(okpack::version_info(&got).unwrap().books_hash, okpack::version_info(&v2).unwrap().books_hash);
         assert_eq!(okpack::verify(got.to_str().unwrap()).unwrap(), (2, vec![]));
+        // an update that asks for what this program does not know says that the program is old
+        let newer = dir.join("newer.okdelta");
+        std::fs::copy(&d, &newer).unwrap();
+        let needs = |p: &Path| rusqlite::Connection::open(p).unwrap().query_row("SELECT count(*) FROM pack WHERE key = 'needs'", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!((needs(&d), needs(&got)), (1, 0), "it is the update's own, never the library's");
+        rusqlite::Connection::open(&newer).unwrap().execute("UPDATE pack SET value = 'pictures sounds' WHERE key = 'needs'", []).unwrap();
+        let e = okpack::apply_delta(&v1, &newer, &dir.join("no.okpack")).unwrap_err().to_string();
+        assert!(e.contains("עדכנו את התוכנה"), "{e}");
+        // a book divided into its parts: each part has the pictures its lines name
+        let cut = dir.join("cut.okpack");
+        std::fs::copy(&got, &cut).unwrap();
+        let (id, _) = okpack::book_by_work(cut.to_str().unwrap(), "t:a.docx").unwrap().unwrap();
+        let mut lines = vec!["<h1>א</h1>".to_string(), "<h2>ראשון</h2>".into(), "בלי תמונה".into(), "<h2>שני</h2>".into()];
+        lines.extend(okpack::book_lines(cut.to_str().unwrap(), id).unwrap().into_iter().filter(|l| l.contains("docpic")));
+        okpack::rewrite_book(&cut, "t:a.docx", |old, _| Ok(Some(crate::fixes::Applied { map: vec![None; old.len()], lines, changed: Default::default() }))).unwrap();
+        let parts = okpack::split_book(&cut, "t:a.docx", 2, &Default::default()).unwrap().unwrap();
+        assert_eq!((pic(&cut, &parts[0].0), pic(&cut, &parts[1].0)), (None, shown(PNG)));
+        assert_eq!(okpack::verify(cut.to_str().unwrap()).unwrap().1.len(), 0);
         // a book taken out takes its pictures with it
         okpack::remove_book(&got, "t:b.docx").unwrap();
         assert_eq!(kept(&got), 1);
