@@ -266,14 +266,30 @@ test(mode + ': ' + 'ייצוא PDF: the very pages, all or some, copied into a n
   if (src) expect(statSync(all).size).toBe(statSync(src).size);
 });
 
+test(mode + ': ' + 'a bookmark from the right click on a page: it keeps the page, and leads back to it', async ({ page }) => {
+  await openDoc(page, mode);
+  await page.evaluate(() => { CACHE.delete(ST.bookId); S.bookmarks = []; });   // the pages alone: the book's text was not read
+  await page.evaluate(() => pdfGoPage(3));
+  await expect(page.locator('#pdfPg')).toHaveValue('3');
+  const at = await page.locator('#main').boundingBox();   // (a click on the document itself would scroll it to its top)
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2, { button: 'right' });
+  await page.locator('#ctx.ctx2 button').filter({ hasText: 'הוספת סימניה' }).click();
+  await expect(page.locator('#toast')).toContainText('נוספה סימניה');
+  expect(await page.evaluate(() => S.bookmarks.map(x => [x.label, x.params.pg]))).toEqual([['עמוד 3', 3]]);
+  await page.evaluate(() => pdfGoPage(1));
+  await expect(page.locator('#pdfPg')).toHaveValue('1');
+  await page.evaluate(() => openBook(S.bookmarks[0].params));
+  await expect(page.locator('#pdfPg')).toHaveValue('3');
+});
+
 test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, the pages chosen, drawn sharp for the printer', async ({ page }) => {
   await openDoc(page, mode);
   await expect(page.locator('#pExt')).toHaveCount(0);
   await page.locator('#pdfPg').fill('2'); await page.locator('#pdfPg').press('Enter');
   await page.locator('#nvTools #pMore').click();
-  // the menu: a new tab, the search, and ONE item ייצוא whose arrow opens the ways out (no other program, no folder)
-  await expect(page.locator('#pdfMenu [data-pm="tab"]')).toBeVisible();
-  await expect(page.locator('#pdfMenu [data-pm="ext"], #pdfMenu [data-pm="reveal"], #pdfMenu [data-pm="print"]')).toHaveCount(0);
+  // the menu: the search, and ONE item ייצוא whose arrow opens the ways out (no other program, no folder)
+  await expect(page.locator('#pdfMenu [data-pm="find"]')).toBeVisible();
+  await expect(page.locator('#pdfMenu [data-pm="tab"], #pdfMenu [data-pm="ext"], #pdfMenu [data-pm="reveal"], #pdfMenu [data-pm="print"]')).toHaveCount(0);
   await page.locator('#pExp').hover();
   await expect(page.locator('#bmSub [data-bx]')).toHaveCount(3);
   await page.locator('#bmSub [data-bx="print"]').click();
@@ -595,7 +611,9 @@ test('the book\'s menu ⋯ in the text view: only what the owner kept, and יי�
   await page.locator('#nvTools #pText').click();
   await expect(page.locator('#nvTools #bMore5')).toBeVisible({ timeout: 20_000 });
   await page.locator('#bMore5').click();
-  for (const id of ['#bNewWin', '#bFind', '#bMark', '#bExp5']) await expect(page.locator('#barMore ' + id)).toBeVisible();
+  for (const id of ['#bFind', '#bExp5']) await expect(page.locator('#barMore ' + id)).toBeVisible();
+  // a new tab and a bookmark are in the right click, not here (the owner's decision)
+  await expect(page.locator('#barMore .bt', { hasText: /לשונית חדשה|סימניה/ })).toHaveCount(0);
   for (const id of ['#bPrevBook', '#bNextBook', '#bToc', '#bZo5', '#bZi5', '#bPrint', '#bExport', '[data-mode="par"]']) await expect(page.locator('#barMore ' + id)).toBeHidden();
   await page.locator('#bExp5').hover();
   await expect(page.locator('#bmSub [data-bx]')).toHaveText([/ייצוא PDF/, /הדפסה/, /ייצוא לטקסט/]);

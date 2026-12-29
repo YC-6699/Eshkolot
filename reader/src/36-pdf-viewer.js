@@ -1215,10 +1215,9 @@ function pdfMoreMenu(btn, f){
   const it = (id, label, key) => `<button data-pm="${id}">${ICON('check') || ''}<span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
   // the same as the book's menu in the text view (the owner's design): what is on the bars is not here, and the ways
   // out of the book are ONE item, ייצוא, whose arrow opens ייצוא PDF / הדפסה / ייצוא לטקסט (83-book-menu.js)
-  pdfMenuAt(btn, 'more', it('tab', 'פתיחה בלשונית חדשה') + it('find', 'חיפוש בספר', 'Ctrl+F')
+  pdfMenuAt(btn, 'more', it('find', 'חיפוש בספר', 'Ctrl+F')
     + `<button class="bmexp" id="pExp">${ICON('check') || ''}<span>ייצוא</span><i class="bmarr">‹</i></button>` + it('link', 'העתקת קישור לספר') + it('about', 'אודות הספר'), k => {
-    if (k === 'tab') openInNewTab(place());
-    else if (k === 'find') pdfFindOpen();
+    if (k === 'find') pdfFindOpen();
     else if (k === 'link') linkCopyBook(f);
     else if (k === 'about') bookAboutOpen(f);
   });
