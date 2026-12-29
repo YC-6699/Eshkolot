@@ -78,7 +78,7 @@ function applySettings(){
   frameApply();
   r.setProperty('--pageW', S.pageW === 'a4' ? '21cm' : S.pageW === 'cm' ? Math.max(8, Math.min(80, +S.pageCm || 21)) + 'cm' : 'none');
   if (YK.frame) ykLookSoon();        // the open lesson tool takes the new theme and fonts (71-yk.js)
-  if (S.bookZoom) bookFsApply();     // a book with a size of letters of its own keeps it (81-book-view.js)
+  tabFsGeneral(); bookFsApply();     // a tab, and a book, with a size of letters of its own keeps it (81-book-view.js)
 }
 
 /* ---------------- Hebrew helpers ---------------- */
@@ -397,6 +397,8 @@ function render(html, opt = {}){
   if (html.indexOf('{מ:') >= 0) html = html.replace(/\{מ:פסק\}/g, ' ׀ ').replace(/\{מ:([^}]*)\}/g, '<small class="mnote" title="הערת מסורה">($1)</small>');
   // the maqaf that joins two words is part of the cantillation (the owner's rule): it is hidden with it, a space in its place
   const maqaf = !S.teamim && TEAMIM1.test(html);
+  // a weekday's reading is written "[לוי]" in the source: the label has a frame of its own, so the brackets go (the owner's wish)
+  if (html.indexOf('mam-aliyah') >= 0) html = html.replace(/(class="mam-aliyah" data-a=")\[([^"\]]*)\]/g, '$1$2');
   tpl.innerHTML = html;
   const walk = (el) => {
     for (const n of Array.from(el.childNodes)) {

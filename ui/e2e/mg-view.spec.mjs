@@ -128,6 +128,11 @@ test('around the text: every text in a window of its own, a translation beside t
   await page.locator('#mg2cb .mgc.tile').nth(1).locator('h4').dragTo(page.locator('#mg2cb .mgc.tile').nth(0), { targetPosition: { x: 40, y: 6 } });
   await expect.poll(keys).toEqual([k0[1], k0[0]]);
   expect(await page.evaluate(() => S.mgOrder[corpusOf(LIB.files[ST.bookId])].slice(0, 2))).toEqual([k0[1], k0[0]]);
+  // a translation the user did not place himself stands first, by the text, whatever order was kept
+  await page.evaluate(() => { S.mgTrMoved = {}; save(); rerender(); });
+  await page.locator('#baseText .v', { hasText: 'יהי אור' }).click();
+  await expect(page.locator('#mg2cb .mgc.tile').first()).toHaveAttribute('data-tr', '1');
+  expect((await keys())[0]).toBe(k0[0]);
   await page.evaluate(() => { delete S.mgPos; save(); rerender(); });
   // the width beside the text keeps its place
   const g = await page.locator('#mg2vgut').boundingBox();
