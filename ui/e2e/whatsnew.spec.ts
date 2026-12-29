@@ -16,12 +16,12 @@ async function reader(page: Page, remote: boolean) {
   await page.waitForFunction('typeof openWhatsNew === "function" && typeof openUpdatePanel === "function"');
 }
 
-test('the window shows every version from the copy inside, newest first, with bold text and pictures', async ({ page }) => {
+test('the window shows the versions from 0.6.0 on, newest first, and one summary of what was before them', async ({ page }) => {
   await reader(page, false);
   await page.evaluate('openWhatsNew()');
-  const vs = page.locator('.wnwin .wnv');
+  const vs = page.locator('.wnwin .wnv[data-v]');
   await expect(vs.first()).toBeVisible();
-  expect(await vs.count()).toBeGreaterThan(5);
+  expect(await vs.count()).toBeGreaterThan(3);
   const order: string[] = await vs.evaluateAll(els => els.map(e => e.getAttribute('data-v') ?? ''));
   // 0.X.Y (the beta numbering after 5.12.0) stands where X.Y.0 would
   const num = (v: string) => {
@@ -30,10 +30,13 @@ test('the window shows every version from the copy inside, newest first, with bo
   };
   expect(order.map(num)).toEqual([...order].map(num).sort((a, b) => b - a));
   await expect(page.locator('.wnwin .wnv li b').first()).toBeVisible();
-  // a picture that came with the program is shown from beside the page
-  const img = page.locator('.wnwin img.wnimg').first();
-  await img.scrollIntoViewIfNeeded();
-  await expect.poll(() => img.evaluate(i => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
+  // nothing older than 0.6.0 (0.5.x, 5.x) has a part of its own; the summary stands last
+  expect(order[order.length - 1]).toBe('0.6.0');
+  const last = page.locator('.wnwin .wnlist > :last-child');
+  await expect(last).toHaveClass(/wnbefore/);
+  await expect(last.locator('h4')).toHaveCount(5);
+  await last.scrollIntoViewIfNeeded();
+  await expect(last.locator('li b').first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.wnwin')).toHaveCount(0);
 });
