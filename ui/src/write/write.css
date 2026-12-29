@@ -178,15 +178,14 @@ body{--wedge:color-mix(in srgb,var(--ink) 30%,var(--bg))}
 
 /* ---------- the texts ---------- */
 #wstage{position:relative;flex:1;min-height:0}
-/* the main text is a sheet on the tab's own ground, as a book is shown in the reader, with a thinner strip around it
-   (the owner's wish, Dec 28 2026) */
+/* every text is a sheet on the tab's own ground, as a book is shown in the reader, with a thinner strip around it: the
+   main text, a text side by side (the strip between them is drawn by layout.ts) and the notes alike (the owner's wish,
+   Dec 28 and 29 2026: notes are a text too, and must not feel like something else) */
 #wscroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;padding:12px}
 .ProseMirror{display:grid;grid-template-columns:minmax(0,1fr);column-gap:34px;align-content:start;min-height:100%;max-width:var(--wwidth);margin:0 auto;padding:26px 44px 40vh;background:var(--paper);border:1px solid var(--line);border-radius:10px;outline:0;font-family:var(--wfont),"Noto Serif Hebrew",serif;font-size:var(--wsize);line-height:1.6;white-space:pre-wrap;word-wrap:break-word;caret-color:var(--brand)}
 .ProseMirror>section.ws[data-at="col"]{display:contents}
-.ProseMirror>section.ws-par>*{border-inline-start:1px solid var(--line);padding-inline-start:16px;margin-inline-start:-17px}
-.ProseMirror>section.ws[data-at="side"],.ProseMirror>section.ws[data-at="below"]{position:fixed;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 30px;background:var(--paper);font-family:var(--wnfont),"Noto Serif Hebrew",serif;font-size:var(--wnsize);line-height:1.5;z-index:2}
-.ProseMirror>section.ws[data-at="side"]{border-inline-end:0}
-.ProseMirror>section.ws[data-at="side"]::before,.ProseMirror>section.ws[data-at="below"]::before{content:attr(data-name);position:sticky;top:0;display:block;margin:0 -16px 8px;padding:5px 16px 4px;background:var(--top);border-bottom:1px solid var(--line);font:600 12px var(--ui);color:var(--brand);z-index:1}
+.ProseMirror>section.ws[data-at="side"],.ProseMirror>section.ws[data-at="below"]{position:fixed;overflow-y:auto;overscroll-behavior:contain;padding:0 22px 30px;background:var(--paper);border:1px solid var(--line);border-radius:10px;font-family:var(--wnfont),"Noto Serif Hebrew",serif;font-size:var(--wnsize);line-height:1.5;z-index:2}
+.ProseMirror>section.ws[data-at="side"]::before,.ProseMirror>section.ws[data-at="below"]::before{content:attr(data-name);position:sticky;top:0;display:block;margin:0 -22px 10px;padding:7px 22px 5px;background:var(--paper);border-bottom:1px solid var(--line);font:600 12px var(--ui);color:var(--brand);z-index:1}
 .ProseMirror>section.ws-free{font-size:var(--wsize)}
 .ProseMirror section.ws.locked>*{caret-color:var(--muted)}
 .wgut{position:absolute;z-index:3;background-color:var(--wedge)}

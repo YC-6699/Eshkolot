@@ -298,3 +298,39 @@ test('the text is a sheet with a thin strip of the ground around it, in every th
   expect(await color('.ProseMirror')).toBe(await page.evaluate(() => { const d = document.body.appendChild(document.createElement('div')); d.style.background = 'var(--paper)'; const c = getComputedStyle(d).backgroundColor; d.remove(); return c; }));
   expect(await color('.ProseMirror')).not.toBe(await color('body'));
 });
+
+test('every text is a sheet of its own on the same ground: a text side by side, row against row, and the notes', async ({ page, request }) => {
+  await start(page);
+  const main = { type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [
+    { type: 'paragraph', attrs: { id: 'm1' }, content: [t('פסקה ראשונה.'), { type: 'fnref', attrs: { aid: 'a1', sid: 'n1' } }] },
+    { type: 'paragraph', attrs: { id: 'm2' }, content: [t('פסקה שנייה.')] },
+  ] };
+  const par = { type: 'stream', attrs: { id: 'p1', kind: 'par', name: 'תרגום' }, content: [
+    { type: 'paragraph', attrs: { id: 'q1', of: 'm1' }, content: [t('תרגום הפסקה הראשונה.')] },
+    { type: 'paragraph', attrs: { id: 'q2', of: 'm2' }, content: [t('תרגום הפסקה השנייה.')] },
+  ] };
+  const notes = (id: string, at: string, aid: string) => ({ type: 'stream', attrs: { id, kind: 'notes', name: 'הערות', at }, content: [{ type: 'note', attrs: { aid }, content: [p('הערה.')] }] });
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'ספר של כמה טקסטים', body: JSON.stringify({ v: 1, doc: { type: 'doc', content: [main, par, notes('n1', 'below', 'a1')] } }) });
+  await page.evaluate((id) => writeOpen(id, 'ספר של כמה טקסטים'), made.id);
+  const fr = await editor(page);
+  // the notes: the very ground and border of the main text, with the strip on every side of their pane
+  const look = (sel: string) => fr.locator(sel).evaluate(e => { const c = getComputedStyle(e); return [c.borderTopWidth, c.borderTopColor, c.borderTopLeftRadius].join(' '); });
+  const pane = '.ProseMirror > section[data-id="n1"]';
+  expect(await look(pane)).toBe(await look('.ProseMirror'));
+  const bg = (sel: string) => fr.locator(sel).evaluate(e => getComputedStyle(e).backgroundColor);
+  expect(await bg(pane)).not.toBe(await bg('body'));
+  const [left = 0, top = 0, width = 0, height = 0] = await rect(fr, pane);
+  const [sLeft = 0, sTop = 0, sWidth = 0, sHeight = 0] = await rect(fr, '#wstage');
+  for (const strip of [left - sLeft, sLeft + sWidth - left - width, sTop + sHeight - top - height]) {
+    expect(strip).toBeGreaterThanOrEqual(8);
+    expect(strip).toBeLessThanOrEqual(34);
+  }
+  // the text side by side: each paragraph in the row of its own, and between the two sheets the strip of the ground
+  for (const n of [1, 2]) {
+    const [mLeft = 0, mTop = 0] = await rect(fr, `${P}:nth-of-type(${n})`);
+    const [qLeft = 0, qTop = 0, qWidth = 0] = await rect(fr, `.ProseMirror > section[data-id="p1"] > p:nth-of-type(${n})`);
+    expect(qTop).toBe(mTop);
+    expect(mLeft - qLeft - qWidth).toBeGreaterThanOrEqual(40);
+  }
+  expect(await fr.locator('.ProseMirror').evaluate(e => getComputedStyle(e).backgroundImage)).toContain('linear-gradient');
+});
