@@ -104,6 +104,8 @@ document.addEventListener('load', ev => {
 /* ---------- the actions ---------- */
 {
   const book = () => ST.bookId != null;
+  // a book, or a comparison of books, whose texts go on together (86-compare-tool.ts)
+  const unit = () => book() || (!!cmptHere() && !!CMPT.step);
   const sideShow = v => { if (document.body.classList.contains('set-open')) setClose(); S.side = 'lib'; S.sideView = v; save(); frameApply(); if (v === 'tree') $('#libfilter').focus(); else sideDraw(); };
   // next / previous, and round from the last tab to the first and back, as in Chrome
   const tabTo = d => {
@@ -136,8 +138,8 @@ document.addEventListener('load', ev => {
   A('back', 'tabs', 'חזרה למקום הקודם', ['Alt+ArrowRight'], () => tabGo(-1), { typing: true, rep: true });
   A('fwd', 'tabs', 'קדימה, אחרי חזרה', ['Alt+ArrowLeft'], () => tabGo(1), { typing: true, rep: true });
 
-  A('next', 'book', 'הפרק (הדף) הבא', ['ArrowLeft'], () => stepUnit(1), { when: book, rep: true });
-  A('prev', 'book', 'הפרק (הדף) הקודם', ['ArrowRight'], () => stepUnit(-1), { when: book, rep: true });
+  A('next', 'book', 'הפרק (הדף) הבא', ['ArrowLeft'], () => cmptHere() && CMPT.step ? CMPT.step(1) : stepUnit(1), { when: unit, rep: true });
+  A('prev', 'book', 'הפרק (הדף) הקודם', ['ArrowRight'], () => cmptHere() && CMPT.step ? CMPT.step(-1) : stepUnit(-1), { when: unit, rep: true });
   A('vnext', 'book', 'הפסוק הבא', ['ArrowDown'], () => stepVerse(1), { d: 'בתצוגת הטקסט עם המפרשים', when: () => book() && !!$('#mg2'), rep: true });
   A('vprev', 'book', 'הפסוק הקודם', ['ArrowUp'], () => stepVerse(-1), { d: 'בתצוגת הטקסט עם המפרשים', when: () => book() && !!$('#mg2'), rep: true });
   A('booknext', 'book', 'הספר הבא', ['Ctrl+ArrowLeft'], () => stepBook(1), { d: 'בראשית ← שמות, ברכות ← פאה', when: book });

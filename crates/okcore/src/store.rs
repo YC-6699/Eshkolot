@@ -165,15 +165,37 @@ pub(crate) fn user_texts(data: &Path, a: UserTextKeys) -> Result<std::collection
     Ok(out)
 }
 
-/// Forgets the texts of these keys → how many there were.
+/// The setting that names texts by their keys (the comparisons of texts, `CmpSide.tk`).
+const TEXT_HOLDER: &str = "cmpJobs";
+/// How long a text that no setting names is still kept, in milliseconds: an undo, a backup put back and another
+/// window of the program may name it again.
+const TEXT_REST: i64 = 60 * 24 * 3600 * 1000;
+
+/// A window no longer names the texts of these keys → how many there were. They are not deleted now: a text goes only
+/// when the kept settings have not named it for sixty days (`t` below zero = since when it is not named).
 pub(crate) fn user_text_del(data: &Path, a: UserTextKeys) -> Result<u64> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    text_sweep(data, &a.ks, now)
+}
+
+fn text_sweep(data: &Path, ks: &[String], now: i64) -> Result<u64> {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let db = open(data)?;
-    let mut st = db.prepare("DELETE FROM texts WHERE k = ?1")?;
+    let mut db = open(data)?;
+    let tx = db.transaction()?;
+    let held: String = tx.query_row("SELECT v FROM kv WHERE k = ?1", params![TEXT_HOLDER], |r| r.get(0)).unwrap_or_default();
+    let rows: Vec<(String, i64)> = tx.prepare("SELECT k, t FROM texts")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut n = 0;
-    for k in &a.ks {
-        n += st.execute(params![k])? as u64;
+    for (k, t) in rows {
+        n += u64::from(ks.contains(&k));
+        if held.contains(&format!("\"{k}\"")) {
+            tx.execute("UPDATE texts SET t = abs(t) WHERE k = ?1 AND t < 0", params![k])?;
+        } else if t >= 0 {
+            tx.execute("UPDATE texts SET t = ?2 WHERE k = ?1", params![k, -now])?;
+        } else if now + t > TEXT_REST {
+            tx.execute("DELETE FROM texts WHERE k = ?1", params![k])?;
+        }
     }
+    tx.commit()?;
     Ok(n)
 }
 
@@ -217,8 +239,22 @@ mod tests {
         assert_eq!(user_texts(&d, keys(&["cmp:b"])).unwrap().len(), 1);
         assert!(put_text("", "x").is_err());
         assert!(put_text("big", &"x".repeat(TEXT_MAX + 1)).is_err());
-        assert_eq!(user_text_del(&d, keys(&["cmp:a", "cmp:none"])).unwrap(), 1);
-        assert!(user_texts(&d, keys(&["cmp:a"])).unwrap().is_empty());
+        // no longer named: still there for sixty days, and for good while the kept settings name it
+        let has = |k: &str| !user_texts(&d, keys(&[k])).unwrap().is_empty();
+        let now = 1_800_000_000_000;
+        assert_eq!(text_sweep(&d, &["cmp:a".into(), "cmp:none".into()], now).unwrap(), 1);
+        text_sweep(&d, &[], now + TEXT_REST - 1).unwrap();
+        assert!(has("cmp:a") && has("cmp:b"));
+        put(&d, &serde_json::from_value(json!({ "t": 4, "set": { "cmpJobs": "[{\"b\":{\"tk\":\"cmp:b\"}}]" } })).unwrap()).unwrap();
+        text_sweep(&d, &[], now + TEXT_REST + 1).unwrap();
+        assert!(!has("cmp:a") && has("cmp:b"));
+        // named again and then not: its sixty days begin anew
+        put(&d, &serde_json::from_value(json!({ "t": 5, "set": { "cmpJobs": "[]" } })).unwrap()).unwrap();
+        text_sweep(&d, &[], now + TEXT_REST + 2).unwrap();
+        text_sweep(&d, &[], now + 2 * TEXT_REST).unwrap();
+        assert!(has("cmp:b"));
+        text_sweep(&d, &[], now + 2 * TEXT_REST + 3).unwrap();
+        assert!(!has("cmp:b"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

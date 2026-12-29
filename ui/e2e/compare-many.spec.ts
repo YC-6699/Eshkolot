@@ -1,19 +1,22 @@
 // השוואת נוסחים with more than two texts, its three views and what is no difference (reader/src/86-compare-tool.ts;
 // the engine's texts_compare)
 import { test, expect, type Page } from '@playwright/test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const lib: { lib: string; second: string } = JSON.parse(process.env.OK_E2E ?? '');
 const READER = '/index.html?desk=1';
 
-async function reader(page: Page) {
-  const answers = [lib.lib, lib.second];
+async function reader(page: Page, dirs = [lib.lib, lib.second]) {
+  const answers = dirs.slice();
   page.on('dialog', d => { void (d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept()); });
   await page.goto('/search.html');
   await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
   await page.goto(READER);
   await page.waitForFunction('!!document.querySelector("#welcome") || (LIB.ready && LIB.files.length > 0)');
   if (await page.locator('#welcome #fxAdd').count()) {
-    for (let n = 0; n < 2; n++) await page.locator('#fxAdd').click();
+    for (let n = 0; n < dirs.length; n++) await page.locator('#fxAdd').click();
     await page.locator('#fxGo').click();
   }
   await page.waitForFunction('LIB.ready && LIB.files.length > 0');
@@ -139,7 +142,7 @@ test('a comparison kept with a name: listed, opened, renamed, taken off with its
   await expect.poll(() => page.evaluate(`S.cmpJobs.find(j => j.id === 'k1').name`)).toBe('שם אחר');
 });
 
-test('a long text is kept by the engine: the settings hold only its key, and it is forgotten with its comparison', async ({ page, request }) => {
+test('a long text is kept by the engine: the settings hold only its key, and a comparison put back finds it again', async ({ page, request }) => {
   await reader(page);
   const long = Array.from({ length: 400 }, (_, i) => `שורה מספר ${i} של הנוסח הראשון`).join('\n');
   const key: string = await page.evaluate(`(() => {
@@ -161,7 +164,46 @@ test('a long text is kept by the engine: the settings hold only its key, and it 
   await page.reload();
   await page.waitForFunction('LIB.ready && LIB.files.length > 0');
   await expect(page.locator('#cmpBody [data-r="399"]')).toContainText('שורה מספר 399');
-  // the text replaced by another: the engine forgets the old one
-  await page.evaluate(`{ const j = S.cmpJobs[0]; cmptSet(j, 0, { kind: 'text', text: 'קצר מאוד', label: 'חדש' }); }`);
-  await expect.poll(async () => Object.keys(await kept()).length).toBe(0);
+  // the text replaced by another, and the old comparison put back (an undo, a backup): its words are still there
+  await page.evaluate(`{ const j = S.cmpJobs[0]; window.__old = JSON.parse(JSON.stringify(j.a)); cmptSet(j, 0, { kind: 'text', text: 'קצר מאוד', label: 'חדש' }); }`);
+  await expect(page.locator('#cmpBody [data-r="0"]')).toContainText('קצר מאוד');
+  await page.evaluate(`cmptSet(S.cmpJobs[0], 0, window.__old)`);
+  await expect(page.locator('#cmpBody [data-r="399"]')).toContainText('שורה מספר 399');
+  expect((await kept())[key]).toBe(long);
+});
+
+test('the next chapter in all the texts together: arrows and keys, a part chosen by hand keeps its distance, none for a pasted text', async ({ page }) => {
+  // two editions of one book, a few chapters each
+  const dir = mkdtempSync(join(tmpdir(), 'ok-cmp-'));
+  for (const [name, word] of [['מהדורה ראשונה', 'נוסח'], ['מהדורה שנייה', 'גרסה']] as const) {
+    writeFileSync(join(dir, name + '.txt'), `<h1>${name}</h1>\n` + ['א', 'ב', 'ג', 'ד'].map(c => `<h2>פרק ${c}</h2>\nזה ${word} של פרק ${c} בספר\n`).join(''));
+  }
+  await reader(page, [dir]);
+  const at = (): Promise<string[]> => page.locator('.cmptu select').evaluateAll(l => l.map(x => (x as HTMLSelectElement).value));
+  const start = (b: string): Promise<void> => page.evaluate(`{ S.cmpView = 'two'; S.cmpOnly = false; const path = LIB.files.find(f => f.title === 'מהדורה ראשונה').path, other = LIB.files.find(f => f.title === 'מהדורה שנייה').path; cmptStart({ kind: 'book', path, u: 0 }, ${b}); }`);
+  const prev = page.locator('#cmptPrevU'), next = page.locator('#cmptNextU');
+  await start(`{ kind: 'book', path: other }`);
+  await expect.poll(at).toEqual(['0', '0']);
+  await expect(prev).toBeDisabled();
+  await next.click();
+  await expect.poll(at).toEqual(['1', '1']);
+  await expect(page.locator('#cmpN')).toHaveText('הבדל אחד בשורה אחת מתוך 1');
+  await expect(page.locator('#cmpBody [data-r="0"]')).toContainText('של פרק ב');
+  // the keys of the next and the previous chapter
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(at).toEqual(['2', '2']);
+  await expect(prev).toBeEnabled();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(at).toEqual(['1', '1']);
+  // a part chosen by hand
+  await expect(prev).toBeEnabled();
+  await page.locator('.cmptu select').nth(1).selectOption('2');
+  await expect.poll(at).toEqual(['1', '2']);
+  await expect(prev).toBeEnabled();
+  await prev.click();
+  await expect.poll(at).toEqual(['0', '1']);
+  // a text that is no book has no next chapter
+  await start(`{ kind: 'text', text: 'מילים שהודבקו', label: 'הודבק' }`);
+  await expect(page.locator('#cmpBody [data-r="0"]')).toBeVisible();
+  await expect(next).toHaveCount(0);
 });
