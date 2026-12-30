@@ -31,6 +31,7 @@ function packNoExport(path){
     @param {Reader.Book} [f] */
 function bookNoExport(f){
   if (!f || !f.pack) return false;
+  if (lockOn(f)) return true;
   const m = packMetaOf(f.pack.path);
   if (!m || !m.export_block) return false;
   try { const list = JSON.parse(String(m.export_block)); return Array.isArray(list) && list.includes(f.pack.work); } catch(e) { return false; }

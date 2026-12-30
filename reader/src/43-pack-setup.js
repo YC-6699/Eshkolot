@@ -362,7 +362,7 @@ function pksAboutHtml(v){
 
 // after an update the library is read again (the reader reopens a changed pack by itself)
 // (the library's places are read again: a pack added or removed while the library is open joins it or leaves it at once)
-async function pksReload(){ CACHE.clear(); await fxOpenLibrary(); }
+async function pksReload(){ CACHE.clear(); await fxOpenLibrary(); void lockAuto(); }
 
 // ---- every start: check the packs, update them in the background, tell the user when done
 async function pksAutoUpdate(){

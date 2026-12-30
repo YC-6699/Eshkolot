@@ -147,3 +147,70 @@ pub fn book_text(path: &str, id: i64, lines: Option<i64>) -> Result<String> {
     }
     Ok(out.join("\n"))
 }
+
+/// Some lines of the books of Otzaria's library, read one after the other (`locks.rs`): a connection of its own, with
+/// the dictionary prepared once.
+pub(crate) struct Lines {
+    conn: Connection,
+    dict: Option<zstd::dict::DecoderDictionary<'static>>,
+    content: bool,
+    titles: HashMap<String, Vec<i64>>,
+}
+
+impl Lines {
+    pub(crate) fn open(path: &str) -> Result<Lines> {
+        let conn = open_conn(path)?;
+        if !has(&conn, "book", "title") || !has(&conn, "line", "bookId") {
+            bail!("הקובץ אינו מאגר ספרים של אוצריא");
+        }
+        let dict: Option<Vec<u8>> = if has(&conn, "zstd_dict", "dict") { conn.query_row("SELECT dict FROM zstd_dict LIMIT 1", [], |r| r.get(0)).ok() } else { None };
+        let mut titles: HashMap<String, Vec<i64>> = HashMap::new();
+        {
+            let mut st = conn.prepare("SELECT id, title FROM book")?;
+            for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+                let (id, t) = r?;
+                titles.entry(t.trim().to_string()).or_default().push(id);
+            }
+        }
+        let content = has(&conn, "line_content", "content");
+        Ok(Lines { conn, dict: dict.filter(|d| !d.is_empty()).map(|d| zstd::dict::DecoderDictionary::copy(&d)), content, titles })
+    }
+
+    /// The books that may be the one of this number and one of these names (a later version may number them anew).
+    pub(crate) fn books_of(&self, id: i64, title: &str, name: &str) -> Vec<i64> {
+        let mut v = vec![id];
+        v.extend([title, name].iter().filter_map(|t| self.titles.get(*t)).flatten());
+        let mut seen = std::collections::HashSet::new();
+        v.retain(|x| seen.insert(*x));
+        v
+    }
+
+    /// Lines `at`…`at + n` of a book, as `book_text` reads them.
+    pub(crate) fn run(&self, id: i64, at: usize, n: usize) -> Result<Vec<String>> {
+        let sql = if self.content {
+            "SELECT c.content FROM line l JOIN line_content c ON c.id = l.id WHERE l.bookId = ?1 AND l.lineIndex >= ?2 AND l.lineIndex < ?3 ORDER BY l.lineIndex"
+        } else {
+            "SELECT content FROM line WHERE bookId = ?1 AND lineIndex >= ?2 AND lineIndex < ?3 ORDER BY lineIndex"
+        };
+        let mut st = self.conn.prepare_cached(sql)?;
+        let to = i64::try_from(at.saturating_add(n)).unwrap_or(i64::MAX);
+        let rows = st.query_map(rusqlite::params![id, at as i64, to], |r| r.get::<_, rusqlite::types::Value>(0))?;
+        let mut out = vec![];
+        for v in rows {
+            let t = match v? {
+                rusqlite::types::Value::Blob(b) if b.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) => {
+                    let mut d = match &self.dict {
+                        Some(d) => zstd::stream::read::Decoder::with_prepared_dictionary(&b[..], d)?,
+                        None => zstd::stream::read::Decoder::with_buffer(&b[..])?,
+                    };
+                    let mut o = vec![];
+                    std::io::Read::read_to_end(&mut d, &mut o)?;
+                    String::from_utf8_lossy(&o).into_owned()
+                }
+                v => decode(v, &None)?,
+            };
+            out.push(t.replace(['\r', '\n'], " "));
+        }
+        Ok(out)
+    }
+}

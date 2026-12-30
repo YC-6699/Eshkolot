@@ -332,6 +332,7 @@ pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usiz
     // the SegmentManager", seen on a big private pack built in the program)
     w.set_merge_policy(Box::new(NoMergePolicy));
     let all = list.len() as u64;
+    let locked = crate::locks::guarded(&path)?;
     let mut noted = Instant::now();
     db.execute_batch("BEGIN")?;
     for (i, b) in list.iter().enumerate().skip(from) {
@@ -349,7 +350,9 @@ pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usiz
         let id = ids[i];
         let hash = b["hash"].as_str().unwrap_or("");
         let work = b["work"].as_str().unwrap_or("");
-        let text = crate::booktext::text_of_pack_book(&path, id).ok().filter(|t| is_structured(t));
+        // (a book with a lock on it is never in the pack's own index, opened here or not: the index goes with the pack)
+        let hash = if locked.contains(&id) && !crate::locks::is_locked(hash) { "" } else { hash };
+        let text = if locked.contains(&id) { None } else { crate::booktext::text_of_pack_book(&path, id).ok().filter(|t| is_structured(t)) };
         let state = match &text {
             Some(t) => {
                 let refs = index_text(&w, &f, id as u64, t, 0);
@@ -444,6 +447,10 @@ impl Source {
         };
         let (len, mt) = st?;
         if let Source::Pack { h: Some(h), .. } = self {
+            // a locked book (locks.rs): nothing of it is searched, as if it were not there
+            if crate::locks::is_locked(h) {
+                return None;
+            }
             return Some(format!("{VERSION}|{h}"));
         }
         Some(format!("{VERSION}|{len}|{mt}"))
@@ -1705,7 +1712,7 @@ impl Corpus {
     fn pack_cat(&self, pack: &str) -> Option<Arc<PackCat>> {
         // the pack's own version says when its books changed (a file's time can stay the same after a fast update)
         let v = crate::okpack::version_info(Path::new(pack)).ok()?;
-        let sig = format!("{}|{}|{}", v.id(), v.version.as_deref().unwrap_or(""), v.books_hash.as_deref().unwrap_or(""));
+        let sig = format!("{}|{}|{}|{}", v.id(), v.version.as_deref().unwrap_or(""), v.books_hash.as_deref().unwrap_or(""), crate::locks::turn());
         if let Some((s0, c)) = self.cats.lock().get(pack) {
             if *s0 == sig {
                 return Some(c.clone());

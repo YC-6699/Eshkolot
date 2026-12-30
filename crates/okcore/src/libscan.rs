@@ -263,6 +263,8 @@ pub(crate) fn lib_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
     let mut out_roots = vec![];
     let exact = a.exact.unwrap_or(true);
     EXACT.store(exact, std::sync::atomic::Ordering::Relaxed);
+    // the locked books are open only while Otzaria's library is on the computer (locks.rs)
+    crate::locks::refresh(data_dir);
     for r in a.roots {
         let res = match r {
             Some(Root::Dir { name, path, only, named }) => scan_dir(data_dir, name.as_deref().unwrap_or(""), path.as_deref().unwrap_or(""), only.as_deref(), named.as_deref().unwrap_or(&[]), &mut entries),
@@ -418,7 +420,7 @@ pub(crate) fn replaced_by(b: &Value) -> impl Iterator<Item = &str> {
 /// The root and its rows (just made, or read back from the kept ones).
 fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>, Value)> {
     let c = pack_kept();
-    let key = format!("{root}\n{exact}\n{}", pack_key(paths));
+    let key = format!("{root}\n{exact}\n{}\n{}", crate::locks::turn(), pack_key(paths));
     let kept = c.lock().as_ref().filter(|(k, _)| *k == key).map(|(_, v)| v.clone());
     if let Some(v) = kept {
         let rows = v.rows.get();

@@ -96,7 +96,12 @@ fn main() -> Result<()> {
             };
             let prefix = flag(&args, "--prefix").unwrap_or_else(|| meta.id.clone());
             let t = std::time::Instant::now();
-            let (n, skipped) = okpack::build_from_otzaria_db(&db, &out, meta, &prefix, &flag(&args, "--source").unwrap_or_default(), &flag(&args, "--license").unwrap_or_default())?;
+            // the books that will be locked (`lock`): nothing of them in the pack's dictionary
+            let locked = match flag(&args, "--locked") {
+                Some(f) => okcore::locks::names(&serde_json::from_str(&std::fs::read_to_string(f)?)?),
+                None => Default::default(),
+            };
+            let (n, skipped) = okpack::build_from_otzaria_db(&db, &out, meta, &prefix, &flag(&args, "--source").unwrap_or_default(), &flag(&args, "--license").unwrap_or_default(), locked)?;
             let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
             println!("{n} books, {} left out, {:.1} MB, {:.1}s", skipped.len(), size as f64 / 1e6, t.elapsed().as_secs_f64());
             if let Some(r) = flag(&args, "--report") {
@@ -178,6 +183,14 @@ fn main() -> Result<()> {
         Some("about") => {
             let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: about <pack> <about folder>") };
             let rep = okcore::about::apply(&PathBuf::from(p), &PathBuf::from(d))?;
+            println!("{}", serde_json::to_string_pretty(&rep)?);
+        }
+        // the last step of a pack's build: the books their sources allowed to Otzaria alone are locked (okcore locks.rs)
+        Some("lock") => {
+            let db = args.iter().position(|a| a == "--db").and_then(|i| args.get(i + 1));
+            let (Some(p), Some(l), Some(db)) = (args.get(1), args.get(2), db) else { bail!("usage: lock <pack> <list.json> --db <seforim.db>") };
+            let list: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(l)?)?;
+            let rep = okcore::locks::lock(&PathBuf::from(p), &PathBuf::from(db), &list)?;
             println!("{}", serde_json::to_string_pretty(&rep)?);
         }
         Some("fixes") => {

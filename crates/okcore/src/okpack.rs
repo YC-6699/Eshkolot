@@ -24,11 +24,11 @@ pub const FORMAT: i64 = 1;
 /// Lines in one compressed chunk. Readers use each chunk's `first` line, so packs with other chunk
 /// sizes (and updates that mix them) still read right. Bigger chunks compress better: 1024 lines
 /// make a pack about 22% smaller than 64, which keeps the whole Otzaria library under 2 GB.
-const CHUNK: usize = 1024;
+pub(crate) const CHUNK: usize = 1024;
 /// Text gathered before the dictionary is trained.
 const DICT_SAMPLE: usize = 24 * 1024 * 1024;
 const DICT_SIZE: usize = 112 * 1024;
-const LEVEL: i32 = 19;
+pub(crate) const LEVEL: i32 = 19;
 
 const SCHEMA: &str = r#"
 CREATE TABLE pack (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS book_file (book INTEGER PRIMARY KEY, mime TEXT NOT NU
 CREATE TABLE IF NOT EXISTS book_file_part (book INTEGER NOT NULL, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (book, n));
 CREATE TABLE IF NOT EXISTS book_pic (book INTEGER NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (book, name)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS pic (sha256 TEXT PRIMARY KEY, data BLOB NOT NULL);
+"#;
+
+/// The locked books (`locks.rs`), only in a pack that has some: what the text of each is known by and its key, wrapped;
+/// and the text and the extras themselves (`key` "" = the text's chunk `n`), encrypted.
+pub(crate) const LOCK_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS lock_book (book INTEGER PRIMARY KEY, hash TEXT NOT NULL, lines INTEGER NOT NULL, otz INTEGER NOT NULL, chk TEXT NOT NULL, wraps BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS lock_part (book INTEGER NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, first INTEGER NOT NULL, hash TEXT NOT NULL, data BLOB, PRIMARY KEY (book, key, n)) WITHOUT ROWID;
 "#;
 
 /// The original file of a book kept inside the pack (a PDF: the scanned or printed pages, shown as they
@@ -196,9 +203,16 @@ pub struct Writer {
     /// VACUUM at the end (compacts the file; a pack written once from scratch has little to gain, and a big one of
     /// whole PDFs, many GB, would need as much free space again and a long time for it)
     vacuum: bool,
+    /// sources and works whose words never go into the dictionary, which everyone can read (`locks.rs`)
+    unsampled: HashSet<String>,
 }
 
 impl Writer {
+    /// Books that will be locked (`locks.rs`): nothing of them is taken into the pack's dictionary.
+    pub fn unsampled(&mut self, names: HashSet<String>) {
+        self.unsampled = names;
+    }
+
     /// No VACUUM at the end (see `vacuum`).
     pub fn no_vacuum(&mut self) {
         self.vacuum = false;
@@ -223,7 +237,21 @@ impl Writer {
         conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 8192;")?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch("BEGIN")?;
-        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new(), kinds: HashMap::new(), cat_desc: HashMap::new(), vacuum: true })
+        Ok(Self {
+            conn,
+            meta,
+            cats: HashMap::new(),
+            cat_ord: HashMap::new(),
+            pending: vec![],
+            pending_bytes: 0,
+            dict: None,
+            next_book: 1,
+            works: HashMap::new(),
+            kinds: HashMap::new(),
+            cat_desc: HashMap::new(),
+            vacuum: true,
+            unsampled: HashSet::new(),
+        })
     }
 
     /// The place of a category among its siblings (categories without one come after, by name).
@@ -272,7 +300,7 @@ impl Writer {
 
     fn train(&mut self) -> Result<()> {
         let mut samples: Vec<Vec<u8>> = vec![];
-        for b in &self.pending {
+        for b in self.pending.iter().filter(|b| !self.unsampled.contains(&b.source) && !self.unsampled.contains(&b.work)) {
             for c in b.lines.chunks(CHUNK) {
                 samples.push(c.join("\n").into_bytes());
             }
@@ -457,6 +485,8 @@ struct Pack {
     sig: (u64, i64),
     dict: Option<zstd::dict::DecoderDictionary<'static>>,
     idle: Mutex<Vec<Connection>>,
+    /// the locked books that are open here, with their keys (`locks.rs`)
+    keys: Option<std::sync::Arc<HashMap<i64, [u8; 32]>>>,
 }
 /// What a reading gets: one connection, and the pack's dictionary.
 pub(crate) struct PackConn<'a> {
@@ -485,7 +515,12 @@ fn connect(path: &str) -> Result<(Pack, Connection)> {
     }
     let dict: Vec<u8> = conn.query_row("SELECT data FROM dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
     let dict = if dict.is_empty() { None } else { Some(zstd::dict::DecoderDictionary::try_copy(&dict).map_err(|e| anyhow!("מילון החבילה פגום: {e}"))?) };
-    Ok((Pack { sig: sig_of(path), dict, idle: Mutex::new(vec![]) }, conn))
+    // the locked books that are open here
+    let keys = crate::locks::keys_for(&conn)?;
+    if let Some(k) = &keys {
+        crate::locks::attach(&conn, k)?;
+    }
+    Ok((Pack { sig: sig_of(path), dict, idle: Mutex::new(vec![]), keys }, conn))
 }
 
 /// Puts a new version of a pack in place of the old one (the update): no reading of the pack
@@ -593,7 +628,13 @@ pub(crate) fn with_pack<T>(path: &str, f: impl FnOnce(&PackConn) -> Result<T>) -
     };
     let conn = match conn.or_else(|| pk.idle.lock().pop()) {
         Some(c) => c,
-        None => plain_conn(Path::new(path))?,
+        None => {
+            let c = plain_conn(Path::new(path))?;
+            if let Some(k) = &pk.keys {
+                crate::locks::attach(&c, k)?;
+            }
+            c
+        }
     };
     let r = f(&PackConn { conn: &conn, dict: pk.dict.as_ref() });
     let mut idle = pk.idle.lock();
@@ -1162,6 +1203,8 @@ pub fn verify(path: &str) -> Result<(usize, Vec<(String, String)>)> {
     })?;
     let mut bad = vec![];
     for (id, title, lines, hash) in &rows {
+        // (a locked book's words cannot be read here: only the notice in their place is)
+        let hash = if crate::locks::is_locked(hash) { &book_lines(path, *id).map(|l| fingerprint(&l)).unwrap_or_default() } else { hash };
         match book_lines(path, *id) {
             Ok(l) if l.len() as i64 != *lines => bad.push((title.clone(), format!("{} lines, expected {lines}", l.len()))),
             Ok(l) if fingerprint(&l) != *hash => bad.push((title.clone(), "the text differs from the source".into())),
@@ -1684,6 +1727,11 @@ pub(crate) fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
     }
     if has_table(conn, db, "book_pic")? {
         more(format!("SELECT 'i' || a.work || char(9) || x.name || char(9) || x.sha256 FROM {db}.book_pic x JOIN {db}.book a ON a.id = x.book"))?;
+    }
+    if has_table(conn, db, "lock_book")? {
+        for q in crate::locks::rows_sql(db) {
+            more(q)?;
+        }
     }
     Ok(fingerprint(&parts))
 }
@@ -2552,6 +2600,7 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
         changed += 1;
     }
     diff_links(&conn, &w.conn)?;
+    let locked = diff_locks(&conn, &w.conn)?;
     let target = books_hash_of(&conn, "main")?;
     w.next_book = i64::MAX; // nothing more is added
                             // the new version's own keys beyond the standard ones (e.g. a private pack's update_token) go with the update
@@ -2559,8 +2608,15 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
     let mut extra: Vec<(&str, String)> = nm.iter().filter(|(k, _)| !OWN.contains(&k.as_str())).map(|(k, v)| (k.as_str(), v.clone())).collect();
     extra.sort();
     // a program that does not know what this update holds says so, instead of failing at its fingerprint
+    let mut needs = vec![];
     if w.conn.query_row("SELECT EXISTS (SELECT 1 FROM book_pic)", [], |r| r.get(0))? {
-        extra.push(("needs", "pictures".into()));
+        needs.push("pictures");
+    }
+    if locked {
+        needs.push(crate::locks::NEED);
+    }
+    if !needs.is_empty() {
+        extra.push(("needs", needs.join(" ")));
     }
     extra.extend([("delta_from", om.get("version").cloned().unwrap_or_default()), ("delta_from_hash", om.get("books_hash").cloned().unwrap_or_default()), ("target_hash", target)]);
     w.finish_with(&extra)?;
@@ -2578,7 +2634,7 @@ pub fn delta_carries(delta: &Path) -> Result<(i64, i64, bool)> {
 }
 
 /// What an update may ask of the program that applies it (its key `needs`, names with a space between them).
-const KNOWN_NEEDS: [&str; 1] = ["pictures"];
+const KNOWN_NEEDS: [&str; 2] = ["pictures", crate::locks::NEED];
 
 /// The links, relations and extras of the new version (`conn` = new pack, with the old one as `o`)
 /// into the update (`w`): link pairs and extras that did not change carry no data, and are taken from
@@ -2640,6 +2696,39 @@ fn diff_links(conn: &Connection, w: &Connection) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The locked books of the new version into the update: what the installed pack already holds carries no data.
+/// Whether there are any.
+fn diff_locks(conn: &Connection, w: &Connection) -> Result<bool> {
+    if !has_table(conn, "main", "lock_book")? {
+        return Ok(false);
+    }
+    w.execute_batch(LOCK_SCHEMA)?;
+    let mut ins = w.prepare("INSERT INTO lock_book (book, hash, lines, otz, chk, wraps) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+    let mut st = conn.prepare("SELECT book, hash, lines, otz, chk, wraps FROM main.lock_book ORDER BY book")?;
+    let mut rows = st.query([])?;
+    let mut any = false;
+    while let Some(r) = rows.next()? {
+        any = true;
+        ins.execute(params![r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, String>(4)?, r.get_ref(5)?.as_blob()?])?;
+    }
+    let old: HashSet<(String, String, i64, String)> = if has_table(conn, "o", "lock_part")? {
+        let mut st = conn.prepare("SELECT a.work, p.key, p.n, p.hash FROM o.lock_part p JOIN o.book a ON a.id = p.book")?;
+        let m = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        m
+    } else {
+        HashSet::new()
+    };
+    let mut ins = w.prepare("INSERT INTO lock_part (book, key, n, first, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+    let mut st = conn.prepare("SELECT p.book, p.key, p.n, p.first, p.hash, p.data, a.work FROM main.lock_part p JOIN main.book a ON a.id = p.book ORDER BY p.book, p.key, p.n")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let k: (String, String, i64, String) = (r.get(6)?, r.get(1)?, r.get(2)?, r.get(4)?);
+        let data: Option<Vec<u8>> = if old.contains(&k) { None } else { r.get(5)? };
+        ins.execute(params![r.get::<_, i64>(0)?, k.1, k.2, r.get::<_, i64>(3)?, k.3, data])?;
+    }
+    Ok(any)
 }
 
 /// The books' own files of the new version into the update: a file that the installed pack already
@@ -2774,6 +2863,17 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
         let old_x = if has_table(&conn, "o", "book_extra")? { "(SELECT oe.data FROM o.book_extra oe JOIN o.book oa ON oa.id = oe.book WHERE oa.work = a.work AND oe.key = e.key AND oe.hash = e.hash)" } else { "NULL" };
         conn.execute_batch(&format!("INSERT INTO book_extra SELECT e.book, e.key, e.hash, COALESCE(e.data, {old_x}) FROM d.book_extra e JOIN d.book a ON a.id = e.book;"))?;
     }
+    // the locked books: from the update, or the same parts of the installed pack
+    let mut lock_holes = 0i64;
+    if has_table(&conn, "d", "lock_book")? {
+        conn.execute_batch(LOCK_SCHEMA)?;
+        let old = if has_table(&conn, "o", "lock_part")? { "(SELECT op.data FROM o.book oa JOIN o.lock_part op ON op.book = oa.id WHERE oa.work = a.work AND op.key = p.key AND op.n = p.n AND op.hash = p.hash)" } else { "NULL" };
+        conn.execute_batch(&format!(
+            "INSERT INTO lock_book SELECT * FROM d.lock_book;
+             INSERT INTO lock_part SELECT p.book, p.key, p.n, p.first, p.hash, COALESCE(p.data, {old}) FROM d.lock_part p JOIN d.book a ON a.id = p.book;"
+        ))?;
+        lock_holes = conn.query_row("SELECT count(*) FROM lock_part WHERE data IS NULL", [], |r| r.get(0))?;
+    }
     // the books' own files: parts in the update, or the installed pack's parts of the same file
     let mut file_holes = 0i64;
     if has_table(&conn, "d", "book_file")? {
@@ -2796,7 +2896,7 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
         }
         file_holes += conn.query_row("SELECT count(*) FROM book_pic WHERE sha256 NOT IN (SELECT sha256 FROM main.pic)", [], |r| r.get::<_, i64>(0))?;
     }
-    let holes: i64 = file_holes + conn.query_row::<i64, _, _>("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
+    let holes: i64 = lock_holes + file_holes + conn.query_row::<i64, _, _>("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
     let missing: i64 = conn.query_row("SELECT count(*) FROM d.keep k WHERE NOT EXISTS (SELECT 1 FROM o.book b WHERE b.work = k.work)", [], |r| r.get(0))?;
     let got = books_hash_of(&conn, "main")?;
     if missing > 0 || holes > 0 || Some(&got) != dm.get("target_hash") || !first_chunks_read(&conn, &ddict)? {
@@ -2871,6 +2971,11 @@ pub fn credits(path: &Path) -> Result<PackCredits> {
 }
 
 /// Closes the cached connection of a pack (before the program deletes its own copy of it).
+/// Every pack is opened anew at the next reading (the books that are open have changed, `locks.rs`).
+pub(crate) fn forget_all() {
+    packs().lock().clear();
+}
+
 pub fn forget(path: &Path) {
     packs().lock().remove(&path.to_string_lossy().to_string());
 }
@@ -3085,7 +3190,7 @@ fn folder_links(root: &Path, placed: &[(Vec<String>, String, String)], w: &mut W
 /// Turns an Otzaria library database (`seforim.db`) into a pack: its category tree and order, its books
 /// with their authors, and their text. Books without text lines (PDF entries) are left out.
 /// Returns (books written, books left out with the reason).
-pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix: &str, source: &str, license: &str) -> Result<(usize, Vec<(String, String)>)> {
+pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix: &str, source: &str, license: &str, locked: HashSet<String>) -> Result<(usize, Vec<(String, String)>)> {
     let path = db.to_string_lossy().to_string();
     let conn = plain_conn(db)?;
     let has = |table: &str, col: &str| -> bool {
@@ -3135,6 +3240,7 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
     let book_meta = otz_book_meta(&conn);
     let info = crate::otzdb::open(&path)?;
     let mut w = Writer::create(out, meta)?;
+    w.unsampled(locked);
     let cat_desc: HashMap<i64, String> = otz_rows(&conn, "SELECT id, coalesce(heDesc, heShortDesc) FROM category WHERE coalesce(heDesc, heShortDesc) IS NOT NULL", |r| Ok((r.get(0)?, r.get(1)?))).into_iter().collect();
     for (id, (par, _, o)) in &cats {
         let mut p = path_of(*par);
@@ -3992,7 +4098,7 @@ mod tests {
             .unwrap();
         }
         let out = dir.path().join("o.okpack");
-        let (n, skipped) = build_from_otzaria_db(&db, &out, PackMeta { id: "otzaria".into(), ..Default::default() }, "otzaria", "אוצריא", "").unwrap();
+        let (n, skipped) = build_from_otzaria_db(&db, &out, PackMeta { id: "otzaria".into(), ..Default::default() }, "otzaria", "אוצריא", "", HashSet::new()).unwrap();
         assert_eq!(n, 2);
         assert_eq!(skipped.len(), 1);
         let o = out.to_string_lossy().to_string();
