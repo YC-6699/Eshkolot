@@ -10,7 +10,7 @@ const OTZARIA_GET = 'https://otzaria.org/#download';
 const LOCKS = { busy: false };
 
 /** Is this book locked now? (its hash says so: the engine gives an open book's own) */
-function lockOn(f: Reader.Book | null | undefined): boolean { return !!(f && f.pack && String(f.pack.hash || '').startsWith('locked-')); }
+function lockOn(f: Reader.Book | null | undefined): boolean { return !!(f && f.pack && String(f.pack.hash || '').startsWith('otzaria-')); }
 
 /** The page of a locked book: why it is closed, and the action that takes the lock off. */
 function lockShow(f: Reader.Book): void {

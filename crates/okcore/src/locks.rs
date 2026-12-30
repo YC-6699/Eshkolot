@@ -31,8 +31,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-/// What the hash of a locked book begins with, as long as it is locked.
-pub const LOCKED: &str = "locked-";
+/// What the hash of a locked book begins with, as long as it is locked. (Program 0.7.4 looked for `locked-`,
+/// and its page for such a book spoke of a lock, which Otzaria asked not to say: with another beginning it shows the
+/// notice that stands in the pack, as the programs before it do.)
+pub const LOCKED: &str = "otzaria-";
 /// What an update that carries locked books asks of the program (`okpack::KNOWN_NEEDS`).
 pub const NEED: &str = "locked";
 /// The extras that say nothing of a book's words and stay open: its place among the others.
