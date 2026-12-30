@@ -11,15 +11,16 @@ const VERSE = 'מה רבו מעשיך';
 
 function folder(): string {
   const dir = join(lib.base, 'המקור ראשון');
+  // (no quote mark in a name: Windows takes none in a file's name)
   const put = (section: string, name: string, lines: string[]): void => {
     mkdirSync(join(dir, section), { recursive: true });
     writeFileSync(join(dir, section, name + '.txt'), [`<h1>${name}</h1>`, '<h2>פרק א</h2>', ...lines].join('\n') + '\n');
   };
-  put('תנ"ך', 'תהילים', ['ברכי נפשי את יהוה.', 'מָֽה־רַבּ֬וּ מַעֲשֶׂ֨יךָ &thinsp;<b>׀</b> יְֽהוָ֗ה כֻּלָּ֣ם בְּחָכְמָ֣ה עָשִׂ֑יתָ׃']);
+  put('תנך', 'תהילים', ['ברכי נפשי את יהוה.', 'מָֽה־רַבּ֬וּ מַעֲשֶׂ֨יךָ &thinsp;<b>׀</b> יְֽהוָ֗ה כֻּלָּ֣ם בְּחָכְמָ֣ה עָשִׂ֑יתָ׃']);
   // books that quote it, more than once, whose names and dates come before
-  put('תנ"ך', 'אבן עזרא על תהילים', ['מה רבו מעשיך, תמיהה.', 'ועוד אמר מה רבו מעשיך בלב.']);
+  put('תנך', 'אבן עזרא על תהילים', ['מה רבו מעשיך, תמיהה.', 'ועוד אמר מה רבו מעשיך בלב.']);
   put('אגדה', 'אוצר הדרשות', ['פתח ואמר מה רבו מעשיך ה\' כולם בחכמה.', 'וכן מה רבו מעשיך.', 'שוב, מה רבו מעשיך.', 'מה רבו מעשיך.']);
-  put('אגדה', 'רש"י על המדרש', ['וזהו רבו מעשיך.', 'מה דין נר של חנוכה בפתח.', 'דין נר של חנוכה.']);
+  put('אגדה', 'רשי על המדרש', ['וזהו רבו מעשיך.', 'מה דין נר של חנוכה בפתח.', 'דין נר של חנוכה.']);
   return dir;
 }
 async function openLibrary(page: Page): Promise<void> {
