@@ -51,13 +51,14 @@ test('the libraries are listed in one fixed order: אשכולות, אוצריא,
 test('a book of אשכולות is exported like any book, and printed only when its pack names it in export_block', async ({ page }) => {
   await fresh(page, null);
   const ids = await page.evaluate(() => {
-    PACKS.cat = { packs: [{ path: '/p/eshkolot.okpack', meta: { id: 'eshkolot', export: 'no', export_block: '["eshkolot:x/סגור"]' } }, { path: '/p/otzaria.okpack', meta: { id: 'otzaria' } }], cats: [], errors: [] };
+    PACKS.cat = { packs: [{ path: '/p/eshkolot.okpack', meta: { id: 'eshkolot', export_block: '["eshkolot:x/סגור"]' } }, { path: '/p/otzaria.okpack', meta: { id: 'otzaria' } }, { path: '/p/shut.okpack', meta: { id: 'shut', export: 'no' } }], cats: [], errors: [] };
     // a made-up book: only what bookExportItems reads of one
     const of = (p, work) => bookExportItems(/** @type {Reader.Book} */ (/** @type {unknown} */ ({ title: 'בראשית', pack: { path: p, work } })), 'text').map(x => x.id);
-    return { esh: of('/p/eshkolot.okpack', 'eshkolot:תנך/בראשית'), shut: of('/p/eshkolot.okpack', 'eshkolot:x/סגור'), otz: of('/p/otzaria.okpack', 'otzaria:a'), whole: packNoExport('/p/eshkolot.okpack') };
+    return { esh: of('/p/eshkolot.okpack', 'eshkolot:תנך/בראשית'), shut: of('/p/eshkolot.okpack', 'eshkolot:x/סגור'), otz: of('/p/otzaria.okpack', 'otzaria:a'), whole: packNoExport('/p/eshkolot.okpack'), closed: packNoExport('/p/shut.okpack') };
   });
-  // the pack as a whole stays closed; its books are not
-  expect(ids.whole).toBe(true);
+  // the library אשכולות is exported whole too; a pack marked so is not
+  expect(ids.whole).toBe(false);
+  expect(ids.closed).toBe(true);
   expect(ids.esh).toEqual(['print', 'text']);
   expect(ids.shut).toEqual(['print']);
   expect(ids.otz).toEqual(['print', 'text']);

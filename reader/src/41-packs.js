@@ -20,14 +20,14 @@ function packMetaOf(path){
   const p = PACKS.cat && (PACKS.cat.packs || []).find(x => x.path === path);
   return p && p.meta ? p.meta : null;
 }
-/** A pack that is never exported whole (meta `export` = "no": the library אשכולות, the owner's rule, Dec 2026). */
+/** A pack that is never exported whole (meta `export` = "no"; no published library is marked so since Dec 30 2026, the owner's decision: אשכולות is exported too). */
 function packNoExport(path){
   const m = packMetaOf(path);
   return !!(m && m.export === 'no');
 }
 /** A book that may not be exported, only printed. The owner's rule (Dec 20 2026): every book may be exported
     through the book's menu, a book of אשכולות too, unless its pack's meta `export_block` (a JSON list of work
-    ids) names it; only the pack as a whole stays closed (`packNoExport`).
+    ids) names it; a pack marked `packNoExport` stays closed as a whole.
     @param {Reader.Book} [f] */
 function bookNoExport(f){
   if (!f || !f.pack) return false;
