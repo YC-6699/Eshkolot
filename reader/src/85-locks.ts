@@ -53,7 +53,7 @@ async function lockAction(db?: string): Promise<void> {
   for (const b of btns) b.disabled = false;
 }
 
-/** At the start, and after the packs changed: the same action by itself, once for each library of Otzaria it finds. */
+/** At the start, and after the packs changed or the library was scanned again: the same action by itself, once for each library of Otzaria it finds. */
 async function lockAuto(): Promise<void> {
   if (LOCKS.busy || !isMainWin() || !LIB.files.some(lockOn)) return;
   LOCKS.busy = true;
