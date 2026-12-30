@@ -90,3 +90,64 @@ test('the button of the search form and the rows of the menu are there only with
   await page.evaluate('S.extSearch = true; extPlace()');
   await expect(page.locator('#sExt')).toBeVisible();
 });
+
+test('the shortcuts send the words chosen in the book, else the search as it is written, and their keys are the user\'s to choose', async ({ page }) => {
+  // what would be sent is caught here, and never reaches the engine
+  const sent: { prog: string; q: { terms: { text: string }[] } }[] = [];
+  await page.route('**/api/ext_search_send', async r => {
+    sent.push(r.request().postDataJSON());
+    await r.fulfill({ json: { ok: true, text: 'נשלח', notes: [], why: null } });
+  });
+  const words = (i: number) => sent[i]?.q.terms.map(t => t.text);
+  await openLibrary(page);
+  await expect(page.locator('#sBasic')).toBeVisible();
+  // no such program: the key does nothing
+  await page.locator('#sBasic').fill('נר חנוכה');
+  await page.keyboard.press('Alt+KeyB');
+  await page.waitForTimeout(200);
+  expect(sent.length).toBe(0);
+
+  await page.evaluate(`EXTS.st = { can: true, programs: [
+    { prog: 'responsa', name: 'פרויקט השו"ת', exe: 'C:/r/responsa.exe' }, { prog: 'otzar', name: 'אוצר החכמה', exe: 'C:/o/otzar.exe' }] }; extPlace()`);
+  // while typing: the words in the box, with no need to run the search first
+  await page.locator('#sBasic').fill('מצות נר');
+  await page.keyboard.press('Alt+KeyB');
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]?.prog).toBe('responsa');
+  expect(words(0)).toEqual(['מצות', 'נר']);
+  // the syntax too is read as it is written now, not as it was when it last ran
+  await page.locator('#sBasic').fill('#נר [1:3] חנוכה');
+  await page.keyboard.press('Alt+KeyO');
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]?.prog).toBe('otzar');
+  expect(words(1)).toEqual(['נר', 'חנוכה']);
+  await page.locator('#sBasic').fill('#איש וביתו');
+  await page.keyboard.press('Alt+KeyO');
+  await expect.poll(() => sent.length).toBe(3);
+  expect(words(2)).toEqual(['איש', 'וביתו']);
+
+  // words chosen in a book come before the search in the form
+  await page.evaluate("go({ p: LIB.files[0].path, u: '0' })");
+  await expect(page.locator('#view')).toContainText('חנוכה איש');
+  await page.evaluate(`(() => {
+    document.activeElement?.blur();
+    const w = document.createTreeWalker(document.querySelector('#view'), NodeFilter.SHOW_TEXT); let n;
+    while ((n = w.nextNode())) { const i = n.data.indexOf('חנוכה איש'); if (i < 0) continue;
+      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 9); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; } })()`);
+  await page.keyboard.press('Alt+KeyB');
+  await expect.poll(() => sent.length).toBe(4);
+  expect(words(3)).toEqual(['חנוכה', 'איש']);
+
+  // nothing chosen and no search on the screen: the user is told what to do
+  await page.evaluate("getSelection().removeAllRanges(); S.side = null; save(); frameApply()");
+  await expect(page.locator('#sExt')).toBeHidden();
+  await page.keyboard.press('Alt+KeyB');
+  await expect(page.locator('#toast')).toContainText('סמנו מילים בספר');
+  expect(sent.length).toBe(4);
+
+  // both are in the settings' list of shortcuts, and the menu's rows show their keys
+  expect(await page.evaluate("CTX_ITEMS.extresp.key + '|' + CTX_ITEMS.extotzar.key")).toBe('Alt + B|Alt + O');
+  await page.evaluate("openSettings('keys')");
+  await expect(page.locator('[data-key="ext-responsa"]')).toContainText('Alt + B');
+  await expect(page.locator('[data-key="ext-otzar"]')).toContainText('Alt + O');
+});

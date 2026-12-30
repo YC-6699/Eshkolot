@@ -24,7 +24,7 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH, VT_I4};
 use windows::Win32::UI::Accessibility::{AccessibleChildren, AccessibleObjectFromWindow, IAccessible};
-use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_RETURN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// The name of Otzar HaChochma's box of the search in the books' text, as its page gives it.
@@ -384,6 +384,16 @@ fn otzar_find(main: HWND) -> Option<IAccessible> {
     otzar_box(&root, 0, &mut left)
 }
 
+/// The search is often sent by a shortcut (Alt + a letter): what the other program gets while Alt, Ctrl or Shift is
+/// still held would be another key there, so the fingers are waited for, three seconds at most.
+fn keys_up() {
+    let held = || [VK_MENU, VK_CONTROL, VK_SHIFT].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
+    let until = Instant::now() + Duration::from_secs(3);
+    while held() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn press_enter() {
     let key = |up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_RETURN, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, time: 0, dwExtraInfo: 0 } } };
     unsafe {
@@ -414,6 +424,7 @@ fn otzar(exe: &Path, line: &Line) -> Result<()> {
     if !written {
         bail!("החיפוש לא נכתב בתיבה של אוצר החכמה");
     }
+    keys_up();
     // Enter goes to whatever has the keyboard: only when that is the box (4 = STATE_SYSTEM_FOCUSED) and the
     // program is the one in front
     let focused = unsafe { boxa.get_accState(&me) }.ok().as_ref().and_then(v_int).is_some_and(|s| s & 4 != 0);
@@ -429,6 +440,7 @@ fn otzar(exe: &Path, line: &Line) -> Result<()> {
 /// The line is put on the clipboard and into the program's search box, and the search is run there.
 pub(super) fn send(prog: Prog, exe: &Path, line: &Line) -> Result<()> {
     let _ = to_clipboard(&line.text);
+    keys_up();
     let (exe, text) = (exe.to_path_buf(), Line { text: line.text.clone(), notes: Vec::new(), adjacent: line.adjacent, prefixes: line.prefixes });
     // a thread of its own: the accessibility objects are COM's, which wants a thread it was started on
     std::thread::spawn(move || {

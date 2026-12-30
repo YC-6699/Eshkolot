@@ -76,8 +76,8 @@ const CTX_ITEMS = {
   parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
   // the same words searched in another program of this computer (97-ext-search.ts); `home` = the group a layout
   // that does not name the item yet puts it in
-  extresp: { t: 'בפרויקט השו"ת', ic: 'extsearch', home: 'search', when: () => extHas('responsa'), run: si => extSend('responsa', extQueryOfText(si.text)) },
-  extotzar: { t: 'באוצר החכמה', ic: 'extsearch', home: 'search', when: () => extHas('otzar'), run: si => extSend('otzar', extQueryOfText(si.text)) },
+  extresp: { t: 'בפרויקט השו"ת', ic: 'extsearch', home: 'search', get key(){ return extKey('responsa'); }, when: () => extHas('responsa'), run: si => extSend('responsa', extQueryOfText(si.text)) },
+  extotzar: { t: 'באוצר החכמה', ic: 'extsearch', home: 'search', get key(){ return extKey('otzar'); }, when: () => extHas('otzar'), run: si => extSend('otzar', extQueryOfText(si.text)) },
   conc: { t: 'קונקורדנציה', ic: 'list', when: () => { const f = ST.bookId != null ? LIB.files[ST.bookId] : null; return !!f && corpOfFile(f) === 'tanakh'; }, run: si => { openSearch('tanakh'); $('#sq').value = si.text; runSearch(); } },
   dict: { t: 'חיפוש במילון', ic: 'dict', run: si => openDict(si.text) },
   ja: { t: 'באותיות ערביות', ic: 'text', run: si => { showTip(document.body, `<div class="tt">באותיות ערביות</div><div dir="rtl" style="font-size:20px;font-family:'Traditional Arabic','Arabic Typesetting','Segoe UI',serif">${esc(ja2ar(si.text))}</div>`); $('#tip').style.left = '30%'; $('#tip').style.top = '120px'; } },
