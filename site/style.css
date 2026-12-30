@@ -373,3 +373,24 @@ details a{color:var(--brand)}
 .num .odo{display:inline-flex}
 .num .odo .d,.num .odo .d>span{display:block}
 .num[hidden]{display:none}
+
+/* ---- AI: the chat's screens, and a talk with Claude that comes step by step ---- */
+.ai{padding:110px 24px 90px;max-width:1240px;margin:0 auto;background:none}
+.ai-shots{margin-top:54px}
+.ai-shots .panel:nth-child(even){grid-template-columns:1.5fr .9fr}
+.ai-shots .panel:nth-child(even) .p-text{order:2}
+.panel .ai-ex{font-size:14px;opacity:.75;margin-top:14px}
+.ai .chips{margin-top:20px}
+.cl{background:linear-gradient(170deg,#f8f3ea,#ece4d4);color:var(--dark);border-radius:20px;padding:26px 28px 16px;box-shadow:0 30px 80px rgba(0,0,0,.45);font-size:18px}
+.panel .cl p{color:inherit}
+.panel .cl .cl-q{background:#fff;border-radius:16px 4px 16px 16px;padding:10px 18px;width:fit-content;max-width:90%;margin-bottom:16px;box-shadow:0 1px 6px rgba(60,45,20,.08)}
+.panel .cl .cl-s{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--dmut);margin-bottom:6px}
+.cl-s i{width:8px;height:8px;border-radius:50%;background:var(--brand);flex:none}
+.cl-a{margin-top:16px;line-height:1.7}
+.cl-a b{color:var(--brand)}
+.cl-a blockquote{margin:8px 0;padding:6px 16px;border-inline-start:3px solid var(--gold);font-size:20px}
+.panel .cl .cl-n{font-size:13px;color:var(--dmut);margin-top:14px}
+.cl>*{opacity:0;transform:translateY(14px);transition:opacity .7s,transform .8s var(--ease);transition-delay:calc(.4s + var(--i,0) * .95s)}
+.panel.in .cl>*{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.cl>*{opacity:1;transform:none;transition:none}}
+@media (max-width:900px){.ai{padding-top:80px}.ai-shots .panel:nth-child(even){grid-template-columns:1fr}.ai-shots .panel:nth-child(even) .p-text{order:0}.cl{padding:20px 16px 12px;font-size:17px}}
