@@ -542,7 +542,11 @@ pub fn export_start(data_dir: &Path, path: &str, dest: &str) -> Result<Exporting
     }
     let size = std::fs::metadata(&src)?.len();
     // the pack's ready search index goes with it, so the other computer can search it at once
-    let ix = info.id.as_deref().and_then(|id| crate::corpus::get(data_dir).ok()?.pack_index_dir(id));
+    // (never one from before a lock was put on some of the pack's books: it holds their words)
+    let ix = info.id.as_deref().and_then(|id| {
+        let c = crate::corpus::get(data_dir).ok()?;
+        c.pack_index_dir(id).filter(|_| !c.index_holds_guarded(&src.to_string_lossy(), id))
+    });
     let ix_size: u64 = ix.as_ref().map(|d| dir_size(d)).unwrap_or(0);
     let d2 = dest.clone();
     let job = spawn(dest.clone(), size + ix_size / 2, move |job| export(job, &src, &d2, ix.as_deref()))?;

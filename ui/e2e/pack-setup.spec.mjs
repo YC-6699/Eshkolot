@@ -292,6 +292,26 @@ test('a library comes with its ready search index: this computer does not index 
   expect(asked.map(p => basename(p))).not.toContain('dl-1.okindex');
   await page.evaluate(() => localStorage.clear());
 });
+test('an index from before some books were kept for the users of Otzaria is replaced by the new one before an export', async ({ page }) => {
+  writeManifest(lib.manifest, '1', lib.dl1);
+  const m = JSON.parse(readFileSync(lib.manifest, 'utf8'));
+  writeFileSync(lib.manifest, JSON.stringify({ ...m, index: lib.indexInfo }));
+  await fresh(page, lib.indexUrl);
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  const covered = () => page.evaluate(async () => { await PKS.ixRefresh(); const x = [...PKS.ix.values()][0]; return !!x && x.books > 0 && x.covered === x.books; });
+  await expect.poll(covered, { timeout: 30_000 }).toBe(true);
+  // the index here is good: an export brings nothing
+  asked.length = 0;
+  await page.evaluate(() => PKS.ixBeforeExport(PACKS.list[0]));
+  expect(asked.map(p => basename(p))).not.toContain('dl-1.okindex');
+  // the engine says that it holds words of such books (what makes it say so is tested in locks.rs)
+  await page.evaluate(() => { const call = DESK.call; DESK.call = async (c, a) => { const r = await call(c, a); return c === 'pack_index_status' ? r.map(x => ({ ...x, guarded: true })) : r; }; });
+  await page.evaluate(() => PKS.ixBeforeExport(PACKS.list[0]));
+  expect(asked.map(p => basename(p))).toContain('dl-1.okindex');
+  expect(await covered()).toBe(true);
+  await page.evaluate(() => localStorage.clear());
+});
 test('a library that came without a search index gets one built here; its export carries it, ready to search at once', async ({ page }) => {
   let file = lib.privatePack;
   page.on('dialog', d => d.type() === 'prompt' ? d.accept(file) : d.accept());

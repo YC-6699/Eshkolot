@@ -897,6 +897,8 @@ pub struct PackCover {
     pub version: Option<String>,
     /// that index's format (`VERSION`; one of the format before, `LEGACY`, is still searched, more slowly)
     pub format: Option<u32>,
+    /// that index holds words of books a lock is on in the pack (`index_holds_guarded`)
+    pub guarded: bool,
 }
 
 /// A pack's books by id: its id (the pack's own), and each book's (work, hash)
@@ -1731,7 +1733,8 @@ impl Corpus {
     /// and the books it holds stop being indexed here.
     fn add_pack_index(&self, ix: Arc<PackIx>) {
         let mut ps = self.packs.write();
-        let old: Vec<Arc<PackIx>> = ps.iter().filter(|x| x.id == ix.id).cloned().collect();
+        // (the very same folder when the corpus was opened only now, and found it by itself: `put_in_place`)
+        let old: Vec<Arc<PackIx>> = ps.iter().filter(|x| x.id == ix.id && x.dir != ix.dir).cloned().collect();
         ps.retain(|x| x.id != ix.id);
         ps.push(ix);
         drop(ps);
@@ -1784,7 +1787,18 @@ impl Corpus {
         let cat = self.pack_cat(pack)?;
         let ix = self.packs.read().iter().find(|x| x.id == cat.id).cloned();
         let covered = ix.as_ref().map(|ix| cat.books.values().filter(|wh| ix.by_wh.contains_key(*wh)).count()).unwrap_or(0);
-        Some(PackCover { id: cat.id.clone(), books: cat.books.len(), covered, index: ix.is_some(), version: ix.as_ref().map(|x| x.version.clone()), format: ix.as_ref().map(|x| x.ver) })
+        Some(PackCover { id: cat.id.clone(), books: cat.books.len(), covered, index: ix.is_some(), version: ix.as_ref().map(|x| x.version.clone()), format: ix.as_ref().map(|x| x.ver), guarded: self.index_holds_guarded(pack, &cat.id) })
+    }
+
+    /// The ready index in use of the pack `pack_id` was made before a lock was put on some of the pack's books (`pack` =
+    /// the pack file), and holds their words: it serves here only one who may read them (their text's hash is not the
+    /// pack's now), and it never leaves this computer. When it cannot be told, it is taken to hold them.
+    pub fn index_holds_guarded(&self, pack: &str, pack_id: &str) -> bool {
+        let Some(ix) = self.packs.read().iter().find(|x| x.id == pack_id).cloned() else { return false };
+        match crate::locks::guarded_works(pack) {
+            Ok(works) => !works.is_empty() && ix.by_wh.iter().any(|((w, _), id)| id.is_some() && works.contains(w)),
+            Err(_) => true,
+        }
     }
 
     /// The pack was removed from the program: its ready index goes too (a big library's index takes much room).

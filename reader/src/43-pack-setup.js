@@ -75,7 +75,8 @@ async function pksWatch(key, job, total, onTick, what){
 // not index the pack's books itself. After an update of the pack it stays: only the books that changed are indexed
 // here. A new one is downloaded only when it no longer holds most of the pack's books, or when the one in use is
 // of the format before the program's (corpus_version) and the library now has one of the program's.
-async function pksIndexEnsure(h, man, token, onTick){
+// (`anew`: also in place of one that is good enough here, for an export: `pksIxBeforeExport`)
+async function pksIndexEnsure(h, man, token, onTick, anew = false){
   const x = man && man.index; if (!x || !fileOk(x) || !isMainWin()) return false;
   const v = PKS.info.get(h.path) || await pksInfo(h); if (!v || !v.id) return false;
   const st = await DESK.call('corpus_status', {});
@@ -85,7 +86,7 @@ async function pksIndexEnsure(h, man, token, onTick){
   if (fmt !== +st.corpus_version && fmt !== +st.corpus_legacy) return false;
   const have = (st.packs || []).find(p => p.id === v.id);
   // the one in use stays while it is of a newer format, or of the same and holds most of the pack's books
-  if (have && (have.format > fmt || (have.format === fmt && (!have.total || have.covered >= 0.7 * have.total)))) return false;
+  if (have && (have.format > fmt || (!anew && have.format === fmt && (!have.total || have.covered >= 0.7 * have.total)))) return false;
   if (x.books_hash && x.books_hash !== v.books_hash) return false; // made for another set of the pack's books
   const key = 'index:' + v.id; if (PKS.jobs.has(key)) return false;
   const { job } = await DESK.call('pack_index_download', { ...fileArgs(x), token, id: v.id });
@@ -173,6 +174,14 @@ async function pksIxEnsure(){
 async function pksIxBeforeExport(h, tick){
   await pksIxRefresh();
   let x = PKS.ix.get(h.path);
+  // the index here is of a version from before some of the books were kept for Otzaria's own users, and holds their
+  // words: the library's new one is brought first; when it cannot be, the engine exports the library with no index
+  if (x && x.guarded) {
+    const v = PKS.info.get(h.path) || {}, token = pkTokensOf(v)[0] || null;
+    try { if (v.update_url) await pksIndexEnsure(h, await DESK.call('net_json', { url: v.update_url, token }), token, tick, true); }
+    catch(e) { console.warn('pack index before the export', e); }
+    return;
+  }
   if (!x || x.manifest || !x.books || (x.covered >= x.books && !ixBusy(x))) return;
   if (!ixBusy(x)) await DESK.call('pack_index_build', { path: h.path });
   pksIxWatchRun();
@@ -184,7 +193,7 @@ async function pksIxBeforeExport(h, tick){
   }
   if (x.state === 'error') throw new Error('בניית אינדקס החיפוש לא הצליחה: ' + (x.error || ''));
 }
-PKS.ixEnsure = pksIxEnsure; PKS.ixRefresh = pksIxRefresh; // the tests use them
+PKS.ixEnsure = pksIxEnsure; PKS.ixRefresh = pksIxRefresh; PKS.ixBeforeExport = pksIxBeforeExport; // the tests use them
 
 async function pksDownloadNew(p, onTick){
   const token = tokenFor(p.id);
