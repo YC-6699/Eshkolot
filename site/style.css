@@ -394,3 +394,14 @@ details a{color:var(--brand)}
 .panel.in .cl>*{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){.cl>*{opacity:1;transform:none;transition:none}}
 @media (max-width:900px){.ai{padding-top:80px}.ai-shots .panel:nth-child(even){grid-template-columns:1fr}.ai-shots .panel:nth-child(even) .p-text{order:0}.cl{padding:20px 16px 12px;font-size:17px}}
+
+/* ---- the way to the institute's own site: a quiet outlined button, in the opening and at the end ---- */
+.inst{display:inline-flex;align-items:center;gap:10px;padding:7px 18px 7px 16px;border:1px solid rgba(216,169,100,.45);border-radius:999px;color:#f0dfc2;background:rgba(216,169,100,.07);font-size:15px;text-decoration:none;transition:color .4s,background .3s,border-color .3s}
+.inst img{width:26px;height:26px;object-fit:contain}
+.inst svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.8;transition:transform .3s}
+.inst:hover,.inst:focus-visible{background:rgba(216,169,100,.18);border-color:var(--gold)}
+.inst:hover svg{transform:translate(-2px,-2px)}
+.hero-in .inst{margin-top:24px;animation:rise 1.2s .9s both}
+.hero.lit .inst{color:var(--brand);border-color:rgba(0,88,115,.3);background:rgba(255,255,255,.6)}
+.end-inst{margin-top:64px}
+@media (max-height:720px){.hero-in .inst{margin-top:16px}.scroll-hint{display:none}}
