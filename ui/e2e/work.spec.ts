@@ -1026,3 +1026,22 @@ test('the calendar shows the tasks of its day: those due that day, a circle that
   await box.locator('.wkcdt', { hasText: 'לשלוח חשבון' }).click();
   await expect(page.locator('#toolSheet .wktrow', { hasText: 'לשלוח חשבון' })).toBeVisible();
 });
+
+test('a key combination that another program holds is told of once, and always beside it in the settings', async ({ page }) => {
+  await start(page);
+  let taken = true; const asked: boolean[] = [];
+  await page.exposeFunction('trayAsked', (again: boolean) => { asked.push(again); return taken; });
+  await page.evaluate(`S.workTray = true; delete S.workKeyTold; DESK.T = { invoke: async (c, a) => c === 'work_tray' ? { hotkey_failed: await trayAsked(a.args.again) } : null };`);
+  await page.evaluate('wkKeyLook()');
+  await expect(page.locator('#toast')).toContainText('תפוס על ידי תוכנה אחרת');
+  expect([asked[0], asked.at(-1)]).toEqual([true, false]);   // tried anew, and then the answer
+  await page.evaluate("$('#toast').textContent = ''");
+  await page.evaluate('wkKeyLook()');   // the next start: not told again
+  await expect(page.locator('#toast')).not.toContainText('תפוס');
+  await page.evaluate("openSettings(['tools', 'tool-work'])");
+  const row = page.locator('.setrow', { hasText: 'קיצור מכל תוכנה' });
+  await expect(row).toContainText('תפוס על ידי תוכנה אחרת');
+  taken = false;   // the other program was closed, or another combination was chosen
+  await row.locator('select').selectOption('Alt+F9');
+  await expect(row).not.toContainText('תפוס');
+});

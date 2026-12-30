@@ -697,6 +697,8 @@ declare namespace Reader {
     /** the key combination that starts and pauses the work clock from any program, named as the program's
         shortcuts are ("Ctrl+Alt+Space"; not set = that one; '' = none). Only with the icon. */
     workHotkey?: string;
+    /** the key combination the user was already told of, that another program holds it (told once; 87-work.ts) */
+    workKeyTold?: string;
     /** the journal's days are shown open, with their records */
     workOpen?: boolean;
     /** the journal, the month's board, the charts and the month's goal go by HEBREW months (87-work.ts `wkRange`) */
