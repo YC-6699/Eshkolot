@@ -3,6 +3,8 @@ import { writeManifest } from './fixtures.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, copyFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { join, basename } from 'node:path';
 
 const lib = JSON.parse(process.env.OK_E2E);
@@ -96,6 +98,35 @@ test('the open library is downloaded from the welcome screen, opened, and update
   await expect(page.locator('[data-pkupd="0"]')).toHaveClass(/said/);
   await expect(page.locator('[data-pkupd="0"]')).toHaveText('', { timeout: 6_000 });
   await expect(page.locator('[data-pkupd="0"]')).toHaveAttribute('aria-label', 'בדיקת עדכון');
+});
+
+test('a new version with the same books, that may now be exported, comes by its small update alone', async ({ page }) => {
+  const tool = (...a) => execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', ...a], { cwd: fileURLToPath(new URL('../..', import.meta.url)), stdio: 'inherit' });
+  const shut = join(lib.base, 'dl-shut.okpack'), open = join(lib.base, 'dl-open.okpack'), delta = join(lib.base, 'dl-shut-open.okdelta');
+  copyFileSync(lib.dl1, shut); tool('set', shut, 'export', 'no');
+  copyFileSync(lib.dl1, open); tool('set', open, 'version', '1.1');
+  tool('diff', shut, open, delta);
+  writeManifest(lib.manifest, '1', shut);
+  await fresh(page, lib.indexUrl);
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  await expect(page.locator('#pkHave [data-pkexp]')).toHaveCount(0);
+  asked.length = 0;
+  // published without a small update: the same books, so nothing is downloaded
+  tool('manifest', open, 'http://127.0.0.1:8792', lib.manifest);
+  expect(await page.evaluate(() => pksUpdate(PACKS.list[0], {}).then(r => r.state))).toBe('current');
+  tool('manifest', open, 'http://127.0.0.1:8792', lib.manifest, '--delta', delta);
+  // the books an update is made from, as library.yml writes them into the manifest
+  const m = JSON.parse(readFileSync(lib.manifest, 'utf8'));
+  writeFileSync(lib.manifest, JSON.stringify({ ...m, deltas: m.deltas.map(d => ({ ...d, from_hash: m.books_hash })) }));
+  await page.locator('[data-pkupd="0"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1.1', { timeout: 30_000 });
+  await expect(page.locator('#pkHave [data-pkexp]')).toHaveCount(1);
+  const files = asked.map(p => basename(p));
+  expect(files).toContain('dl-shut-open.okdelta');
+  expect(files).not.toContain('dl-open.okpack');
+  writeManifest(lib.manifest, '1', lib.dl1);
+  await page.evaluate(() => localStorage.clear());
 });
 
 const sha = f => createHash('sha256').update(readFileSync(f)).digest('hex');
