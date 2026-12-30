@@ -190,7 +190,7 @@
 
   // ---- the gold thread down the page's left edge (wide screens) ----
   const svg = $('#thread'), base = $('.th-base', svg), line = $('.th-line', svg), knots = $('.th-nodes', svg);
-  const stops = ['#learn', '.nums', '#search', '#mine', '#window', '#features', '#tools', '.shelf', '#library', '#faq', '.end'].map((s) => $(s)).filter(Boolean);
+  const stops = ['#learn', '.nums', '#search', '#ai', '#mine', '#window', '#features', '#tools', '.shelf', '#library', '#faq', '.end'].map((s) => $(s)).filter(Boolean);
   let th = null;
   function threadLayout() {
     const on = !still && innerWidth >= 1300;
@@ -320,7 +320,7 @@
     // a screen of the program in the middle of the window holds the wheel more:
     // the page slows down as it comes and lets it be seen (the pinned scenes
     // already hold by themselves)
-    const held = $$('#tilt, #sd, .search-shots > .panel, .search-shots > .duo > .panel, .features > .panel, .features > .duo > .panel, .lib-shot');
+    const held = $$('#tilt, #sd, .search-shots > .panel, .ai-shots > .panel, .search-shots > .duo > .panel, .features > .panel, .features > .duo > .panel, .lib-shot');
     const hold = () => {
       let m = 0;
       for (const el of held) {
@@ -436,6 +436,8 @@
       hows.forEach((b, i) => { b.style.cursor = 'pointer'; b.addEventListener('click', () => sdHow(i, 500)); });
     }
   }
+  // the talk with Claude comes line after line
+  $$('#cl > *').forEach((x, i) => x.style.setProperty('--i', String(i)));
   // the chips of a list come one after another
   $$('.chips').forEach((ul) => [...ul.children].forEach((li, i) => li.style.setProperty('--i', String(i))));
 
