@@ -1628,7 +1628,12 @@ declare namespace Engine {
   /**
    * the index's format is the one before this program's: it is searched more slowly until a new one comes
    */
-  old: boolean, path: string,
+  old: boolean,
+  /**
+   * the index is of a version from before some of the pack's books were kept for Otzaria's own users, and holds
+   * their words: an export goes with the pack's own new index, or with none
+   */
+  guarded: boolean, path: string,
   /**
    * the pack gets its index by download, with its updates: it is never built here
    */

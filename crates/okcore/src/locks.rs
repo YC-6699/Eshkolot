@@ -278,6 +278,18 @@ pub fn guarded(path: &str) -> Result<HashSet<i64>> {
     })
 }
 
+/// The same books by their work ids: a search index of a version from before the lock knows them so.
+pub fn guarded_works(path: &str) -> Result<HashSet<String>> {
+    okpack::with_pack(path, |p| {
+        if !has_table(p.conn, "main", "lock_book")? {
+            return Ok(HashSet::new());
+        }
+        let mut st = p.conn.prepare("SELECT b.work FROM main.lock_book l JOIN main.book b ON b.id = l.book")?;
+        let v = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(v)
+    })
+}
+
 // ------------------------------------------------------------------------------------------
 // opening: in the program
 // ------------------------------------------------------------------------------------------
@@ -793,5 +805,42 @@ mod tests {
         assert!(dict.is_some());
         let d = String::from_utf8_lossy(&dict.unwrap_or_default()).to_string();
         assert!(!d.contains("סגור שורה"), "the pack's dictionary holds words of a locked book");
+    }
+
+    /// A pack updated by its small update keeps the index it had. One made before the lock holds the book's words, so an
+    /// export goes without it; the pack's new index goes with the export as always.
+    #[test]
+    fn an_index_from_before_the_lock_is_never_exported() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (text("סגור", 700), text("פתוח", 40));
+        let (db, data) = (d.path().join("seforim.db"), d.path().join("data"));
+        otz(&db, &[(1, "סגור", &a), (2, "פתוח", &b)]);
+        let packs = crate::packget::dir(&data);
+        std::fs::create_dir_all(&packs).unwrap();
+        let p = packs.join("o.okpack");
+        pack(&p, "1", &a, &b);
+        let export = |name: &str| {
+            let dest = d.path().join(name);
+            let r = crate::packget::export_start(&data, &p.to_string_lossy(), &dest.to_string_lossy()).unwrap();
+            let t0 = std::time::Instant::now();
+            while crate::packget::status(r.job).unwrap().state == "running" {
+                assert!(t0.elapsed().as_secs() < 30);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            let st = crate::packget::status(r.job).unwrap();
+            assert_eq!(st.state, "ok", "{name}: {:?}", st.error);
+            let c = Connection::open(&dest).unwrap();
+            (r.index, has_table(&c, "main", "ready_index").unwrap())
+        };
+        crate::corpus::build_pack_index_here(&data, &p, &|_, _| true).unwrap();
+        let c = crate::corpus::get(&data).unwrap();
+        assert!(!c.index_holds_guarded(&p.to_string_lossy(), "o"));
+        assert_eq!(export("before.okpack"), (true, true));
+        lock(&p, &db, &json!({ "sources": ["OnlyOtzaria"] })).unwrap();
+        assert!(c.index_holds_guarded(&p.to_string_lossy(), "o"));
+        assert_eq!(export("old.okpack"), (false, false));
+        crate::corpus::build_pack_index_here(&data, &p, &|_, _| true).unwrap();
+        assert!(!c.index_holds_guarded(&p.to_string_lossy(), "o"));
+        assert_eq!(export("new.okpack"), (true, true));
     }
 }
