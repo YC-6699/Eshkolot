@@ -223,7 +223,10 @@ async function pksUpdate(h, opts = {}){
       asked = true; token = await pksAskToken(v, true); if (!token) return { state: 'token', error: msg };
     }
   }
-  if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) { pksIndexLater(h, man, token); return { state: 'current', version: v.version }; }
+  // the same books in another version: only what is said of the pack changed (that it may be exported, its credits …),
+  // which the small update brings; the whole pack is never downloaded for that
+  const same = !!man.books_hash && man.books_hash === v.books_hash;
+  if (!man.version || man.version === v.version || (same && !(man.deltas || []).some(x => x.from_hash === v.books_hash && x.url && x.sha256))) { pksIndexLater(h, man, token); return { state: 'current', version: v.version }; }
   if (opts.checkOnly) return { state: 'available', version: man.version, man };
   // this version was already downloaded and waits for the next start (Windows held the old file open):
   // not downloaded again (the check every few hours would otherwise bring the whole pack each time)
@@ -255,6 +258,7 @@ async function pksUpdateRun(h, v, man, token, opts, busy){
       done = true;
     } catch(e) { console.warn('pack delta', e); }
   }
+  if (!done && hash && man.books_hash === hash) return { state: 'current', version: v.version };
   if (!done) {
     if (!fileOk(man.file)) throw new Error('קובץ העדכונים של החבילה אינו שלם');
     const J = await pksRun(v.id, { ...fileArgs(man.file), out: h.path, token, swap: true }, tick);
