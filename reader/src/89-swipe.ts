@@ -6,6 +6,8 @@
    The page hears no "fingers down" or "fingers up", only wheel events, and after the fingers left the touchpad goes on
    sending them, smaller and smaller. So a swipe is a run of events with no pause (`QUIET`) between them; it is decided
    when the run slows down or stops, and what still comes after that is its tail, not another swipe.
+   Back is to the left, as in a Chrome whose own language is Hebrew: it turns the sides over by the language of its menus,
+   and this program is always in Hebrew (the owner tried it, Dec 30 2026).
    A swipe is never taken where something scrolls sideways (a PDF page wider than the window), nor from the up-and-down
    scrolling, a mouse's sideways notch, or Shift + the wheel. No timer runs but the one that waits for a swipe's end.
    ===================================================================== */
@@ -20,7 +22,7 @@ const SWIPE = {
 };
 
 /** -1 back, 1 forward: where a swipe to this side leads (`x` below zero = the fingers go to the right) */
-function swipeStep(x: number): -1 | 1 { return (x < 0) === (S.swipe !== 'left') ? -1 : 1; }
+function swipeStep(x: number): -1 | 1 { return (x < 0) === (S.swipe === 'right') ? -1 : 1; }
 /** is there such a place in this tab */
 function swipeCan(d: -1 | 1): boolean { const t = tabCur(); return !!((d < 0 ? t?.back : t?.fwd)?.length); }
 
@@ -98,7 +100,7 @@ document.addEventListener('load', ev => {
 
 SET_MORE.push(secs => {
   setAt(secs, 'gen/look/חלון ולשוניות').push(
-    Object.assign(seg('swipe', 'חזרה בהחלקה בלוח המגע', 'שתי אצבעות לצד מחזירות למקום הקודם בלשונית, ולצד השני מתקדמות. כאן בוחרים לאיזה צד חוזרים.', [['right', 'ימינה'], ['left', 'שמאלה'], ['off', 'כבוי']]), {
-      get: () => S.swipe || 'right', kw: 'משטח מגע אצבעות אחורה קדימה דף קודם החלקה טאצפד' }),
+    Object.assign(seg('swipe', 'חזרה בהחלקה בלוח המגע', 'שתי אצבעות לצד מחזירות למקום הקודם בלשונית, ולצד השני מתקדמות. כאן בוחרים לאיזה צד חוזרים.', [['left', 'שמאלה'], ['right', 'ימינה'], ['off', 'כבוי']]), {
+      get: () => S.swipe || 'left', kw: 'משטח מגע אצבעות אחורה קדימה דף קודם החלקה טאצפד' }),
   );
 });
