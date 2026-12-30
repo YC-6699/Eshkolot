@@ -147,6 +147,8 @@ pub static TABLE: &[Cmd] = &[
     cmd!("lib_links", crate::libscan::lib_links),
     cmd!("lib_scan", crate::libscan::lib_scan),
     cmd!("list", crate::api::list),
+    cmd!("lock_open", crate::locks::lock_open),
+    cmd!("lock_state", crate::locks::lock_state),
     cmd!("mark_ranges", crate::api::mark_ranges),
     cmd!("measure", crate::api::measure),
     cmd!("measures", crate::api::measures),

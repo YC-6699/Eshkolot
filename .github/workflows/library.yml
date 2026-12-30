@@ -88,6 +88,8 @@ jobs:
           if [ -f books/order/order.json ]; then v="$v+order-$(sha256sum books/order/order.json | cut -c1-8)"; fi
           # and so is the list of the commentaries, which book comments on which (order/commentaries.json)
           if [ -f books/order/commentaries.json ]; then v="$v+bases-$(sha256sum books/order/commentaries.json | cut -c1-8)"; fi
+          # and so is the list of the books that are locked (order/locked.json, Otzaria's pack only)
+          if [ "$ID" = otzaria ] && [ -f books/order/locked.json ]; then v="$v+lock-$(sha256sum books/order/locked.json | cut -c1-8)"; fi
           # and so are our own corrections of its books (fixes/<id>/*.json)
           if [ -d books/fixes/$ID ] && [ -n "$(ls -A books/fixes/$ID)" ]; then v="$v+fixes-$(find books/fixes/$ID -type f -name '*.json' -print0 | sort -z | xargs -0 cat | sha256sum | cut -c1-8)"; fi
           # and so is what is known of the books, their authors and sources (about/, the book's "אודות")
@@ -175,7 +177,9 @@ jobs:
           echo "VER=$ver" >> $GITHUB_ENV
           url="https://raw.githubusercontent.com/$REPO/library/$ID/manifest.json"
           if [ "$ID" = otzaria ]; then
-            $RUNNER_TEMP/packtool build-otzaria-db src/seforim.db $ID.okpack --id otzaria --name "אוצריא" --priority 10 --kind open \
+            # the books their sources allowed to Otzaria alone (order/locked.json): locked at the end of the build, below
+            locked=(); [ -f books/order/locked.json ] && locked=(--locked books/order/locked.json)
+            $RUNNER_TEMP/packtool build-otzaria-db src/seforim.db $ID.okpack "${locked[@]}" --id otzaria --name "אוצריא" --priority 10 --kind open \
               --source "אוצריא" --version "$ver" --update-url "$url" --report report.json
           else
             books=src/repo; for d in "src/repo/ספרים" "src/repo/אוצריא" "src/repo/books"; do [ -d "$d" ] && books="$d" && break; done
@@ -184,7 +188,8 @@ jobs:
             $RUNNER_TEMP/packtool build-otzaria "$books" $ID.okpack "${meta[@]}" --id extra --name "השלמה לאוצריא" --priority 20 --kind extra \
               --source "Otzarya-Unofficial-Books" --version "$ver" --update-url "$url"
           fi
-          rm -rf src
+          # (Otzaria's database is needed once more, for the lock)
+          if [ "$ID" != otzaria ]; then rm -rf src; fi
           $RUNNER_TEMP/packtool verify $ID.okpack
           PKS=$ID
           if [ "$ID" = otzaria ]; then
@@ -242,6 +247,14 @@ jobs:
             # what is known of each book, its authors and its source (about/: sources.json, authors.json, packs/<id>.json;
             # okcore about.rs), shown in the book's ⋯ ← אודות הספר; after the order, before the index (it changes books_hash)
             if [ -d books/about ]; then $RUNNER_TEMP/packtool about $P.okpack books/about | tee about-$P.json; fi
+            # the books their sources allowed to Otzaria alone are locked (okcore locks.rs): their text goes in encrypted, and
+            # opens only by the very books in Otzaria's own library on the user's computer. Last of all that changes the
+            # books, and before the index, which never holds them. A build that cannot lock them fails
+            if [ "$P" = otzaria ] && [ -f books/order/locked.json ]; then
+              $RUNNER_TEMP/packtool lock $P.okpack books/order/locked.json --db src/seforim.db | tee locked-$P.json
+              $RUNNER_TEMP/packtool verify $P.okpack
+            fi
+            if [ "$P" = "$ID" ]; then rm -rf src; fi
             # the ready search index, made by the program's own indexing code (the program takes it only when
             # its corpus_version and the pack's books_hash match; otherwise it indexes the pack itself)
             if [ "${{ inputs.index || 'yes' }}" = yes ]; then

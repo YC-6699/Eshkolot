@@ -184,6 +184,8 @@ impl Engine {
         let _ = crate::booktext::OCR_DIR.set(data_dir.join("ocr"));
         // updates of book packs that could not take the old pack's place last time (nothing holds them now)
         crate::okpack::finish_pending(&crate::packget::dir(data_dir));
+        // the locked books that Otzaria's library on this computer opened (locks.rs)
+        crate::locks::refresh(data_dir);
         // the user connected an AI program: the tools it asks for are answered from now on (ai/mod.rs)
         if crate::ai::is_on(data_dir) {
             let _ = crate::ai::host_start(data_dir);

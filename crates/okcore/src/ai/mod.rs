@@ -134,7 +134,9 @@ pub fn name_key(s: &str) -> String {
 }
 
 impl Library {
-    fn of(books: Vec<Book>) -> Library {
+    fn of(mut books: Vec<Book>) -> Library {
+        // the locked books (locks.rs) are not there for the AI: nothing of them can be read
+        books.retain(|b| !matches!(&b.src, crate::corpus::Source::Pack { h: Some(h), .. } if crate::locks::is_locked(h)));
         let mut by_key = HashMap::with_capacity(books.len());
         let mut by_name: HashMap<String, Vec<usize>> = HashMap::with_capacity(books.len());
         for (i, b) in books.iter().enumerate() {

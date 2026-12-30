@@ -1138,6 +1138,36 @@ declare namespace Engine {
    * `base`, and its name is never asked (the owner's rule, Dec 2026)
    */
   fixed?: boolean, };
+  type LockArgs = {
+  /**
+   * The installed packs' paths.
+   */
+  packs: Array<string>,
+  /**
+   * Otzaria's library as the user chose it (the file, or a folder it is in); none = where Otzaria puts it.
+   */
+  db?: string | null,
+  /**
+   * Other places the program knows of (the user's own Otzaria places).
+   */
+  places?: Array<string> | null,
+  /**
+   * Asked by the program itself at its start: what was looked for in this very library already is not looked for again.
+   */
+  quiet?: boolean | null, };
+  type LockState = {
+  /**
+   * The books of the packs that a lock is on, and how many of them are open here.
+   */
+  books: number, open: number,
+  /**
+   * How many this call opened.
+   */
+  now: number,
+  /**
+   * Otzaria's library as it was found on this computer.
+   */
+  db: string | null, };
   type Loose = number | string | null;
   type MarkPlaces = {
   /**
@@ -3105,6 +3135,8 @@ declare namespace Engine {
     lib_links: { args: LibLinksArgs; answer: Untyped };
     lib_scan: { args: LibScanArgs; answer: Untyped };
     list: { args: Which; answer: Untyped };
+    lock_open: { args: LockArgs; answer: LockState };
+    lock_state: { args: LockArgs; answer: LockState };
     mark_ranges: { args: MarkRangesArgs; answer: Array<Array<number>> };
     measure: { args: MeasureArgs; answer: Measured };
     measures: { args: Nothing; answer: Array<MeasureKind> };

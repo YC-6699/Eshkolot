@@ -528,6 +528,7 @@ async function showBook(asked = true){
   const token = ++ST.loadingToken;
   const f = LIB.files[ST.bookId];
   markTree(f);
+  if (lockOn(f)) { lockShow(f); return; }   // a book only Otzaria's library opens (85-locks.ts)
   if (ST.mode === 'pdf' && f.ext === 'pdf') { await renderPdfView(f, token); if (ST.mode === 'pdf') tourOffer('pdf', 1200); return; } // the original document, page by page
   // a book already in memory (the next chapter) is drawn at once, without a "loading" flash
   if (!CACHE.has(f.id)) $('#view').innerHTML = `<div id="content"><div class="loading">טוען את ${esc(f.title)}…</div></div>`;
