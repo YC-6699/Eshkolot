@@ -164,7 +164,7 @@ pub fn book(text: &str, q: &Query, max: usize) -> Vec<(usize, String, String, St
                 }
             }
         }
-        let plain = if l.contains('<') { strip_tags(&footnotes().replace_all(l, "")) } else { l.to_string() };
+        let plain = crate::rsearch::spaces_of(if l.contains('<') { strip_tags(&footnotes().replace_all(l, "")) } else { l.to_string() });
         if let Some(snip) = q.line(&plain) {
             out.push((i, head.clone(), head3.clone(), snip));
         }
