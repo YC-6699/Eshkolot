@@ -6,7 +6,8 @@
    `ext_search_status` (which of the programs are on this computer), `ext_search_send {prog, q}`. Here are only
    the ways in: a small button at the head of the search form (#sExt, there only while such a program is here;
    it stands in the empty part of that line, so nothing moves), the rows inside "חיפוש" of the menu of chosen
-   words (CTX_ITEMS `extresp`, `extotzar`, 56-context.js), and the settings' part חיפוש ← תוכנות אחרות.
+   words (CTX_ITEMS `extresp`, `extotzar`, 56-context.js), a shortcut for each program (EXT_KEYS: the words chosen
+   in a book, else the search that is on the screen, `extQueryNow`), and the settings' part חיפוש ← תוכנות אחרות.
    The line sent stays on the clipboard, so when the other program did not take it the user pastes it himself.
    ===================================================================== */
 type ExtProg = Engine.Commands['ext_search_send']['args']['prog'];
@@ -28,10 +29,19 @@ function extRefresh(): void {
   void DESK.call('ext_search_status', {}).then(st => { EXTS.st = st; extPlace(); if (document.querySelector('#okSet')) setRedraw(); }, () => {});
 }
 
-/** the search of the form, as the engine is asked it (as `fastSearch` asks, 40-fast-search.js); null = no words */
-function extQueryOfForm(): Engine.SearchQuery | null {
-  const q = SRCH.q;
-  if (!q || q.mode === 'par') return null;
+/** the search that is on the screen — the advanced window's when it is open, else the form's —, as the engine is
+    asked it (as `fastSearch` asks, 40-fast-search.js) and as it is written now, also when it was not run; null = no words */
+async function extQueryOfForm(): Promise<Engine.SearchQuery | null> {
+  if (ADV.el) {
+    if (ADV.par) return null;
+    const line = $<HTMLInputElement>('#advQ');
+    if (line && line.value.trim() !== ADV.text) await advParse(line.value); else if (!ADV.q) await advParse(ADV.text);
+    return ADV.q && ADV.q.terms.length ? Object.assign({}, ADV.q) : null;
+  }
+  if (document.querySelector('#sBasic, #sAdvQ')) readSearchFormSafe();
+  if (!SRCH.q || SRCH.q.mode === 'par') return null;
+  const q: Reader.Search = Object.assign({}, SRCH.q);
+  if (!await advPrepare(q)) return null;   // (words written in the syntax are read anew: `q.eq` is of the last search that ran)
   const qq: Engine.SearchQuery = q.eq
     ? Object.assign({}, q.eq)
     : { mode: q.mode || 'basic', terms: sbTermsOf(q), not: q.not || '', dist: q.dist || 0, order: !!q.order, smart: sbSmart(q) };
@@ -44,10 +54,29 @@ function extQueryOfText(text: string): Engine.SearchQuery | null {
   return { mode: 'basic', terms: words.map(w => ({ text: w })), dist: 0, order: true };
 }
 
+/** What a shortcut sends: the words chosen in what is read; with none chosen (or while the user types in the
+    search), the search that is on the screen. */
+async function extQueryNow(): Promise<Engine.SearchQuery | null> {
+  const si = ADV.el || keyTyping() ? null : selInfo();
+  if (si) return extQueryOfText(si.text);
+  const btn = document.querySelector<HTMLElement>('#sExt');   // it is seen while the form is (not in the chat with the AI)
+  return ADV.el || btn?.offsetParent || parseHash()['sres'] ? extQueryOfForm() : null;
+}
+const EXT_KEYS: { id: string; prog: ExtProg; name: string; key: string }[] = [
+  { id: 'ext-responsa', prog: 'responsa', name: 'שליחת החיפוש לפרויקט השו"ת', key: 'Alt+KeyB' },
+  { id: 'ext-otzar', prog: 'otzar', name: 'שליחת החיפוש לאוצר החכמה', key: 'Alt+KeyO' },
+];
+for (const k of EXT_KEYS) {
+  KEYS.add({ id: k.id, g: 'app', name: k.name, d: 'המילים המסומנות בספר, או החיפוש שבחלונית. כשהתוכנה מותקנת במחשב.', keys: [k.key], typing: true,
+    when: () => extHas(k.prog), run: async () => { const q = await extQueryNow(); $('#ctx')?.style.setProperty('display', 'none'); await extSend(k.prog, q, 'סמנו מילים בספר, או כתבו חיפוש'); } });
+}
+/** the keys of the shortcut that sends to the program, for a hint beside its name */
+function extKey(prog: ExtProg): string { const k = EXT_KEYS.find(x => x.prog === prog); return k ? keysHint(k.id) : ''; }
+
 /** The search goes to the program; what became of it is told in a line. */
-async function extSend(prog: ExtProg, q: Engine.SearchQuery | null): Promise<void> {
+async function extSend(prog: ExtProg, q: Engine.SearchQuery | null, none = 'אין מילים לחיפוש'): Promise<void> {
   if (EXTS.busy) return;
-  if (!q) { toast('אין מילים לחיפוש'); return; }
+  if (!q) { toast(none); return; }
   const name = extProgs().find(p => p.prog === prog)?.name || '';
   EXTS.busy = true;
   toast(`שולח את החיפוש אל ${name}…`, 15000);
@@ -66,18 +95,19 @@ function extPlace(): void {
   const was = document.querySelector<HTMLElement>('#sExt');
   const progs = extProgs();
   if (!clear || !progs.length) { was?.remove(); return; }
-  const tip = progs.length === 1 ? `אותו חיפוש ב${progs[0]?.name || ''}` : 'אותו חיפוש בתוכנה אחרת שבמחשב';
+  const one = progs.length === 1 ? progs[0] : undefined, key = one ? extKey(one.prog) : '';
+  const tip = one ? `אותו חיפוש ב${one.name}${key ? ` (${key})` : ''}` : 'אותו חיפוש בתוכנה אחרת שבמחשב';
   const b = was || document.createElement('button');
   b.id = 'sExt'; b.className = 'spsmall'; b.title = tip;
   b.innerHTML = ICON('extsearch');   // an icon alone: the line has little room in a narrow panel
   if (!was) clear.before(b);
   b.onclick = () => {
-    readSearchFormSafe();
-    const list = extProgs(), q = extQueryOfForm();
+    const list = extProgs();
+    const send = async (p: ExtProg) => extSend(p, await extQueryOfForm());
     const one = list[0];
-    if (list.length === 1 && one) { void extSend(one.prog, q); return; }
+    if (list.length === 1 && one) { void send(one.prog); return; }
     const r = b.getBoundingClientRect();
-    cpShow(r.left, r.bottom + 4, list.map(p => ({ t: `חיפוש ב${p.name}`, ic: 'extsearch', run: () => extSend(p.prog, q) })));
+    cpShow(r.left, r.bottom + 4, list.map(p => ({ t: `חיפוש ב${p.name}`, ic: 'extsearch', key: extKey(p.prog), run: () => send(p.prog) })));
   };
 }
 
@@ -85,7 +115,7 @@ SET_MORE.push(secs => {
   const rows = setAt(secs, 'search/ext');
   rows.push({
     kind: 'toggle', k: 'extSearch', t: 'חיפוש בתוכנות אחרות', kw: 'בר אילן פרויקט השו"ת אוצר החכמה תוכנה אחרת חיצוני שליחת חיפוש',
-    d: 'כפתור בחיפוש, ושורות בלחיצה ימנית על מילים, ששולחים את החיפוש אל תוכנה אחרת שבמחשב. החיפוש עצמו נעשה שם.',
+    d: 'כפתור בחיפוש, שורות בלחיצה ימנית על מילים וקיצורי מקשים, ששולחים את החיפוש לתוכנה אחרת שבמחשב. החיפוש נעשה שם.',
     get: () => S.extSearch !== false,
     set: (v: boolean) => { S.extSearch = !!v; save(); extPlace(); },
     subOn: () => S.extSearch !== false,
