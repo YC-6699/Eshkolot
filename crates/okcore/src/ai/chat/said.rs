@@ -47,6 +47,53 @@ pub fn to_links(text: &str, links: &[String]) -> String {
         .into_owned()
 }
 
+const TITLE: &str = "<title>";
+/// The title the model gives a conversation, written before its answer (`<title>…</title>`), and the answer without
+/// it. Only at the very beginning: the same letters further on are the answer's own.
+pub fn title_of(text: &str) -> (Option<String>, &str) {
+    let t = text.trim_start_matches(before_title);
+    let Some(rest) = t.strip_prefix(TITLE).map(str::trim_start) else { return (None, text) };
+    let (title, after) = match (rest.find("</title>"), rest.find('\n')) {
+        (Some(e), n) if n.is_none_or(|n| e < n) => (&rest[..e], &rest[e + "</title>".len()..]),
+        (_, Some(n)) => (&rest[..n], &rest[n..]),
+        _ => (rest, ""),
+    };
+    // the marks that opened around the title close after it
+    let mark = text[..text.len() - t.len()].trim();
+    let after = if mark.is_empty() { after } else { after.trim_start().strip_prefix(mark).unwrap_or(after) };
+    (clean_title(title), after.trim_start())
+}
+fn before_title(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '*' | '#' | '`')
+}
+/// An answer that is still being written, as it is shown: its title is never seen, not even a part of it.
+pub fn shown(text: &str) -> &str {
+    let t = text.trim_start_matches(before_title);
+    if TITLE.starts_with(t) {
+        return "";
+    }
+    title_of(text).1
+}
+/// A title is a few plain words: no marks of writing, no full stop, no quotation marks around all of it.
+fn clean_title(t: &str) -> Option<String> {
+    let t = t.replace('״', "\"").replace('׳', "'").replace(['*', '`', '#', '<', '>', '[', ']'], " ");
+    let all = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let end = ['.', ':', '?', '!', ','];
+    let mut t = all.trim_end_matches(end);
+    // (an even number of them beside the outer two: quotations of its own, "א" ו"ב")
+    let n = t.matches('"').count();
+    if n == 2 || n % 2 == 1 {
+        t = t.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(t);
+    }
+    let mut t = t.trim_end_matches(end).to_string();
+    if t.chars().count() > 60 {
+        // whole words of it
+        let cut: String = t.chars().take(60).collect();
+        t = cut.rsplit_once(' ').map_or(cut.clone(), |x| x.0.to_string());
+    }
+    t.chars().any(char::is_alphanumeric).then_some(t)
+}
+
 /// Letters only, a space between words: how a quotation and its source meet.
 pub fn plain(s: &str) -> String {
     let n = crate::hebnum::norm(&s.replace('*', " "));
@@ -104,6 +151,24 @@ mod tests {
         assert_eq!(t, "ספר: א\nקישור: S1\nועוד S2\nשוב S1");
         assert_eq!(links.len(), 2);
         assert_eq!(to_links("ראו [משנה א, א](S1), וגם (S2, S9) ו[דמיון](S7).", &links), "ראו [משנה א, א](eshkolot://open?p=a&w=b&l=3), וגם [מקור](eshkolot://open?p=a&w=c) ודמיון.");
+    }
+
+    #[test]
+    fn the_title_is_taken_off_the_answer() {
+        let some = |t: &str| Some(t.to_string());
+        assert_eq!(title_of("<title>מקום הדלקת נר חנוכה</title>\n\n## התשובה"), (some("מקום הדלקת נר חנוכה"), "## התשובה"));
+        assert_eq!(title_of("**<title> \"דעת רש״י.\" </title>** כן"), (some("דעת רש\"י"), "כן"));
+        assert_eq!(title_of("<title>\"דעת הרמב״ם.\"\nהתשובה </title> כאן").1, "התשובה </title> כאן");
+        assert_eq!(title_of("<title></title>**כן**, מותר"), (None, "**כן**, מותר"));
+        // none, and never in the middle
+        assert_eq!(title_of("**כן** <title>א</title>"), (None, "**כן** <title>א</title>"));
+        assert_eq!(title_of(&format!("<title>{}</title>", "מילה ".repeat(40))).0.unwrap().chars().count(), 59);
+        // while it is written
+        for t in ["", "<", "<tit", "**<title", "<title>מקום הדל", "<title>מקום</title>\n"] {
+            assert_eq!(shown(t), "", "{t}");
+        }
+        assert_eq!(shown("<title>מקום</title>\nהתש"), "התש");
+        assert_eq!(shown("התש"), "התש");
     }
 
     #[test]

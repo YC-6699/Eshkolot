@@ -45,7 +45,7 @@ test('the tab AI: with no key the way to one, an answer from the library, its wa
   const call = (name: string, args: Part): Part => ({ functionCall: { name, args } });
   const { server, asked } = await service(Number(new URL(baseURL ?? '').port) + 1, [
     [call('eshkolot_find_book', { name: 'הלכות' }), call('eshkolot_search', { query: 'נר חנוכה' })],
-    [{ text: '## התשובה\nכתוב "מצות נר חנוכה נר איש וביתו".\n' }, { text: '- **ראשון** <img src=x onerror=alert(1)>\n- "לשון שלא נכתבה בשום ספר" [אתר](https://example.com)' }],
+    [{ text: '<tit' }, { text: 'le>הדלקת נר חנוכה</title>\n\n## התשובה\nכתוב "מצות נר חנוכה נר איש וביתו".\n' }, { text: '- **ראשון** <img src=x onerror=alert(1)>\n- "לשון שלא נכתבה בשום ספר" [אתר](https://example.com)' }],
     null,
   ]);
   try {
@@ -134,6 +134,9 @@ test('the tab AI: with no key the way to one, an answer from the library, its wa
     await page.locator('#aiQ').press('Enter');
     await expect(page.locator('.aia h4')).toHaveText('התשובה', { timeout: 20_000 });
     await expect(page.locator('.aia li b')).toHaveText('ראשון');
+    // the conversation is called by the title the model gave, not by the question; the title is no part of the answer
+    await expect(page.locator('.aihead .grow')).toHaveText('הדלקת נר חנוכה');
+    await expect(page.locator('.aia')).not.toContainText('title');
     // the answer's text is never HTML, and a link that is not of the library is only its words
     await expect(page.locator('.aia img, .aia a')).toHaveCount(0);
     expect(asked[1]).toContain('נר איש וביתו');
@@ -153,6 +156,7 @@ test('the tab AI: with no key the way to one, an answer from the library, its wa
     await page.locator('#aiNew').click();
     await expect(page.locator('.aiq')).toHaveCount(0);
     await page.locator('#aiOld').click();
+    await expect(page.locator('.aiold span').first()).toHaveText('הדלקת נר חנוכה');
     await page.locator('.aiold span').first().click();
     await expect(page.locator('.aiq')).toHaveCount(2);
     await page.locator('#aiOld').click();

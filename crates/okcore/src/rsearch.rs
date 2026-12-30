@@ -109,9 +109,9 @@ fn alt_split() -> &'static Regex {
 }
 /// the reader's word: Hebrew block letters and marks, Latin letters, digits and quotes. The maqaf is no letter of
 /// a word: the two words it joins (וַיְהִי־אוֹר) are two words, each found by itself (joined, neither was ever found);
-/// nor is the sof pasuq (׃), which ends a sentence
+/// nor is the sof pasuq (׃), which ends a sentence, nor the paseq (׀) and the inverted nun, which stand between words
 pub fn word_char(c: char) -> bool {
-    matches!(c, '\u{0590}'..='\u{05BD}' | '\u{05BF}'..='\u{05C2}' | '\u{05C4}'..='\u{05FF}' | 'a'..='z' | 'A'..='Z' | '0'..='9' | '"' | '\'')
+    matches!(c, '\u{0590}'..='\u{05BD}' | '\u{05BF}' | '\u{05C1}' | '\u{05C2}' | '\u{05C4}' | '\u{05C5}' | '\u{05C7}'..='\u{05FF}' | 'a'..='z' | 'A'..='Z' | '0'..='9' | '"' | '\'')
 }
 /// The words of a line's plain text, as the search counts them, and the sentence each is in (a sentence ends at
 /// . : ? ! ;). The one place that says what a word is: the index (corpus.rs) keeps exactly these, by these places.
@@ -143,10 +143,20 @@ pub fn words_of(plain: &str) -> (Vec<&str>, Vec<usize>) {
 }
 /// A line's text as the search reads it: without its tags, and without its notes unless they are asked for.
 pub fn plain_of(line: &str, notes: bool) -> String {
-    if notes {
-        strip_tags(line)
-    } else {
-        strip_tags(&without_notes(line))
+    spaces_of(if notes { strip_tags(line) } else { strip_tags(&without_notes(line)) })
+}
+/// The spaces a book writes by name are spaces: in the Bible a thin one stands beside every paseq and legarmeh
+/// (מעשיך &thinsp;׀ ה'), and read as letters it was a word of its own, whose ; ended the sentence, so words on its two
+/// sides were never found side by side.
+pub fn spaces_of(t: String) -> String {
+    if !t.contains('&') {
+        return t;
+    }
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| Regex::new("&(?:nbsp|thinsp|ensp|emsp|#160|#8201);").unwrap());
+    match r.replace_all(&t, " ") {
+        std::borrow::Cow::Borrowed(_) => t,
+        std::borrow::Cow::Owned(o) => o,
     }
 }
 fn esc_into(o: &mut String, c: char) {
@@ -1421,6 +1431,17 @@ mod tests {
         Term::new(&TermIn { text: text.into(), pre, plene, suf, approx: false, stem: false, less: vec![] })
     }
 
+    #[test]
+    fn a_space_written_by_name_is_no_word() {
+        // Psalms 104, 24, as the book is written
+        let line = "(כד) מָֽה־רַבּ֬וּ מַעֲשֶׂ֨יךָ &thinsp;<b>׀</b> יְֽהוָ֗ה כֻּלָּ֣ם&nbsp;בְּחָכְמָ֣ה";
+        let plain = plain_of(line, false);
+        let (words, sent) = words_of(&plain);
+        assert_eq!(words.iter().map(|w| norm_w(w)).collect::<Vec<_>>(), ["כד", "מה", "רבו", "מעשיך", "יהוה", "כלם", "בחכמה"].map(norm_w));
+        assert!(sent.iter().all(|s| *s == sent[0]));
+        // what is no space stays as it is written
+        assert_eq!(spaces_of("א &amp; ב".into()), "א &amp; ב");
+    }
     #[test]
     fn words_as_the_reader_matches_them() {
         let x = t("ארץ", true, true, true);

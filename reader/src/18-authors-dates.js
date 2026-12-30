@@ -31,8 +31,10 @@ function eraOf(d, f){
   if (y < 600) return 'תקופת חז"ל'; if (y < 1040) return 'גאונים'; if (y < 1500) return 'ראשונים'; if (y < 1900) return 'אחרונים'; return 'מחברי זמננו';
 }
 const ERA_ORDER = ['נוסחים','תרגומים','תקופת חז"ל','מדרשים','גאונים','ראשונים','אחרונים','מחברי זמננו','שונות'];
-/** @param {Reader.Book} f */
-function chronoKey(f){ if (f.role === 'version') return -9999; const d = dateInfo(f); const e = ERA_ORDER.indexOf(eraOf(d, f)); return (e < 0 ? 8 : e) * 100000 + (d && d.y1 != null ? d.y1 + 5000 : 99999); }
+/** the order of the generations. The Bible has no year among the dates, and comes before everything (it stood last, among
+    the undated).
+    @param {Reader.Book} f */
+function chronoKey(f){ if (f.role === 'version') return -9999; if (!f._date && f.role == null && f.target == null && TANAKH_N.has(norm(f.name))) return -5000; const d = dateInfo(f); const e = ERA_ORDER.indexOf(eraOf(d, f)); return (e < 0 ? 8 : e) * 100000 + (d && d.y1 != null ? d.y1 + 5000 : 99999); }
 /** @param {Reader.Book} f */
 function dateBadge(f){ const d = dateInfo(f); return d ? `<small class="dbadge">(${esc(d.text)})</small>` : ''; }
 

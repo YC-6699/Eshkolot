@@ -111,7 +111,7 @@ function srStat(): void {
       <button class="srico" id="srExp" ${off} title="ייצוא התוצאות לקובץ Word או Excel">${ICON('download')}</button>
       <button class="srico" id="srMove" title="${tab ? 'הצגת התוצאות בחלונית הצד' : 'הצגת התוצאות בלשונית משלהן, עם רשימת הספרים ותצוגה מקדימה'}">${ICON(tab ? 'sidebar' : 'tab')}</button></div>
     <div class="srtools">${tab ? '' : `<button class="spsmall ${SR.books ? 'on' : ''}" id="srBooksB" ${off} title="הספרים שנמצאו בהם תוצאות, לפי מדור: לחיצה על ספר מציגה רק את התוצאות שלו">${ICON('book')}ספרים${nb ? ` (${nb.toLocaleString()})` : ''}</button>`}<label class="srsort" title="סדר התוצאות">סדר:<select id="srSort" aria-label="סדר התוצאות" ${off}>${SR_SORTS.map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${mineResultsBtns(!have)}</div>`;
-  const so = $<HTMLSelectElement>('#srSort'); if (so) so.onchange = () => { S.srchSort = so.value; save(); void srRedraw(); };
+  const so = $<HTMLSelectElement>('#srSort'); if (so) so.onchange = () => { S.srchSort = so.value; S.kwicSort = ''; save(); void srRedraw(); };
   const kw = $<HTMLButtonElement>('#sKwicT'); if (kw) kw.onclick = () => { S.kwic = !S.kwic; save(); srStat(); void srRedraw(); };
   const mv = $<HTMLButtonElement>('#srMove'); if (mv) mv.onclick = () => srMove(tab ? 'side' : 'tab');
   const ex = $<HTMLButtonElement>('#srExp'); if (ex) ex.onclick = () => srExportPop();
@@ -161,11 +161,11 @@ type SrGroup = { cat: string; n: number; books: SrBook[] };
 function srGroups(): SrGroup[] {
   const sort = S.srchSort || 'rel';
   // (asked several times for one drawing, and a search may find thousands of books: made once for what it is made of)
-  const key = [SRCH.run || 0, SRCH.gen || 0, sort, SRCH.live ? SRCH.live.id : '', LIB.scanN || 0].join('|');
+  const key = [SRCH.run || 0, SRCH.gen || 0, sort, SRCH.live ? SRCH.live.id : '', LIB.scanN || 0, LU.ver].join('|');
   if (SR.memo && SR.memo.key === key) return SR.memo.val;
   const order = searchCats().cats;
   const par = !!(SRCH.q && SRCH.q.mode === 'par');
-  const base = par ? bfBaseIds() : new Set<number>();
+  const base = srBase();
   const L = SRCH.live && SRCH.live.books.size ? SRCH.live : null;
   const cats = new Map<string, SrBook[]>();
   const put = (cat: string, b: SrBook) => { const g = cats.get(cat); if (g) g.push(b); else cats.set(cat, [b]); };
@@ -178,17 +178,23 @@ function srGroups(): SrGroup[] {
       if (L) extra.push(b); else put(cat, b);
     }
   }
-  // parallels: what only shares a common phrase with the passage goes after all that quotes it
   let top = 0;
-  if (par) for (const g of cats.values()) for (const b of g) top = Math.max(top, b.best);
+  for (const g of [...cats.values(), extra]) for (const b of g) top = Math.max(top, b.best);
+  // parallels: what only shares a common phrase with the passage goes after all that quotes it
   const weak = (best: number) => Number(best * 2 < top);
+  // the source itself, where it answers as well as the books that cite it (93-source-first.ts)
+  const src = (b: SrBook) => Number(base.has(b.id) && srSourceGood(b.best, top));
+  // the library's own order, as its tree is shown
+  const rank = libRank();
+  const place = (a: SrBook, b: SrBook) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0) || a.id - b.id;
   const sortBooks = (books: SrBook[]) => {
     // parallels: the source itself first — a base text (ספרי יסוד) before the books that cite it
-    if (par) books.sort((a, b) => weak(a.best) - weak(b.best) || Number(base.has(b.id)) - Number(base.has(a.id)) || b.best - a.best || b.n - a.n || a.id - b.id);
-    else if (sort === 'rel') books.sort((a, b) => b.best - a.best || b.n - a.n || a.id - b.id);
-    else if (sort === 'count') books.sort((a, b) => b.n - a.n || a.id - b.id);
-    else if (sort === 'date') books.sort((a, b) => chronoKey(a.f) - chronoKey(b.f) || a.id - b.id);
-    else books.sort((a, b) => a.id - b.id);
+    if (par) books.sort((a, b) => weak(a.best) - weak(b.best) || Number(base.has(b.id)) - Number(base.has(a.id)) || b.best - a.best || b.n - a.n || place(a, b));
+    // by relevance too, the owner's rule: the verse itself, and then who quotes it
+    else if (sort === 'rel') books.sort((a, b) => src(b) - src(a) || b.best - a.best || (src(a) ? 0 : b.n - a.n) || place(a, b));
+    else if (sort === 'count') books.sort((a, b) => b.n - a.n || place(a, b));
+    else if (sort === 'date') { const at = new Map(books.map(b => [b.id, chronoKey(b.f)])); books.sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0) || place(a, b)); }
+    else books.sort(place);
   };
   const out: SrGroup[] = [];
   for (const [cat, books] of cats) { sortBooks(books); out.push({ cat, n: books.reduce((a, b) => a + b.n, 0), books }); }
@@ -196,10 +202,14 @@ function srGroups(): SrGroup[] {
   // the Torah that cites it)
   const own = (g: SrGroup) => Number(g.books.some(b => base.has(b.id) && !weak(b.best)));
   if (par) out.sort((a, b) => weak(srBest(a)) - weak(srBest(b)) || own(b) - own(a) || srLayer(a.cat) - srLayer(b.cat) || order.indexOf(a.cat) - order.indexOf(b.cat));
-  else if (sort === 'count') out.sort((a, b) => b.n - a.n);
-  // the smart search by relevance: the section that holds the best result first, so the lines that have every word as
-  // it was typed are met before the other forms and the lines that lack a word
-  else if (sort === 'rel' && SRCH.q && sbSmart(SRCH.q)) out.sort((a, b) => (b.books[0] ? b.books[0].best : 0) - (a.books[0] ? a.books[0].best : 0) || order.indexOf(a.cat) - order.indexOf(b.cat));
+  else if (sort === 'count') out.sort((a, b) => b.n - a.n || order.indexOf(a.cat) - order.indexOf(b.cat));
+  // by relevance: the sections where the source itself has it first; and in the smart search then the section that holds
+  // the best result, so the lines that have every word as it was typed are met before the other forms and the lines
+  // that lack a word
+  else if (sort === 'rel') {
+    const smart = !!SRCH.q && sbSmart(SRCH.q), has = (g: SrGroup) => Number(g.books.some(b => src(b)));
+    out.sort((a, b) => has(b) - has(a) || (smart ? srBest(b) - srBest(a) : 0) || order.indexOf(a.cat) - order.indexOf(b.cat));
+  }
   else out.sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat));
   if (extra.length) { sortBooks(extra); out.push({ cat: SR_EXTRA, n: extra.reduce((a, b) => a + b.n, 0), books: extra }); }
   SR.memo = { key, val: out };
