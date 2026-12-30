@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as nodeModule from 'node:module';
 import vm from 'node:vm';
+import { guideActs, guideSizes } from '../scripts/guide-acts.mjs';
 import { fillName } from '../scripts/apply-name.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -54,11 +55,7 @@ for (const [k, v] of Object.entries(fill)) {
   if (html.split(mark).length !== 2) { console.error('shell.html must contain ' + mark + ' exactly once'); process.exit(1); }
   html = html.split(mark).join(v);
 }
-// the user guide: its text (reader/guide/guide.html) as a string in 17-guide.js, and its style
-const guideHtml = read('guide/guide.html').replace(/<!--[\s\S]*?-->/g, '').trim();
-const guideMark = '"@@GUIDE_HTML@@"';
-if (html.split(guideMark).length !== 2) { console.error('the reader must contain ' + guideMark + ' exactly once'); process.exit(1); }
-html = html.split(guideMark).join(JSON.stringify(guideHtml).replace(/<\//g, '<\\/'));
+// the user guide: its style here; its texts are files beside the page (written below), read when it is opened (88-guide-view.ts)
 html = html.split('/*@@GUIDE_CSS@@*/').join(read('guide/guide.css'));
 // what is new (whatsnew/whatsnew.json, the one source): the file of now goes into 90-whatsnew.ts, which also asks the
 // repository for a newer one (app.json → whatsnewUrl); its pictures are copied beside the page below
@@ -88,6 +85,8 @@ if (!process.argv.includes('--check')) {
   rmSync(join(here, '..', 'ui', 'public', 'whatsnew'), { recursive: true, force: true });
   mkdirSync(wnTo, { recursive: true });
   for (const f of readdirSync(wnFrom)) if (f.endsWith('.webp')) copyFileSync(join(wnFrom, f), join(wnTo, f));
+  for (const [from, to] of [['guide', 'full'], ['short', 'short']])
+    writeFileSync(join(here, '..', 'ui', 'public', 'guide', to + '.html'), fillName(guideSizes(guideActs(read(`guide/${from}.html`)).replace(/<!--[\s\S]*?-->/g, '').trim(), join(here, '..', 'ui', 'public', 'guide'))));
   const vend = join(here, '..', 'ui', 'public', 'vendor');
   rmSync(vend, { recursive: true, force: true }); // only what this build puts there (an older build left pdf.js of 2023)
   mkdirSync(join(vend, 'pdfjs', 'wasm'), { recursive: true });

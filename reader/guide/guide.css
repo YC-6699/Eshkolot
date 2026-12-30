@@ -1,16 +1,38 @@
 /* The user guide (reader/guide/guide.html): in the program, and in the PDF (scripts/guide-pdf.mjs). */
 .guide,.guide *{font-family:var(--ui)}
-.guide{max-width:960px;margin:0 auto;padding:22px 32px 90px;line-height:1.8;font-family:var(--ui);font-size:15.5px;color:var(--ink)}
+.guide{max-width:1180px;margin:0 auto;padding:22px 32px 90px;line-height:1.8;font-family:var(--ui);font-size:15.5px;color:var(--ink)}
 .guide .ghead{display:flex;gap:16px;align-items:center;margin-bottom:6px}
 .guide .ghead h1{margin:0;color:var(--accent);font-family:var(--ui);font-size:26px;font-weight:600}
 .guide .gsub{color:var(--muted);font-size:13px}
 .guide .gsub a{color:var(--accent2)}
-.guide .gtoc{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 18px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
-.guide .gtoc a{border:1px solid var(--line);border-radius:14px;padding:2px 11px;text-decoration:none;font-size:13px;background:var(--paper);color:var(--ink)}
-.guide .gtoc a:hover{border-color:var(--accent2);color:var(--accent2)}
-.guide section{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px 26px 14px;margin:14px 0;scroll-margin-top:56px}
+.guide .gkind{margin-inline-start:auto;display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--paper)}
+.guide .gkind button{border:0;background:none;color:var(--ink);padding:7px 16px;font-size:14px;cursor:pointer}
+.guide .gkind button.on{background:var(--brandSoft,var(--box));color:var(--brand,var(--accent));font-weight:600}
+.guide .gcols{display:grid;grid-template-columns:230px minmax(0,1fr);gap:26px;align-items:start;margin-top:10px}
+.guide .gside{position:sticky;top:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 130px)}
+.guide .gfind{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:var(--ink);padding:7px 11px;font-size:14px;margin-top:14px}
+.guide .gtoc,.guide .ghits{overflow-y:auto;position:relative;padding-inline-end:4px;scrollbar-width:thin}
+.guide .gpart{color:var(--muted);font-size:12.5px;font-weight:600;margin:12px 10px 2px}
+.guide .gtoc a,.guide .ghits a{display:block;text-decoration:none;color:var(--ink);font-size:14px;line-height:1.5;padding:4px 10px;border-radius:7px}
+.guide .gtoc a:hover,.guide .ghits a:hover{background:var(--box)}
+.guide .gtoc a.on{background:var(--brandSoft,var(--box));color:var(--brand,var(--accent));font-weight:600}
+.guide .ghits b{display:block;font-size:13px;font-weight:600;color:var(--brand,var(--accent))}
+.guide .ghits span{font-size:13px;color:var(--muted)}
+.guide .gflash{animation:gflash 2.2s ease-out}
+@keyframes gflash{0%,50%{background:color-mix(in srgb,var(--brand2,#b2834b) 28%,transparent)}}
+@media (max-width:900px){.guide .gcols{grid-template-columns:1fr}.guide .gside{position:static;max-height:260px}}
+.guide .gbody a{color:var(--accent2)}
+.guide section{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px 26px 14px;margin:14px 0;scroll-margin-top:12px}
 .guide h2{color:var(--accent);font-size:21px;font-weight:600;margin:14px 0 8px}
 .guide h3{color:var(--accent2);font-size:16.5px;font-weight:600;margin:18px 0 4px}
+.guide h4{font-size:14.5px;font-weight:600;margin:14px 0 2px;color:var(--ink)}
+.guide .gnote{background:var(--box);border-inline-start:3px solid var(--brand2,var(--accent2));border-radius:6px;padding:8px 14px;margin:10px 0 14px}
+.guide kbd{font-family:var(--ui);background:var(--box);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:.88em;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+.guide .gopts{color:var(--muted);font-size:.93em}
+.guide .gset{font-size:14.5px}
+.guide .gset .gsub1 td:first-child{padding-inline-start:26px;font-weight:400}
+.guide .gset .gpage td{white-space:normal;padding-top:14px;color:var(--accent2);font-weight:600}
+.guide .gset .gpage .gopts{font-weight:400}
 .guide p{margin:6px 0 10px}
 .guide ul,.guide ol{margin:6px 0 12px;padding-inline-start:22px}
 .guide li{margin:3px 0}
@@ -27,7 +49,7 @@
 .guide ol.gnums li::before{content:counter(g);position:absolute;inset-inline-start:0;top:2px;width:24px;height:24px;border-radius:50%;background:#c0392b;color:#fff;font-weight:bold;font-size:13px;line-height:24px;text-align:center}
 .guide table.gkeys{border-collapse:collapse;width:100%;margin:6px 0 12px}
 .guide table.gkeys td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
-.guide table.gkeys td:first-child{white-space:nowrap;font-weight:600;width:34%}
+.guide table.gkeys td:first-child{font-weight:600;width:34%}
 .guide table.gkeys td[dir=ltr]{text-align:right}
 .guide dt{font-weight:600;color:var(--accent2);margin-top:12px}
 .guide dd{margin:2px 0 8px;padding:0}

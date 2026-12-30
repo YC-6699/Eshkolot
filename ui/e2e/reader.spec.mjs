@@ -756,6 +756,21 @@ test('the guide opens from the settings, with every chapter and every picture', 
   // a chapter from the table of contents
   await page.locator('.guide .gtoc a', { hasText: 'ספרי יסוד' }).click();
   await expect(page.locator('#g-base')).toBeInViewport();
+  // the chapters taken from the program itself: the settings, the shortcuts, the editor's actions
+  await expect(page.locator('#g-set-text table tr').first()).toBeAttached();
+  expect(await page.locator('#g-keys kbd').count()).toBeGreaterThan(20);
+  expect(await page.locator('#g-mwrite tr').count()).toBeGreaterThan(50);
+  expect(await page.locator('.guide').textContent()).not.toMatch(/undefined|@@/);
+  // its search: a line found, and a click on it goes to its place
+  await page.locator('.gfind').fill('גודל כתב נפרד');
+  await page.locator('.ghits a').first().click();
+  await expect(page.locator('.gflash')).toBeInViewport();
+  await page.locator('.gfind').fill('');
+  await expect(page.locator('.guide .gtoc')).toBeVisible();
+  // the short guide, from its beginning
+  await page.locator('.gkind button', { hasText: 'מדריך קצר' }).click();
+  await expect(page.locator('.guide.short #g-s-start')).toBeInViewport();
+  expect(await page.locator('.guide .gtoc a').count()).toBeLessThan(12);
 });
 
 test('the guided tour: offered once when the library opens, the short tour of a book, and again from the settings', async ({ page }) => {

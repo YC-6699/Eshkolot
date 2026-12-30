@@ -3,6 +3,7 @@ ui/node_modules/
 ui/dist/
 # built from reader/ by reader/build.mjs
 ui/public/index.html
+ui/public/guide/*.html
 devdata/
 testlib/
 shots/

@@ -498,7 +498,7 @@ async function route(){
   pdfTeardown();
   if (ST.hl && ST.hl.path !== p.p) ST.hl = null;
   if (p.search) { ST.bookId = null; markTree(); const run = SRCH.pendingRun; SRCH.pendingRun = false; renderSearchPage(run); syncTab(); return; }
-  if (p.guide) { ST.bookId = null; markTree(); renderGuide(); syncTab(); return; }
+  if (p.guide) { ST.bookId = null; markTree(); renderGuide(p.guide); syncTab(); return; }
   if (p.libpage) { ST.bookId = null; markTree(); renderLibPage(); syncTab(); return; }
   if (p.find) { ST.bookId = null; markTree(); renderFind(); syncTab(); return; }
   if (p.sec) { ST.bookId = null; markTree(); renderSection(p.sec); syncTab(); return; }
