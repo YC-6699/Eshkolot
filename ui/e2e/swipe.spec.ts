@@ -41,59 +41,59 @@ test.beforeEach(async ({ page }) => {
   for (const u of [0, 1]) { await go(u); await expect.poll(() => unit(page)).toBe(u); }
 });
 
-test('the fingers to the right go back, one place a swipe, and to the left forward', async ({ page }) => {
-  await swipe(page, -1);
+test('the fingers to the left go back, one place a swipe, and to the right forward', async ({ page }) => {
+  await swipe(page, 1);
   await expect.poll(() => unit(page)).toBe(0);
   await rest(page);
   expect(await unit(page)).toBe(0);   // the tail of the swipe is not another one
-  await swipe(page, -1);
+  await swipe(page, 1);
   await expect.poll(() => unit(page)).toBe(-1);
   await rest(page);
-  await swipe(page, 1);
+  await swipe(page, -1);
   await expect.poll(() => unit(page)).toBe(0);
 });
 
 test('the arrow comes in from the side, fills when it is enough, and goes away', async ({ page }) => {
-  await swipe(page, -1, { size: 0.5, tail: false });
-  await expect(page.locator('#swipeNav')).toHaveClass('l on');
-  await expect(page.locator('#swipeNav')).toHaveClass('l');
+  await swipe(page, 1, { size: 0.5, tail: false });
+  await expect(page.locator('#swipeNav')).toHaveClass('r on');
+  await expect(page.locator('#swipeNav')).toHaveClass('r');
   await rest(page);
   expect(await unit(page)).toBe(1);   // too short: nothing happened
-  await swipe(page, -1, { tail: false });
+  await swipe(page, 1, { tail: false });
   await expect.poll(() => unit(page)).toBe(0);
-  await expect(page.locator('#swipeNav')).toHaveClass('l');
+  await expect(page.locator('#swipeNav')).toHaveClass('r');
 });
 
 test('what is not such a swipe does nothing', async ({ page }) => {
-  await swipe(page, -1, { dy: 40 });   // scrolling down, a little aside
+  await swipe(page, 1, { dy: 40 });   // scrolling down, a little aside
   await rest(page);
-  await swipe(page, 1);   // nowhere to go forward to
+  await swipe(page, -1);   // nowhere to go forward to
   await expect(page.locator('#swipeNav.on')).toHaveCount(0);
   await rest(page);
   await page.evaluate(() => {   // a thing that scrolls sideways keeps its own scrolling
     const box = document.createElement('div'); box.id = 'wide'; box.style.cssText = 'width:200px;overflow-x:auto';
     box.innerHTML = '<div style="width:900px">א</div>'; document.querySelector('#main')?.append(box);
   });
-  await swipe(page, -1, { at: '#wide > div' });
+  await swipe(page, 1, { at: '#wide > div' });
   await rest(page);
-  await page.evaluate(() => document.querySelector('#main')?.dispatchEvent(new WheelEvent('wheel', { deltaX: -300, bubbles: true })));   // a mouse's notch
+  await page.evaluate(() => document.querySelector('#main')?.dispatchEvent(new WheelEvent('wheel', { deltaX: 300, bubbles: true })));   // a mouse's notch
   await rest(page);
   await page.evaluate('openSettings()');
-  await swipe(page, -1);
+  await swipe(page, 1);
   await rest(page);
   expect(await unit(page)).toBe(1);
 });
 
 test('the side is chosen in the settings, or the swipe is turned off', async ({ page }) => {
   await page.evaluate("S.swipe = 'off'");
-  await swipe(page, -1);
+  await swipe(page, 1);
   await rest(page);
   expect(await unit(page)).toBe(1);
   await page.evaluate("openSettings(['gen', 'look'])");
-  await page.locator('.setrow', { hasText: 'חזרה בהחלקה' }).getByText('שמאלה', { exact: true }).click();
-  expect(await page.evaluate('S.swipe')).toBe('left');
+  await page.locator('.setrow', { hasText: 'חזרה בהחלקה' }).getByText('ימינה', { exact: true }).click();
+  expect(await page.evaluate('S.swipe')).toBe('right');
   await page.keyboard.press('Escape');
   await expect(page.locator('body.set-open')).toHaveCount(0);
-  await swipe(page, 1);
+  await swipe(page, -1);
   await expect.poll(() => unit(page)).toBe(0);
 });
