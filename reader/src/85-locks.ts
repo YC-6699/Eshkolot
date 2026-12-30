@@ -2,25 +2,28 @@
    ספרים נעולים: ספרים שבעליהם התירו אותם לאוצריא בלבד (סוכם עם אוצריא,
    30.12.2026). הם מופיעים ברשימה, והטקסט שלהם מוצפן במאגר; פעולת הסרת
    הנעילה קוראת את מאגר אוצריא שמותקן במחשב, וספר שנמצא שם נפתח.
+   לבקשת אוצריא המשתמש לא רואה בשום מקום "נעילה": התוכנה קוראת את מאגר
+   אוצריא.
    crates/okcore/src/locks.rs
    ===================================================================== */
-ICONS['lock'] = '<rect x="4.5" y="10.5" width="15" height="10.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/><path d="M12 14.5v2.5"/>';
+const OTZARIA_GET = 'https://otzaria.org/#download';
 const LOCKS = { busy: false };
 
 /** Is this book locked now? (its hash says so: the engine gives an open book's own) */
-function lockOn(f: Reader.Book | null | undefined): boolean { return !!(f && f.pack && String(f.pack.hash || '').startsWith('locked-')); }
+function lockOn(f: Reader.Book | null | undefined): boolean { return !!(f && f.pack && String(f.pack.hash || '').startsWith('otzaria-')); }
 
 /** The page of a locked book: why it is closed, and the action that takes the lock off. */
 function lockShow(f: Reader.Book): void {
   const old = document.getElementById('nvTools'); if (old) old.innerHTML = '';
   need(document.getElementById('view'), '#view').innerHTML = `<div id="content"><div class="lockpg">
-    <div class="lkic">${ICON('lock')}</div>
+    <div class="lkic">${ICON('library')}</div>
     <h1>${esc(f.title)}</h1>
-    <p>הספר הזה פתוח רק למי שמאגר אוצריא מותקן אצלו במחשב.</p>
-    <p>יש להוריד ולהתקין את תוכנת אוצריא עם המאגר שלה. התוכנה תקרא את מאגר אוצריא, ותסיר את הנעילה מן הספרים שבו.</p>
-    <div class="lkbtns"><button class="pri" id="lkGo">הסרת הנעילה</button><button id="lkPick">בחירת מאגר אוצריא…</button></div>
+    <p>כדי להציג את הספר הזה, התוכנה צריכה לקרוא את מאגר אוצריא שבמחשב.</p>
+    <p>אם אוצריא עדיין לא מותקנת, אפשר להוריד אותה מאתר אוצריא ולהתקין אותה עם המאגר שלה. לאחר מכן התוכנה תקרא את המאגר, והספר ייפתח.</p>
+    <div class="lkbtns"><button class="pri" id="lkGo">קריאת מאגר אוצריא</button><button id="lkGet">הורדת אוצריא</button><button id="lkPick">בחירת מקום המאגר…</button></div>
     <div class="lksay" id="lkSay" role="status"></div></div></div>`;
   need(document.getElementById('lkGo'), '#lkGo').onclick = () => void lockAction();
+  need(document.getElementById('lkGet'), '#lkGet').onclick = () => okOpenUrl(OTZARIA_GET);
   need(document.getElementById('lkPick'), '#lkPick').onclick = () => void lockPick();
   S.lastPlace = place(); save(); syncTab();
 }
@@ -42,11 +45,11 @@ async function lockAction(db?: string): Promise<void> {
   const say = (t: string) => { const e = document.getElementById('lkSay'); if (e) e.textContent = t; };
   const btns = [...document.querySelectorAll<HTMLButtonElement>('.lkbtns button')];
   for (const b of btns) b.disabled = true;
-  say('התוכנה קוראת את מאגר אוצריא ומסירה את הנעילה…');
+  say('התוכנה קוראת את מאגר אוצריא…');
   try {
     const r = await DESK.call('lock_open', { ...lockArgs(), ...(db ? { db } : {}) });
     if (r.now) await lockOpened(r.now);
-    else say(r.db ? 'מאגר אוצריא נמצא, אבל הספרים הנעולים לא נמצאו בו. כדאי לעדכן את המאגר בתוכנת אוצריא, ולנסות שוב.'
+    else say(r.db ? 'מאגר אוצריא נמצא, אבל הספר לא נמצא בו. כדאי לעדכן את המאגר בתוכנת אוצריא, ולנסות שוב.'
       : 'מאגר אוצריא לא נמצא במחשב. אם הוא מותקן במקום אחר, אפשר לבחור אותו.');
   } catch (e) { say(e instanceof Error ? e.message : String(e)); }
   LOCKS.busy = false;
@@ -68,6 +71,6 @@ async function lockAuto(): Promise<void> {
 async function lockOpened(n: number): Promise<void> {
   const here = ST.bookId != null ? LIB.files[ST.bookId]?.path : undefined;
   await scanLibrary(); afterScanQuiet();
-  toast(n === 1 ? 'התוכנה קראה את מאגר אוצריא והסירה את הנעילה מספר אחד' : `התוכנה קראה את מאגר אוצריא והסירה את הנעילה מ־${n.toLocaleString()} ספרים`, 6000);
+  toast(n === 1 ? 'התוכנה קראה את מאגר אוצריא, וספר אחד נוסף נפתח' : `התוכנה קראה את מאגר אוצריא, ו־${n.toLocaleString()} ספרים נוספים נפתחו`, 6000);
   if (here && ST.bookId != null && document.querySelector('#view .lockpg')) rerender();
 }
