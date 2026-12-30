@@ -147,12 +147,13 @@ fn unwrap_with(work: &str, chk: &str, w: &Wrap, text: &str) -> Option<Key> {
     (check_of(&key) == chk).then_some(key)
 }
 
-/// The lines every reader gets of a locked book.
+/// The lines every reader gets of a locked book. The user is never told of a lock, at Otzaria's request: the program
+/// reads Otzaria's library.
 fn notice(title: &str) -> Vec<String> {
     vec![
         format!("<h1>{title}</h1>"),
-        "הספר הזה נעול במאגר אוצריא שבתוכנה: הוא פתוח רק למי שמאגר אוצריא מותקן אצלו במחשב.".into(),
-        "יש להוריד ולהתקין את מאגר אוצריא. התוכנה תקרא אותו, ותסיר את הנעילה מן הספר.".into(),
+        "כדי להציג את הספר הזה, התוכנה צריכה לקרוא את מאגר אוצריא שבמחשב.".into(),
+        "אם אוצריא עדיין לא מותקנת, אפשר להוריד אותה מאתר אוצריא (otzaria.org) ולהתקין אותה עם המאגר שלה. לאחר מכן התוכנה תקרא את המאגר, והספר ייפתח.".into(),
         "אם מאגר אוצריא כבר מותקן, יש לעדכן את התוכנה לגרסה החדשה.".into(),
     ]
 }
@@ -691,7 +692,7 @@ mod tests {
         let id = row(&p, "סגור")["id"].as_i64().unwrap();
         // locked: only the notice, no words of the book anywhere in the file, nothing for the index
         assert!(is_locked(row(&p, "סגור")["hash"].as_str().unwrap()));
-        assert!(okpack::book_text(&p, id).unwrap().contains("נעול"));
+        assert!(okpack::book_text(&p, id).unwrap().contains("לקרוא את מאגר אוצריא"));
         assert_eq!(okpack::book_extra(&p, id, "refs").unwrap(), Value::Null);
         assert_eq!(okpack::book_extra(&p, id, "about").unwrap()["notes"], "x");
         assert_eq!(okpack::book_text(&p, row(&p, "פתוח")["id"].as_i64().unwrap()).unwrap(), b.join("\n"));
@@ -768,7 +769,7 @@ mod tests {
         // Otzaria's library was taken off the computer: locked again
         std::fs::remove_file(&later).unwrap();
         refresh(&data);
-        assert!(okpack::book_text(&o, row(&o, "סגור")["id"].as_i64().unwrap()).unwrap().contains("נעול"));
+        assert!(okpack::book_text(&o, row(&o, "סגור")["id"].as_i64().unwrap()).unwrap().contains("לקרוא את מאגר אוצריא"));
         assert!(is_locked(row(&o, "סגור")["hash"].as_str().unwrap()));
     }
 

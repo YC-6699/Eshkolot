@@ -58,7 +58,10 @@ test('a locked book is listed, says why it is closed, and its words are nowhere'
   expect(path).not.toBe('');
   await page.evaluate(p => go({ p }), path);
   await expect(page.locator('.lockpg h1')).toHaveText('ביאור סגור על ברכות');
-  await expect(page.locator('.lockpg')).toContainText('פתוח רק למי שמאגר אוצריא מותקן');
+  await expect(page.locator('.lockpg')).toContainText('התוכנה צריכה לקרוא את מאגר אוצריא');
+  // (the user is told that the program reads Otzaria's library, never of a lock: Otzaria's request)
+  await expect(page.locator('.lockpg')).not.toContainText(/נעי?ל|נעול/);
+  await expect(page.locator('#lkGet')).toBeVisible();
   // what every other way to the book's words gives
   const src = await page.evaluate(p => { const f = LIB.byPath.get(p); return f?.pack ? { pack: f.pack.path, id: f.pack.id, path: f.pack.path } : null; }, path);
   expect(src).not.toBeNull();
