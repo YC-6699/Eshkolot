@@ -173,6 +173,88 @@ test('the tab AI: with no key the way to one, an answer from the library, its wa
   } finally { server.closeAllConnections(); server.close(); }
 });
 
+test('the conversation in a tab of its own: opened from the panel, begun and gone on there, beside its source, and back', async ({ page, request, baseURL }) => {
+  const long = (w: string): Part[] => [{ text: Array.from({ length: 90 }, (_, i) => `${w} שורה ${i}`).join('\n\n') }];
+  const { server } = await service(Number(new URL(baseURL ?? '').port) + 1, [long('תשובה ראשונה'), long('תשובה שנייה'), long('תשובה שלישית')]);
+  const aiPlace = (): Promise<string> => page.evaluate(() => String(parseHash()['aichat'] ?? ''));
+  const top = (): Promise<number> => page.locator('#aiMsgs').evaluate(e => e.scrollTop);
+  try {
+    await request.post('/api/chat_key', { data: { key: 'good-key-000', agreed: true } });
+    await openLibrary(page);
+    await page.goto(READER + '#search=1');
+    await page.locator('[data-ai]').click();
+    // what was written in the panel goes along to the tab, and the panel gives its room
+    await page.locator('#aiQ').fill('שאלה ראשונה');
+    await page.locator('#aiMove').click();
+    await expect(page.locator('.aitab #aiQ')).toHaveValue('שאלה ראשונה');
+    await expect(page.locator('#srchPane')).toBeHidden();
+    await expect(page.locator('#tabs .tab.cur')).toContainText("צ'אט עם AI");
+    // begun there: the tab takes the conversation's number and name
+    await page.locator('#aiQ').press('Enter');
+    await expect(page.locator('.aia')).toContainText('שורה 89', { timeout: 20_000 });
+    const first = await aiPlace();
+    expect(first).toMatch(/^\d+$/);
+    await expect(page.locator('#tabs .tab.cur')).toContainText('שאלה ראשונה');
+    await expect(page.locator('#aiRows .aiold.on span')).toHaveText('שאלה ראשונה');
+    // and gone on there
+    await page.locator('#aiQ').fill('שאלה שנייה');
+    await page.locator('#aiQ').press('Enter');
+    await expect(page.locator('.aia')).toHaveCount(2, { timeout: 20_000 });
+    expect(await aiPlace()).toBe(first);
+
+    // another tab and back: the words stay where they were scrolled to
+    await page.locator('#aiMsgs').evaluate(e => { e.scrollTop = 700; });
+    await expect.poll(top).toBe(700);
+    await page.locator('#tabAdd').click();
+    await expect(page.locator('.aitab')).toHaveCount(0);
+    // the panel shows the same conversation beside what is open
+    await page.locator('#tbSearch').click();
+    await expect(page.locator('#srchPane .aiq')).toHaveCount(2);
+    await page.locator('#tabs .tab', { hasText: 'שאלה ראשונה' }).click();
+    await expect(page.locator('.aitab .aiq')).toHaveCount(2);
+    expect(await top()).toBe(700);
+    await expect(page.locator('#srchPane .aiaway')).toBeVisible();
+    await expect(page.locator('#aiPane')).toHaveCount(1);
+
+    // a source, opened as an answer's link opens it (linkOpen), has the conversation beside it
+    await page.evaluate(() => openInNewTab({ p: need(LIB.files.find(f => f.name.startsWith('הלכות')), 'the book').path }));
+    await expect(page.locator('#view')).toContainText('מצות נר חנוכה');
+    await expect(page.locator('#srchPane .aiq')).toHaveCount(2);
+    await page.locator('#tabs .tab', { hasText: 'שאלה ראשונה' }).click();
+    await expect(page.locator('.aitab .aiq')).toHaveCount(2);
+
+    // a new conversation, and back to the first by the list
+    await page.locator('#aiNew2').click();
+    await expect(page.locator('.aitab .aiq')).toHaveCount(0);
+    await page.locator('#aiQ').fill('עניין אחר');
+    await page.locator('#aiQ').press('Enter');
+    await expect(page.locator('.aia')).toHaveCount(1, { timeout: 20_000 });
+    await page.locator('#aiRows .aiold span', { hasText: 'שאלה ראשונה' }).click();
+    await expect(page.locator('.aitab .aiq')).toHaveCount(2);
+    expect(await aiPlace()).toBe(first);
+
+    // the program opened again: the tab shows its conversation
+    await page.reload();
+    await expect(page.locator('.aitab .aiq')).toHaveCount(2, { timeout: 20_000 });
+
+    // back to the panel: the tab is closed
+    const n = await page.locator('#tabs .tab[data-t]').count();
+    await page.locator('.aitab #aiMove').click();
+    await expect(page.locator('#srchPane .aiq')).toHaveCount(2);
+    await expect(page.locator('.aitab')).toHaveCount(0);
+    await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(n - 1);
+
+    // with the key taken out a tab of the conversation says what is lacking
+    await page.locator('#srchPane #aiMove').click();
+    await expect(page.locator('.aitab .aiq')).toHaveCount(2);
+    await request.post('/api/chat_key', { data: { key: '', agreed: false } });
+    await page.reload();
+    await expect(page.locator('.aitab')).toContainText('צריך מפתח אישי', { timeout: 20_000 });
+    await page.locator('#aiGoSet').click();
+    await expect(page.locator('#okSet #aiKeyIn')).toBeInViewport();
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
 test('a link of an answer opens its place, and only links of the program are links', async ({ page }) => {
   await page.goto(READER);
   const html = await page.evaluate(() => aiHtml('ראו [ברכות ב](eshkolot://open?p=x&w=%D7%90&l=3), [רע](javascript:alert(1)) ו[**מודגש**](eshkolot://open?p=x&w=b).\n> ציטוט\n1. א\n2. ב'));
