@@ -115,7 +115,8 @@ body.on-light .rail a.act{color:var(--gold2);background:rgba(178,131,75,.14)}
 .tool-shots{margin-bottom:40px}
 .tool-shots .panel:nth-child(even){grid-template-columns:1.5fr .9fr}
 .tool-shots .panel:nth-child(even) .p-text{order:2}
-.tgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+@media(max-width:1180px){.tgrid{grid-template-columns:repeat(2,1fr)}}
 .tool{background:linear-gradient(170deg,rgba(255,255,255,.05),rgba(255,255,255,.015));border:1px solid rgba(255,255,255,.07);border-radius:22px;padding:30px;position:relative;overflow:hidden;transition:transform .35s,border-color .35s}
 .tool::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,var(--gold),transparent);transform:scaleX(0);transition:transform .7s .2s}
 .tool.in::before{transform:scaleX(1)}
@@ -319,7 +320,7 @@ body.threaded .thread{display:block}
 .search .chips{margin-top:20px}
 
 /* ---- האשכול שלי: a deck of screens, dealt one by one while the page is scrolled ---- */
-.mine{height:600vh;position:relative;background:linear-gradient(180deg,var(--paper),#efe6d6);color:var(--dark)}
+.mine{height:850vh;position:relative;background:linear-gradient(180deg,var(--paper),#efe6d6);color:var(--dark)}
 .mine-pin{position:sticky;top:0;height:100vh;display:grid;grid-template-columns:minmax(300px,.8fr) 1.6fr;gap:56px;align-items:center;padding:0 90px 0 70px;overflow:hidden}
 .mine .big{text-align:start;color:var(--dark);font-size:clamp(48px,6vw,84px);line-height:1.05}
 .mine .kicker{color:var(--gold2);display:inline-block;border:1px solid rgba(178,131,75,.5);border-radius:999px;padding:0 14px;margin-bottom:12px}
