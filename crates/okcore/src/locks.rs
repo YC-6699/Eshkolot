@@ -59,8 +59,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Option<Key> {
-    let b: Vec<u8> = (0..s.len() / 2).map(|i| u8::from_str_radix(s.get(2 * i..2 * i + 2)?, 16).ok()).collect::<Option<_>>()?;
-    b.try_into().ok()
+    unhex_all(s)?.try_into().ok()
 }
 
 fn check_of(key: &Key) -> String {
@@ -280,14 +279,44 @@ pub fn guarded(path: &str) -> Result<HashSet<i64>> {
 // opening: in the program
 // ------------------------------------------------------------------------------------------
 
-/// The keys of the books opened here, by work id, and the library of Otzaria they were read from.
+/// What is kept of the action that opened the books: the library of Otzaria they were read from, and their keys, sealed
+/// under some lines of that library (`samples`), which are read there again each time. By itself it opens nothing.
 #[derive(Default, Serialize, Deserialize, Clone)]
 struct Opened {
     db: String,
-    keys: HashMap<String, String>,
+    #[serde(default)]
+    samples: Vec<Place>,
+    /// {work: key}, sealed under the samples' lines
+    #[serde(default)]
+    keys: String,
     /// what was looked for last with no answer, and where: not looked for again by itself (`Args::quiet`)
     #[serde(default)]
     tried: String,
+}
+
+/// Lines `at`…`at + n` of a book of Otzaria's database, by its number there.
+#[derive(Serialize, Deserialize, Clone)]
+struct Place(i64, usize, usize);
+
+/// In how many places of Otzaria's library the note is sealed.
+const SAMPLES: usize = 12;
+
+/// The key the note is sealed under: the samples' lines, as they are in Otzaria's library now.
+fn note_key(lib: &crate::otzdb::Lines, samples: &[Place]) -> Option<Key> {
+    let texts: Vec<String> = samples.iter().map(|p| lib.run(p.0, p.1, p.2).ok().map(|l| run_text(&l)).filter(|t| !t.is_empty())).collect::<Option<_>>()?;
+    let parts: Vec<&[u8]> = std::iter::once(&b"note"[..]).chain(texts.iter().map(|t| t.as_bytes())).collect();
+    (!texts.is_empty()).then(|| sha(&parts))
+}
+
+/// The keys a note holds, read by Otzaria's library.
+fn note_keys(lib: &crate::otzdb::Lines, k: &Opened) -> Option<HashMap<String, Key>> {
+    let plain = unseal(&note_key(lib, &k.samples)?, &unhex_all(&k.keys)?).ok()?;
+    let m: HashMap<String, String> = serde_json::from_slice(&plain).ok()?;
+    Some(m.into_iter().filter_map(|(w, h)| Some((w, unhex(&h)?))).collect())
+}
+
+fn unhex_all(s: &str) -> Option<Vec<u8>> {
+    (0..s.len() / 2).map(|i| u8::from_str_radix(s.get(2 * i..2 * i + 2)?, 16).ok()).collect()
 }
 
 fn opened() -> &'static RwLock<HashMap<String, Key>> {
@@ -322,12 +351,29 @@ fn kept(data_dir: &Path) -> Opened {
     std::fs::read(file(data_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// Otzaria's database as it is now: its place, its size and when it was written.
+fn state_of(db: &str) -> Option<(String, u64, u64)> {
+    let m = std::fs::metadata(db).ok().filter(|m| m.is_file())?;
+    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    Some((db.to_string(), m.len(), t))
+}
+
 /// At the start, and before each scan of the library: the books are open as long as Otzaria's library, which opened
-/// them, is on the computer.
+/// them, is on the computer. A few of its lines are read in it again, and only they open the note, unless it is the very
+/// file that was read in this run.
 pub fn refresh(data_dir: &Path) {
-    let k = kept(data_dir);
-    let there = !k.db.is_empty() && Path::new(&k.db).is_file();
-    set_keys(if there { k.keys.iter().filter_map(|(w, h)| Some((w.clone(), unhex(h)?))).collect() } else { HashMap::new() });
+    // the library read last, and the note it was read by: kept only when it opened the note
+    static READ: Mutex<Option<(Key, (String, u64, u64))>> = Mutex::new(None);
+    let mut read = READ.lock();
+    let note = std::fs::read(file(data_dir)).unwrap_or_default();
+    let k: Opened = serde_json::from_slice(&note).unwrap_or_default();
+    let now = state_of(&k.db).map(|s| (sha(&[&note]), s));
+    if now.is_some() && *read == now {
+        return;
+    }
+    let keys = now.as_ref().and_then(|_| note_keys(&crate::otzdb::Lines::open(&k.db).ok()?, &k));
+    *read = now.filter(|_| keys.is_some());
+    set_keys(keys.unwrap_or_default());
 }
 
 /// The keys of the books of this pack that are open here, by the book's number in it.
@@ -435,13 +481,13 @@ fn locked_books(pack: &str) -> Result<Vec<LockedBook>> {
     })
 }
 
-/// A book's key, by its own lines in Otzaria's library: at the places they stood when the pack was made, or anywhere in it.
-fn key_from(lib: &crate::otzdb::Lines, b: &LockedBook) -> Option<Key> {
+/// A book's key, and where it was found, by its own lines in Otzaria's library: at the places they stood when the pack was made, or anywhere in it.
+fn key_from(lib: &crate::otzdb::Lines, b: &LockedBook) -> Option<(Key, Place)> {
     let ids = lib.books_of(b.otz, &b.title, b.work.rsplit('/').next().unwrap_or(""));
     for &id in &ids {
         for w in &b.wraps {
             if let Some(k) = lib.run(id, w.0, w.1).ok().and_then(|l| unwrap_with(&b.work, &b.chk, w, &run_text(&l))) {
-                return Some(k);
+                return Some((k, Place(id, w.0, w.1)));
             }
         }
     }
@@ -456,7 +502,7 @@ fn key_from(lib: &crate::otzdb::Lines, b: &LockedBook) -> Option<Key> {
                 }
                 let text = run_text(l);
                 if let Some(k) = by.get(run_key(&b.work, &text).0.as_str()).and_then(|w| unwrap_with(&b.work, &b.chk, w, &text)) {
-                    return Some(k);
+                    return Some((k, Place(id, at, n)));
                 }
             }
         }
@@ -526,27 +572,38 @@ pub(crate) fn lock_open(data_dir: &Path, a: Args) -> Result<State> {
         return lock_state(data_dir, packs);
     };
     let db = db.to_string_lossy().to_string();
-    let have = k.keys.clone();
+    refresh(data_dir);
+    // (what is kept is of one library: in another one every book is looked for)
+    let mut have = if k.db == db { opened().read().clone() } else { HashMap::new() };
     let mut todo = vec![];
     for p in &a.packs {
-        todo.extend(locked_books(p)?.into_iter().filter(|b| have.get(&b.work).and_then(|h| unhex(h)).is_none_or(|x| check_of(&x) != b.chk)));
+        todo.extend(locked_books(p)?.into_iter().filter(|b| have.get(&b.work).is_none_or(|x| check_of(x) != b.chk)));
     }
-    let st = std::fs::metadata(&db)?;
-    let mt = st.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-    let sig = hex(&sha(&[db.as_bytes(), &st.len().to_le_bytes(), &mt.to_le_bytes(), todo.iter().map(|b| b.chk.as_str()).collect::<String>().as_bytes()])[..12]);
+    let (_, len, mt) = state_of(&db).ok_or_else(|| anyhow!("אין גישה למאגר אוצריא"))?;
+    let sig = hex(&sha(&[db.as_bytes(), &len.to_le_bytes(), &mt.to_le_bytes(), todo.iter().map(|b| b.chk.as_str()).collect::<String>().as_bytes()])[..12]);
     if todo.is_empty() || (a.quiet == Some(true) && k.tried == sig) {
         refresh(data_dir);
         return lock_state(data_dir, packs);
     }
-    crate::otzdb::Lines::open(&db)?;
-    // Otzaria's library is read here, each of the books in it
-    let got: Vec<(String, Key)> = todo.par_iter().map_init(|| crate::otzdb::Lines::open(&db).ok(), |lib, b| Some((b.work.clone(), key_from(lib.as_ref()?, b)?))).flatten().collect();
+    let lib = crate::otzdb::Lines::open(&db)?;
+    // Otzaria's library is read here, each of the books in it, on half the cores and below the program's own work
+    let half = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(half).start_handler(|_| crate::platform::background_thread()).build()?;
+    let got: Vec<(String, (Key, Place))> = pool.install(|| todo.par_iter().map_init(|| crate::otzdb::Lines::open(&db).ok(), |lib, b| Some((b.work.clone(), key_from(lib.as_ref()?, b)?))).flatten().collect());
     let now = got.len();
-    // another library of Otzaria with nothing of these books in it does not take the place of the one that opened them
-    if now > 0 || k.keys.is_empty() || !Path::new(&k.db).is_file() {
+    // another library of Otzaria that opens fewer of the books does not take the place of the one that opened them
+    if now > 0 && (k.db == db || now >= opened().read().len()) {
+        if k.db != db || have.is_empty() {
+            let step = now.div_ceil(SAMPLES);
+            k.samples = got.iter().step_by(step).map(|(_, (_, p))| p.clone()).collect();
+        }
+        have.extend(got.into_iter().map(|(w, (x, _))| (w, x)));
+        let plain: HashMap<&str, String> = have.iter().map(|(w, x)| (w.as_str(), hex(x))).collect();
+        k.keys = hex(&seal(&note_key(&lib, &k.samples).ok_or_else(|| anyhow!("אין גישה למאגר אוצריא"))?, &serde_json::to_vec(&plain)?)?);
+        k.db = db;
+    } else if k.samples.is_empty() {
         k.db = db;
     }
-    k.keys.extend(got.into_iter().map(|(w, x)| (w, hex(&x))));
     k.tried = if now < todo.len() { sig } else { String::new() };
     let part = data_dir.join("locks.json.part");
     std::fs::write(&part, serde_json::to_vec(&k)?)?;
@@ -676,6 +733,17 @@ mod tests {
         // its key is another now: read again in Otzaria's library
         assert!(is_locked(row(&o, "סגור")["hash"].as_str().unwrap()));
         assert_eq!(lock_open(&data, args(&o, Some(&later))).unwrap().open, 1);
+        assert_eq!(okpack::book_text(&o, row(&o, "סגור")["id"].as_i64().unwrap()).unwrap(), a2.join("\n"));
+
+        // nothing kept here opens a book by itself: another file in the library's place, and it is locked
+        let real = std::fs::read(&later).unwrap();
+        let note = std::fs::read_to_string(file(&data)).unwrap();
+        assert!(opened().read().values().all(|k| !note.contains(&hex(k))));
+        std::fs::write(&later, b"").unwrap();
+        refresh(&data);
+        assert!(is_locked(row(&o, "סגור")["hash"].as_str().unwrap()));
+        std::fs::write(&later, real).unwrap();
+        refresh(&data);
         assert_eq!(okpack::book_text(&o, row(&o, "סגור")["id"].as_i64().unwrap()).unwrap(), a2.join("\n"));
 
         // Otzaria's library was taken off the computer: locked again

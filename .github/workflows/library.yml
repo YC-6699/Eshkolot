@@ -247,6 +247,12 @@ jobs:
             # what is known of each book, its authors and its source (about/: sources.json, authors.json, packs/<id>.json;
             # okcore about.rs), shown in the book's ⋯ ← אודות הספר; after the order, before the index (it changes books_hash)
             if [ -d books/about ]; then $RUNNER_TEMP/packtool about $P.okpack books/about | tee about-$P.json; fi
+            # the library אשכולות is made of Otzaria's books and is never locked: none of the locked books may be in it
+            if [ "$P" = eshkolot ] && [ -f books/order/locked.json ]; then
+              jq -r '(.sources // [])[], (.works // [])[]' books/order/locked.json > locked-names.txt
+              sqlite3 eshkolot.okpack "SELECT source FROM book UNION SELECT work FROM book;" > esh-names.txt
+              if grep -Fxf locked-names.txt esh-names.txt; then echo "::error::a locked book is in the library אשכולות"; exit 1; fi
+            fi
             # the books their sources allowed to Otzaria alone are locked (okcore locks.rs): their text goes in encrypted, and
             # opens only by the very books in Otzaria's own library on the user's computer. Last of all that changes the
             # books, and before the index, which never holds them. A build that cannot lock them fails
