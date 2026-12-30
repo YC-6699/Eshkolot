@@ -16,7 +16,7 @@
 //
 // The program and the helper share `<data>/work/tray.json` — the setting, written by the program (`work_tray`):
 // {on, idle, hotkey}, `off_by_user` when the icon's menu hid it, and `hotkey_failed` when Windows refused the
-// combination (another program holds it) — and tray.rs's lock, process number and start with Windows.
+// combination (another program holds it), `hotkey_again` while the helper is asked to try it anew — and tray.rs's lock, process number and start with Windows.
 
 use crate::tray::spawn_self;
 use okcore::work::clock::{self, Clock, Light};
@@ -102,7 +102,8 @@ pub fn idle_ms() -> i64 {
 #[derive(Default)]
 pub struct OpenWork(pub AtomicBool);
 
-/// The window's setting changed, or the page started: {on, idle, hotkey}
+/// The window's setting changed, or the page started: {on, idle, hotkey, again: a combination Windows refused is
+/// tried anew (its answer is in the file at the helper's next tick)}
 /// → {off: the icon's menu hid it (the window turns its setting off), open: open the tool,
 ///    hotkey_failed: Windows refused the combination}
 #[tauri::command]
@@ -117,10 +118,14 @@ pub fn work_tray(app: AppHandle, args: Value) -> Value {
         return json!({ "off": true, "open": open });
     }
     let failed = old.get("hotkey_failed").and_then(|v| v.as_str()) == Some(cfg.hotkey.as_str()) && !cfg.hotkey.is_empty();
-    if old.is_null() || Cfg::from_json(&old) != cfg {
+    let again = failed && args.get("again").and_then(|v| v.as_bool()) == Some(true);
+    if again || old.is_null() || Cfg::from_json(&old) != cfg {
         let mut v = cfg.to_json();
         if failed {
             v["hotkey_failed"] = json!(cfg.hotkey);
+        }
+        if again {
+            v["hotkey_again"] = json!(true);
         }
         write_json(&data, &v);
     }
@@ -333,7 +338,13 @@ pub fn tick(app: &AppHandle) -> bool {
     // the setting, when its file changed
     let t = file_time(cfg_path(&data));
     if t != st.cfg.1 || st.cfg.1.is_none() {
-        st.cfg = (Cfg::from_json(&read_json(&data)), t);
+        let mut v = read_json(&data);
+        st.cfg = (Cfg::from_json(&v), t);
+        // the program asks to try the combination anew: whoever held it may be gone
+        if v.as_object_mut().and_then(|o| o.remove("hotkey_again")).is_some() {
+            write_json(&data, &v);
+            st.hotkey.clear();
+        }
     }
     let cfg = st.cfg.0.clone();
     if st.hotkey != cfg.hotkey || (!cfg.on && !st.hotkey.is_empty()) {

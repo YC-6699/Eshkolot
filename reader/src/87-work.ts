@@ -41,9 +41,12 @@ const WK: {
   away: number;
   beatAt: number;
   synced: number;
+  /** the key combination another program holds ('' = ours is free), and when Windows was last asked for it again */
+  keyBad: string;
+  keyAt: number;
   /** how many times the page was drawn: an answer that comes for an older drawing is dropped */
   n: number;
-} = { jobs: [], by: new Map(), kinds: [], now: null, got: 0, tick: 0, beat: 0, month: '', hday: '', heb: null, logJob: 0, logKind: 0, logQ: '', flip: new Set(), statsPay: false, statsYear: false, asked: 0, away: 0, beatAt: 0, synced: 0, n: 0 };
+} = { jobs: [], by: new Map(), kinds: [], now: null, got: 0, tick: 0, beat: 0, month: '', hday: '', heb: null, logJob: 0, logKind: 0, logQ: '', flip: new Set(), statsPay: false, statsYear: false, asked: 0, away: 0, beatAt: 0, synced: 0, keyBad: '', keyAt: 0, n: 0 };
 const WK_COLORS = ['#1d7a99', '#b2834b', '#5b8c5a', '#a8577e', '#6a6fb5', '#c26d3c', '#3f9c94', '#8a7a3d', '#b0524f', '#5f7f9e'];
 const WK_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 ICONS['work'] = '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.6 1.6"/><path d="M9.5 3h5"/><path d="M12 3v3"/>';
@@ -177,13 +180,32 @@ const wkHotkey = (): string => typeof S.workHotkey === 'string' ? S.workHotkey :
 const wkTrayOn = (): boolean => !!DESK.T && TOOLS.on('work') && S.workTray !== false && (S.workTray === true || WK.jobs.some(j => !j.gone));
 /** the helper that keeps the icon hears of the setting; its answer: the icon's menu hid it, the program was opened
     from the icon, Windows refused the key combination */
-async function wkTraySync(): Promise<void> {
+async function wkTraySync(again = false): Promise<void> {
   if (!DESK.T) return;
-  const v: unknown = await DESK.T.invoke('work_tray', { args: { on: wkTrayOn(), idle: wkIdleMin(), hotkey: wkHotkey() } });
+  const key = wkHotkey();
+  const v: unknown = await DESK.T.invoke('work_tray', { args: { on: wkTrayOn(), idle: wkIdleMin(), hotkey: key, again } });
   const a = v && typeof v === 'object' ? v as { off?: unknown; open?: unknown; hotkey_failed?: unknown } : {};
   if (a.off === true && S.workTray !== false) { S.workTray = false; save(); }
-  if (a.hotkey_failed === true && wkTrayOn()) toast('הקיצור של שעון העבודה תפוס על ידי תוכנה אחרת. אפשר לבחור קיצור אחר בהגדרות הכלי.', 8000);
+  WK.keyBad = a.hotkey_failed === true && wkTrayOn() ? key : '';
+  const at = $('#okSet select[aria-label="' + WK_KEY_ROW + '"]')?.closest('.setrow')?.querySelector('.setval');
+  if (at) at.textContent = wkKeyNote();
   if (a.open === true) workFromTray();
+}
+const WK_KEY_ROW = 'קיצור מכל תוכנה';
+/** beside the combination in the settings, for as long as another program holds it */
+const wkKeyNote = (): string => WK.keyBad && WK.keyBad === wkHotkey() ? 'תפוס על ידי תוכנה אחרת' : '';
+/** Asks Windows for the combination anew (the program that held it may be gone, or another one chosen), and a few
+    seconds later, when the helper has its answer, reads it. The user is told of a combination that is taken ONCE
+    (the owner's rule, Dec 30 2026: it was told at every start); the settings say so for as long as it is. */
+async function wkKeyLook(): Promise<void> {
+  WK.keyAt = Date.now();
+  await wkTraySync(true);
+  if (!DESK.T || !wkTrayOn() || !wkHotkey()) return;
+  await new Promise(r => setTimeout(r, 6000));
+  await wkTraySync();
+  if (!WK.keyBad || S.workKeyTold === WK.keyBad) return;
+  S.workKeyTold = WK.keyBad; save();
+  if (!document.body.classList.contains('set-open')) toast('הקיצור של שעון העבודה תפוס על ידי תוכנה אחרת. אפשר לבחור קיצור אחר בהגדרות הכלי.', 8000);
 }
 /** two clicks on the icon beside the system's clock (or one, when a gap waits): the tool, and the question */
 function workFromTray(): void {
@@ -302,7 +324,7 @@ async function wkToggle(): Promise<void> {
 async function wkWake(): Promise<void> {
   if (!TOOLS.on('work')) { await wkTraySync(); return; }
   await wkLoad();
-  await wkTraySync();
+  wkKeyLook().catch((e: unknown) => console.warn('work', e));
   wkSederWatch();
   const n = WK.now; if (!n) return;
   const r = n.rec;
@@ -737,7 +759,7 @@ function wkEditJob(job: WkJob | null, parent = 0): void {
       fixed: numOr('wjFixed'), unit: el('wjUnit').value, hidden: el('wjHid').checked, ord: job ? job.ord : 0, t: job ? job.t : 0,
       kind: +($<HTMLSelectElement>('#wjKind', side)?.value ?? (job ? job.kind : 0)),
       rates: wkShowPay() && WK.kinds.length ? $$<HTMLInputElement>('[data-kr]', side).flatMap((i): [number, number][] => { const v = parseFloat(i.value); return Number.isFinite(v) ? [[+need(i.dataset['kr'], 'a kind'), v]] : []; }) : (job ? job.rates : []) };
-    try { const id = await DESK.call('work_job_put', j); if (!job && !S.workJob) { S.workJob = id; save(); } wkSideClose(); wkRedraw(); if (!job) wkLoad().then(wkTraySync).catch((e: unknown) => console.warn('work', e)); } catch (e) { toast(wkErr(e), 5000); }
+    try { const id = await DESK.call('work_job_put', j); if (!job && !S.workJob) { S.workJob = id; save(); } wkSideClose(); wkRedraw(); if (!job) wkLoad().then(() => wkTraySync()).catch((e: unknown) => console.warn('work', e)); } catch (e) { toast(wkErr(e), 5000); }
   };
   const del = $('#wjDel', side);
   if (del && job) del.onclick = async () => {
@@ -934,6 +956,7 @@ const WK_HOTKEYS: [string, string][] = [['', 'בלי קיצור'], ['Ctrl+Alt+Sp
 function wkSettings(): Reader.Group[] {
   const again = (): void => { if (toolSheetOn('work')) wkRedraw(false); wkChip(); };
   const tray = (): void => { wkTraySync().catch((e: unknown) => console.warn('work', e)); };
+  const look = (): void => { wkKeyLook().catch((e: unknown) => console.warn('work', e)); };
   return [{ name: 'תצוגה', rows: [
     Object.assign(sw('workMoney', 'הצגת השכר', 'הסכום שכל רשומה, יום ועבודה הרוויחו מוצג ליד השעות, לפי התעריף של העבודה.'), { on: () => S.workMoney !== false, after: again }),
     Object.assign(sw('workOpen', 'ימים פתוחים ביומן', 'כל יום ביומן מוצג עם הרשומות שלו. כשכבוי: רק שורת היום והפס שלה, ולחיצה פותחת.'), { after: again }),
@@ -955,7 +978,7 @@ function wkSettings(): Reader.Group[] {
     sel('workLong', 'תזכורת להפסקה', 'אחרי זמן עבודה רצוף בלי הפסקה מוצגת הודעה קטנה אחת, עם אפשרות להפסקה. השעון ממשיך עד שתחליט.', [[0, 'בלי תזכורת'], [45, 'אחרי 45 דקות'], [60, 'אחרי שעה'], [90, 'אחרי שעה וחצי'], [120, 'אחרי שעתיים']]),
   ] }, { name: 'ליד השעון של Windows', rows: DESK.T ? [
     Object.assign(sw('workTray', 'סמל ליד השעון', 'מראה אם השעון פועל, גם כשהתוכנה סגורה. לחיצה מפסיקה או ממשיכה, לחיצה כפולה פותחת את הכלי.'), { on: wkTrayOn, after: tray }),
-    Object.assign(sel('workHotkey', 'קיצור מכל תוכנה', 'צירוף מקשים שמפסיק וממשיך את השעון מכל תוכנה, כמו לחיצה על הסמל. פועל רק כשהסמל מוצג.', WK_HOTKEYS), { get: wkHotkey, after: tray }),
+    Object.assign(sel('workHotkey', WK_KEY_ROW, 'צירוף מקשים שמפסיק וממשיך את השעון מכל תוכנה, כמו לחיצה על הסמל. פועל רק כשהסמל מוצג.', WK_HOTKEYS), { get: wkHotkey, after: look, val: () => { if (Date.now() - WK.keyAt > 15000) look(); return wkKeyNote(); } }),
     Object.assign(sel('workIdle', 'שאלה אחרי היעדרות', 'כשהשעון פועל ולא נגעת במחשב כמה דקות, תישאל כשתחזור אם העבודה נמשכה. השעון לעולם לא נעצר לבד.', [[0, 'לא לשאול'], [5, 'אחרי 5 דקות'], [10, 'אחרי 10 דקות'], [15, 'אחרי 15 דקות'], [30, 'אחרי 30 דקות'], [60, 'אחרי שעה']]), { get: wkIdleMin, after: tray }),
   ] : [] }];
 }
