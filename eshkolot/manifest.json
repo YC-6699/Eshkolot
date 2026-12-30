@@ -3,31 +3,31 @@
   "id": "eshkolot",
   "name": "אשכולות",
   "kind": "open",
-  "version": "2026.12.29.0841",
-  "books_hash": "c84936787374b8e3",
+  "version": "2026.12.30.0816",
+  "books_hash": "2119cd6d6003afa6",
   "file": {
     "name": "eshkolot.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.29.0841/eshkolot.okpack",
-    "size": 25124864,
-    "sha256": "0e4805c698300734dee360000b8023bdf77dc3170fc2314f8fc24b7183ed4c60"
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.30.0816/eshkolot.okpack",
+    "size": 25255936,
+    "sha256": "544f3165dbe996c2829771975c921567df10fd50501291909c8dba3e68d78346"
   },
   "deltas": [
     {
-      "name": "eshkolot-from-2dcc34f495d1.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.29.0841/eshkolot-from-2dcc34f495d1.okdelta",
-      "size": 15286272,
-      "sha256": "508501accc12a7e1dc9637b8e077ba4f981ffc494c5c4f7deae25fa3a4341e30",
-      "from": "2026.12.28.1007",
-      "from_hash": "2dcc34f495d1c697"
+      "name": "eshkolot-from-c84936787374.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.30.0816/eshkolot-from-c84936787374.okdelta",
+      "size": 8093696,
+      "sha256": "3486db2a8565c0fc0b1ba172c604459416f20ef685f81088059e5917d28599f3",
+      "from": "2026.12.29.0841",
+      "from_hash": "c84936787374b8e3"
     }
   ],
   "index": {
     "name": "eshkolot.okindex",
-    "size": 7610125,
-    "sha256": "b0e23e6fc8fbad4ebb85a54c0c1945e0bcb122936d0492b444f39b767922dec0",
+    "size": 7659216,
+    "sha256": "7ff9c9dc3ea084bd753aced331b7316d9fb5133110124c4e2985c9fc31facbbd",
     "corpus_version": 5,
-    "books_hash": "c84936787374b8e3",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.29.0841/eshkolot.okindex"
+    "books_hash": "2119cd6d6003afa6",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.30.0816/eshkolot.okindex"
   },
-  "source_version": "v44-20261218123905+mam-24d39f2e+order-49790c41+bases-f2d65e37+fixes-37c2d651+about-c1480cbd+esh-da71145f+ix5"
+  "source_version": "v44-20261218123905+mam-4ca78414+order-85bb0811+bases-cd8bb217+fixes-80ce006c+about-3e5a275e+esh-9c55ebc989d70c22+ix5"
 }
