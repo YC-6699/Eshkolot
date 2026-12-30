@@ -216,6 +216,13 @@ test('the conversation in a tab of its own: opened from the panel, begun and gon
     await expect(page.locator('#srchPane .aiaway')).toBeVisible();
     await expect(page.locator('#aiPane')).toHaveCount(1);
 
+    // a source, opened as an answer's link opens it (linkOpen), has the conversation beside it
+    await page.evaluate(() => openInNewTab({ p: need(LIB.files.find(f => f.name.startsWith('הלכות')), 'the book').path }));
+    await expect(page.locator('#view')).toContainText('מצות נר חנוכה');
+    await expect(page.locator('#srchPane .aiq')).toHaveCount(2);
+    await page.locator('#tabs .tab', { hasText: 'שאלה ראשונה' }).click();
+    await expect(page.locator('.aitab .aiq')).toHaveCount(2);
+
     // a new conversation, and back to the first by the list
     await page.locator('#aiNew2').click();
     await expect(page.locator('.aitab .aiq')).toHaveCount(0);
