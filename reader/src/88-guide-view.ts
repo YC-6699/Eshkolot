@@ -6,7 +6,7 @@
    the settings themselves (`setSections`) and from `KEYS`, so they are always as the program is now. For the PDF the same
    functions are asked by guide-shots.mjs, which keeps what they say in reader/guide/live.json. */
 type GuideKind = 'full' | 'short';
-const GUIDE = { text: new Map<GuideKind, string>(), run: 0 };
+const GUIDE: { text: Map<GuideKind, string>; run: number; seen: IntersectionObserver | null } = { text: new Map(), run: 0, seen: null };
 
 /* ---------- the live chapters ---------- */
 const guideText = (v: unknown): string => {
@@ -172,12 +172,16 @@ async function guideShow(which: unknown){
   $$('.gbody a[href^="#"]', view).forEach(a => a.onclick = ev => { ev.preventDefault(); goTo((a.getAttribute('href') || '').slice(1)); });
   guideFind(view, body);
   // the chapter being read is marked in the list
-  const seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) $$('.gtoc a', view).forEach(a => {
+  // (one watch at a time, and none once the guide left the page: a watch keeps the chapters it looks at in memory)
+  guideUnwatch();
+  const seen = GUIDE.seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) $$('.gtoc a', view).forEach(a => {
     const on = 'g-' + a.dataset.g === e.target.id; a.classList.toggle('on', on);
     const nav = a.parentElement; if (on && nav && nav.scrollHeight > nav.clientHeight) nav.scrollTop = a.offsetTop - nav.clientHeight / 2;
   }); }, { rootMargin: '-15% 0px -80% 0px' });
   secs.forEach(s => seen.observe(s));
 }
+function guideUnwatch(){ GUIDE.seen?.disconnect(); GUIDE.seen = null; }
+window.addEventListener('hashchange', () => { if (GUIDE.seen && !/[#&]guide=/.test(location.hash)) guideUnwatch(); });
 /** The search in the guide: the lines that have all the words, by chapter; a click goes to the line. */
 function guideFind(view: HTMLElement, body: HTMLElement){
   const box = need($('.gfind', view), '.gfind'), toc = need($('.gtoc', view), '.gtoc'), hits = need($('.ghits', view), '.ghits');
