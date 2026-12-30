@@ -11,7 +11,7 @@ function srchPaneShow(){
   if (!$('#srchPane')) return;
   spSync();
   if (!SP.drawn) renderSearchPage();
-  else { sbScopeRefresh(); const i = $('#aiQ') || $('#sBasic') || $('#sAdvQ') || $('#sPar'); if (i) i.focus(); }
+  else { sbScopeRefresh(); if (aiOn()) aiPlace(); const i = $('#aiQ') || $('#sBasic') || $('#sAdvQ') || $('#sPar'); if (i) i.focus(); }
 }
 // the panel's part is made once
 function spSync(){

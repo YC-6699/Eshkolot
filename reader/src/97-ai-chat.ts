@@ -4,7 +4,11 @@
    where it is told how to get it (the owner's decision, Dec 29 2026: always there, or nobody knows of it). The answers come from the library.
    The conversation itself is the engine's (crates/okcore/src/ai/chat): the key, the service, the tools, the
    conversations kept. Here: the tab, the conversation as it is shown, and the key's rows in the settings.
-   The window asks how an answer stands (`chat_live`) only while one is being written and the tab is shown.
+   The window asks how an answer stands (`chat_live`) only while one is being written and the conversation is shown.
+   The conversation may stand in a tab of its own too (the owner's wish, Dec 30 2026: as the search's results may):
+   `#aichat=<its number>`, or `new`. There is ONE conversation in the window's hand (AICH.chat) and one place it is
+   drawn in (#aiPane): the tab while it is the one shown, else the panel. So a source opened from the tab, in a tab of
+   its own, has the conversation beside it when the panel is opened.
    ===================================================================== */
 type AiShown = Engine.Commands['chat_open']['answer'];
 const AICH: {
@@ -15,10 +19,14 @@ const AICH: {
   chat: AiShown | null;
   /** the question's box as it was left */
   draft: string;
+  /** where the words were scrolled to, in the panel and in the tab, and in which conversation (aiAtKey) */
+  at: Record<'side' | 'tab', { key: string; top: number } | null>;
+  /** the last conversation asked for: a slower answer about another one is not shown */
+  want: number;
   timer: number;
   /** a key is being tried */
   busy: boolean;
-} = { st: null, on: false, chat: null, draft: '', timer: 0, busy: false };
+} = { st: null, on: false, chat: null, draft: '', at: { side: null, tab: null }, want: 0, timer: 0, busy: false };
 
 /** where Google gives a key */
 const AIKEYS = 'https://aistudio.google.com/apikey';
@@ -30,15 +38,27 @@ function aiTabHtml(): string {
   return `<button data-ai="1" class="${aiOn() ? 'on' : ''}" title="שאלה חופשית: AI מחפש וקורא בספרייה, ועונה עם המקורות">AI</button>`;
 }
 /** the form was drawn (renderSearchPage): the tab's button, and the conversation in place of the search */
-function aiPlace(): void {
+function aiPlace(focus = true): void {
   const pane = $('#srchPane'); if (!pane) return;
   const b = pane.querySelector<HTMLElement>('[data-ai]');
   if (b) b.onclick = () => { void aiChoose(); };
   pane.classList.toggle('ai', aiOn());
-  let box = document.getElementById('aiPane');
-  if (!aiOn()) { box?.remove(); aiWatch(false); return; }
+  let box = pane.querySelector<HTMLElement>('#aiPane'), away = pane.querySelector<HTMLElement>('#aiAway');
+  const here = !!aiPlaceId();
+  if (!aiOn() || here) { box?.remove(); if (!here) aiWatch(false); }
+  if (!aiOn() || !here) { away?.remove(); away = null; }
+  if (!aiOn()) return;
+  if (here) {
+    // the conversation is in the tab that is shown
+    if (away) return;
+    away = document.createElement('div'); away.id = 'aiAway'; away.className = 'aiaway';
+    away.innerHTML = `${ICON('tab')}<span>השיחה מוצגת בלשונית משלה.</span> <a>להציג כאן</a>`;
+    need(away.querySelector('a'), 'the link').onclick = () => aiToSide();
+    pane.appendChild(away);
+    return;
+  }
   if (!box) { box = document.createElement('div'); box.id = 'aiPane'; pane.appendChild(box); }
-  aiDraw();
+  aiDraw(focus);
 }
 /** the tab was chosen: the conversation, or with no key its place in the settings; once a key is kept there the
     conversation is what the panel shows */
@@ -47,6 +67,9 @@ async function aiChoose(): Promise<void> {
   if (!AICH.st) await aiStatus();
   AICH.on = true;
   if (AICH.st?.key) { readSearchFormSafe(); renderSearchPage(); return; }
+  aiToSettings();
+}
+function aiToSettings(): void {
   openSettings(['search', 'ai']);
   // to its explanation: only the settings' own part is scrolled, as they are still on their way down
   const body = document.querySelector('#okSet .setbody'), lead = document.getElementById('aiKeyIn')?.closest('.setcard')?.previousElementSibling, name = lead?.previousElementSibling;
@@ -57,9 +80,69 @@ function aiOff(): void { AICH.on = false; }
 
 /** the engine's answer about the key, at the start and after a change */
 async function aiStatus(st?: Engine.Commands['chat_status']['answer']): Promise<void> {
-  const was = !!AICH.st?.key;
+  const was = !!AICH.st?.key, first = !AICH.st;
   try { AICH.st = st ?? await DESK.call('chat_status', {}); } catch { return; }
   if (was !== !!AICH.st.key && SP.drawn && S.side === 'search') renderSearchPage();
+  if ((first || was !== !!AICH.st.key) && aiPlaceId()) aiTabShow();
+}
+
+/* ---- the conversation in a tab of its own (TABVIEWS, 10-navigation.js) ---- */
+const AI_NAME = "צ'אט עם AI";
+/** the conversation of the place shown: its number, 'new', or '' when the place is another's */
+function aiPlaceId(): string { return String(parseHash()['aichat'] ?? ''); }
+function aiTabOf(id: string): Reader.Tab | undefined { return (S.tabs ?? []).find(t => t?.params?.['aichat'] === id); }
+/** the panel's conversation, or a new one, goes to a tab: the one that shows it already, or another */
+function aiToTab(): void {
+  const id = AICH.chat?.id ?? 'new', old = aiTabOf(id);
+  // the panel would only say that the conversation is in the tab
+  if (S.side === 'search') sideToggle('search');
+  if (old && S.tabs) { S.tabIdx = S.tabs.indexOf(old); save(); go({ aichat: id }); }
+  else openInNewTab({ aichat: id });
+}
+/** back to the panel: the tab is closed, and its conversation goes on there */
+function aiToSide(): void {
+  AICH.on = true;
+  tabClose(S.tabIdx ?? 0);
+  if (S.side !== 'search') sideToggle('search');
+  renderSearchPage();
+}
+function aiTabTitle(): string {
+  const id = aiPlaceId();
+  return AICH.chat && AICH.chat.id === id ? AICH.chat.title : id !== 'new' && aiTabOf(id)?.title || AI_NAME;
+}
+function aiTabShow(): void {
+  ST.bookId = null; markTree();
+  document.body.classList.remove('fpv');
+  document.body.classList.add('srtabon');   // it fills the tab, and its parts are scrolled each by itself (frame.css)
+  const v = need($('#view'), '#view'), id = aiPlaceId();
+  v.innerHTML = '';   // (the panel's may be the one drawn now: never two)
+  if (SP.drawn) aiPlace();
+  setTimeout(syncTab, 0);
+  if (!AICH.st) return;   // drawn when the engine says whether there is a key (aiStatus)
+  if (!AICH.st.key) {
+    v.innerHTML = `<div class="aitab"><div class="pvempty">${ICON('settings')}<div>כדי לשאול צריך מפתח אישי. ההסבר, והמקום להכניס אותו, בהגדרות.</div><button class="spsmall" id="aiGoSet">להגדרות</button></div></div>`;
+    need($('#aiGoSet'), '#aiGoSet').onclick = aiToSettings;
+    return;
+  }
+  v.innerHTML = '<div class="aitab"><div class="ailist"><button class="spsmall" id="aiNew2">' + ICON('plus') + 'שיחה חדשה</button><div id="aiRows"></div></div><div id="aiPane"></div></div>';
+  need($('#aiNew2'), '#aiNew2').onclick = () => aiPick('');
+  void aiRows();
+  if (id === 'new') { AICH.want++; AICH.chat = null; aiDraw(); }
+  else if (AICH.chat?.id === id && !AICH.chat.running) aiDraw();
+  else void aiShow(id);
+}
+/** another place is shown: the conversation goes back to the panel, when its tab AI is the one chosen there */
+function aiTabLeave(): void {
+  document.body.classList.remove('srtabon');
+  if (!document.querySelector('.aitab')) return;
+  document.querySelector('.aitab')?.remove(); aiWatch(false);
+  if (SP.drawn) aiPlace(false);
+}
+TABVIEWS.push({ key: 'aichat', show: aiTabShow, leave: aiTabLeave, title: aiTabTitle, crumb: () => AI_NAME });
+/** a conversation chosen ('' = a new one): in the tab it is the tab's place, so the tab's way back leads to the one before */
+function aiPick(id: string): void {
+  if (aiPlaceId()) { go({ aichat: id || 'new' }); return; }
+  if (id) void aiShow(id); else { AICH.want++; AICH.chat = null; aiDraw(); }
 }
 
 /* ---- an answer's words: light markdown, everything escaped, and only links of the program ---- */
@@ -112,11 +195,13 @@ function aiTurnHtml(t: AiShown['turns'][number], i: number): string {
     + (t.a ? `<div class="aia">${aiHtml(t.a)}</div>${bad}<div class="aitools"><button class="spsmall" data-aicopy="${i}">העתקה</button></div>` : '')
     + (t.err ? `<div class="aierr">${esc(t.err)} <button class="spsmall" data-aiagain="${i}">לשאול שוב</button></div>` : '');
 }
-function aiDraw(): void {
+/** the conversation as it is now, where it is shown: its words stay where they were scrolled to while this is the same */
+const aiAtKey = (): string => [AICH.chat?.id, AICH.chat?.turns.length, AICH.chat?.running].join('|');
+function aiDraw(focus = true): void {
   const box = document.getElementById('aiPane'); if (!box) return;
-  const c = AICH.chat, run = !!c?.running;
+  const c = AICH.chat, run = !!c?.running, tab = !!aiPlaceId();
   const turns = c ? c.turns.map((t, i) => run && i === c.turns.length - 1 ? `<div class="aiq">${esc(t.q)}</div><div id="aiLive"></div>` : aiTurnHtml(t, i)).join('') : '';
-  box.innerHTML = `<div class="aihead"><span class="grow" title="${esc(c?.title ?? '')}">${esc(c?.title ?? 'שיחה חדשה')}</span><button class="spsmall" id="aiOld" title="השיחות הקודמות">${ICON('clock')}</button><button class="spsmall" id="aiNew" title="שיחה חדשה">${ICON('plus')}</button></div>
+  box.innerHTML = `<div class="aihead"><span class="grow" title="${esc(c?.title ?? '')}">${esc(c?.title ?? 'שיחה חדשה')}</span><button class="spsmall" id="aiOld" title="השיחות הקודמות">${ICON('clock')}</button><button class="spsmall" id="aiNew" title="שיחה חדשה">${ICON('plus')}</button><button class="spsmall" id="aiMove" title="${tab ? 'להציג בחלונית הצד' : 'לפתוח בלשונית'}">${ICON(tab ? 'sidebar' : 'tab')}</button></div>
     <div class="aimsgs" id="aiMsgs">${turns || '<div class="aiempty">שאלו בלשון חופשית. ה־AI יחפש ויקרא בספרים, ויענה עם קישור לכל מקור.</div>'}</div>
     <div class="aifoot"><textarea id="aiQ" rows="3" placeholder="מה תרצו לשאול?">${esc(AICH.draft)}</textarea><button class="spgo" id="aiGo" title="${run ? 'עצירה' : 'שליחה (Enter)'}">${ICON(run ? 'stop' : 'send')}</button></div>
     <div class="ainote">AI עלול לטעות. יש לבדוק במקור, והלכה למעשה שואלים רב.</div>`;
@@ -124,7 +209,8 @@ function aiDraw(): void {
   q.oninput = () => { AICH.draft = q.value; };
   q.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!AICH.chat?.running) void aiAsk(q.value); } };
   need(box.querySelector<HTMLElement>('#aiGo'), '#aiGo').onclick = () => { if (AICH.chat?.running) void aiStop(); else void aiAsk(q.value); };
-  need(box.querySelector<HTMLElement>('#aiNew'), '#aiNew').onclick = () => { AICH.chat = null; aiDraw(); };
+  need(box.querySelector<HTMLElement>('#aiNew'), '#aiNew').onclick = () => aiPick('');
+  need(box.querySelector<HTMLElement>('#aiMove'), '#aiMove').onclick = () => { if (tab) aiToSide(); else aiToTab(); };
   need(box.querySelector<HTMLElement>('#aiOld'), '#aiOld').onclick = () => { void aiList(); };
   need(box.querySelector<HTMLElement>('#aiMsgs'), '#aiMsgs').onclick = ev => {
     const el = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-u],[data-aicopy],[data-aiagain]') : null; if (!el) return;
@@ -135,19 +221,33 @@ function aiDraw(): void {
   };
   // a question just asked, or an answer that came: its beginning is seen
   const msgs = need(box.querySelector<HTMLElement>('#aiMsgs'), '#aiMsgs'), last = [...msgs.querySelectorAll<HTMLElement>('.aiq')].pop();
-  if (last) msgs.scrollTop = last.offsetTop - msgs.offsetTop - 6;
-  q.focus({ preventScroll: true });
+  const key = aiAtKey(), side = tab ? 'tab' : 'side', at = AICH.at[side];
+  if (at?.key === key) msgs.scrollTop = at.top;
+  else if (last) msgs.scrollTop = last.offsetTop - msgs.offsetTop - 6;
+  msgs.onscroll = () => { AICH.at[side] = { key, top: msgs.scrollTop }; };
+  if (focus) q.focus({ preventScroll: true });
   aiWatch(run);
 }
 async function aiShow(id: string): Promise<void> {
-  try { AICH.chat = await DESK.call('chat_open', { id }); } catch(e) { AICH.chat = null; toast(aiErr(e), 5000); }
+  const n = ++AICH.want;
+  let c: AiShown | null = null;
+  try { c = await DESK.call('chat_open', { id }); } catch(e) { if (n === AICH.want) toast(aiErr(e), 5000); }
+  if (n !== AICH.want) return;
+  AICH.chat = c;
+  // the tab's place and name are the conversation's; one that is no more leaves the tab a new one
+  const at = aiPlaceId(), now = c?.id ?? 'new';
+  if (at && at !== now) { placeKeep('#aichat=' + now); const t = S.tabs?.[S.tabIdx ?? 0]; if (t) t.params = parseHash(); }
+  if (at) { syncTab(); void aiRows(); }
   aiDraw();
 }
 async function aiAsk(text: string): Promise<void> {
   if (!text.trim() || AICH.chat?.running) return;
+  const at = aiPlaceId(), tab = at ? S.tabs?.[S.tabIdx ?? 0] : undefined;
   try {
     const id = await DESK.call('chat_ask', { id: AICH.chat?.id ?? '', text });
     AICH.draft = '';
+    // the user went to another place meanwhile: the tab he asked in keeps the conversation
+    if (at !== aiPlaceId()) { if (tab && at === 'new') { tab.params = { aichat: id }; save(); } if (at) return; }
     await aiShow(id);
   } catch(e) { toast(aiErr(e), 7000); }
 }
@@ -162,10 +262,10 @@ function aiWatch(on: boolean): void {
   if (on) AICH.timer = window.setTimeout(() => { void aiTick(); }, 300);
 }
 async function aiTick(): Promise<void> {
-  const id = AICH.chat?.id; if (!id || !aiOn()) return;
+  const id = AICH.chat?.id; if (!id || !document.getElementById('aiPane')) return;
   let l: Engine.Commands['chat_live']['answer'];
   try { l = await DESK.call('chat_live', { id }); } catch { aiWatch(true); return; }
-  if (AICH.chat?.id !== id || !aiOn()) return;
+  if (AICH.chat?.id !== id || !document.getElementById('aiPane')) return;
   if (!l.running) { await aiShow(id); return; }
   const box = document.getElementById('aiLive'), msgs = document.getElementById('aiMsgs');
   if (box && msgs) {
@@ -177,26 +277,32 @@ async function aiTick(): Promise<void> {
   }
   aiWatch(true);
 }
-/** the conversations kept on this computer, over the one shown */
-async function aiList(): Promise<void> {
-  const box = document.getElementById('aiPane'); if (!box) return;
-  const was = document.getElementById('aiListPop'); if (was) { was.remove(); return; }
+/** the conversations kept on this computer, as rows of `box` */
+async function aiRowsIn(box: HTMLElement): Promise<void> {
   let rows: Engine.Commands['chat_list']['answer'];
   try { rows = await DESK.call('chat_list', {}); } catch(e) { toast(aiErr(e), 5000); return; }
-  const pop = document.createElement('div'); pop.id = 'aiListPop'; pop.tabIndex = -1;
-  pop.innerHTML = rows.map(r => `<div class="aiold" data-id="${esc(r.id)}"><span>${esc(r.title)}</span><small>${new Date(r.at).toLocaleDateString('he-IL')}</small><button data-del="1" title="מחיקת השיחה">${ICON('close')}</button></div>`).join('') || '<div class="aiempty">אין שיחות קודמות</div>';
-  box.appendChild(pop); pop.focus();
-  pop.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); pop.remove(); } };
-  pop.onclick = ev => {
+  box.innerHTML = rows.map(r => `<div class="aiold${r.id === AICH.chat?.id ? ' on' : ''}" data-id="${esc(r.id)}"><span title="${esc(r.title)}">${esc(r.title)}</span><small>${new Date(r.at).toLocaleDateString('he-IL')}</small><button data-del="1" title="מחיקת השיחה">${ICON('close')}</button></div>`).join('') || '<div class="aiempty">אין שיחות קודמות</div>';
+  box.onclick = ev => {
     const el = ev.target instanceof Element ? ev.target : null, row = el?.closest<HTMLElement>('[data-id]'), id = row?.dataset.id; if (!row || !id) return;
-    if (!el?.closest('[data-del]')) { void aiShow(id); return; }
+    if (!el?.closest('[data-del]')) { aiPick(id); return; }
     void okConfirm('למחוק את השיחה הזאת? אי אפשר לשחזר אותה.', { ok: 'מחיקה', danger: true }).then(async yes => {
       if (!yes) return;
       try { await DESK.call('chat_del', { id }); } catch(e) { toast(aiErr(e), 5000); return; }
       row.remove();
-      if (AICH.chat?.id === id) { AICH.chat = null; aiDraw(); }
+      if (AICH.chat?.id === id) aiPick('');
     });
   };
+}
+/** beside the conversation, in its tab */
+async function aiRows(): Promise<void> { const box = document.getElementById('aiRows'); if (box) await aiRowsIn(box); }
+/** over the conversation, in the panel and in a narrow tab */
+async function aiList(): Promise<void> {
+  const box = document.getElementById('aiPane'); if (!box) return;
+  const was = document.getElementById('aiListPop'); if (was) { was.remove(); return; }
+  const pop = document.createElement('div'); pop.id = 'aiListPop'; pop.tabIndex = -1;
+  await aiRowsIn(pop); if (!pop.innerHTML || !box.isConnected) return;
+  box.appendChild(pop); pop.focus();
+  pop.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); pop.remove(); } };
 }
 
 /* ---- the settings: חיפוש ← חיבור ל־AI ---- */
