@@ -294,6 +294,8 @@ async function sbPrep(q: Reader.Search): Promise<void> {
   let p: Engine.SearchPrep;
   try { p = await DESK.call('search_prep', { text, smart: sbSmart(q) }); } catch(e) { return; }
   if (p.text === text) return;
+  // exactly = every word as it was typed; and the words of a verse or a mishna are all of them the search's own
+  if (!p.keyboard && p.question && (sbHow(q) === 'exact' || await srIsQuote(sbWords(text)))) return;
   SRCH.prep = { text: p.text, keyboard: p.keyboard, question: p.question, dropped: p.dropped };
   const box = $<HTMLInputElement>('#sBasic'); if (box) box.value = p.text;
   if (box) sbReadBasic(q);
@@ -308,8 +310,8 @@ async function sbPrepTyping(q: Reader.Search): Promise<void> {
   if (sbSmart(q) && text) {
     let p: Engine.SearchPrep;
     try { p = await DESK.call('search_prep', { text, smart: true }); } catch(e) { return; }
+    if (!p.keyboard && p.question && !(await srIsQuote(sbWords(text)))) for (const w of p.dropped) drop.add(w);
     if (SRCH.q !== q) return;
-    if (!p.keyboard && p.question) for (const w of p.dropped) drop.add(w);
   }
   SB.drop = drop;
   sbDropPaint();
@@ -401,6 +403,12 @@ async function sbSuggest(q: Reader.Search, skip: string[], only: string[] | null
   if (terms.length > 1) {
     if ((q.dist || 0) < 20) tries.push({ name: 'המילים רחוקות יותר זו מזו (עד 20 מילים)', q: Object.assign({}, base, { dist: 20, order: false }), apply: () => { q.dist = 20; q.order = false; } });
     terms.forEach((t, i) => tries.push({ name: `בלי המילה "${t.text}"`, q: Object.assign({}, base, { terms: base.terms.filter((_, j) => j !== i) }), apply: () => { q.terms = (q.terms || []).filter(x => x.text !== t.text); } }));
+  }
+  if (q.exact && terms.length > 2) {
+    // a question asked "exactly": the words that ask are not left out by themselves (`sbPrep`), but offered so
+    const p = await DESK.call('search_prep', { text: terms.map(t => t.text).join(' ') }).catch(() => null);
+    const left = p && !p.keyboard && p.question ? sbWords(p.text) : [];
+    if (left.length && p && p.dropped.length > 1) tries.unshift({ name: 'בלי מילות השאלה והקישור', q: Object.assign({}, base, { terms: base.terms.filter(t => left.includes(sbBare(t.text))) }), apply: () => { q.terms = terms.filter(t => left.includes(sbBare(t.text))); } });
   }
   if (terms.length >= 6) tries.push({ name: 'כחיפוש מקבילות (ציטוטים של הקטע)', q: Object.assign({}, base, { mode: 'par', terms: [], par: terms.map(t => t.text).join(' ') }), apply: () => { q.mode = 'par'; q.par = terms.map(t => t.text).join(' '); } });
   if (!tries.length) return;

@@ -52,6 +52,9 @@ fn tools() -> Value {
 fn system() -> String {
     include_str!("chat.md").replace("@APP@", super::app_name())
 }
+/// Asked for with the answer itself, while the conversation has no title of the model's (the owner's request, Dec 30
+/// 2026: the subject in a few words, not the question as it was asked); no request of its own is made for it.
+const ASK_TITLE: &str = "\n\n## כותרת השיחה\n\nלשיחה הזאת עוד אין כותרת. פתח את התשובה הסופית בשורה אחת `<title>…</title>`, ומתחתיה התשובה עצמה. הכותרת: 2–6 מילים שאומרות בתמצית במה השיחה עוסקת, כמו שם של פרק בספר. היא אינה לשון השאלה, אינה משפט ואין בה סימן שאלה. לדוגמה, כששאלו \"מה המקור לכך שמדליקים נר חנוכה דווקא בפתח הבית?\": `<title>מקום הדלקת נר חנוכה</title>`. התוכנה מוציאה את השורה הזאת מן התשובה.\n";
 
 // ---------------------------------------------------------------- what is kept
 
@@ -109,6 +112,8 @@ struct Chat {
     at: u64,
     turns: Vec<Turn>,
     links: Vec<String>,
+    /// the title is the model's own; until then it is the first words of the question. (Last here: `head`)
+    titled: bool,
 }
 
 const MODELS_FOR: u64 = 24 * 60 * 60 * 1000;
@@ -263,9 +268,12 @@ fn use_tool(data_dir: &Path, own: bool, name: &str, args: &Value) -> std::result
     }
 }
 
-/// The turn itself: `turns`' last one is filled.
-fn turn(data_dir: &Path, key: &str, model: &str, turns: &mut [Turn], links: &mut Vec<String>, run: &Run) -> std::result::Result<(), Fail> {
-    let (system, tools) = (system(), tools());
+/// The turn itself: `turns`' last one is filled, and `title` when there is none yet and the model gave one.
+fn turn(data_dir: &Path, key: &str, model: &str, turns: &mut [Turn], links: &mut Vec<String>, title: &mut Option<String>, run: &Run) -> std::result::Result<(), Fail> {
+    let (mut system, tools) = (system(), tools());
+    if title.is_none() {
+        system.push_str(ASK_TITLE);
+    }
     let own = conf(data_dir).own;
     let mut said = contents(turns);
     let first = said.len();
@@ -288,9 +296,16 @@ fn turn(data_dir: &Path, key: &str, model: &str, turns: &mut [Turn], links: &mut
         let calls: Vec<(String, Value, Value)> = parts.iter().map(|p| &p["functionCall"]).filter(|c| c.is_object()).map(|c| (c["name"].as_str().unwrap_or("").to_string(), c["args"].clone(), c["id"].clone())).collect();
         let text: String = parts.iter().filter(|p| p["thought"] != true).filter_map(|p| p["text"].as_str()).collect();
         said.push(json!({ "role": "model", "parts": parts }));
+        let (named, text) = said::title_of(&text);
+        if title.is_none() {
+            *title = named;
+        }
         if calls.is_empty() {
             let t = turns.last_mut().expect("the turn that is asked");
             t.a = text.trim().to_string();
+            if t.a.is_empty() {
+                break;
+            }
             t.raw = said.split_off(first);
             let gave = t.raw.iter().filter_map(|c| c["parts"].as_array()).flatten().filter_map(|p| p["functionResponse"]["response"]["result"].as_str());
             let read = gave.map(said::gave).collect::<Vec<_>>().join(" | ") + " | " + &earlier(turns) + " | " + &read_before;
@@ -544,8 +559,12 @@ pub(crate) fn chat_ask(data_dir: &Path, a: ChatAsk) -> Result<String> {
         let at = at.clone();
         std::thread::Builder::new().name("ai-chat".into()).spawn(move || {
             crate::rest::used();
-            let Chat { turns, links, .. } = &mut c;
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| turn(&at.0, &key, &model, turns, links, &run)));
+            let Chat { turns, links, title, titled, .. } = &mut c;
+            let mut named = titled.then(|| title.clone());
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| turn(&at.0, &key, &model, turns, links, &mut named, &run)));
+            if let Some(t) = named {
+                (*title, *titled) = (t, true);
+            }
             let t = turns.last_mut().expect("the turn that was asked");
             t.steps = std::mem::take(&mut run.live.lock().steps);
             t.err = match r {
@@ -586,7 +605,7 @@ pub struct ChatLive {
 pub(crate) fn chat_live(data_dir: &Path, a: ChatId) -> Result<ChatLive> {
     let Some(run) = run_of(data_dir, &a.id) else { return Ok(ChatLive { running: false, steps: vec![], text: String::new(), wait: 0 }) };
     let l = run.live.lock();
-    Ok(ChatLive { running: true, steps: l.steps.clone(), text: said::to_links(&l.text, &l.links), wait: l.until.saturating_sub(now()).div_ceil(1000) as u32 })
+    Ok(ChatLive { running: true, steps: l.steps.clone(), text: said::to_links(said::shown(&l.text), &l.links), wait: l.until.saturating_sub(now()).div_ceil(1000) as u32 })
 }
 /// `chat_stop`: the turn ends at once for the user; what it still waits for of the service is let go when it comes.
 pub(crate) fn chat_stop(data_dir: &Path, a: ChatId) -> Result<bool> {

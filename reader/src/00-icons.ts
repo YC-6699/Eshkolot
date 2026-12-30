@@ -23,7 +23,7 @@ const ICONS: Record<string, string> = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   chev: '<path d="m6 9 6 6 6-6"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
-  tab: '<path d="M3 20V7a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10z"/>',
+  tab: '<path d="M4 12v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-6"/><path d="M9 4H4v5"/><path d="m4.3 4.3 8.2 8.2"/>',   // לפתוח בלשונית: חץ היוצא מן התיבה
   bookmark: '<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
   printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
   next: '<path d="m15 6-6 6 6 6"/>',      // קדימה (בכתיבה מימין לשמאל: שמאלה)

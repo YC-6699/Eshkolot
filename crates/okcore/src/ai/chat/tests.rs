@@ -83,7 +83,7 @@ fn a_conversation_from_the_library() {
         (200, list),
         (429, json!({ "error": { "code": 429, "details": [{ "retryDelay": "1s" }] } }).to_string()),
         sse(vec![call("eshkolot_search", json!({ "query": "נר חנוכה" }), "sig-1"), call("eshkolot_read", json!({ "book": "ספרים/הלכה/ספר ההלכות.txt", "line": 2 }), "")]),
-        sse(vec![json!({ "text": "כתוב \"מצות נר חנוכה " }), json!({ "text": "נר איש וביתו\". וגם \"אין מדליקין בשום מקום לעולם\" [שם](S99)." })]),
+        sse(vec![json!({ "text": "<title>דין נר חנוכה</title>\n\nכתוב \"מצות נר חנוכה " }), json!({ "text": "נר איש וביתו\". וגם \"אין מדליקין בשום מקום לעולם\" [שם](S99)." })]),
         sse(vec![json!({ "text": "כן." })]),
         (0, String::new()),
     ]);
@@ -99,6 +99,9 @@ fn a_conversation_from_the_library() {
     let c = answered(&data, &chat);
     let t = &c.turns[0];
     assert_eq!(t.err, "");
+    // the title is the model's own (not the question), and is no part of the answer
+    assert_eq!(c.title, "דין נר חנוכה");
+    assert_eq!(chat_list(&data, Nothing {}).unwrap()[0].title, "דין נר חנוכה");
     assert_eq!(t.a, "כתוב \"מצות נר חנוכה נר איש וביתו\". וגם \"אין מדליקין בשום מקום לעולם\" שם.");
     assert_eq!(t.steps, ["חיפוש: נר חנוכה", "קריאה: ספר ההלכות"]);
     // the quotation that was read is right, and the other one is told
@@ -120,6 +123,10 @@ fn a_conversation_from_the_library() {
     let c = answered(&data, &chat);
     assert_eq!((c.turns.len(), c.turns[1].a.as_str()), (2, "כן."));
     assert_eq!(asked.lock()[4].1["contents"].as_array().unwrap().len(), 5);
+    // the title is asked for until there is one, and then it stays
+    let system = |n: usize| asked.lock()[n].1["systemInstruction"].to_string();
+    assert!(system(3).contains("<title>") && !system(4).contains("<title>"));
+    assert_eq!(c.title, "דין נר חנוכה");
 
     // stopped while the service is silent: at once, and the question stays
     ask(&data, &chat, "ועוד?");

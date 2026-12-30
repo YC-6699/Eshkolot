@@ -11,7 +11,7 @@
    ספרייה ← מאגרים) is not searched either, and is not in this tree (the owner's wish: a big pool hidden
    from the list must not fill the results); a personal מאגר ticked here is searched even when hidden.
    ===================================================================== */
-const PICK = { files: new Map(), all: null };
+const PICK = { files: new Map(), all: null, v: '' };
 // the steps of the list exactly as the library shows them (its order and the user's, without what he hid);
 // the user's own מאגרים ('set:…') are not in the tree, they have their own group below it
 const pickKids = key => { const k = libKids(key); return { dirs: k.dirs.filter(d => !String(d.key).startsWith('set:')), files: k.files.filter(f => libShown(f)) }; };
