@@ -6,6 +6,9 @@
 // The work folder keeps the program's data and the browser's profile between runs, so the library is
 // imported (a library file) or downloaded (--download: every open library of app.json → packsIndex, with their ready
 // search indexes; ~3 GB) only the first time. The folder should hold a PDF (the PDF viewer's pictures).
+// --attach <address>: the pictures are taken in a program that is open already (a devserver on 8791 and a Chromium started
+// with --remote-debugging-port); all but the welcome screen. `--only live` writes reader/guide/live.json: the chapters the
+// guide takes from the program itself (settings, shortcuts), which guide-pdf.mjs needs.
 // The tool הכי גרסינן downloads its data the first time it opens. The pictures go to ui/public/guide/*.webp.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, existsSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
@@ -17,13 +20,14 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = createRequire(join(repo, 'ui', 'package.json'))('playwright');
 const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf(k); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v; };
+const attach = opt('--attach'); // the debugging address of a browser that already shows the program: only the pictures are taken
 const only = (opt('--only') || '').split(',').filter(Boolean);
 const dl = args.indexOf('--download'); if (dl >= 0) args.splice(dl, 1, '');
 const [work, pack, folder] = args.map(a => a && resolve(a));
-if (!work || (dl < 0 && !pack)) { console.error('usage: node scripts/guide-shots.mjs <work folder> <library file | --download> [<folder>] [--only a,b]'); process.exit(1); }
+if (!attach && (!work || (dl < 0 && !pack))) { console.error('usage: node scripts/guide-shots.mjs <work folder> <library file | --download> [<folder>] [--only a,b]'); process.exit(1); }
 const out = join(repo, 'ui', 'public', 'guide');
 mkdirSync(out, { recursive: true });
-const PORT = 8791, BASE = `http://127.0.0.1:${PORT}`;
+const PORT = Number(process.env.OK_GUIDE_PORT || 8791), BASE = `http://127.0.0.1:${PORT}`;
 const W = 1280, H = 800, SCALE = 1.5;
 
 /* ---------- the program: the development server over the work folder ---------- */
@@ -52,7 +56,7 @@ async function snap(page, name, { clip, marks, wait = 700 } = {}) {
   await page.waitForTimeout(wait);
   if (marks) await mark(page, marks);
   // Page.captureScreenshot directly: Playwright's own screenshot waits for fonts the page never uses
-  const r = await cdp.send('Page.captureScreenshot', { format: 'png', clip: clip ? { ...clip, scale: 1 } : undefined });
+  const r = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...(clip || { x: 0, y: 0, width: W, height: H }), scale: attach ? SCALE : 1 } });
   if (marks) await page.evaluate(() => document.querySelectorAll('.gshot-mark').forEach(x => x.remove()));
   // to WebP, by the browser itself (no other tool needed)
   const webp = await page.evaluate(async png => {
@@ -108,6 +112,7 @@ async function welcome() {
 /* ---------- everything else, over a library ---------- */
 async function main() {
   await welcome();
+  if (only.length === 1 && only[0] === 'welcome') return;
   const data = join(work, 'data'), profile = join(work, 'profile');
   const fresh = !existsSync(join(data, 'packs'));
   const srv = server(data);
@@ -155,195 +160,159 @@ async function main() {
 }
 
 /* ---------- the pictures ---------- */
-const BOOK = { gen: null, ber: null, bavli: null };
+// what the pictures of the user's own things show (his books, a notebook, a book he writes, hours of work): made anew for
+// the pictures, from texts of the library itself
+async function sample(page) {
+  return page.evaluate(async () => {
+    const call = (c, a) => DESK.call(c, a);
+    for (const d of await call('mine_docs', {})) await call('mine_doc_del', { id: d.id });
+    for (const m of await call('mine_marks_all', {})) await call('mine_mark_del', { id: m.id });
+    const plain = h => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/[֑-ׇ]/g, '').replace(/\s+/g, ' ').trim(); };
+    const by = t => LIB.files.find(f => f.title === t && !/\(\d+\)/.test(f.path)), text = async t => { return String(await getBookText(by(t))).split('\n'); };
+    // a book: the first mishnayot, and under them the Bartenura as numbered notes
+    const mishna = (await text('משנה ברכות')).slice(2, 9).map(plain).filter(Boolean), bart = (await text('ברטנורא על משנה ברכות')).slice(4, 14).map(plain).filter(x => x.length > 40);
+    const p = kids => ({ type: 'paragraph', attrs: { align: '', style: '', indent: 0 }, content: kids }), t = s => ({ type: 'text', text: s });
+    const main = [{ type: 'heading', attrs: { level: 1, align: '', style: '', indent: 0, id: 'h1' }, content: [t('פרק א')] }], notes = [];
+    let n = 0;
+    for (const m of mishna) {
+      const parts = m.split(/(?<=\.) /), kids = [];
+      parts.forEach((x, i) => { kids.push(t((i ? ' ' : '') + x)); if (i % 3 === 1 && bart[n]) { kids.push({ type: 'fnref', attrs: { aid: 'a' + n, sid: 'n1' } }); notes.push({ type: 'note', attrs: { aid: 'a' + n }, content: [p([t(bart[n].slice(0, 260).replace(/\s\S*$/, '') + '.')])] }); n++; } });
+      main.push(p(kids));
+    }
+    const body = JSON.stringify({ v: 1, styles: {}, doc: { type: 'doc', content: [{ type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: main }, { type: 'stream', attrs: { id: 'n1', kind: 'notes', name: 'הערות', mark: 'num', restart: 'chapter', place: 'foot' }, content: notes }] } });
+    const book = await call('mine_doc_put', { kind: 'book', title: 'ביאורים במשנה', author: '', body });
+    // a notebook
+    const nb = await call('mine_doc_put', { kind: 'notebook', title: 'זמני קריאת שמע', body: JSON.stringify({ nb: 1, seq: 0, items: [] }) });
+    const put = a => call('mine_nb_put', { nb: nb.id, ...a });
+    const ber = by('ברכות').path;
+    await put({ kind: 'div', text: 'מקורות' });
+    await put({ kind: 'note', text: mishna[0].slice(0, 170).replace(/\s\S*$/, '') + '…', path: by('משנה ברכות').path, i: 2, label: 'משנה ברכות פרק א' });
+    await put({ kind: 'link', text: 'ברכות דף ב', path: ber, label: 'ברכות דף ב' });
+    await put({ kind: 'link', text: 'משנה תורה, הלכות קריאת שמע', path: by('משנה תורה, הלכות קריאת שמע')?.path || ber, label: 'משנה תורה, הלכות קריאת שמע' });
+    await put({ kind: 'div', text: 'להמשך' });
+    await put({ kind: 'note', text: 'לסדר את המקורות לפי הסדר: משנה, גמרא, רמב"ם, שולחן ערוך.' });
+    await put({ kind: 'task', text: 'לבדוק את הסוגיה בדף ט' });
+    await put({ kind: 'task', text: 'להדפיס דף מקורות לשיעור', done: true });
+    await put({ kind: 'doc', text: 'ביאורים במשנה', of: book.mt || undefined }).catch(() => {});
+    // hours of work and tasks
+    if (!(await call('work_jobs', {})).length) {
+      const now = Date.now(), off = -new Date().getTimezoneOffset(), job = (name, parent, color, rate) => call('work_job_put', { id: 0, parent, name, details: '', color, rate, fixed: null, unit: '', hidden: false, ord: 0, t: now, kind: 0, rates: [], since: [], cur: '', round: 0, memo: '', vat: 0 });
+      const c = await job('הוצאת ספרים', 0, '#2f6f8f', 80), a = await job('עריכת ספר', c, '#2f6f8f', null), b = await job('הגהה', c, '#b2834b', null);
+      const day = new Date(); day.setHours(0, 0, 0, 0);
+      const rec = (d, h, m, j, note) => call('work_rec_put', { id: 0, job: j, start: +day - d * 864e5 + h * 36e5, end: +day - d * 864e5 + h * 36e5 + m * 6e4, off, brk: 0, paused: null, note, details: '', out: null, kind: 0, task: 0 });
+      await rec(0, 9, 95, a, 'פרק ראשון'); await rec(0, 11, 50, b, 'הגהה שנייה');
+      const task = (title, o) => call('work_task_put', { id: 0, list: 0, title, note: '', star: false, done: null, myday: '', due: '', rep: '', job: 0, steps: [], ord: 0, t: now, off, est: 0, ms: 0, ...o });
+      const iso = wkIso(new Date());
+      await task('לשלוח את הפרק להגהה', { myday: iso, star: true }); await task('להכין דף מקורות לשיעור', { myday: iso });
+      await call('work_seder_put', { id: 0, name: 'סדר א', from: 9 * 60, to: 13 * 60, days: 31, job: 0, ord: 0, t: now, skip: 0, remind: false });
+    }
+    return { book: book.id, nb: nb.id };
+  });
+}
 async function shots(page) {
   const $ = s => page.locator(s);
-  const esc = () => page.keyboard.press('Escape');
-  const away = () => page.mouse.click(5, 790);
+  const W1 = ms => page.waitForTimeout(ms);
+  const esc = async () => { await page.keyboard.press('Escape'); await W1(300); };
+  const away = () => page.mouse.move(300, 795);
+  const side = v => page.evaluate(v => { S.side = v; S.sideView = 'tree'; save(); frameApply(); }, v);
+  // every picture by itself: one that fails is told, and the others are still taken
+  const failed = []; page.setDefaultTimeout(9000);
+  const pic = async (names, f) => {
+    if (only.length && !names.some(n => only.includes(n))) return;
+    try { await f(); } catch (e) { failed.push(names.join(',') + ': ' + String(e.message).split('\n')[0]); }
+    await page.evaluate(() => { try { closePanel(); } catch(e) {} document.querySelectorAll('#poolPop,#deskPop,#toolsPop').forEach(x => x.remove()); toolSheetClose(); setClose(); }).catch(() => {});
+    await esc(); await esc(); await away();
+  };
   // a clean start: one desk, one tab, the clear theme, the panel pinned and open on the books, no tours
   await page.evaluate(() => {
-    S.theme = 'clear'; S.sidePin = true; S.side = 'lib'; S.sideView = 'tree'; S.treeMode = 'cat';
-    S.desks = [{ id: 'd1', name: 'שולחן א' }]; S.deskCur = 'd1'; S.tabs = [{ params: {}, title: 'דף הבית' }]; S.tabIdx = 0;
-    S.history = []; S.favs = []; S.bookmarks = [];
-    S.tourSeen = { main: true, book: true, pdf: true };
-    S.mode = {}; S.dbl = {}; S.oneHow = 'side';
+    S.theme = 'clear'; S.sidePin = true; S.side = 'lib'; S.sideView = 'tree'; S.treeMode = 'cat'; S.sideW = undefined;
+    S.desks = [{ id: 'd1', name: 'שולחן א' }, { id: 'd2', name: 'שיעור בברכות' }]; S.deskCur = 'd1'; S.tabs = [{ params: {}, title: 'דף הבית' }]; S.tabIdx = 0;
+    S.history = []; S.favs = []; S.bookmarks = []; S.srchHist = []; S.srchSaved = []; S.cmpJobs = []; S.toolsPin = undefined; S.workMoney = false;
+    S.tourSeen = { main: true, book: true, pdf: true, write: true }; S.packAuto = false; S.updAuto = false; S.aiOffered = true;
+    S.mode = {}; S.mgPos = 'around'; S.srchWhere = 'side'; S.shasKt = true; S.sgPanel = false;
     save(); applySettings();
   });
-  await page.goto(BASE + '/index.html?desk=1#'); await ready(page);
-  const path = (re, t) => page.evaluate(([re, t]) => { const f = LIB.files.find(f => f.supported && f.title === t && new RegExp(re).test(f.path)); return f && f.path; }, [re, t]);
-  BOOK.gen = await path('תורה', 'בראשית');
-  BOOK.ber = await path('משנה', 'משנה ברכות') || await path('משנה', 'ברכות');
-  BOOK.bavli = await path('בבלי', 'ברכות');
-  BOOK.rambam = await path('משנה תורה', 'הלכות קריאת שמע') || await path('', 'משנה תורה, הלכות קריאת שמע');
-  console.log(BOOK);
-  const goP = async (p, wait = 2500) => { await page.evaluate(p => go(typeof p === 'string' ? { p } : p), p); await page.waitForTimeout(wait); };
+  await page.goto(BASE + '/index.html?desk=1#'); await page.reload(); await ready(page); await W1(1500);
+  const path = t => page.evaluate(t => (LIB.files.find(f => f.title === t && !/\(\d+\)/.test(f.path)) || {}).path, t);
+  const gen = await path('בראשית'), ber = await path('ברכות'), mishna = await path('משנה ברכות'), rambam = await path('משנה תורה, הלכות קריאת שמע');
+  console.log({ gen, ber, mishna, rambam });
+  const own = await sample(page);
+  // (the engine is asked for the user's things by the page that is loaded after they were made)
+  await page.reload(); await ready(page); await W1(1500);
+  const goP = async (p, wait = 2500) => { await page.evaluate(p => go(p), p); await W1(wait); };
+  const rows = async (sel, a, b) => page.evaluate(([sel, a, b]) => {
+    const v = document.querySelectorAll(sel)[0], w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT); let t, best = null;
+    while ((t = w.nextNode())) if (!best && t.nodeValue.trim().length > b) { const k = document.createRange(); k.selectNodeContents(t); const q = k.getBoundingClientRect(); if (q.width > 40 && q.top > 130 && q.bottom < innerHeight - 60) best = t; }
+    const rg = document.createRange(); rg.setStart(best, a); rg.setEnd(best, b); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+    const r = rg.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height };
+  }, [sel, a, b]);
 
-  // the home page, with a few books already read
-  for (const p of [BOOK.bavli, BOOK.ber, BOOK.rambam]) if (p) await goP(p, 1500);
-  await goP({}, 2500);
-  await snap(page, 'home');
-
-  // the window, with a book open and numbered parts
-  await goP(BOOK.gen, 3500);
-  await page.locator('#tree .tn.dir', { hasText: /תנ"ך|תנ״ך|מקרא/ }).first().click().catch(() => {}); await page.waitForTimeout(500);
-  await snap(page, 'window', { marks: [['#tbLib', 1, 'below'], ['#tbSearch', 2, 'below'], ['#tbBase', 3, 'below'], ['#tbDesk', 4, 'below'], ['#tbFeed', 5, 'below'], ['#tbTools', 6, 'below'], ['#tbSet', 7, 'below'], ['#side', 8, 'center'], ['#tabs .tab.cur', 9, 'below'], ['#crumbs2 .crbook', 10, 'below'], ['#navrow .modes5.lab', 11, 'below'], ['#baseText', 12, 'right']] });
-  await snap(page, 'book');
-
-  // the path of the book, and its drop-down lists
-  await $('#crumbs2 .crhere').first().click(); await page.waitForTimeout(600);
-  await snap(page, 'crumbs', { clip: union(await box(page, '#navrow'), await box(page, '#crPop', 8).catch(() => box(page, '#navrow'))) });
-  await esc(); await away();
-
-  // the book's "more" menu, with its export arrow open (a book of Otzaria: the books of אשכולות are printed only)
-  if (BOOK.ber) await goP(BOOK.ber, 2500);
-  await $('#bMore5').click(); await page.waitForTimeout(500);
-  await page.locator('#barMore .bmexp').first().hover().catch(() => {}); await page.waitForTimeout(1200);
-  await snap(page, 'book-more', { clip: union(await box(page, '#bMore5', 6), await box(page, '#barMore', 8), await box(page, '#bmSub', 8).catch(() => box(page, '#barMore', 8))) });
-  await esc(); await away();
-  if (BOOK.ber) await goP(BOOK.gen, 2500);
-
-  // the contents in the side panel
-  await $('#tocBtn').click(); await page.waitForTimeout(1200);
-  await snap(page, 'toc', { clip: union(await box(page, '#tocSide', 6), await box(page, '#tocBtn', 6)) });
-  await $('#tocBtn').click(); await page.waitForTimeout(600);
-
-  // the commentaries chooser
-  await $('#mg2pick').click(); await page.waitForTimeout(1000);
-  await snap(page, 'mg-pick', { clip: union(await box(page, '#mg2pick', 6), await box(page, '.mgp', 8)) });
-  await esc(); await away();
-
-  // one commentary, between the verses
-  await page.locator('#navrow .modes5.lab button', { hasText: 'מפרש אחד' }).click(); await page.waitForTimeout(1500);
-  await page.locator('#navrow .modes5.sub button', { hasText: 'בין' }).first().click().catch(() => {}); await page.waitForTimeout(1800);
-  await snap(page, 'view-one');
-  await page.locator('#navrow .modes5.lab button', { hasText: 'מפרשים' }).click(); await page.waitForTimeout(1800);
-
-  // the selection menu: a few words selected, and the menu opened on them
-  const r = await page.evaluate(() => {
-    const v = document.querySelector('#baseText .v[data-k="1#2"]') || document.querySelectorAll('#baseText .v')[1];
-    const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT); let t, best = null; while ((t = w.nextNode())) if (!best && t.nodeValue.trim().length > 25) best = t;
-    const rg = document.createRange(); rg.setStart(best, 4); rg.setEnd(best, Math.min(best.nodeValue.length, 30));
-    const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
-    const b = rg.getBoundingClientRect(); return { x: b.left, y: b.top, width: b.width, height: b.height };
+  await pic(['home'], async () => { for (const p of [rambam, mishna, ber]) if (p) await goP({ p }, 1500); await goP({}, 2500); await snap(page, 'home'); });
+  await pic(['window'], async () => {
+    await goP({ p: gen, u: 0, m: 'mg' }, 5000);
+    await snap(page, 'window', { marks: [['#tbLib', 1, 'below'], ['#tbSearch', 2, 'below'], ['#tbBase', 3, 'below'], ['#tbDesk', 4, 'below'], ['#tbMine', 5, 'below'], ['#tbTools', 6, 'below'], ['#tabs .tab.cur', 7, 'left'], ['#crumbs2 .crbook', 8, 'below'], ['#navrow .modes5.lab', 9, 'below']] });
   });
-  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2, { button: 'right' }); await page.waitForTimeout(800);
-  await snap(page, 'select-menu', { clip: union(await box(page, '#ctx', 12), { x: r.x - 40, y: r.y - 16, width: r.width + 80, height: r.height + 32 }) });
-  await esc(); await away();
-
-  // the library panel: the filter and the pools
-  await $('#libTop [data-sv=tree]').click().catch(() => {});
-  await $('#libfilter').fill('קריאת שמע'); await page.waitForTimeout(1500);
-  await snap(page, 'lib-filter', { clip: top(await box(page, '#side'), 520) });
-  await $('#libfilter').fill(''); await page.waitForTimeout(500);
-  await $('#libPools').click(); await page.waitForTimeout(600);
-  await snap(page, 'lib-pools', { clip: union(await box(page, '#libPools', 6), await box(page, '#poolPop', 10)) });
-  await esc(); await away();
-
-  // the large library (a double click on ספרייה)
-  await $('#tbLib').dblclick(); await page.waitForTimeout(2500);
-  await snap(page, 'libx');
-  await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
-
-  // ספרי יסוד
-  await goP(BOOK.gen, 2000);
-  await $('#tbBase').click(); await page.waitForTimeout(1200);
-  await snap(page, 'base', { clip: await box(page, '#bsp', 10) });
-  await page.locator('#bsp [data-corp=בבלי]').click(); await page.waitForTimeout(1000);
-  await snap(page, 'base-bavli', { clip: await box(page, '#bsp', 10) });
-  await esc();
-
-  // the search: in the books
-  await page.evaluate(() => { S.side = null; save(); frameApply(); });
-  await $('#tbSearch').click(); await page.waitForTimeout(800);
-  await $('[data-sm=books]').click(); await page.waitForTimeout(400);
-  await page.locator('#srchPane .spmodes [data-smode=basic]').click();
-  await page.locator('#srchPane input[type=text], #srchPane input:not([type])').first().fill('מאימתי קורין את שמע');
-  await page.keyboard.press('Enter'); await page.waitForTimeout(8000);
-  await snap(page, 'search-books', { marks: [['#srchPane [data-sm=books]', 1, 'left'], ['#srchPane .spmodes', 2, 'left'], ['#sCats', 3, 'left']] });
-  await $('#sCats').click(); await page.waitForTimeout(1500);
-  await page.locator('#pkTree .pktw').first().click().catch(() => {}); await page.waitForTimeout(500);
-  await snap(page, 'search-pick', { clip: await box(page, '#panel', 10).catch(() => undefined) });
-  await $('#pkCancel').click().catch(() => esc());
-  // in the files
-  await $('[data-sm=files]').click(); await page.waitForTimeout(3000);
-  const fr = page.frameLocator('#spFiles iframe');
-  await fr.locator('input').first().fill('ברכות'); await page.keyboard.press('Enter'); await page.waitForTimeout(4000);
-  await snap(page, 'search-files');
-  await $('[data-sm=books]').click();
-  await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
-
-  // work desks
-  await page.evaluate(() => { if (S.desks.length < 2) S.desks.push({ id: 'd2', name: 'שיעור בברכות' }); save(); });
-  await page.goto(BASE + '/index.html?desk=1'); await ready(page);
-  await $('#tbDesk').click(); await page.waitForTimeout(600);
-  await snap(page, 'desks', { clip: union(await box(page, '#tbDesk', 6), await box(page, '#deskPop', 10)) });
-  await esc(); await away();
-
-  // tools: the menu, then each tool in its tab (the side panel closed, as most users keep it while using a tool)
-  await $('#tbTools').click(); await page.waitForTimeout(500);
-  await snap(page, 'tools', { clip: union(await box(page, '#tbTools', 6), await box(page, '#toolsPop', 10)) });
-  await esc(); await away();
-  await page.evaluate(() => { S.side = null; save(); frameApply(); });
-  const tool = async (id, wait) => { await page.evaluate(id => TOOLS.list.find(t => t.id === id).open(), id); await page.waitForTimeout(wait); };
-  await tool('cal', 3000); await snap(page, 'cal');
-  await tool('calc', 2500); await snap(page, 'calc');
-  await tool('garsinan', 6000);
-  await page.waitForFunction(() => !!document.querySelector('#main .gr, #main [class^=gr]'), null, { timeout: 300000 }).catch(() => {});
-  await page.waitForTimeout(2000); await snap(page, 'gars');
-  await tool('yk', 5000);
-  await page.frameLocator('#ykFrame').getByText('ברכות', { exact: true }).first().click().catch(() => {}); await page.waitForTimeout(4000);
-  await snap(page, 'yk');
-  await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
-
-  // write to us
-  await $('#tbFeed').click(); await page.waitForTimeout(800);
-  await snap(page, 'feedback', { clip: await box(page, '.fbwin', 10).catch(() => undefined) });
-  await $('#fbCancel').click().catch(() => esc()); await page.waitForTimeout(400);
-
-  // a PDF book (from the user's folder): two pages, the page pictures beside them; and its print window
-  await page.evaluate(async () => { if (!LIB.files.some(f => /\.pdf$/i.test(f.path))) { CACHE.clear(); await scanLibrary(); afterScan(); } });
-  const pdf = await page.evaluate(() => { const f = LIB.files.find(f => /\.pdf$/i.test(f.path)); return f && f.path; });
-  if (pdf) {
+  await pic(['mg'], async () => { await side(null); await goP({ p: gen, u: 0, m: 'mg' }, 5000); await snap(page, 'mg'); });
+  await pic(['mg-picker'], async () => { await goP({ p: gen, u: 0, m: 'mg' }, 3500); await $('#mg2pick').click(); await W1(1200); await snap(page, 'mg-picker', { clip: top(union(await box(page, '#mg2pick', 6), await box(page, '.mgp', 8)), 620) }); });
+  await pic(['reading'], async () => { await side('lib'); await goP({ p: gen, u: 0, m: 'plain' }, 3500); await snap(page, 'reading'); });
+  await pic(['look'], async () => { await goP({ p: gen, u: 0, m: 'plain' }, 2000); await $('#bLook5').hover(); await page.waitForSelector('.lookpop'); await W1(500); await snap(page, 'look', { clip: union(await box(page, '#bLook5', 8), await box(page, '.lookpop', 8)) }); });
+  await pic(['tab-menu'], async () => { await page.locator('#tabs .tab.cur').click({ button: 'right' }); await W1(600); await snap(page, 'tab-menu', { clip: union(await box(page, '#tabs .tab.cur', 8), await box(page, '#ctx', 10)) }); });
+  await pic(['desks'], async () => { await $('#tbDesk').click(); await W1(700); await snap(page, 'desks', { clip: union(await box(page, '#tbDesk', 6), await box(page, '#deskPop', 10)) }); });
+  await pic(['library-filter'], async () => { await side('lib'); await $('#libfilter').fill('קריאת שמע'); await W1(1500); await snap(page, 'library-filter', { clip: top(await box(page, '#side'), 520) }); await $('#libfilter').fill(''); await W1(400); });
+  await pic(['libx'], async () => { await side(null); await $('#tbLib').dblclick(); await W1(2500); await snap(page, 'libx'); });
+  await pic(['base', 'base-bavli'], async () => {
+    await goP({ p: gen, u: 0, m: 'plain' }, 1500);
+    await $('#tbBase').click(); await W1(1200); await page.locator('#bsp [data-corp=תנ\\"ך], #bsp [data-corp=מקרא]').first().click({ timeout: 1500 }).catch(() => {}); await W1(700);
+    await snap(page, 'base', { clip: await box(page, '#bsp', 10) });
+    await page.locator('#bsp [data-corp=בבלי]').click(); await W1(1000); await snap(page, 'base-bavli', { clip: await box(page, '#bsp', 10) });
+  });
+  await pic(['shas'], async () => { await side(null); await page.evaluate(() => { S.sgPanel = true; save(); }); await goP({ p: ber, u: 0, m: 'mg' }, 5000); if (!(await $('#sgPane, .sgpane, #sgPanel').count())) { await $('#bSg5').click(); await W1(1500); } await snap(page, 'shas'); await page.evaluate(() => { S.sgPanel = false; save(); }); });
+  await pic(['pdf'], async () => {
+    const pdf = await page.evaluate(() => { const f = LIB.files.find(f => /\.pdf$/i.test(f.path)); return f && f.path; });
+    if (!pdf) throw new Error('no PDF in the library');
     await page.evaluate(() => { S.side = null; S.pdfv = Object.assign(S.pdfv || {}, { side: 'thumbs', two: true, cover: true, rtl: true, gaps: true }); S.pdfZoom = 'fit'; S.pdfBar = 'bottom'; save(); frameApply(); });
-    await goP(pdf, 5000);
-    if (!(await page.evaluate(() => !!document.querySelector('.pdfside, #pdfSide')))) { await $('#pSide').click().catch(() => {}); await page.waitForTimeout(1200); }
-    await page.locator('#pdfPg').fill('4'); await page.keyboard.press('Enter'); await page.waitForTimeout(3000);
-    await snap(page, 'pdf');
-    await page.evaluate(() => pdfPrint()); await page.waitForTimeout(4000);
-    await snap(page, 'pdf-print', { clip: await box(page, '#panel', 10).catch(() => undefined) });
-    await esc(); await page.waitForTimeout(500);
-    await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
-  } else console.log('no PDF in the folder: no pdf pictures');
-
-  // settings
-  await $('#tbSet').click(); await page.waitForTimeout(1200);
-  // the test build carries no version (it is set when a release is built): show the last release's, as the PDF does
-  let ver = ''; try { ver = execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*'], { cwd: repo, encoding: 'utf8' }).trim().replace(/^v/, ''); } catch(e) {}
-  if (!ver) try { ver = JSON.parse(execFileSync('gh', ['api', 'repos/YC-6699/Eshkolot/releases/latest'], { encoding: 'utf8' })).tag_name.replace(/^v/, ''); } catch(e) {}
-  const fixVer = () => ver && page.evaluate(([from, to]) => { const w = document.createTreeWalker(document.querySelector('#okSet') || document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.nodeValue.includes(from)) n.nodeValue = n.nodeValue.split(from).join(to); }, [JSON.parse(readFileSync(join(repo, 'src-tauri', 'tauri.conf.json'), 'utf8')).version, ver]);
-  await fixVer();
-  await snap(page, 'settings');
-  for (const [s, n] of [['תצוגת הספרים', 'settings-text'], ['העתקה', 'settings-copy']]) {
-    await page.locator('#okSet button', { hasText: s }).first().click(); await page.waitForTimeout(900);
-    await snap(page, n);
-  }
-  await page.mouse.move(300, 780);
-  await page.evaluate(() => openSettings(['lib', 'places'])); await page.waitForTimeout(2000);
-  await snap(page, 'settings-library');
-  await $('#tbSet').click(); await page.waitForTimeout(600);
-
-  // the guided tour: the step of ספרי יסוד
-  await goP({}, 1500);
-  await page.evaluate(() => tourStart('main')); await page.waitForTimeout(600);
-  for (let k = 0; k < 8 && (await page.locator('#tourCard h3').textContent()) !== 'ספרי יסוד'; k++) { await page.locator('#tourCard .tournext').click(); await page.waitForTimeout(700); }
-  await snap(page, 'tour', { wait: 900 });
-  await page.evaluate(() => tourEnd());
-
-  // the dark theme
-  await page.evaluate(() => { S.theme = 'dark'; save(); applySettings(); });
-  await goP(BOOK.gen, 2500);
-  await snap(page, 'theme-dark');
-  await page.evaluate(() => { S.theme = 'clear'; save(); applySettings(); });
+    await goP({ p: pdf }, 5000); await page.locator('#pdfPg').fill('4'); await page.keyboard.press('Enter'); await W1(3000); await snap(page, 'pdf');
+  });
+  await pic(['print'], async () => { await goP({ p: mishna, u: 0, m: 'plain' }, 2500); await page.evaluate(() => printHere()); await W1(5000); await snap(page, 'print'); });
+  const search = async q => { if (!(await page.evaluate(() => S.side === 'search'))) await $('#tbSearch').click(); await W1(900); await page.locator('#srchPane [data-smode=basic]').click(); await W1(300); await page.locator('#srchPane input[type=text], #srchPane input[type=search], #srchPane input:not([type])').first().fill(q); await page.keyboard.press('Enter'); await W1(6000); };
+  await pic(['search'], async () => { await goP({ p: ber, u: 0, m: 'plain' }, 2500); await search('נר חנוכה'); await snap(page, 'search'); });
+  await pic(['results-tab'], async () => { await page.evaluate(() => { S.srchWhere = 'tab'; SR.where = 'tab'; save(); }); await search('נר חנוכה'); await W1(1500); await snap(page, 'results-tab'); await page.evaluate(() => { SR.where = 'side'; S.srchWhere = 'side'; save(); }); });
+  await pic(['adv'], async () => { await page.evaluate(() => { if (typeof advOpen === 'function') advOpen(); }); await W1(1200); const m = page.locator('[data-advk]').filter({ hasText: 'מילים', visible: true }); if (await m.count()) await m.last().click(); await W1(500); await snap(page, 'adv'); });
+  await pic(['findbar'], async () => { await side(null); await goP({ p: ber, u: 0, m: 'plain' }, 2500); await page.keyboard.press('Control+f'); await W1(500); await page.keyboard.type('קורין'); await W1(1500); const b = await box(page, '#fbBar', 20); await snap(page, 'findbar', { clip: { x: Math.max(0, b.x - 260), y: b.y, width: Math.min(W - Math.max(0, b.x - 260), b.width + 300), height: 260 } }); });
+  await pic(['select-menu'], async () => {
+    await side(null); await goP({ p: gen, u: 0, m: 'plain' }, 2500);
+    const r = await rows('.plain', 6, 34); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2, { button: 'right' }); await W1(800);
+    await snap(page, 'select-menu', { clip: union(await box(page, '#ctx', 12), { x: r.x - 60, y: r.y - 20, width: r.width + 120, height: r.height + 40 }) });
+  });
+  await pic(['mine-marks'], async () => {
+    await side(null); await goP({ p: mishna, u: 0, m: 'plain' }, 2500);
+    await rows('.plain', 10, 40); await page.evaluate(() => umNoteFromSel()); await W1(900); await page.keyboard.type('להשוות לתחילת מסכת ברכות בתוספתא.'); await W1(1200); await snap(page, 'mine-marks');
+  });
+  await pic(['mine-books'], async () => { await page.evaluate(() => mineOpen('books')); await W1(1500); await snap(page, 'mine-books'); });
+  await pic(['notebook'], async () => { await page.evaluate(id => nbOpen(id), own.nb); await W1(1800); await snap(page, 'notebook'); });
+  await pic(['write', 'write-pages'], async () => {
+    await page.evaluate(id => writeOpen(id, 'ביאורים במשנה'), own.book); const fr = page.frameLocator('iframe.wrFrame >> visible=true'); await fr.locator('.ProseMirror').waitFor(); await W1(1500);
+    await fr.locator('.ws-main p').first().click(); await W1(800); await snap(page, 'write');
+    await fr.locator('#wrail button').nth(8).click().catch(() => {}); await W1(4000); await snap(page, 'write-pages');
+  });
+  await pic(['tools'], async () => { await $('#tbTools').click(); await W1(600); await snap(page, 'tools', { clip: union(await box(page, '#tbTools', 6), await box(page, '#toolsPop', 10)) }); });
+  await side(null);
+  await pic(['compare'], async () => { const a = await path('משנה ברכות'), b = await page.evaluate(() => (LIB.files.find(f => /^משנה ברכות$/.test(f.title) && /\(\d+\)/.test(f.path)) || {}).path); await page.evaluate(([a, b]) => cmptStart({ kind: 'book', path: a, u: 0 }, { kind: 'book', path: b, u: 0 }), [a, b]); await W1(4000); await snap(page, 'compare'); });
+  await pic(['garsinan'], async () => { await page.evaluate(() => TOOLS.list.find(t => t.id === 'garsinan').open()); await page.waitForSelector('#gars .grw, #main [class*=grw], #grQ', { timeout: 240000 }).catch(() => {}); await W1(4000); await snap(page, 'garsinan'); });
+  await pic(['calc'], async () => { await page.evaluate(() => calcOpen('dates')); await W1(2500); await snap(page, 'calc'); });
+  await pic(['yk'], async () => { await page.evaluate(() => TOOLS.list.find(t => t.id === 'yk').open()); await W1(4000); await page.frameLocator('#ykFrame').getByText('ברכות', { exact: true }).first().click({ timeout: 5000 }).catch(() => {}); await W1(4000); await snap(page, 'yk'); });
+  await goP({ p: ber, u: 0, m: 'plain' }, 1500);
+  await pic(['calendar'], async () => { await page.evaluate(() => calOpen()); await W1(2500); await snap(page, 'calendar'); });
+  await pic(['work'], async () => { await page.evaluate(() => workOpen('today')); await W1(2000); await snap(page, 'work'); });
+  await pic(['settings'], async () => { await page.evaluate(() => openSettings(['text', 'font'])); await W1(1500); await snap(page, 'settings'); });
+  await pic(['settings-cite'], async () => { await page.evaluate(() => openSettings(['copy', 'cite'])); await W1(1500); await snap(page, 'settings-cite'); });
+  await pic(['tour'], async () => { await goP({}, 1500); await page.evaluate(() => tourStart('main')); await W1(600); for (let k = 0; k < 8 && (await page.locator('#tourCard h3').textContent()) !== 'ספרי יסוד'; k++) { await page.locator('#tourCard .tournext').click(); await W1(700); } await snap(page, 'tour', { wait: 900 }); await page.evaluate(() => tourEnd()); });
+  // the chapters of the settings and the shortcuts, as the program says them now: for the PDF (88-guide-view.ts)
+  if (!only.length || only.includes('live')) writeFileSync(join(repo, 'reader', 'guide', 'live.json'), JSON.stringify(await page.evaluate(() => guideLiveAll()), null, 1) + '\n');
+  if (failed.length) console.log('NOT TAKEN:\n  ' + failed.join('\n  '));
 }
-
-main().catch(e => { console.error(e); process.exit(1); });
+if (attach) {
+  const b = await chromium.connectOverCDP(attach), ctx = b.contexts()[0], page = ctx.pages().find(p => p.url().startsWith(BASE)) || ctx.pages()[0];
+  page.on('pageerror', e => console.log('page error:', e.message)); cdp = await ctx.newCDPSession(page);
+  await shots(page); process.exit(0);
+} else main().catch(e => { console.error(e); process.exit(1); });
