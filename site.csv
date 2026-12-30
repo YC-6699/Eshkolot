@@ -3,5 +3,6 @@ date,clicks,people,countries,hosts,sources,skipped
 2026-12-16,0,0,,,,closed:3
 2026-12-17,0,0,,,,closed:1
 2026-12-22,0,0,,,,closed:3
-2026-12-24,4,3,IL:4,eshkolot.vercel.app:4,-:4,repeat:2 bot:2
-2026-12-28,3,3,US:1 IL:1 MK:1,eshkolot.aholeikedem.org:2 eshkolot.vercel.app:1,-:3,
+2026-12-24,4,3,IL:4,eshkolot.vercel.app:4,-:4,bot:2 repeat:2
+2026-12-28,3,3,IL:1 MK:1 US:1,eshkolot.aholeikedem.org:2 eshkolot.vercel.app:1,-:3,
+2026-12-29,3,3,IL:2 BR:1,eshkolot.vercel.app:3,-:3,not-browser:1
