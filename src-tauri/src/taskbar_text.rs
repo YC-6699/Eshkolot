@@ -6,7 +6,7 @@
 // by their own alpha so they sit on the taskbar's colour or picture. A timer every 1.5 s keeps it beside the clock (the taskbar moved, the screen or its scale changed, the
 // theme changed) and hides it while the taskbar is hidden or a program fills the whole screen (a video, a
 // presentation). It stands inside the taskbar on the side the user chose (the owner's choice, Dec 2026: left or
-// right; on the clock's side it is beside the notification area, on the other side in the screen's corner), and only
+// right; on the clock's side it is beside the notification area, on the other side in the screen's corner, or beside the button that stands there, as the weather does), and only
 // in free room: a thread of its own asks Windows (UI Automation) where the taskbar's own buttons begin and end and
 // where the notification area is (`ROOM`; `barline::bar_room` — on a right-to-left Windows 11 it is at the left end,
 // and the old window of the notification area says nothing true of it); when the chosen side has no room it takes the other side, and only when neither has it stands above the
@@ -21,7 +21,7 @@ use okcore::hcal::paint::Align;
 use std::cell::RefCell;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -109,12 +109,12 @@ const TIMER_SOON: usize = 2;
 const CMD_OPEN: usize = 1;
 const CMD_HIDE: usize = 2;
 
-/// Where the taskbar's own buttons are: state 0 = not looked yet, 1 = known (`LEFT_END`: the left end of the
-/// leftmost button, `RIGHT_END`: the right end of the rightmost, the notification area's own buttons not counted),
-/// 2 = Windows did not say (then the text stands above the clock)
+/// Where the taskbar's own buttons are: state 0 = not looked yet, 1 = known (`FREE`: what is free of them),
+/// 2 = Windows did not say, several times one after the other (then the text stands above the clock)
 static ROOM: AtomicU8 = AtomicU8::new(0);
-static LEFT_END: AtomicI32 = AtomicI32::new(0);
-static RIGHT_END: AtomicI32 = AtomicI32::new(0);
+static FREE: Mutex<Option<barline::BarRoom>> = Mutex::new(None);
+/// looks with no answer (the taskbar being made anew, a busy moment) before the text leaves its place for them
+const NO_ANSWER: u32 = 4;
 /// the notification area as the buttons themselves tell of it (`TRAY_ON`), its left and right ends
 static TRAY_ON: AtomicBool = AtomicBool::new(false);
 static TRAY_L: AtomicI32 = AtomicI32::new(0);
@@ -143,13 +143,16 @@ fn room_thread() {
         let _ = std::thread::Builder::new().name("taskbar-room".into()).spawn(|| {
             let ua = room::Ua::new();
             let mut last = String::new();
+            let mut misses = 0;
             loop {
                 if ROOM_WANT.load(Ordering::Relaxed) {
                     match ua.as_ref().and_then(|u| u.ends()) {
                         Some((found, note)) => {
                             let room = &found.room;
-                            LEFT_END.store(room.left_end, Ordering::Relaxed);
-                            RIGHT_END.store(room.right_end, Ordering::Relaxed);
+                            misses = 0;
+                            if let Ok(mut f) = FREE.lock() {
+                                *f = Some(room.clone());
+                            }
                             if let Some(t) = room.tray {
                                 TRAY_L.store(t.0, Ordering::Relaxed);
                                 TRAY_R.store(t.1, Ordering::Relaxed);
@@ -169,7 +172,16 @@ fn room_thread() {
                                 last = note;
                             }
                         }
-                        None => ROOM.store(2, Ordering::Relaxed),
+                        None => {
+                            misses += 1;
+                            if misses == NO_ANSWER {
+                                ROOM.store(2, Ordering::Relaxed);
+                                last = "Windows did not say where the taskbar's buttons are\n".into();
+                                if let Some(p) = NOTE.get() {
+                                    let _ = std::fs::write(p, &last);
+                                }
+                            }
+                        }
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(1500));
@@ -201,7 +213,7 @@ mod room {
                 CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok().map(Ua)
             }
         }
-        /// Where the notification area is and where the taskbar's other buttons end (`barline::bar_room`), and a
+        /// Where the notification area is and what is free of the taskbar's buttons (`barline::bar_room`), and a
         /// note of all that Windows said: every button's ends, class and id (never its name)
         pub fn ends(&self) -> Option<(Found, String)> {
             let (bar, t, n) = super::bar_rects()?;
@@ -460,19 +472,9 @@ fn refresh() {
                     return;
                 }
                 1 => {
-                    let (le, re) = (LEFT_END.load(Ordering::Relaxed), RIGHT_END.load(Ordering::Relaxed));
-                    // where the text would stand on a side, if it fits there
-                    let side = |right: bool| -> Option<(i32, bool)> {
-                        let x = match (right, notify_right) {
-                            (true, true) => n.left - wdt - gap,
-                            (true, false) => t.right - wdt - gap,
-                            (false, false) => n.right + gap,
-                            (false, true) => t.left + gap,
-                        };
-                        let fits = if right { x >= re } else { x + wdt <= le };
-                        // (where, on the right side)
-                        fits.then_some((x, right))
-                    };
+                    let room = FREE.lock().ok().and_then(|f| f.clone());
+                    // where the text would stand on a side, if it fits there: (where, on the right side)
+                    let side = |right: bool| -> Option<(i32, bool)> { room.as_ref()?.place(wdt, gap, right).map(|x| (x, right)) };
                     let first = match pos {
                         Pos::Right => true,
                         Pos::Left => false,

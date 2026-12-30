@@ -121,12 +121,28 @@ pub struct BarButton {
     pub start: bool,
 }
 
-/// Where the text may stand: the notification area (its two ends), and the ends of the taskbar's other buttons
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Where the text may stand: the notification area (its two ends), and what is free of the taskbar's buttons
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BarRoom {
     pub tray: Option<(i32, i32)>,
-    pub left_end: i32,
-    pub right_end: i32,
+    /// the taskbar's own ends
+    pub bar: (i32, i32),
+    /// the stretches with no button in them, from left to right
+    pub free: Vec<(i32, i32)>,
+}
+
+impl BarRoom {
+    /// Where a text of the width `w` stands on a side (its left end), if there is room for it there: as near that
+    /// side's end as a free stretch lets it, `gap` away from what is beyond it, never past the taskbar's middle.
+    /// So in a corner that holds a button (the widgets' weather, a common one) the text stands beside the button.
+    pub fn place(&self, w: i32, gap: i32, right: bool) -> Option<i32> {
+        let mid = (self.bar.0 + self.bar.1) / 2;
+        if right {
+            self.free.iter().rev().map(|f| (f.0.max(mid), f.1 - gap - w)).find(|f| f.1 >= f.0).map(|f| f.1)
+        } else {
+            self.free.iter().map(|f| (f.0 + gap, f.1.min(mid))).find(|f| f.0 + w <= f.1).map(|f| f.0)
+        }
+    }
 }
 
 /// Finds the notification area among the taskbar's buttons. On Windows 11 the old window of the notification area
@@ -164,12 +180,21 @@ pub fn bar_room(buttons: &[BarButton], bar: (i32, i32), legacy: Option<(i32, i32
     }
     // up to the taskbar's end on its side (the corner's own button)
     let tray = tray.map(|t| if (t.0 + t.1) / 2 < mid { (bar.0, t.1) } else { (t.0, bar.1) });
-    let (mut l, mut r) = (mid, mid);
-    for b in buttons.iter().filter(|b| tray.is_none_or(|t| b.right <= t.0 || b.left >= t.1)) {
-        l = l.min(b.left);
-        r = r.max(b.right);
+    // an old window that no button is in is still not a place to write on
+    let area = tray.or(legacy.filter(|n| n.1 - n.0 > 8));
+    let mut taken: Vec<(i32, i32)> = buttons.iter().map(|b| (b.left, b.right)).chain(area).collect();
+    taken.sort_unstable();
+    let (mut free, mut at) = (vec![], bar.0);
+    for (l, r) in taken {
+        if l > at {
+            free.push((at, l.min(bar.1)));
+        }
+        at = at.max(r);
     }
-    BarRoom { tray, left_end: l, right_end: r }
+    if at < bar.1 {
+        free.push((at, bar.1));
+    }
+    BarRoom { tray, bar, free }
 }
 
 /// The text as a picture of its own drawing (paint.rs): the program's letters, smoothed, the same on every computer.
@@ -302,16 +327,38 @@ mod tests {
         let icons = [(20, 50), (60, 130), (165, 200), (215, 250), (262, 296), (302, 336)];
         let own: Vec<BarButton> = icons.iter().map(|&(l, r)| b(l, r, true, false)).chain(apps.iter().copied()).collect();
         let r = bar_room(&own, (0, 1920), Some((1919, 1920)), 48);
-        assert_eq!(r, BarRoom { tray: Some((0, 336)), left_end: 555, right_end: 1361 });
+        assert_eq!(r.tray, Some((0, 336)));
+        assert_eq!((r.place(210, 4, false), r.place(216, 4, false), r.place(210, 4, true)), (Some(340), None, Some(1706)));
         // the same when the buttons' class says nothing: the group at the end that Start is not in
         let plain: Vec<BarButton> = icons.iter().map(|&(l, r)| b(l, r, false, false)).chain(apps.iter().copied()).collect();
         assert_eq!(bar_room(&plain, (0, 1920), None, 48), r);
         // Windows 10: the old window holds the icons
         let ten = [b(0, 48, false, true), b(48, 300, false, false), b(1700, 1740, false, false), b(1750, 1915, false, false)];
-        assert_eq!(bar_room(&ten, (0, 1920), Some((1690, 1920)), 40), BarRoom { tray: Some((1690, 1920)), left_end: 0, right_end: 960 });
+        let r = bar_room(&ten, (0, 1920), Some((1690, 1920)), 40);
+        assert_eq!((r.tray, r.place(200, 4, true), r.place(200, 4, false)), (Some((1690, 1920)), Some(1486), Some(304)));
         // nothing known: every button counts, so the text never stands on one
         assert_eq!(bar_room(&[b(0, 48, false, true), b(1800, 1900, false, false)], (0, 1920), None, 40).tray, Some((1800, 1920)));
-        assert_eq!(bar_room(&[b(900, 1000, false, false)], (0, 1920), None, 40), BarRoom { tray: None, left_end: 900, right_end: 1000 });
+        let r = bar_room(&[b(900, 1000, false, false)], (0, 1920), None, 40);
+        assert_eq!((r.tray, r.free), (None, vec![(0, 900), (1000, 1920)]));
+    }
+
+    #[test]
+    fn a_button_in_the_corner_leaves_the_room_beside_it() {
+        let b = |left: i32, right: i32, tray: bool, start: bool| BarButton { left, right, tray, start };
+        // a right-to-left Windows 11 at 125%, a search box and eight programs in the middle, the weather in the right
+        // corner (feedback 49): by the icons there is no room, and between Start and the weather there is
+        let mut v = vec![b(0, 420, true, false), b(1720, 1910, false, false), b(1255, 1310, false, true), b(1000, 1250, false, false)];
+        v.extend((0..8).map(|i| b(610 + i * 48, 655 + i * 48, false, false)));
+        let r = bar_room(&v, (0, 1920), None, 60);
+        assert_eq!((r.place(260, 5, false), r.place(260, 5, true)), (None, Some(1455)));
+        // the programs at the left end, the weather right beside the icons: the text on the weather's other side
+        let v = [b(0, 55, false, true), b(57, 500, false, false), b(1300, 1500, false, false), b(1504, 1920, true, false)];
+        let r = bar_room(&v, (0, 1920), None, 60);
+        assert_eq!(r.place(260, 5, true), Some(1035));
+        // full from end to end: nowhere
+        let v = [b(0, 1480, false, true), b(1504, 1920, true, false)];
+        let r = bar_room(&v, (0, 1920), None, 60);
+        assert_eq!((r.place(260, 5, true), r.place(260, 5, false)), (None, None));
     }
 
     /// With OK_FLYVIEW_SHOTS=<folder> the text is written there as PNG files, as it stands on a light and a dark taskbar
