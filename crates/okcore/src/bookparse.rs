@@ -103,29 +103,54 @@ fn written(html: &str) -> Option<i64> {
     r.captures(html).and_then(|c| gem(&c[1])).map(|g| g as i64)
 }
 
+/// A line that is the translation of the line before it: the book keeps each verse in its source and under it
+/// `<small>תרגום:</small>` (Rav Saadia's Tafsir; the window's MG_TR_RE).
+pub(crate) fn is_translation(html: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"^\s*(?:<[^>]+>\s*)?<small>\s*תרגום[^<]{0,12}</small>").unwrap()).is_match(html)
+}
+
+/// A line that is nothing but its number, "(ג)": the verse itself is written in the lines after it.
+fn number_alone(html: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = R.get_or_init(|| Regex::new(r#"^\s*\(([א-ת]{1,3}|[א-ת]{1,2}["'׳״][א-ת]?)\)\s*$"#).unwrap());
+    r.is_match(html)
+}
+
 /// Do the numbers written at the head of the lines count the lines of every chapter? Then a line's number is the
 /// one written, not its place: the Peshitta has no verse for the title of a psalm, and its first line is "(ב)" or
 /// "(ג)". Only a book numbered so throughout, whose numbers begin anew at each heading and go up — a commentary
-/// whose marks run on from chapter to chapter counts something else, and stays by the order of its lines.
+/// whose marks run on from chapter to chapter counts something else, and stays by the order of its lines. A line that
+/// goes on with the numbered line before it (its translation, or the verse whose number stands alone) needs none.
 fn numbered_lines(e: &[Entry], text_lines: usize) -> bool {
     let (mut with, mut back, mut heads, mut fresh) = (0usize, 0usize, 0usize, 0usize);
+    let (mut goes_on, mut alone) = (0usize, false);
+    // a targum of a few verses here and there: a chapter's first number is any verse, often below the last one of the
+    // chapter before, and hardly ever the very next number
+    let (mut back_to, mut runs_on, mut last) = (0usize, 0usize, 0i64);
     let mut prev: Option<i64> = None;
     for x in e {
         if x.h.is_some() {
-            prev = None;
+            (prev, alone) = (None, false);
         } else if let Some(n) = written(&x.html) {
             with += 1;
+            alone = number_alone(&x.html);
             match prev {
                 None => {
                     heads += 1;
                     fresh += usize::from(n <= 3);
+                    back_to += usize::from(n > 3 && n <= last);
+                    runs_on += usize::from(n > 3 && n == last + 1);
                 }
                 Some(p) => back += usize::from(n < p),
             }
             prev = Some(n);
+            last = n;
+        } else if prev.is_some() && (alone || is_translation(&x.html)) {
+            goes_on += 1;
         }
     }
-    with > 3 && with * 100 >= text_lines * 95 && (back <= 5 || back * 200 <= with) && fresh * 10 >= heads * 9
+    with > 3 && with * 100 >= (text_lines - goes_on) * 95 && (back <= 5 || back * 200 <= with) && (fresh * 10 >= heads * 9 || (heads > 20 && (fresh + back_to) * 10 >= heads * 7 && runs_on * 20 <= heads))
 }
 
 /// The number of the first of these lines was already written under its heading: is it a second series, or a verse or
@@ -267,6 +292,8 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
     // the numbers written since the heading, and whether they began anew under it: two series of (א), (ב) in one
     // siman must not give two lines one place, so from the second series on the lines go on by their order
     let (mut seen, mut anew) = (HashSet::<i64>::new(), false);
+    // the line before is only the number of the lines after it
+    let mut alone = false;
     let mut units: Vec<Unit> = vec![];
     let first_al: Option<usize> = addr_levels.iter().copied().find(|&lv| numbered(dom[lv])).or(addr_levels.first().copied());
     let ud = first_al.map(|f| addr_levels.iter().position(|&x| x == f).unwrap() + 1).unwrap_or(0);
@@ -315,7 +342,7 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
                             cur[lv] = None;
                         }
                     }
-                    (ord, last_br, anew) = (0, 0, false);
+                    (ord, last_br, anew, alone) = (0, 0, false, false);
                     seen.clear();
                     e[idx].sets = true;
                 } else if p.kind == "other" {
@@ -325,7 +352,7 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
                             cur[lv] = None;
                         }
                     }
-                    (ord, last_br, anew) = (0, 0, false);
+                    (ord, last_br, anew, alone) = (0, 0, false, false);
                     seen.clear();
                     e[idx].sets = true;
                 } else {
@@ -364,8 +391,11 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
                 }
                 last_br = n;
                 seen.insert(n);
+                alone = use_written && number_alone(&e[idx].html);
             }
-            if last_br != 0 && !anew {
+            if use_written && n.is_none() && last_br != 0 && (alone || is_translation(&e[idx].html)) {
+                // it goes on with the numbered line before it, in its very place
+            } else if last_br != 0 && !anew {
                 ord = last_br;
             } else {
                 ord += 1;
@@ -446,6 +476,13 @@ mod tests {
         assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n(ד) מלה\n(ג) מלה\n(<b>ה)</b> מלה\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ב) מלה"), [1, 2, 4, 3, 5, 6, 7, 2]);
         // a verse or two whose number the book wrote twice by mistake keep it, and the count goes on as it is written
         assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n(ג) מלה\n(ב) מלה\n(ג) מלה\n(ה) מלה\n(ו) מלה"), [1, 2, 3, 2, 3, 5, 6]);
+        // a verse and its translation have one place, and so have a number that stands alone and the lines after it
+        let tr = "<small>תרגום:</small> מלה";
+        assert_eq!(ords(&format!("<h2>פרק א</h2>\n<b>(א) מלה</b>\n{tr}\n<b>(ב) מלה</b>\n{tr}\n<h2>פרק ב</h2>\n<b>(א) מלה</b>\n{tr}\n<b>(ג) מלה</b>\n{tr}")), [1, 1, 2, 2, 1, 1, 3, 3]);
+        assert_eq!(ords("<h2>פרק א</h2>\n(א)\nמלה\nמלה\n(ב)\nמלה\n<h2>פרק ב</h2>\n(ב)\nמלה\n(ה)\nמלה"), [1, 1, 1, 2, 2, 2, 2, 5, 5]);
+        // a targum of a few verses here and there: its chapters seldom begin at the first verse, and yet these are verses
+        let few: String = (0..30).map(|i| format!("<h2>פרק {}</h2>\n(ז) מלה\n(ט) מלה\n(טו) מלה\n", crate::hebnum::heb(i + 1))).collect();
+        assert_eq!(ords(&few)[..6], [7, 9, 15, 7, 9, 15]);
         // marks that run on from chapter to chapter are no verses
         assert_eq!(ords("<h2>פרק א</h2>\n(א) מלה\n(ב) מלה\n<h2>פרק ב</h2>\n(ג) מלה\n(ד) מלה\n<h2>פרק ג</h2>\n(ה) מלה\n<h2>פרק ד</h2>\n(ו) מלה"), [1, 2, 1, 2, 1, 1]);
         // a book where only some lines have one is counted by its lines

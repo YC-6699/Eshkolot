@@ -703,8 +703,6 @@ fn lines(data_dir: &Path, a: &LinesArgs) -> Result<Value> {
             text.push('\n');
         }
     }
-    static TR: OnceLock<Regex> = OnceLock::new();
-    let tr = TR.get_or_init(|| Regex::new(r"^\s*(?:<[^>]+>\s*)?<small>\s*תרגום[^<]{0,12}</small>").unwrap());
     let (mut n, mut t) = (0usize, 0usize);
     for e in c.e.iter().filter(|e| e.h.is_none()) {
         n += 1;
@@ -712,7 +710,7 @@ fn lines(data_dir: &Path, a: &LinesArgs) -> Result<Value> {
             n -= 1;
             break;
         }
-        if tr.is_match(&e.html) {
+        if crate::bookparse::is_translation(&e.html) {
             t += 1;
         }
     }
