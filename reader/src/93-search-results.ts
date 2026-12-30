@@ -382,6 +382,7 @@ function srDraw(partial: boolean): void {
   const only = SRCH.only;
   srBooksDraw();
   if (S.kwic && !partial || (SRCH.q && SRCH.q.scope === 'tanakh' && !partial)) { void drawKwic(); return; }
+  KWIC.n++;   // lines still being read are not drawn over the list
   const run = SRCH.run || 0;
   if (partial && SR.drawn === run && main.childElementCount > 0 && !(SRCH.live && SRCH.live.books.size)) return;
   const shown = srShown(groups);
