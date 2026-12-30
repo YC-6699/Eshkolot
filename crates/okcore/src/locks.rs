@@ -358,12 +358,14 @@ fn state_of(db: &str) -> Option<(String, u64, u64)> {
     Some((db.to_string(), m.len(), t))
 }
 
+/// The library read last and the note it was read by, whether it opened the note or not: the same two are not read again
+/// (each scan of the library asks), until the action writes the note anew.
+static READ: Mutex<Option<(Key, (String, u64, u64))>> = Mutex::new(None);
+
 /// At the start, and before each scan of the library: the books are open as long as Otzaria's library, which opened
 /// them, is on the computer. A few of its lines are read in it again, and only they open the note, unless it is the very
 /// file that was read in this run.
 pub fn refresh(data_dir: &Path) {
-    // the library read last, and the note it was read by: kept only when it opened the note
-    static READ: Mutex<Option<(Key, (String, u64, u64))>> = Mutex::new(None);
     let mut read = READ.lock();
     let note = std::fs::read(file(data_dir)).unwrap_or_default();
     let k: Opened = serde_json::from_slice(&note).unwrap_or_default();
@@ -372,7 +374,7 @@ pub fn refresh(data_dir: &Path) {
         return;
     }
     let keys = now.as_ref().and_then(|_| note_keys(&crate::otzdb::Lines::open(&k.db).ok()?, &k));
-    *read = now.filter(|_| keys.is_some());
+    *read = now;
     set_keys(keys.unwrap_or_default());
 }
 
@@ -608,6 +610,7 @@ pub(crate) fn lock_open(data_dir: &Path, a: Args) -> Result<State> {
     let part = data_dir.join("locks.json.part");
     std::fs::write(&part, serde_json::to_vec(&k)?)?;
     std::fs::rename(&part, file(data_dir))?;
+    *READ.lock() = None;
     refresh(data_dir);
     Ok(State { now, ..lock_state(data_dir, packs)? })
 }
@@ -639,7 +642,9 @@ mod tests {
 
     /// Otzaria's database: each book by its number
     fn otz(path: &Path, books: &[(i64, &str, &[String])]) {
-        let c = Connection::open(path).unwrap();
+        let mut db = Connection::open(path).unwrap();
+        // one writing for all the lines: a writing a line, each waited for on the disk, took half an hour on Windows
+        let c = db.transaction().unwrap();
         c.execute_batch("CREATE TABLE book (id INTEGER PRIMARY KEY, title TEXT); CREATE TABLE line (id INTEGER PRIMARY KEY, bookId INTEGER, lineIndex INTEGER, content TEXT);").unwrap();
         for (id, t, lines) in books {
             c.execute("INSERT INTO book VALUES (?1, ?2)", params![id, t]).unwrap();
@@ -647,6 +652,7 @@ mod tests {
                 c.execute("INSERT INTO line (bookId, lineIndex, content) VALUES (?1, ?2, ?3)", params![id, i as i64, l]).unwrap();
             }
         }
+        c.commit().unwrap();
     }
 
     fn pack(path: &Path, version: &str, closed: &[String], open: &[String]) {
@@ -744,6 +750,19 @@ mod tests {
         assert!(is_locked(row(&o, "סגור")["hash"].as_str().unwrap()));
         std::fs::write(&later, real).unwrap();
         refresh(&data);
+        assert_eq!(okpack::book_text(&o, row(&o, "סגור")["id"].as_i64().unwrap()).unwrap(), a2.join("\n"));
+
+        // Otzaria's library was updated in the very lines the note is sealed under: locked, until the action the program
+        // does by itself after a scan reads the book there again
+        let c = Connection::open(&later).unwrap();
+        for s in kept(&data).samples {
+            c.execute("UPDATE line SET content = content || ' ותוקן בגרסה חדשה של המאגר' WHERE bookId = ?1 AND lineIndex = ?2", params![s.0, s.1 as i64]).unwrap();
+        }
+        c.execute_batch("CREATE TABLE more (x); INSERT INTO more VALUES (zeroblob(100000));").unwrap();
+        drop(c);
+        refresh(&data);
+        assert!(is_locked(row(&o, "סגור")["hash"].as_str().unwrap()));
+        assert_eq!(lock_open(&data, Args { quiet: Some(true), ..args(&o, None) }).unwrap().now, 1);
         assert_eq!(okpack::book_text(&o, row(&o, "סגור")["id"].as_i64().unwrap()).unwrap(), a2.join("\n"));
 
         // Otzaria's library was taken off the computer: locked again

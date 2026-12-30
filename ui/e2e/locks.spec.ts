@@ -90,3 +90,16 @@ test('the action reads Otzaria\'s library and the book opens, also in the search
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 1);
   expect(await page.evaluate(p => lockOn(LIB.byPath.get(p)), path)).toBe(false);
 });
+
+test('Otzaria\'s library is updated while the program is open: the next scan opens the book again by itself', async ({ page }) => {
+  await open(page);
+  const path = await pathOf(page, 'ביאור סגור על ברכות');
+  expect(await page.evaluate(p => lockOn(LIB.byPath.get(p)), path)).toBe(false);
+  const d = new DatabaseSync(db);
+  d.exec("UPDATE line SET content = '<h1>ביאור סגור</h1>' WHERE bookId = 2 AND lineIndex = 0; CREATE TABLE more (x); INSERT INTO more VALUES (zeroblob(100000));");
+  d.close();
+  await page.evaluate(() => scanLibrary());
+  expect(await page.evaluate(p => lockOn(LIB.byPath.get(p)), path)).toBe(true);
+  await page.evaluate(() => afterScanQuiet());
+  await expect.poll(() => page.evaluate(p => lockOn(LIB.byPath.get(p)), path), { timeout: 20000 }).toBe(false);
+});

@@ -13,6 +13,7 @@ function afterScanQuiet(){
   umRefresh();                     // the user's notes are looked for again in the books' text of now (75-mine-marks.ts)
   setTimeout(corpBooksPrep, 2500); // the lists of the "choose a text" window (34-clean-look.js)
   setTimeout(fastSync, 2000);      // the engine's index keeps in step with the library (40-fast-search.js)
+  if (!LOCKS.busy) setTimeout(lockAuto, 1500);   // Otzaria's library may have been updated while the program is open (85-locks.ts)
 }
 document.addEventListener('dragover', ev => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) ev.preventDefault(); });
 // a library file (app.json → packExt, ".eshkolot": a whole library or an update to one, told apart by what is inside;
