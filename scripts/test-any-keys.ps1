@@ -72,39 +72,41 @@ try {
     -not $free
   } 30
 
-  # words marked in another program go with the press: the running copy gets them, comes forward, and no second one
-  # is left; what the clipboard held is there afterwards
+  # words marked in another program (notepad): the running copy comes forward, no second one is left, and what the
+  # clipboard held is there afterwards
   $txt = Join-Path $env:TEMP 'marked.txt'
   [IO.File]::WriteAllText($txt, 'alpha beta', (New-Object Text.UTF8Encoding $true))
-  # the start that carries the link lives for a moment only: caught as Windows starts it, and tried again when missed
-  Register-CimIndicationEvent -Query "SELECT * FROM __InstanceCreationEvent WITHIN 0.05 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name='eshkolot.exe'" -SourceIdentifier link
-  $sent = $false; $came = $false
-  for ($try = 1; $try -le 3 -and -not ($sent -and $came); $try++) {
-    Get-Event -SourceIdentifier link -ErrorAction SilentlyContinue | Remove-Event
+  function Mark-And-Press {
     Set-Clipboard 'kept'
-    $np = Start-Process notepad $txt -PassThru
+    $script:np = Start-Process notepad $txt -PassThru
     Start-Sleep 5
     [K]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0x41, 0, 0, [UIntPtr]::Zero)
     [K]::keybd_event(0x41, 0, 2, [UIntPtr]::Zero); [K]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
     Start-Sleep 1
-    Write-Host "try ${try}, in front: $((Get-Process -Id (Front)).ProcessName)"
+    Write-Host "in front before the press: $((Get-Process -Id (Front)).ProcessName)"
     Press 0x4B
-    $e = Wait-Event -SourceIdentifier link -Timeout 15
-    $line = "$($e.SourceEventArgs.NewEvent.TargetInstance.CommandLine)"
-    Write-Host "the link: $line"
-    if ($line -like '*://search*q=alpha%20beta*') { $sent = $true }
-    for ($i = 0; $i -lt 50 -and (Front) -ne $main.ProcessId; $i++) { Start-Sleep -Milliseconds 200 }
-    if ((Front) -eq $main.ProcessId) { $came = $true }
-    Write-Host "in front after it: $((Get-Process -Id (Front)).ProcessName)"
-    if ((Get-Clipboard) -ne 'kept') { throw "the clipboard was changed: $(Get-Clipboard)" }
-    Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
   }
-  if (-not $sent) { throw 'the marked words did not go with the press' }
-  if (-not $came) { throw 'the running copy did not come to the front' }
-  Write-Host 'ok: the marked words went with the press, and the running copy came to the front'
-  Start-Sleep 2
-  $two = @(Get-CimInstance Win32_Process -Filter "Name='eshkolot.exe'" | Where-Object { $_.CommandLine -like '*://*' })
+  function Links { @(Get-CimInstance Win32_Process -Filter "Name='eshkolot.exe'" | Where-Object { $_.CommandLine -like '*://*' }) }
+  Mark-And-Press
+  Wait-For 'the running copy comes to the front' { (Front) -eq $main.ProcessId }
+  Start-Sleep 3
+  $two = Links
   if ($two.Count -ne 1) { throw "copies of the program: $($two.Count)" }
+  if ((Get-Clipboard) -ne 'kept') { throw "the clipboard was changed: $(Get-Clipboard)" }
+  Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
+
+  # the same with the program closed: the copy that starts stays, so the link it was given can be read (a start that
+  # hands its link to a running copy is gone before Windows can tell its command line)
+  Stop-Process -Id $main.ProcessId -Force
+  Start-Sleep 2
+  Mark-And-Press
+  $link = $null
+  Wait-For 'a press starts the closed program with a link' { $script:link = (Links | Select-Object -First 1).CommandLine; $null -ne $script:link }
+  Write-Host "the link: $link"
+  if ($link -notlike '*://search*q=alpha%20beta*') { throw 'the marked words did not go with the press' }
+  Write-Host 'ok: the marked words went with the press'
+  if ((Get-Clipboard) -ne 'kept') { throw "the clipboard was changed: $(Get-Clipboard)" }
+  Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
 } finally {
   Stop-Ours
   Remove-Item $file -ErrorAction SilentlyContinue
