@@ -370,6 +370,10 @@ async function pksAdopt(){
   return moved;
 }
 
+// beside Otzaria's library while it is offered (three users asked): Otzaria on the computer does not take its place
+function pksOwnCopyHtml(p){
+  return p.id === 'otzaria' ? '<div class="lbnote pkown">יש להוריד אותה גם אם תוכנת אוצריא כבר מותקנת במחשב: @@APP_NAME@@ משתמשת בעותק משלה, עם הקישורים ואינדקס החיפוש.</div>' : '';
+}
 // a word beside a library whose books we know nothing about (the owner's wording, Dec 2026)
 function pksAboutHtml(v){
   return v && v.id === 'extra' ? '<div class="lbnote pkabout">אין לנו מידע על הספרים שיש כאן, והשימוש במאגר זה הוא על אחריות המשתמש בלבד.</div>' : '';
@@ -455,7 +459,7 @@ async function fxSetup(){
     + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');
   const otzItems = FIXED.filter(s => FX.handles[s.key]).map(s => item(s.kind === 'file' ? 'database' : 'folder', esc(s.label), `<bdi dir="ltr">${esc(fxWhere(FX.handles[s.key]))}</bdi>`, iconBtn('close', 'הסרה', `data-fxoff="${s.key}"`))).join('');
   const offerItems = offer.map(p => item('download', esc(p.name), p.size ? fmtSize(p.size) : '',
-    `<button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)) + pksAboutHtml(p))).join('');
+    `<button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)) + pksOwnCopyHtml(p) + pksAboutHtml(p))).join('');
   const noOffer = !offer.length && !PACKS.list.length;
   const has = PACKS.list.length || PACKS.gone.length || dirItems || otzItems;
   // on the first start the main view; later, inside the settings (61-settings-moved.js)

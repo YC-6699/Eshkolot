@@ -50,6 +50,14 @@ test('the libraries are listed in one fixed order: אשכולות, אוצריא,
   expect(await page.evaluate(() => packRank('otzaria.okpack'))).toBe(1);
 });
 
+test("beside Otzaria's library, while it is offered, a line says it is needed also when Otzaria is installed", async ({ page }) => {
+  await fresh(page, null);
+  await page.evaluate(() => { PKS.index = [{ id: 'eshkolot', name: 'אשכולות', manifest: 'x', size: 1 }, { id: 'otzaria', name: 'אוצריא', manifest: 'x', size: 1 }]; return fxSetup(); });
+  await expect(page.locator('#pkOffer .pkown')).toHaveCount(1);
+  await expect(page.locator('#pkOffer .lbitem', { has: page.locator('[data-pkget="otzaria"]') })).toContainText('גם אם תוכנת אוצריא כבר מותקנת');
+  if (process.env.OK_SHOT) await page.locator('#welcome').screenshot({ path: process.env.OK_SHOT });
+});
+
 test('a book of אשכולות is exported like any book, and printed only when its pack names it in export_block', async ({ page }) => {
   await fresh(page, null);
   const ids = await page.evaluate(() => {
