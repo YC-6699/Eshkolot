@@ -1205,6 +1205,8 @@ declare namespace Reader {
     sk?: RowKey;
     bk?: RowKey;
     fk?: RowKey;
+    /** `swfont`: what is told after the user changed it */
+    after?: () => void;
     /** `action`: the button's words, what it does, a primary or a dangerous button */
     btn?: string;
     run?: (el?: any) => any;

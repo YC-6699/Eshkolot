@@ -41,7 +41,7 @@ function navCrumbs(f, b){
   h += (steps.length ? crSep() : '') + `<button class="cr crbook" data-cb="1" title="${esc(f.title)}">${esc(f.title)}</button>`;
   const u = b && b.units[ST.unit];
   if (b && (b.units.length > 1 || (u && u.title))) {
-    const lbl = u && u.title ? (crIsDaf(f, b.units.map(x => x.ph)) ? u.title : crPlain(u.title)) : ('חלק ' + pathNum(ST.unit + 1));
+    const lbl = u && u.title ? (pathUnitsDaf(f, b) ? u.title : crPlain(u.title)) : ('חלק ' + pathNum(ST.unit + 1));
     h += crSep() + `<span class="crstep"><button class="crar" data-cs="-1" title="הקודם (→)" ${ST.unit <= 0 ? 'disabled' : ''}>${ICON('prev')}</button><button class="cr crhere" data-cu="1">${esc(lbl)}</button><button class="crar" data-cs="1" title="הבא (←)" ${ST.unit >= b.units.length - 1 ? 'disabled' : ''}>${ICON('next')}</button></span>`;
   }
   if (NAV.subs.length) h += crSep() + `<span class="crstep" id="crSubStep"><button class="crar" data-ss="-1" title="הקודם">${ICON('prev')}</button><button class="cr crhere" data-csub="1" id="crSub"></button><button class="crar" data-ss="1" title="הבא">${ICON('next')}</button></span>`;
@@ -121,40 +121,15 @@ function crPop(anchor, parentKey, curKey, f, trail){
   $$('[data-f]', p).forEach(x => x.onclick = ev => { crClose(); const b = k.files[+x.dataset.f]; ST.hl = null; (ev.ctrlKey || ev.metaKey) ? openInNewTab({ p: b.path }) : go({ p: b.path }); });
   const bk = $('[data-back]', p); if (bk) bk.onclick = () => { const t = trail.slice(0, -1); const prev = trail[trail.length - 1]; crPop(anchor, prev.key, null, f, t); };
 }
-// the chapters / dapim / simanim, and the sections, by tens (as in ספרי יסוד): each number in a fixed place
-function crTens(anchor, list, daf, pick){
-  const items = [], named = [];
-  for (const x of list) { if (x.n != null && x.n > 0 && x.n < 5000 && !items.some(y => y.n === x.n)) items.push(x); else named.push(x); }
-  if (items.length < 3) {
-    const p = crOpen(anchor, list.map((x, j) => `<button class="crit ${x.on ? 'on' : ''}" data-j="${j}"><span>${esc(x.title)}</span></button>`).join(''));
-    p.classList.add('cols');
-    $$('[data-j]', p).forEach(b => b.onclick = () => { crClose(); pick(list[+b.dataset.j]); });
-    return;
-  }
-  const p = crOpen(anchor, (named.length ? `<div class="crnamed">${named.map((x, j) => `<button class="crit ${x.on ? 'on' : ''}" data-j="${j}"><span>${esc(x.title)}</span></button>`).join('')}</div>` : '') + tensGrid(items, daf));
-  p.classList.add('crtens'); if (daf) p.classList.add('daf');
-  $$('[data-j]', p).forEach(b => b.onclick = () => { crClose(); pick(named[+b.dataset.j]); });
-  $$('[data-n]', p).forEach(b => b.onclick = () => { crClose(); pick(items.find(y => y.n === +b.dataset.n)); });
-  const cur = $('.tc.on', p); if (cur) cur.scrollIntoView({ block: 'center' });
-}
-// the number a heading names: "א.", "(א)", "א)", "סעיף א." are א — a heading of one letter and a dot is a numbered
-// paragraph, not a daf, wherever no heading of the list ends with ":" (the second side of a daf)
-function crNum(t){
-  const s = stripAllMarks(stripTags(t || '')).replace(/\s+/g, ' ').trim().replace(/^[\[(]\s*/, '').replace(/\s*[.:)\]]+$/, '').trim();
-  const ph = parseHeading(s); return ph.kind === 'num' ? ph.val : null;
-}
-/** a list of headings is of dapim when it is the Bavli's, or one of them is a second side ("ב:") */
-function crIsDaf(f, phs){
-  return (!!f && baseOfFile(f) === 'בבלי') || phs.some(p => !!p && p.kind === 'daf' && (+p.val % 2) === 1);
-}
+// the lists of the units and of the sections: 51-path-list.ts
 function crUnits(anchor, b){
-  const daf = crIsDaf(NAV.f, b.units.map(u => u.ph));
-  const list = b.units.map((u, i) => { const n = daf ? numOf(u) : (u.ph && u.ph.kind === 'num' ? numOf(u) : crNum(u.title)); return { i, n, on: i === ST.unit, title: u.title || ('חלק ' + pathNum(i + 1)), label: n == null ? '' : daf ? heb(Math.floor(n / 2)) + (n % 2 ? ':' : '.') : heb(n) }; });
-  crTens(anchor, list, daf, x => { go(place({ u: x.i, k: null, l: null })); $('#main').scrollTop = 0; });
+  /** @type {{ i: number, on: boolean, title: string }[]} */
+  const list = b.units.map((u, i) => ({ i, on: i === ST.unit, title: u.title || ('חלק ' + pathNum(i + 1)) }));
+  pathList(anchor, list, pathUnitsDaf(NAV.f, b), x => { go(place({ u: x.i, k: null, l: null })); $('#main').scrollTop = 0; });
 }
 function crSubs(anchor, b){
-  const list = NAV.subs.map((i, k) => { const t = navSubTitle(b, i); const n = crNum(b.E[i].html || b.E[i].text || ''); return { k, n, on: k === NAV.sub, title: t, label: n != null ? heb(n) : '' }; });
-  crTens(anchor, list, false, x => navSubGo(x.k));
+  const list = NAV.subs.map((i, k) => ({ k, on: k === NAV.sub, title: navSubTitle(b, i) }));
+  pathList(anchor, list, pathIsDaf(null, list.map(x => x.title)), x => navSubGo(x.k));
 }
 
 /* ---------- a book: the path, and the book's own buttons beside it ---------- */

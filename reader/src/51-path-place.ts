@@ -41,12 +41,12 @@ function navVerseWire(b: PathBook | null): void {
   bt.onclick = () => {
     const u = b.units[ST.unit];
     if (!u) return;
-    const list: { i: number; n: number; on: boolean; title: string; label: string }[] = [];
+    const list: { i: number; on: boolean; title: string }[] = [];
     for (let i = u.start; i < u.end; i++) {
       const n = b.E[i]?.ord;
-      if (n && navIsVerse(b, i)) list.push({ i, n, on: i === NAV.at, title: 'פסוק ' + pathNum(n), label: pathNum(n) });
+      if (n && navIsVerse(b, i)) list.push({ i, on: i === NAV.at, title: 'פסוק ' + pathNum(n) });
     }
-    crTens(bt, list, false, (x: { i: number }) => navLineGo(b, x.i));
+    pathList(bt, list, false, x => navLineGo(b, x.i));
   };
 }
 

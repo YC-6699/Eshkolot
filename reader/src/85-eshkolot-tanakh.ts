@@ -36,6 +36,10 @@ function eshTanakhApply(): void {
 function eshSdsRow(): Reader.Row {
   return Object.assign(sw('sds', 'שווא נע ודגש חזק', 'סימן קטן בתוך האות, בתנ"ך של אשכולות. התנ"ך הזה מוצג אז בגופן Tanakh Eshkolot, שבו הסימנים.'), { on: () => S.sds !== false, kw: 'שווא נע דגש חזק סימון גופן Tanakh Eshkolot' });
 }
+/** Another font was chosen for the Bible while the marks keep the Bible of אשכולות in theirs: the user is told why it stays. */
+function eshFontNote(): void {
+  if (S.sds !== false && LIB.files.some(f => eshBook(f) && !eshShasBook(f))) toast('התנ"ך של אשכולות נשאר בגופן שלו כל עוד "שווא נע ודגש חזק" פעיל (ניקוד ופיסוק)', 6000);
+}
 function eshPoetryRow(): Reader.Row {
   return Object.assign(sw('poetry', 'שורות השירה', 'בתנ"ך של אשכולות: בתהלים, משלי, איוב והשירות כל צלע בשורה משלה.'), { on: () => S.poetry !== false, kw: 'שירה צלעות שורות תהלים' });
 }
