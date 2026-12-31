@@ -24,8 +24,8 @@ const PACK_EXTS = [PACK_EXT, 'okpack', 'okdelta'];
 const PACK_FILE_RE = new RegExp('\\.(' + PACK_EXTS.join('|') + ')$', 'i');
 function packFilesSplit(list){ const all = [...(list || [])]; return { packs: all.filter(f => PACK_FILE_RE.test(f.name)), books: all.filter(f => !PACK_FILE_RE.test(f.name)) }; }
 async function packFilesDropped(packs){
-  // a book that is written (79-mine-file.ts) is a zip, or an AI's text; a library is an SQLite file
-  if (await packs[0].slice(0, 6).text().catch(() => 'SQLite') !== 'SQLite') {
+  // a book that is written (79-mine-file.ts) is a zip, or an AI's text, which begins with a tag; anything else is a library
+  if (/^\uFEFF?(PK|\s*[<`])/.test(await packs[0].slice(0, 200).text().catch(() => ''))) {
     if (await okConfirm(`"${packs[0].name.replace(PACK_FILE_RE, '')}" הוא ספר לכתיבה.\nבחלון שייפתח בחרו אותו שוב, והוא ייפתח.`, { title: 'פתיחת ספר', ok: 'בחירת הקובץ' })) void bookFilePick();
     return;
   }
