@@ -585,12 +585,27 @@ pub fn swap_or_defer(target: &Path, new: &Path) -> Result<bool> {
     }
 }
 
-/// At the start of the program, before anything opens a pack: updates that waited are put in place.
+/// At the start of the program, before anything opens a pack: updates that waited are put in place, and what an update
+/// that did not end left beside a pack (each as large as the pack itself) is cleared away.
 pub fn finish_pending(dir: &Path) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for f in rd.flatten() {
         let p = f.path();
         let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+        if let Some(base) = name.strip_suffix(".okpack.bak") {
+            // the version before: only the program's closing in the very middle of a swap leaves it alone
+            let target = p.with_file_name(format!("{base}.okpack"));
+            if target.exists() {
+                let _ = std::fs::remove_file(&p);
+            } else {
+                let _ = std::fs::rename(&p, &target);
+            }
+            continue;
+        }
+        if name.ends_with(".okpack.new") || name.ends_with(".okpack.delta") {
+            let _ = std::fs::remove_file(&p);
+            continue;
+        }
         let Some(base) = name.strip_suffix(".okpack.next") else { continue };
         let target = p.with_file_name(format!("{base}.okpack"));
         if version_info(&p).is_err() {

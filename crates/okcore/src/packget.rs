@@ -108,8 +108,46 @@ fn request1(url: &str, token: Option<&str>, accept: &str, from: u64, within: Opt
     }
 }
 
+/// The other addresses of one of the open libraries' small files (their list, a library's manifest): a web filter may
+/// refuse the one they are published at (raw.githubusercontent.com) and let the program's own site through. None for
+/// any other address.
+fn mirrors(url: &str) -> Vec<String> {
+    let (base, list) = (env!("OK_PACKS_BASE"), env!("OK_PACKS_MIRRORS"));
+    let Some(file) = url.strip_prefix(base).filter(|f| !base.is_empty() && !f.is_empty()) else { return vec![] };
+    let all: Vec<String> = serde_json::from_str(list).unwrap_or_default();
+    all.iter().map(|m| if m.contains("{}") { m.replace("{}", file) } else { format!("{m}{file}") }).collect()
+}
+
 /// A manifest or any small JSON file.
 pub fn get_json(url: &str, token: Option<&str>) -> Result<Value> {
+    get_json_of(url, &mirrors(url), token)
+}
+
+/// The file at `url`, or at the first of the `others` that gives it. A filter's own page in its place is no JSON, and
+/// counts as a refusal. When none does, the error is the first address's.
+fn get_json_of(url: &str, others: &[String], token: Option<&str>) -> Result<Value> {
+    // the address that answered last is asked first: a refused one may take twenty seconds to say so
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    if others.is_empty() {
+        return json_at(url, token);
+    }
+    let all: Vec<&str> = std::iter::once(url).chain(others.iter().map(String::as_str)).collect();
+    let first = LAST.load(Ordering::Relaxed) as usize % all.len();
+    let mut errs: Vec<(usize, anyhow::Error)> = vec![];
+    for i in std::iter::once(first).chain((0..all.len()).filter(|i| *i != first)) {
+        match json_at(all[i], if i == 0 { token } else { None }) {
+            Ok(v) => {
+                LAST.store(i as u64, Ordering::Relaxed);
+                return Ok(v);
+            }
+            Err(e) => errs.push((i, e)),
+        }
+    }
+    errs.sort_by_key(|e| e.0);
+    Err(errs.swap_remove(0).1)
+}
+
+fn json_at(url: &str, token: Option<&str>) -> Result<Value> {
     // a file in a GitHub repository (…/contents/…): the API sends the file itself only when asked for "raw";
     // a release asset (…/releases/assets/…) comes as bytes
     let accept = if url.contains("api.github.com") && url.contains("/contents/") {
@@ -226,13 +264,17 @@ pub fn start(mut d: Download) -> Result<Started> {
     Ok(Started { job })
 }
 
+/// How long a pack's books wait for its index that is being downloaded, before they are indexed here
+const HOLD: Duration = Duration::from_secs(20 * 60);
+
 /// Downloads a pack's ready search index (the manifest's `index`, with the pack's `id`) and puts it to use.
 /// The file is checked by its sha256, unpacked into the data folder and checked again
 /// (corpus::install_pack_index); the job's state says when it is in use.
 pub fn start_index(data_dir: &Path, mut d: Download) -> Result<Started> {
     let (parts, total) = d.parts()?;
     let sha = d.sha256.to_lowercase();
-    let id: String = d.id.unwrap_or_default().chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let pack = d.id.unwrap_or_default();
+    let id: String = pack.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     let dir = data_dir.join("corpus-packs");
     std::fs::create_dir_all(&dir)?;
     let out = dir.join(format!("{}.okindex", if id.is_empty() { "pack" } else { &id }));
@@ -241,11 +283,37 @@ pub fn start_index(data_dir: &Path, mut d: Download) -> Result<Started> {
     }
     let token = d.token;
     let data = data_dir.to_path_buf();
+    let held = Arc::new(Mutex::new(!pack.is_empty()));
+    let (h, d, p) = (held.clone(), data_dir.to_path_buf(), pack.clone());
     let job = begin(out.clone(), total, sha.clone(), move |job| {
-        download(job, &parts, token.as_deref(), &sha, &out, true)?;
-        crate::corpus::install_pack_index(&data, &out)?;
-        Ok(())
+        // the pack's books wait for the index that is on its way: indexing them here meanwhile would only fill the disk
+        // (as much again as the index itself) and be thrown away when it comes
+        if !pack.is_empty() {
+            crate::corpus::get(&data)?.hold(&pack, true);
+        }
+        let r = download(job, &parts, token.as_deref(), &sha, &out, true).and_then(|_| crate::corpus::install_pack_index(&data, &out).map(|_| ()));
+        let mut on = held.lock();
+        if std::mem::take(&mut *on) {
+            crate::corpus::get(&data)?.hold(&pack, false);
+        }
+        r
     })?;
+    if !p.is_empty() {
+        let j = jobs().lock().get(&job).cloned();
+        std::thread::Builder::new().name("pack-hold".into()).spawn(move || {
+            // … but not for long: with a slow connection, or none, they are indexed here after all
+            let until = std::time::Instant::now() + HOLD;
+            while std::time::Instant::now() < until && j.as_ref().is_some_and(|j| j.state.lock().0 == "running") {
+                std::thread::sleep(HOLD / 600);
+            }
+            let mut on = h.lock();
+            if std::mem::take(&mut *on) {
+                if let Ok(c) = crate::corpus::get(&d) {
+                    c.hold(&p, false);
+                }
+            }
+        })?;
+    }
     Ok(Started { job })
 }
 
@@ -864,6 +932,37 @@ mod tests {
         .unwrap();
         // it moves with the file, and stops short of the end: the check of the result is still to come
         assert_eq!(seen, vec![190, 570, 950]);
+    }
+
+    #[test]
+    fn the_libraries_list_is_asked_of_another_address_when_a_filter_refuses_it() {
+        let of = mirrors("https://raw.githubusercontent.com/YC-6699/Eshkolot/library/otzaria/manifest.json");
+        assert_eq!(of, vec!["https://eshkolot.vercel.app/api/library?f=otzaria/manifest.json", "https://api.github.com/repos/YC-6699/Eshkolot/contents/otzaria/manifest.json?ref=library"]);
+        assert!(mirrors("https://example.com/library/index.json").is_empty());
+        // the filter's own page in the file's place, and an address that does not answer at all
+        let page = serve(b"<html>blocked</html>".to_vec(), None);
+        let good = serve(br#"{"packs": [1]}"#.to_vec(), None);
+        let v = get_json_of(&page, &["http://127.0.0.1:9/x".into(), good], None).unwrap();
+        assert_eq!(v["packs"][0], 1);
+        // none answers: the error is the first address's
+        let page = serve(b"<html>blocked</html>".to_vec(), None);
+        let e = get_json_of(&page, &["http://127.0.0.1:9/x".into(), "http://127.0.0.1:9/y".into()], None).unwrap_err().to_string();
+        assert!(e.contains("אינה קובץ"), "{e}");
+    }
+
+    #[test]
+    fn what_an_update_that_did_not_end_left_is_cleared_at_the_start() {
+        let d = tempfile::tempdir().unwrap();
+        let p = |n: &str| d.path().join(n);
+        for n in ["a.okpack", "a.okpack.bak", "a.okpack.new", "a.okpack.delta", "b.okpack.bak", "a.okpack.part"] {
+            std::fs::write(p(n), n).unwrap();
+        }
+        okpack::finish_pending(d.path());
+        assert_eq!(std::fs::read_to_string(p("a.okpack")).unwrap(), "a.okpack");
+        assert!(!p("a.okpack.bak").exists() && !p("a.okpack.new").exists() && !p("a.okpack.delta").exists());
+        // the only copy there is takes its place back, and a download that goes on is left
+        assert_eq!(std::fs::read_to_string(p("b.okpack")).unwrap(), "b.okpack.bak");
+        assert!(p("a.okpack.part").exists());
     }
 
     #[test]
