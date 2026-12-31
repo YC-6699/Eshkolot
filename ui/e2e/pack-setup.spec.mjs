@@ -50,6 +50,14 @@ test('the libraries are listed in one fixed order: אשכולות, אוצריא,
   expect(await page.evaluate(() => packRank('otzaria.okpack'))).toBe(1);
 });
 
+test("beside Otzaria's library, while it is offered, a line says it is needed also when Otzaria is installed", async ({ page }) => {
+  await fresh(page, null);
+  await page.evaluate(() => { PKS.index = [{ id: 'eshkolot', name: 'אשכולות', manifest: 'x', size: 1 }, { id: 'otzaria', name: 'אוצריא', manifest: 'x', size: 1 }]; return fxSetup(); });
+  await expect(page.locator('#pkOffer .pkown')).toHaveCount(1);
+  await expect(page.locator('#pkOffer .lbitem', { has: page.locator('[data-pkget="otzaria"]') })).toContainText('גם אם תוכנת אוצריא כבר מותקנת');
+  if (process.env.OK_SHOT) await page.locator('#welcome').screenshot({ path: process.env.OK_SHOT });
+});
+
 test('a book of אשכולות is exported like any book, and printed only when its pack names it in export_block', async ({ page }) => {
   await fresh(page, null);
   const ids = await page.evaluate(() => {
@@ -118,10 +126,17 @@ test('a new version with the same books, that may now be exported, comes by its 
   tool('manifest', open, 'http://127.0.0.1:8792', lib.manifest, '--delta', delta);
   // the books an update is made from, as library.yml writes them into the manifest
   const m = JSON.parse(readFileSync(lib.manifest, 'utf8'));
-  writeFileSync(lib.manifest, JSON.stringify({ ...m, deltas: m.deltas.map(d => ({ ...d, from_hash: m.books_hash })) }));
+  const good = JSON.stringify({ ...m, deltas: m.deltas.map(d => ({ ...d, from_hash: m.books_hash })) });
+  // a small update that fails is told, beside the library too, and the whole library is not downloaded in its place
+  writeFileSync(lib.manifest, JSON.stringify({ ...m, deltas: m.deltas.map(d => ({ ...d, from_hash: m.books_hash, sha256: '0'.repeat(64) })) }));
+  await page.locator('[data-pkupd="0"]').click();
+  await expect(page.locator('#pkHave .pknote:not(.pkix)')).toContainText('העדכון האחרון לא הצליח', { timeout: 30_000 });
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1');
+  writeFileSync(lib.manifest, good);
   await page.locator('[data-pkupd="0"]').click();
   await expect(page.locator('#pkHave')).toContainText('גרסה 1.1', { timeout: 30_000 });
   await expect(page.locator('#pkHave [data-pkexp]')).toHaveCount(1);
+  await expect(page.locator('#pkHave .pknote:not(.pkix)')).toHaveCount(0);
   const files = asked.map(p => basename(p));
   expect(files).toContain('dl-shut-open.okdelta');
   expect(files).not.toContain('dl-open.okpack');
