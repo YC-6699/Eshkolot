@@ -91,7 +91,9 @@ async function pksIndexEnsure(h, man, token, onTick, anew = false){
   if (x.books_hash && x.books_hash !== v.books_hash) return false; // made for another set of the pack's books
   const key = 'index:' + v.id; if (PKS.jobs.has(key)) return false;
   const { job } = await DESK.call('pack_index_download', { ...fileArgs(x), token, id: v.id });
-  await pksWatch(key, job, x.size || 0, onTick, 'הורדת אינדקס החיפוש');
+  try { await pksWatch(key, job, x.size || 0, J => { pksIxDraw(); if (onTick) onTick(J); }, 'הורדת אינדקס החיפוש'); }
+  // (the line beside the pack says how it ended, whatever screen was drawn meanwhile)
+  finally { await pksIxRefresh(); pksIxDraw(); }
   if (LIB.ready) await fastSync(); // (before the library is open, its opening does it)
   return true;
 }
@@ -123,6 +125,8 @@ function pksIxHtml(h){
   if (x.state === 'running') t = `בונה אינדקס חיפוש: ${ixPct(x)}% (אפשר להמשיך לעבוד כרגיל)`;
   else if (x.state === 'waiting') t = 'אינדקס החיפוש ממתין לבנייה';
   else if (x.state === 'error') { t = `בניית אינדקס החיפוש לא הצליחה: ${esc(x.error || '')}` + btn('ניסיון נוסף', 'build'); cls = 'lberr'; }
+  else if (dl && dl.waiting) t = 'הורדת אינדקס החיפוש ממתינה לחיבור לאינטרנט';
+  else if (dl && dl.total && dl.done >= dl.total) t = 'מתקין את אינדקס החיפוש…';
   else if (dl) t = `מוריד אינדקס חיפוש: ${dl.total ? Math.floor(100 * dl.done / dl.total) + '%' : fmtSize(dl.done)}`;
   // books changed since the index was made are searched all the same (indexed here), and a whole new index comes by
   // itself when it holds too few of them (`pksIndexEnsure`, `pack_index_ensure`): nothing the user has to know or do
@@ -504,7 +508,7 @@ async function fxSetup(){
   host.innerHTML = `<div id="welcome" class="lb"><div class="lbhead">${LOGO_IMG('56px')}<h1>${first ? 'ברוכים הבאים' : 'הספרייה שלי'}</h1></div>
      ${has ? `<div class="lblabel">בספרייה</div><div class="lblist"><div id="pkHave">${packItems}</div><div id="fxDirs">${dirItems}</div>${otzItems}</div>` : ''}
      ${offerItems ? `<div class="lblabel">להורדה</div><div class="lblist" id="pkOffer">${offerItems}</div>` : ''}
-     ${noOffer && PKS.indexErr ? `<div class="lbnote" id="pkSoon" title="${esc(PKS.indexErr)}">אין כרגע חיבור לרשימת הספריות</div>` : ''}
+     ${noOffer && PKS.indexErr ? `<div class="lbnote" id="pkSoon">${navigator.onLine === false ? 'אין כרגע חיבור לאינטרנט, ולכן אי אפשר להציג את הספריות להורדה.' : 'רשימת הספריות להורדה לא נטענה. אם האינטרנט פועל, ייתכן שהסינון חוסם את הגישה אליה.'} <button class="lbtxt" id="pkAgain" title="${esc(PKS.indexErr)}">ניסיון נוסף</button></div>` : ''}
      <div class="lblabel">הוספה</div>
      <div class="lbtiles">
        <button class="lbtile" id="pkAddFile" title="קובץ ספרייה ‎(.${PACK_EXT})‎ שקיבלתם: ספרייה שלמה, או עדכון לספרייה שכבר מותקנת. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה<small>ספרייה או עדכון שקיבלתם</small></span></button>
@@ -515,6 +519,12 @@ async function fxSetup(){
      ${first ? `<button class="lbgo" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button>` : ''}</div>`;
   pksIxButtons(); if ([...PKS.ix.values()].some(ixBusy)) pksIxWatchRun();
   $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxRedraw(); });
+  const again = $('#pkAgain');
+  if (again) {
+    const go = () => { PKS.index = null; fxRedraw(); };
+    again.onclick = () => { again.disabled = true; again.textContent = 'טוען…'; go(); };
+    addEventListener('online', go, { once: true });
+  }
   $$('[data-pkget]').forEach(b => b.onclick = async () => {
     const p = offer.find(x => x.id === b.dataset.pkget); b.disabled = true; b.textContent = 'מוריד…';
     pksGet(p);

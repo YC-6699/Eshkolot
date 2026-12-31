@@ -7,6 +7,10 @@ fn main() {
     // renamed repositories: "old=new;old=new"
     let moves = app["repoMoves"].as_object().map(|m| m.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{k}={v}"))).collect::<Vec<_>>().join(";")).unwrap_or_default();
     println!("cargo:rustc-env=OK_REPO_MOVES={moves}");
+    // the open libraries' list and manifests, and the other addresses they are asked of (packget.rs, `get_json`)
+    let list = app["packsIndex"].as_str().unwrap_or("");
+    println!("cargo:rustc-env=OK_PACKS_BASE={}", list.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default());
+    println!("cargo:rustc-env=OK_PACKS_MIRRORS={}", serde_json::to_string(&app["packsMirrors"]).unwrap_or_default());
     // the Temple models and where each one's newest version is announced (the tool "מודל בית המקדש", mikdash.rs)
     println!("cargo:rustc-env=OK_MIKDASH_MODELS={}", serde_json::to_string(&app["mikdashModels"]).unwrap_or_default());
     // where the newest version of the readings' data is announced (the tool "הכי גרסינן", garsinan.rs)
