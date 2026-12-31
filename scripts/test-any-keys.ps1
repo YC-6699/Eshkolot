@@ -90,7 +90,7 @@ try {
   Mark-And-Press
   Wait-For 'the running copy comes to the front' { (Front) -eq $main.ProcessId }
   Start-Sleep 3
-  $two = Links
+  $two = @(Links)
   if ($two.Count -ne 1) { throw "copies of the program: $($two.Count)" }
   if ((Get-Clipboard) -ne 'kept') { throw "the clipboard was changed: $(Get-Clipboard)" }
   Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
