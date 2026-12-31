@@ -13,8 +13,8 @@ test.describe.configure({ mode: 'serial' });
 const pack = readFileSync(lib.dl1);
 const half = Math.floor(pack.length / 2);
 let server: Server, url = '';
-/** how the server is now: well, sending half of what is asked and then nothing, or down */
-let net: 'up' | 'half' | 'down' = 'up';
+/** how the server is now: well, sending half of what is asked and then nothing, answering that it is out of order, or down */
+let net: 'up' | 'half' | 'busy' | 'down' = 'up';
 let ranges: string[] = [];
 const held: ServerResponse[] = [];
 
@@ -23,6 +23,7 @@ test.beforeAll(async () => {
     if (req.url === '/index.json') { res.end(JSON.stringify({ packs: [{ id: 'dl', name: 'ספרייה להורדה', kind: 'open', manifest: `${url}/dl.json`, size: pack.length }] })); return; }
     if (req.url === '/dl.json') { res.end(JSON.stringify({ id: 'dl', version: '1', file: { url: `${url}/dl.okpack`, name: 'dl.okpack', size: pack.length, sha256: createHash('sha256').update(pack).digest('hex') }, deltas: [] })); return; }
     if (net === 'down') { req.socket.destroy(); return; }
+    if (net === 'busy') { res.writeHead(503); res.end(); return; }
     const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0);
     ranges.push(req.headers.range ?? '');
     res.writeHead(from ? 206 : 200, { 'Content-Length': pack.length - from });
@@ -34,8 +35,8 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => { server.closeAllConnections(); server.close(); });
 
-async function first(page: Page) {
-  net = 'half'; ranges = [];
+async function first(page: Page, how: typeof net = 'half') {
+  net = how; ranges = [];
   page.on('dialog', d => { void d.accept(); });
   await page.goto('/search.html');
   await page.evaluate(i => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-packsIndex', JSON.stringify(i)); }, `${url}/index.json`);
@@ -84,5 +85,14 @@ test('a download the program was closed in the middle of goes on at the next sta
   net = 'up';
   await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
   expect(ranges).toEqual(['', `bytes=${half}-`]);
+  await page.evaluate(`(async () => { await DESK.call('pack_remove', { path: PACKS.list[0].path }); localStorage.clear(); })()`);
+});
+
+test('a server that is out of order for a while: the download goes on at the next start', async ({ page }) => {
+  await first(page, 'busy');
+  await expect(page.getByText('השרת אינו זמין כרגע')).toBeVisible({ timeout: 30_000 });
+  net = 'up';
+  await page.reload();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
   await page.evaluate(`(async () => { await DESK.call('pack_remove', { path: PACKS.list[0].path }); localStorage.clear(); })()`);
 });
