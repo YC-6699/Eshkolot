@@ -130,9 +130,11 @@ function setSections(){
     // everything about how the books look and read
     { id: 'text', name: 'תצוגת הספרים', icon: 'text', subs: [
       P('font', 'כתב ועמוד', [
-        G('', [setPrevRow()]),
+        G('', [setPrevRow('font')]),
         G('כתב', [
           fontRow('font', 'fs', 'fbold', 'גופן הספרים', '', 14, 40),
+          // right under the books' font: whoever changes that one with the Bible open sees at once why it stayed as it was
+          { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן התנ"ך', d: 'לכל טקסט שיש בו טעמים. כשכבוי, גם הוא מוצג בגופן הספרים.', on: () => S.tfontOn !== false, after: eshFontNote, kw: 'גופן נפרד לטקסט עם טעמים כתר Keter מקרא' },
           fontRow('cfont', 'cfs', 'cbold', 'גופן המפרשים', '', 12, 30),
           ...bookFsRows(),   // a size for each book apart (81-book-view.js)
         ]),
@@ -143,12 +145,10 @@ function setSections(){
         ]),
       ]),
       P('marks', 'ניקוד ופיסוק', [
-        G('', [setPrevRow()]),
+        G('', [setPrevRow('marks')]),
         G('', [
           sw('nikud', 'ניקוד', ''),
-          Object.assign(sw('teamim', 'טעמי המקרא', 'כשהם מוסתרים, גם המקף שבין המילים מוסתר, ובמקומו רווח.'), { sub: () => [
-            { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן נפרד לטקסט עם טעמים', d: 'כשכבוי, גם טקסט עם טעמים מוצג בגופן הספרים.', on: () => S.tfontOn !== false, kw: 'גופן טעמים כתר Keter' },
-          ] }),
+          sw('teamim', 'טעמי המקרא', 'כשהם מוסתרים, גם המקף שבין המילים מוסתר, ובמקומו רווח.'),
           eshSdsRow(),   // one switch, and the Bible of אשכולות in its font (85-eshkolot-tanakh.ts)
           // shown unless turned off (81-book-view.js takes them out of the text shown)
           Object.assign(sw('punct', 'סימני פיסוק', 'פסיק, נקודה, נקודתיים, סימן שאלה וסימן קריאה. הספר עצמו לא משתנה.'), { on: () => S.punct !== false, kw: 'פיסוק נקודות פסיקים' }),
@@ -273,9 +273,14 @@ function setSections(){
 }
 // the sample of a book's text at the top of כתב and of ניקוד: the letters as they will be in the books
 /** @returns {Reader.Row} */
-function setPrevRow(){ return { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="setprev">${setPrevHtml()}</div>` }; }
-function setPrevHtml(){
-  return `<div class="pvb">${render('<b>בְּרֵאשִׁ֖ית</b> בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃ וְהָאָ֗רֶץ הָיְתָ֥ה תֹ֙הוּ֙ וָבֹ֔הוּ, וְחֹ֖שֶׁךְ עַל־פְּנֵ֣י תְה֑וֹם.')}</div>`
+function setPrevRow(part){ return { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="setprev" data-part="${part}">${setPrevHtml(part)}</div>` }; }
+// The verse is as the Bible of אשכולות has it, its sheva na and dagesh chazak in spans of their own (shell.html draws the marks).
+// By the fonts stands also a line with no teamim, as in every other book: the books' font is seen there, the verse is in the Bible's.
+function setPrevHtml(part){
+  const sn = t => `<span class="sn">${t}</span>`, dh = t => `<span class="dh">${t}</span>`;
+  const verse = `<b>${sn('בְּ')}רֵאשִׁ֖ית</b> בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַ${dh('שָּׁ')}מַ֖יִם ${sn('וְ')}אֵ֥ת הָאָֽרֶץ׃ ${sn('וְ')}הָאָ֗רֶץ הָ${sn('יְ')}תָ֥ה תֹ֙הוּ֙ וָבֹ֔הוּ, ${sn('וְ')}חֹ֖שֶׁךְ עַל־${sn('פְּ')}נֵ֣י ${sn('תְ')}ה֑וֹם.`;
+  return (part === 'font' ? `<div class="pvb">${render('<b>מֵאֵימָתַי</b> קוֹרִין אֶת שְׁמַע בָּעֲרָבִין. מִשָּׁעָה שֶׁהַכֹּהֲנִים נִכְנָסִים לֶאֱכֹל בִּתְרוּמָתָן.')}</div>` : '')
+    + `<div class="pvb pvt ${S.teamim === false ? '' : 'tm'}">${render(verse)}</div>`
     + `<div class="pvc">${render('<b>בראשית.</b> אמר רבי יצחק: לא היה צריך להתחיל את התורה אלא מ"החודש הזה לכם", שהיא מצוה ראשונה שנצטוו בה ישראל.')}</div>`;
 }
 
@@ -512,8 +517,8 @@ function setShow(id, path){
     else if (r.kind === 'font') el.onchange = () => { S[r.k] = el.value; after(r); };
     else if (r.kind === 'swfont') {
       const swb = $('.setsw', el), sl = $('select', el);
-      swb.onclick = () => { const v = !r.on(); S[r.k] = v; swb.classList.toggle('on', v); swb.setAttribute('aria-checked', v); sl.disabled = !v; after(r); };
-      sl.onchange = () => { S[r.fk] = sl.value; after(r); };
+      swb.onclick = () => { const v = !r.on(); S[r.k] = v; swb.classList.toggle('on', v); swb.setAttribute('aria-checked', v); sl.disabled = !v; after(r); if (r.after) r.after(); };
+      sl.onchange = () => { S[r.fk] = sl.value; after(r); if (r.after) r.after(); };
     }
     else if (r.kind === 'fontsz') {
       $('select', el).onchange = e => { S[r.k] = e.target.value; after(r); };
@@ -529,7 +534,7 @@ function setGoTo(at, more){
   SETW.cur = at[0]; SETW.sub[at[0]] = at[1]; SETW.path = at[2].concat(more); SETW.anim = 'slide-in'; setShow();
 }
 // the sample text follows every change (niqqud, teamim, the punctuation; the fonts and sizes are the page's own variables)
-function setPrevDraw(){ $$('#okSet .setprev').forEach(el => { el.innerHTML = setPrevHtml(); }); }
+function setPrevDraw(){ $$('#okSet .setprev').forEach(el => { el.innerHTML = setPrevHtml(el.dataset.part); }); }
 /** Draws the page shown again, keeping where it is scrolled (after a change that alters other rows). */
 function setRedraw(){ const b = $('#okSet .setbody'), y = b ? b.scrollTop : 0; setShow(); if (b) b.scrollTop = y; }
 /* the explanation behind an (i): one small card, shown under the icon the mouse is on (or that was clicked: then it
