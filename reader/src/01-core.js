@@ -34,7 +34,8 @@ try { Object.assign(S, JSON.parse(localStorage.getItem('ohalei-kedem') || '{}'))
    SAVE.off   – nothing is written any more: other settings were loaded, and the page is about to load again (59-settings-backup.js)
    SAVE.failed – how many saves in a row the window's storage refused (0 = the last one was written), and SAVE.told – the
                  user was told of it: a save that fails is never silent (02-save-failed.ts) */
-const SAVE = { /** @type {(() => boolean)[]} */ write: [], /** @type {(() => void)[]} */ after: [], off: false, failed: 0, told: false };
+/** @type {{ write: (() => boolean)[], after: (() => void)[], off: boolean, failed: number, told: boolean }} */
+const SAVE = { write: [], after: [], off: false, failed: 0, told: false };
 function save(){
   if (SAVE.off) return;
   let ok = SAVE.write.some(w => w());

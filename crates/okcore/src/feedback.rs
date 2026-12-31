@@ -108,7 +108,10 @@ fn send_to(url: &str, data: &Path, a: &Report) -> Result<Sent> {
     let mut rep = serde_json::to_value(a)?;
     rep["at"] = json!(now_ms() as u64);
     match post(url, &rep) {
-        Ok(n) => Ok(Sent { ok: true, number: Some(n), queued: None, error: None, answered: None }),
+        Ok(n) => {
+            note_sent(data, &rep);
+            Ok(Sent { ok: true, number: Some(n), queued: None, error: None, answered: None })
+        }
         // said to the user now, while the window still holds what was written: waiting would never send it
         Err(Never(e)) => Err(e),
         Err(e @ (Offline(_) | Later(_))) => {
@@ -153,18 +156,22 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
     if let Ok(rd) = std::fs::read_dir(&dir) {
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
         files.sort();
-        for f in files {
+        for (i, f) in files.iter().enumerate() {
             // a file that cannot be read now (held by an antivirus) waits; only one that is no report is removed
-            let Ok(bytes) = std::fs::read(&f) else {
+            let Ok(bytes) = std::fs::read(f) else {
                 left += 1;
                 answered = true;
                 continue;
             };
             let Ok(rep) = serde_json::from_slice::<Value>(&bytes) else {
-                let _ = std::fs::remove_file(&f);
+                let _ = std::fs::remove_file(f);
                 continue;
             };
-            let mut res = post(url, &rep);
+            // one with pictures that was tried many times goes on without them: they are what is heavy to send again and
+            // again, and maybe what is stopped on the way. Its time stays, so the server knows it if it did arrive
+            let tries = f.with_extension("tries");
+            let n = std::fs::read_to_string(&tries).ok().and_then(|t| t.trim().parse::<u32>().ok()).unwrap_or(0);
+            let mut res = if n >= PIC_TRIES { post(url, &no_pics(&rep)) } else { post(url, &rep) };
             if let Err(Never(_)) = res {
                 // the server will never take this report as it is; its words still can arrive: without the
                 // pictures, and with the time of now
@@ -172,16 +179,27 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
             }
             match res {
                 Ok(_) => {
-                    let _ = std::fs::remove_file(&f);
+                    // removed first: a report that cannot be noted is still never sent twice
+                    let _ = std::fs::remove_file(f);
+                    let _ = std::fs::remove_file(&tries);
+                    note_sent(data, &rep);
                     sent += 1;
                 }
                 // nor so: it is put aside (never tried again, never counted), so it does not hold up those after it
                 Err(Never(_)) => {
-                    let _ = std::fs::rename(&f, f.with_extension("refused"));
+                    let _ = std::fs::rename(f, f.with_extension("refused"));
+                    let _ = std::fs::remove_file(&tries);
                 }
-                Err(e @ (Offline(_) | Later(_))) => {
-                    answered = matches!(e, Later(_));
+                // something answered, but not "taken": it waits, and those after it still have their turn (one
+                // whose words a filter stops, or whose answer never comes back, once held up all of them)
+                Err(Later(_)) => {
+                    let _ = std::fs::write(&tries, (n + 1).to_string());
+                    answered = true;
                     left += 1;
+                }
+                Err(Offline(_)) => {
+                    answered = false;
+                    left += (files.len() - i) as u32;
                     break;
                 }
             }
@@ -190,17 +208,92 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
     Ok(Flushed { sent, left, answered })
 }
 
-/// A waiting report's words alone: no pictures, the time of now, and a line saying so with the computer's details.
+/// After so many tries that something answered without taking it, a waiting report goes without its pictures (the
+/// pauses between the tries grow, so this is many hours of them).
+const PIC_TRIES: u32 = 8;
+
+/// A waiting report's words alone, with the time of now.
 fn plain(rep: &Value) -> Value {
+    let mut r = no_pics(rep);
+    r["at"] = json!(now_ms() as u64);
+    r
+}
+
+/// A waiting report without its pictures, and a line saying so with the computer's details.
+fn no_pics(rep: &Value) -> Value {
     let mut r = rep.clone();
     let had = r.get("images").and_then(|v| v.as_array()).is_some_and(|v| !v.is_empty());
     r["images"] = Value::Null;
-    r["at"] = json!(now_ms() as u64);
     if had {
         let info = r.get("info").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
         r["info"] = json!(format!("{info}{}התמונות שצורפו לא התקבלו בשרת", if info.is_empty() { "" } else { " · " }));
     }
     r
+}
+
+/// The reports kept for "מה כבר שלחתי" are the last ones.
+const SENT_KEEP: usize = 200;
+
+/// A report the user wrote, as it is listed for him ("מה כבר שלחתי").
+#[derive(Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FeedbackMine"))]
+pub struct Mine {
+    /// when it was written (ms)
+    #[cfg_attr(test, ts(type = "number"))]
+    pub at: u64,
+    pub kind: String,
+    pub text: String,
+    /// how many pictures went with it (the pictures themselves are not kept)
+    pub pics: usize,
+    /// "sent", "waits" (it will be sent by itself), or "refused" (the server would not take it)
+    pub state: String,
+}
+
+fn mine(rep: &Value, state: &str) -> Mine {
+    let g = |k: &str| rep.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let pics = rep.get("images").and_then(|v| v.as_array()).map_or(0, |v| v.len());
+    Mine { at: rep.get("at").and_then(|v| v.as_u64()).unwrap_or(0), kind: g("kind"), text: g("text"), pics, state: state.into() }
+}
+
+fn sent_file(data: &Path) -> PathBuf {
+    data.join("feedback-sent.json")
+}
+
+fn read_sent(data: &Path) -> Vec<Mine> {
+    std::fs::read(sent_file(data)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Notes a report that arrived, for the user's own list. A failure here is no failure of the sending.
+fn note_sent(data: &Path, rep: &Value) {
+    // held only by those that note (the list is read without it: the file is put in place whole)
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = read_sent(data);
+    all.push(mine(rep, "sent"));
+    let from = all.len().saturating_sub(SENT_KEEP);
+    let part = sent_file(data).with_extension("part");
+    if let Ok(b) = serde_json::to_vec(&all[from..]) {
+        let _ = std::fs::write(&part, b).and_then(|_| std::fs::rename(&part, sent_file(data)));
+    }
+}
+
+/// Every report the user wrote on this computer, the newest first: those that arrived, and those that still wait.
+pub fn list(data: &Path) -> Vec<Mine> {
+    let mut all = read_sent(data);
+    if let Ok(rd) = std::fs::read_dir(outbox(data)) {
+        for p in rd.flatten().map(|e| e.path()) {
+            let state = match p.extension().and_then(|x| x.to_str()) {
+                Some("json") => "waits",
+                Some("refused") => "refused",
+                _ => continue,
+            };
+            if let Some(rep) = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+                all.push(mine(&rep, state));
+            }
+        }
+    }
+    all.sort_by_key(|m| std::cmp::Reverse(m.at));
+    all
 }
 
 /// How many reports wait to be sent.
@@ -215,6 +308,9 @@ fn api(url: &str, body: &Value) -> Result<Value, Fail> {
     let bytes = serde_json::to_vec(body).map_err(|e| Never(e.into()))?;
     let res = crate::packget::agent().post(url).header("User-Agent", "eshkolot-feedback").header("Content-Type", "application/json").send(bytes.as_slice()).map_err(|e| Offline(anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})")))?;
     let st = res.status().as_u16();
+    // the server says "taken" in a header too: an answer whose body was changed or cut on its way (a filter) still
+    // tells that the report arrived, and it is not sent again
+    let taken = res.headers().get("x-feedback-taken").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
     let mut res = res;
     let txt = res.body_mut().with_config().limit(1024 * 1024).read_to_string().unwrap_or_default();
     let v: Value = serde_json::from_str(&txt).unwrap_or(Value::Null);
@@ -222,6 +318,9 @@ fn api(url: &str, body: &Value) -> Result<Value, Fail> {
         200..=299 => {
             // a filter's own page instead of the server's answer is not "sent"
             if v.get("ok").and_then(|x| x.as_bool()) != Some(true) {
+                if let Some(n) = taken {
+                    return Ok(json!({ "ok": true, "number": n }));
+                }
                 return Err(Later(anyhow!("השרת לא ענה כמצופה")));
             }
             Ok(v)
@@ -469,6 +568,49 @@ mod tests {
         let (url, _) = server(|_| (200, json!("<html>")));
         let f = flush_to(&url, d.path()).unwrap();
         assert_eq!((f.sent, f.left, f.answered), (0, 1, true));
+        // the same page, but the server's header came through: it arrived, and is not sent again
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for mut c in l.incoming().flatten() {
+                let mut buf = [0; 4096];
+                let mut got = Vec::new();
+                while !got.ends_with(b"}") {
+                    match c.read(&mut buf) {
+                        Ok(n) if n > 0 => got.extend_from_slice(&buf[..n]),
+                        _ => break,
+                    }
+                }
+                let _ = write!(c, "HTTP/1.1 200 X\r\nX-Feedback-Taken: 5\r\nContent-Length: 6\r\nConnection: close\r\n\r\n<html>");
+            }
+        });
+        let f = flush_to(&url, d.path()).unwrap();
+        assert_eq!((f.sent, f.left, pending(d.path())), (1, 0, 0));
+        // one whose answer is always spoilt does not hold up the next
+        let d = tempfile::tempdir().unwrap();
+        for text in ["נחסמת", "עוברת"] {
+            send_to(dead, d.path(), &Report { text: text.into(), ..Default::default() }).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        let (url, _) = server(|r| if r["text"] == "נחסמת" { (200, json!("<html>")) } else { (200, json!({ "ok": true, "number": 1 })) });
+        let f = flush_to(&url, d.path()).unwrap();
+        assert_eq!((f.sent, f.left, f.answered), (1, 1, true));
+        // one with a picture that is stopped every time goes at last without it, at its own time
+        let d2 = tempfile::tempdir().unwrap();
+        send_to(dead, d2.path(), &Report { text: "עם תמונה".into(), images: Some(vec![PIC.into()]), ..Default::default() }).unwrap();
+        let at = list(d2.path())[0].at;
+        let (url, asked) = server(|r| if r["op"] == "shot" { (200, json!("<html>")) } else { (200, json!({ "ok": true, "number": 1 })) });
+        for _ in 0..PIC_TRIES {
+            assert_eq!(flush_to(&url, d2.path()).unwrap().left, 1);
+        }
+        assert_eq!(flush_to(&url, d2.path()).unwrap().sent, 1);
+        let last = asked.lock().unwrap().last().cloned().unwrap();
+        assert_eq!((&last["op"], &last["at"], &last["shots"]), (&json!("report"), &json!(at), &json!([])));
+        assert_eq!(std::fs::read_dir(outbox(d2.path())).unwrap().count(), 0);
+        // the user's own list: what arrived and what waits, the newest first
+        let l = list(d.path());
+        assert_eq!(l.iter().map(|m| (m.text.as_str(), m.state.as_str())).collect::<Vec<_>>(), [("עוברת", "sent"), ("נחסמת", "waits")]);
         // a waiting file that cannot be read (here a folder of that name): no reason to try every few minutes
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(outbox(d.path()).join("1.json")).unwrap();

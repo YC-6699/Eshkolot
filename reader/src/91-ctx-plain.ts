@@ -138,7 +138,7 @@ function cpTabRows(): CtxRow[] {
 function tabDouble(tab: Reader.Tab): void {
   openInNewTab(JSON.parse(JSON.stringify(tab.params || {})));
   const made = (S.tabs || [])[S.tabIdx];
-  if (made && made !== tab && tab.pz) pdfZCarry(tab, made);
+  if (made && made !== tab && (tab.pz || tab.pl)) pdfZCarry(tab, made);
   if (made && made !== tab && (tab.fs || tab.cfs)) { if (tab.fs) made.fs = tab.fs; if (tab.cfs) made.cfs = tab.cfs; bookFsApply(); save(); }
 }
 /** The rows of a tab in the tabs row (59-tabs-more.ts: pin, colour, closing the others). */

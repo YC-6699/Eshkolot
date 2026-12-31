@@ -50,6 +50,18 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     }
 }
 
+/// The screen (and the computer) stay awake, or go by Windows' own settings again. Windows keeps the request by the
+/// thread that made it, until that thread says otherwise or ends.
+pub fn keep_awake(on: bool) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
+        SetThreadExecutionState(if on { ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS });
+    }
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
 /// Opens a web address in the default browser (only http/https addresses).
 pub fn open_url(url: &str) -> Result<()> {
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains('"') {
@@ -282,6 +294,19 @@ pub fn clipboard_image() -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows itself answers what this thread had asked of it before
+    #[cfg(windows)]
+    #[test]
+    fn the_screen_is_kept_on_and_let_go() {
+        use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED};
+        let ask = || unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        keep_awake(true);
+        assert!(ask().0 & ES_DISPLAY_REQUIRED.0 != 0);
+        keep_awake(true);
+        keep_awake(false);
+        assert!(ask().0 & ES_DISPLAY_REQUIRED.0 == 0);
+    }
 
     fn dib(w: i32, h: i32, bits: u16, rows: &[u8]) -> Vec<u8> {
         let mut d = Vec::new();
