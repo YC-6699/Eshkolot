@@ -208,6 +208,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("pack_dir", crate::api::pack_dir),
     cmd!("pack_download", crate::api::pack_download),
     cmd!("pack_download_status", crate::api::pack_download_status),
+    cmd!("pack_download_stop", crate::api::pack_download_stop),
     cmd!("pack_export", crate::api::pack_export),
     cmd!("pack_import", crate::api::pack_import),
     cmd!("pack_index_build", crate::api::pack_index_build),

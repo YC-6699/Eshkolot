@@ -712,12 +712,15 @@ fn packs_dir(data_dir: &Path) -> PathBuf {
 /// one of another version) are deleted (at the start nothing holds them open).
 fn load_pack_indexes(data_dir: &Path) -> Vec<Arc<PackIx>> {
     let d = packs_dir(data_dir);
+    crate::packget::sweep(&d, Path::new(""));
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&d).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     dirs.sort();
     let mut by_id: HashMap<String, Arc<PackIx>> = HashMap::new();
     for p in dirs {
         if !p.is_dir() {
-            if p.extension().and_then(|e| e.to_str()) != Some("okindex") {
+            // (the beginning of an index whose download was cut off is gone on with, packget.rs)
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if ![".okindex", ".okindex.part", ".okindex.part.of"].iter().any(|x| name.ends_with(x)) {
                 let _ = std::fs::remove_file(&p);
             }
             continue;

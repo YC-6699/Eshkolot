@@ -1049,7 +1049,11 @@ declare namespace Engine {
   /**
    * the file is ready, but takes the old pack's place only at the next start
    */
-  deferred: boolean, };
+  deferred: boolean,
+  /**
+   * the connection broke: the download goes on from where it stopped when it is back
+   */
+  waiting: boolean, };
   type LibDatesArgs = {
   /**
    * The scan whose books `rows` names by number (`lib_scan`'s answer).
@@ -3201,6 +3205,7 @@ declare namespace Engine {
     pack_dir: { args: Nothing; answer: string };
     pack_download: { args: Download; answer: JobStarted };
     pack_download_status: { args: OfJob; answer: JobStatus };
+    pack_download_stop: { args: OfJob; answer: null };
     pack_export: { args: PackExportArgs; answer: PackExporting };
     pack_import: { args: PackImportArgs; answer: PackImported };
     pack_index_build: { args: OfPath; answer: PackIndexBuild };

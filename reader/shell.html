@@ -106,6 +106,7 @@ body{--vnc:color-mix(in srgb,var(--brand2) 82%,var(--ink))}
 body.novn :is(.vn,.vnb){display:none}
 .vnh[data-n]::before{content:attr(data-n)}
 .vnh:not([data-n]){margin:0}
+.psgno::before{content:"(" attr(data-n) ") "}
 /* the number written in the verse itself, "(א)": drawn as the program's own numbers (verseNo, 01-core.js) */
 body .vnt.vnb{color:var(--vnc);font-size:.72em;font-weight:normal;font-family:inherit;vertical-align:baseline;margin-left:.3em}
 .vnb>i{font-size:0}
