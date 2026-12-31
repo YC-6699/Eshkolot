@@ -703,6 +703,12 @@ impl PackIx {
     }
 }
 
+/// How much free room inside `corpus.sqlite` is worth writing it anew (`shrink`)
+#[cfg(not(test))]
+const SHRINK_FROM: i64 = 32 * 1024 * 1024;
+#[cfg(test)]
+const SHRINK_FROM: i64 = 0;
+
 /// Where the packs' ready indexes are kept
 fn packs_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("corpus-packs")
@@ -1289,6 +1295,9 @@ impl Corpus {
             }
             *self.last.lock() = None;
             self.fast.lock().clear();
+            // the files of what went: the commit could not delete those the reader still held open (Windows)
+            let _ = self.writer.lock().garbage_collect_files().wait();
+            self.shrink();
         }
         if !gone.is_empty() {
             let w = self.writer.lock();
@@ -1320,6 +1329,17 @@ impl Corpus {
             let _ = self.writer.lock().commit();
         }
         Ok(self.status())
+    }
+
+    /// Gives back to the disk the room of what was taken out of `corpus.sqlite` (the references of thousands of books
+    /// that a pack's ready index now serves): SQLite keeps it for itself otherwise.
+    fn shrink(&self) {
+        let db = self.db.lock();
+        let of = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
+        let (free, all, page) = (of("PRAGMA freelist_count"), of("PRAGMA page_count"), of("PRAGMA page_size"));
+        if free * page > SHRINK_FROM && free * 2 > all {
+            let _ = db.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        }
     }
 
     /// How far the index is: books ready, waiting, and the keys of books the reader must search itself.
@@ -3211,6 +3231,8 @@ mod tests {
         };
         let local = found(&c);
         assert_eq!(local.len(), 2, "{local:?}");
+        let segs = || std::fs::read_dir(data.join("corpus")).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "idx")).count();
+        assert!(segs() > 0);
         // the ready index comes: the same results, and the books are no longer in the program's own index
         let r = install_pack_index(&data, &archive).unwrap();
         assert_eq!(r["books"], 2);
@@ -3218,6 +3240,9 @@ mod tests {
         books(&c);
         let st = c.status();
         assert_eq!(st["packs"][0]["covered"], 2, "{st}");
+        // and what was indexed here meanwhile takes no room on the disk any more
+        assert_eq!(segs(), 0);
+        assert_eq!(c.db.lock().query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
         assert_eq!(found(&c), local);
         assert_eq!(c.reader.searcher().num_docs(), 0);
         // a new version of the pack: the changed book is indexed here, the other stays in the ready index
