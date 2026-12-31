@@ -81,7 +81,7 @@ jobs:
           $u = (Get-Content app.json -Raw | ConvertFrom-Json).feedbackUrl
           try { $r = Invoke-RestMethod -Uri $u -TimeoutSec 30; if (-not $r.ready) { Write-Output "::warning::$u answers, but the site has no FEEDBACK_TOKEN: feedback cannot be sent." } }
           catch { Write-Output "::warning::The feedback address $u does not answer: $_" }
-          node --test site/test/feedback.test.mjs
+          node --test site/test/feedback.test.mjs site/test/library.test.mjs
 
       - name: Test the program in a browser
         working-directory: ui

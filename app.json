@@ -13,6 +13,10 @@
     "ohalei-kedem-search.exe"
   ],
   "packsIndex": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/index.json",
+  "packsMirrors": [
+    "https://eshkolot.vercel.app/api/library?f=",
+    "https://api.github.com/repos/YC-6699/Eshkolot/contents/{}?ref=library"
+  ],
   "packExt": "eshkolot",
   "linkScheme": "eshkolot",
   "whatsnewUrl": "https://raw.githubusercontent.com/YC-6699/Eshkolot/main/whatsnew/",
