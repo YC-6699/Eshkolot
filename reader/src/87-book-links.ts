@@ -136,6 +136,8 @@ async function linkLine(f: Reader.Book, to: LinkTo): Promise<number | null> {
 
 /** open what a link names, in a tab of its own; the words chosen marked */
 async function linkOpen(url: string): Promise<boolean> {
+  const ask = outsideParse(url);   // the search or the library, asked for by another program (87-outside.ts)
+  if (ask) return outsideOpen(ask);
   const to = linkParse(url);
   if (!to) { toast('הקישור הזה אינו קישור לספר', 5000); return false; }
   for (let i = 0; i < 600 && !LIB.ready; i++) await new Promise(r => setTimeout(r, 200));

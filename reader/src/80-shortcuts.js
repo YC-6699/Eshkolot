@@ -14,7 +14,7 @@ const KEYS = {
   rec: null,      // the action whose keys are being chosen now
   closed: [],     // tabs closed in this run, for "reopen the closed tab"
   map: null,
-  groups: [['app', 'התוכנה'], ['tabs', 'לשוניות'], ['book', 'בספר הפתוח'], ['tools', 'כלים']],
+  groups: [['app', 'התוכנה'], ['tabs', 'לשוניות'], ['book', 'בספר הפתוח'], ['tools', 'כלים'], ['any', 'מכל תוכנה']],
   /** @param {Reader.KeyAction} a */
   add(a){ const i = this.acts.findIndex(x => x.id === a.id); if (i >= 0) this.acts[i] = a; else this.acts.push(a); this.map = null; return a; },
   // every action, the tools' too
@@ -38,6 +38,7 @@ const KEYS = {
     const d = this.def(a);
     if (keys && !(keys.length === d.length && keys.every((c, i) => c === d[i]))) S.keys[a.id] = keys; else delete S.keys[a.id];
     this.map = null; save();
+    if (a.any) anyKeysTell();   // the helper that holds the keys from any program (87-outside.ts)
   },
 };
 const KEY_F = /^F\d+$/;   // F1–F12 write nothing, so they work while typing too
@@ -179,6 +180,7 @@ function keysRecord(e){
   if ((e.code === 'Backspace' || e.code === 'Delete') && !mods) { KEYS.rec = null; KEYS.put(a, []); setRedraw(); return; }
   const combo = keyCombo(e); if (!combo) return;   // Ctrl, Alt or Shift alone: the key itself is still to come
   if (KEY_FIXED.has(combo)) { toast(`${keyLabel(combo)} שמור לשימוש קבוע, ואי אפשר לבחור בו`); return; }
+  const why = a.any ? anyKeyWhy(combo) : ''; if (why) { toast(why, 6000); return; }
   KEYS.rec = null; keysAssign(a, combo);
 }
 async function keysAssign(a, combo){
@@ -201,7 +203,8 @@ document.addEventListener('mousedown', e => { if (KEYS.rec && !e.target.closest(
 function keysCtlHtml(a){
   const rec = KEYS.rec === a.id, ls = keyLabels(a);
   const inner = rec ? '<span class="keywait">הקישו את המקש או הצירוף…</span>' : ls.length ? ls.map(l => `<kbd dir="ltr">${esc(l)}</kbd>`).join('') : '<span class="keynone">בלי קיצור</span>';
-  return `<div class="keyctl"><button class="keybtn${rec ? ' rec' : ''}" data-key="${esc(a.id)}" title="לחיצה, ואז המקש הרצוי" aria-label="הקיצור של ${esc(a.name)}">${inner}</button>`
+  const note = a.any ? anyKeyNote(a.id) : '';
+  return `<div class="keyctl">${note ? `<span class="keytaken">${note}</span>` : ''}<button class="keybtn${rec ? ' rec' : ''}" data-key="${esc(a.id)}" title="לחיצה, ואז המקש הרצוי" aria-label="הקיצור של ${esc(a.name)}">${inner}</button>`
     + `<button class="keyrst" data-keyrst="${esc(a.id)}" title="חזרה לקיצור הרגיל" aria-label="חזרה לקיצור הרגיל של ${esc(a.name)}" ${KEYS.changed(a) ? '' : 'disabled'}>${ICON('undo')}</button></div>`;
 }
 function keysWire(el, a){
@@ -217,7 +220,7 @@ function keysParts(){
   const row = a => Object.assign(htm(a.name, a.d || '', () => keysCtlHtml(a), el => keysWire(el, a)), { kw: 'קיצור מקש מקלדת ' + keyLabels(a).join(' ') });
   /** @type {Reader.Part[]} */
   const out = [];
-  for (const [g, name] of KEYS.groups) { const rows = all.filter(a => a.g === g).map(row); if (rows.length) out.push({ id: 'k-' + g, name, groups: [{ name: '', rows }] }); }
+  for (const [g, name] of KEYS.groups) { const rows = all.filter(a => a.g === g).map(row); if (rows.length) out.push({ id: 'k-' + g, name, groups: [Object.assign({ name: '', rows }, g === 'any' ? { note: 'פועלים מכל תוכנה, גם כשהתוכנה סגורה. בוחרים שניים מהמקשים Ctrl, Alt ו־Shift, ואות או ספרה.' } : {})] }); }
   out.push({ id: 'fixed', name: 'קבועים', groups: [{ name: '', note: 'אלה אינם ניתנים לשינוי.', rows: [Object.assign(htm('', '', () => `<table class="keyfix">
     <tr><td><kbd dir="ltr">Esc</kbd></td><td>סגירת חלון, חלונית או ההגדרות</td></tr>
     <tr><td><kbd dir="ltr">Ctrl + C</kbd></td><td>העתקת הטקסט המסומן (כפי שנקבע בהגדרות ← העתקה וסימון)</td></tr>
@@ -236,7 +239,7 @@ function keysParts(){
 async function keysResetAll(){
   if (!Object.keys(S.keys || {}).length) { toast('הקיצורים כבר כמו בהתחלה'); return false; }
   if (!await okConfirm('להחזיר את כל קיצורי המקשים לקיצורים הרגילים?', { ok: 'איפוס' })) return false;
-  S.keys = {}; KEYS.map = null;
+  S.keys = {}; KEYS.map = null; anyKeysTell();
 }
 SET_MORE.push(secs => {
   const sec = secs.find(s => s.id === 'keys'); if (!sec) return;
@@ -253,6 +256,7 @@ SET_MORE.push(secs => {
 .keybtn:hover{border-color:var(--muted)}
 .keybtn.rec{border-color:var(--brand);box-shadow:0 0 0 2px var(--brandSoft);color:var(--brand)}
 .keybtn kbd,.keyfix kbd{font-family:inherit;font-size:12.5px;padding:2px 8px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--bg);color:var(--ink);white-space:nowrap}
+.keytaken{color:var(--muted);font-size:12.5px}
 .keynone{color:var(--muted)}
 .keyrst{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer}
 .keyrst:hover{background:var(--brandSoft);color:var(--brand)}
