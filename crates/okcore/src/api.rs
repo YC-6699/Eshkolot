@@ -753,6 +753,11 @@ pub(crate) fn feedback_pending(e: &Arc<Engine>, _: Nothing) -> Result<FeedbackPe
     Ok(FeedbackPending { pending: crate::feedback::pending(&e.data_dir) })
 }
 
+/// The reports the user wrote on this computer ("מה כבר שלחתי"), the newest first.
+pub(crate) fn feedback_list(e: &Arc<Engine>, _: Nothing) -> Result<Vec<crate::feedback::Mine>> {
+    Ok(crate::feedback::list(&e.data_dir))
+}
+
 pub(crate) fn screen_capture(_: &Arc<Engine>, _: Nothing) -> Result<crate::feedback::Shot> {
     crate::feedback::capture()
 }

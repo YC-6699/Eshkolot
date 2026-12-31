@@ -185,6 +185,16 @@ const pdfOpt = () => {
   o.two = !!o.two; o.cover = !!o.cover; if (o.gaps == null) o.gaps = true;
   o.tool = o.tool || 'select'; o.colors = o.colors || 'auto'; if (o.rtl == null) o.rtl = true; return o;
 };
+/** How the pages are laid out in the tab shown: one page or two, the cover, the order, the gaps. Each tab has its own
+    (the owner's request, Dec 31 2026), as its size (`pz`); `S.pdfv` holds the last chosen, and a tab takes it the
+    first time it shows a document. @returns {Reader.PdfLay} */
+const pdfLay = () => {
+  const o = pdfOpt(), t = pdfZTab(), l = t && t.pl;
+  if (l && typeof l === 'object') return l;
+  const n = { two: !!o.two, cover: !!o.cover, rtl: !!o.rtl, gaps: !!o.gaps };
+  if (t) t.pl = n;
+  return n;
+};
 // an older numeric zoom (pdf.js scale, 1 = 75% of the real size) becomes a percent once
 if (typeof S.pdfZoom === 'number' && S.pdfZoom < 10) S.pdfZoom = Math.round(S.pdfZoom * 75);
 
@@ -645,8 +655,8 @@ function pdfFindClose(){ const box = $('#pFindBox'), i = $('#pFind'); if (i) { i
 function pdfTop(el){ const main = $('#main'); return el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop; }
 /** a page's size at 100% of pdf.js (1 pt = 1 px), turned as the user turned the document */
 function pdfSz(k){ const s = PDFV.sizes[k] || PDFV.sizes[0] || { w: 600, h: 800 }; return PDFV.rot % 180 ? { w: s.h, h: s.w } : s; }
-const pdfTwo = () => pdfOpt().two;
-const pdfGap = () => pdfOpt().gaps ? PDF_GAP : 0;
+const pdfTwo = () => pdfLay().two;
+const pdfGap = () => pdfLay().gaps ? PDF_GAP : 0;
 /** the page one step on (d = 1) or back (d = -1): two pages a row step a whole row */
 function pdfStepPage(d){
   const row = pdfRowOf(PDFV.cur - 1);
@@ -656,7 +666,7 @@ function pdfStepPage(d){
 /** the pages (0-based) that stand in one row with page k */
 function pdfRowOf(k){
   if (!pdfTwo()) return [k];
-  const n = PDFV.pages.length, cover = pdfOpt().cover;
+  const n = PDFV.pages.length, cover = pdfLay().cover;
   if (cover && k === 0) return [0];
   const a = cover ? k - ((k - 1) % 2) : k - (k % 2);
   return a + 1 < n ? [a, a + 1] : [a];
@@ -681,8 +691,8 @@ function pdfLayout(){
 /** the pages in the chosen layout: one column, one page at a time, or two pages a row (right to left for a Hebrew book) */
 function pdfArrange(){
   const v = $('#pdfv'); if (!v) return;
-  const o = pdfOpt();
-  v.className = 'pdfv' + (o.two ? ' two' : '') + (o.two && !o.gaps ? ' nogap' : '') + ' tool-' + o.tool + ' pc-' + o.colors;
+  const o = pdfLay(), look = pdfOpt();
+  v.className = 'pdfv' + (o.two ? ' two' : '') + (o.two && !o.gaps ? ' nogap' : '') + ' tool-' + look.tool + ' pc-' + look.colors;
   const pages = PDFV.pages; v.replaceChildren();
   if (!pdfTwo()) { pages.forEach(p => v.appendChild(p)); }
   else for (let k = 0; k < pages.length; ) {
@@ -946,7 +956,10 @@ function pdfZKeep(){
 }
 /** a tab's size goes with it to the tab made of it (a copy, the split view's side)
  * @param {Reader.Tab} from @param {Reader.Tab} to */
-function pdfZCarry(from, to){ if (from.pz) { to.pz = from.pz; if (from.pzb) to.pzb = from.pzb; else delete to.pzb; } else { delete to.pz; delete to.pzb; } }
+function pdfZCarry(from, to){
+  if (from.pl) to.pl = { ...from.pl }; else delete to.pl;   // and how its pages are laid out
+  if (from.pz) { to.pz = from.pz; if (from.pzb) to.pzb = from.pzb; else delete to.pzb; } else { delete to.pz; delete to.pzb; }
+}
 function pdfSetZoom(z, at){
   const main = $('#main'); const keep = PDFV.cur; const el = PDFV.pages[keep - 1];
   // the point that stays in place: the mouse (zoom with the wheel), or the top of the current page
@@ -990,7 +1003,8 @@ function pdfRotate(d){
 }
 /** change the page display: { two, cover, rtl, gaps } (any of them); the page in front stays in front */
 function pdfSetLayout(ch){
-  const o = pdfOpt(), was = { two: o.two, cover: o.cover }; Object.assign(o, ch);
+  const o = pdfLay(), was = { two: o.two, cover: o.cover }; Object.assign(o, ch);
+  Object.assign(pdfOpt(), ch);   // what a new tab begins with
   pdfDrawTools(); // the button first
   const keep = PDFV.cur;
   // the pages move to other rows only when two pages or the cover changed; the order and the gaps are only styles
@@ -1014,11 +1028,11 @@ const PDF_LAY = [
 function pdfSetTool(t){ pdfOpt().tool = t; save(); const v = $('#pdfv'); if (v) { v.classList.remove('tool-select', 'tool-hand', 'tool-snap'); v.classList.add('tool-' + t); } pdfDrawTools(); }
 function pdfSetColors(c){ pdfOpt().colors = c; save(); const v = $('#pdfv'); if (v) { v.classList.remove('pc-auto', 'pc-normal', 'pc-dark', 'pc-sepia'); v.classList.add('pc-' + c); } }
 function pdfDrawTools(){
-  const o = pdfOpt();
+  const o = pdfOpt(), l = pdfLay();
   for (const t of ['select', 'hand', 'snap']) { const b = $('#pTool-' + t); if (b) b.classList.toggle('on', o.tool === t); }
-  for (const [id, , , on] of PDF_LAY) { const b = $('#pLay-' + id); if (b) { b.classList.toggle('on', on(o)); b.setAttribute('aria-pressed', on(o)); } }
+  for (const [id, , , on] of PDF_LAY) { const b = $('#pLay-' + id); if (b) { b.classList.toggle('on', on(l)); b.setAttribute('aria-pressed', on(l)); } }
   // the other three are shown only with two pages (and out of the keyboard's reach while hidden)
-  const lay = $('#bar.pdfbar .pdflay'); if (lay) { lay.classList.toggle('open', o.two); const more = $('.pdflaymore', lay); if (more) more.inert = !o.two; }
+  const lay = $('#bar.pdfbar .pdflay'); if (lay) { lay.classList.toggle('open', l.two); const more = $('.pdflaymore', lay); if (more) more.inert = !l.two; }
   const sb = $('#pSide'); if (sb) sb.classList.toggle('on', !!o.side);
 }
 function pdfFullScreen(){
@@ -1241,12 +1255,12 @@ function pdfMenuAt(btn, of, html, pick){
 /* ---------- the menu "תצוגה": every way of showing the document, in one place ---------- */
 function pdfViewMenu(btn){
   const old = $('#pdfMenu'); if (old) { old.remove(); if (old.dataset.of !== 'more') return; }
-  const o = pdfOpt(); const z = String(pdfZ());
+  const o = pdfOpt(), l = pdfLay(); const z = String(pdfZ());
   const it = (id, label, on, key) => `<button data-pm="${id}" class="${on ? 'on' : ''}">${ICON('check') || ''}<span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
   const m = document.createElement('div'); m.id = 'pdfMenu'; m.className = 'pdfmenu';
   // what the bar shows is not repeated here (the owner's rule); what a narrow bar folded away (pdfBarFit) is
   const bar = $('#bar.pdfbar'), fold = c => !!bar && bar.classList.contains(c);
-  m.innerHTML = (fold('fit1') ? `<h5>תצוגת העמודים</h5>${it('l:two', 'שני עמודים זה ליד זה', o.two)}${o.two ? it('l:cover', 'עמוד השער לבדו', o.cover) + it('l:ltr', 'משמאל לימין (ספר לועזי)', !o.rtl) + it('l:gaps', 'רווח בין העמודים', o.gaps) : ''}` : '')
+  m.innerHTML = (fold('fit1') ? `<h5>תצוגת העמודים</h5>${it('l:two', 'שני עמודים זה ליד זה', l.two)}${l.two ? it('l:cover', 'עמוד השער לבדו', l.cover) + it('l:ltr', 'משמאל לימין (ספר לועזי)', !l.rtl) + it('l:gaps', 'רווח בין העמודים', l.gaps) : ''}` : '')
     + (fold('fit5') ? `<h5>גודל</h5>${it('z:fit', 'התאמה לרוחב', z === 'fit', 'Ctrl+2')}${it('z:page', 'עמוד שלם', z === 'page', 'Ctrl+0')}${it('z:actual', 'גודל אמיתי', z === 'actual', 'Ctrl+1')}` : '')
     + `<h5>סיבוב</h5>${it('r:90', 'סיבוב ימינה', false, 'Ctrl+Shift+ +')}${it('r:-90', 'סיבוב שמאלה', false, 'Ctrl+Shift+ −')}
     <h5>צבעי העמוד</h5>${it('c:auto', 'לפי ערכת הצבעים של התוכנה', o.colors === 'auto')}${it('c:normal', 'כמו במסמך', o.colors === 'normal')}${it('c:dark', 'כהים (לילה)', o.colors === 'dark')}${it('c:sepia', 'נייר חם', o.colors === 'sepia')}
@@ -1263,7 +1277,7 @@ function pdfViewMenu(btn){
   document.addEventListener('pointerdown', out, true);
   $$('[data-pm]', m).forEach(b => b.onclick = () => {
     const [k, v] = b.dataset.pm.split(':'); close();
-    if (k === 'l') { const L = PDF_LAY.find(x => x[0] === v); if (L) pdfSetLayout(L[4](pdfOpt())); }
+    if (k === 'l') { const L = PDF_LAY.find(x => x[0] === v); if (L) pdfSetLayout(L[4](pdfLay())); }
     else if (k === 'z') pdfSetZoom(v);
     else if (k === 'r') pdfRotate(+v);
     else if (k === 'c') pdfSetColors(v);
@@ -1314,7 +1328,7 @@ async function renderPdfView(f, token){
   PDFV.hlRe = ST.hl && ST.hl.text && (!ST.hl.path || ST.hl.path === f.path) ? makeSearchRe(ST.hl.text, Object.assign({ ignoreMarks: true }, ST.hl.opts || {})) : null;
   PDFV.hlOpts = ST.hl ? Object.assign({ ignoreMarks: true }, ST.hl.opts || {}) : null;
   PDFV.wantHit = PDFV.hlRe ? pg : null;
-  const o = pdfOpt();
+  const o = pdfLay();
   // the bar: moving between pages, the search in the document, size, and the view's tools; the rest in the menu תצוגה
   const bar = document.createElement('div'); bar.id = 'bar'; bar.className = 'pdfbar';
   const b = (id, ic, title, txt) => `<button class="bt pib" id="${id}" title="${title}">${ICON(ic)}${txt ? `<span>${txt}</span>` : ''}</button>`;
@@ -1344,7 +1358,7 @@ async function renderPdfView(f, token){
   $('#pFirst').onclick = () => pdfGoPage(1); $('#pLast').onclick = () => pdfGoPage(n);
   $('#pPrev').onclick = () => pdfGoPage(pdfStepPage(-1));
   $('#pNext').onclick = () => pdfGoPage(pdfStepPage(1));
-  for (const [id, , , , ch] of PDF_LAY) $('#pLay-' + id).onclick = () => pdfSetLayout(ch(pdfOpt()));
+  for (const [id, , , , ch] of PDF_LAY) $('#pLay-' + id).onclick = () => pdfSetLayout(ch(pdfLay()));
   $('#pdfPg').onchange = e => pdfGoPage(+e.target.value);
   // a click in the box takes the whole number: typing replaces it at once
   $('#pdfPg').onfocus = e => e.target.select();
@@ -1412,7 +1426,7 @@ async function renderPdfView(f, token){
   window.addEventListener('resize', PDFV.onResize);
   main.onscroll = null;
   pdfSideDraw(); pdfNavTools(f);
-  if (o.side) { PDFV.scale = pdfScaleOf(pdfZ()); pdfLayout(); pdfDrawZoom(); }
+  if (pdfOpt().side) { PDFV.scale = pdfScaleOf(pdfZ()); pdfLayout(); pdfDrawZoom(); }
   pdfGoPage(pg);
   // back in a tab (or the book opened again) at the page it was left at: the very place inside the page too
   const pos = PDFN.pos.get(f.path), el0 = PDFV.pages[pg - 1];

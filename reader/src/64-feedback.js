@@ -66,7 +66,7 @@ function feedbackPanel(){
   const p = document.createElement('div'); p.id = 'fbp'; p.className = 'fbbg';
   p.innerHTML = `<div class="fbwin" role="dialog" aria-label="כתבו לנו"><button class="fbx" id="fbX" title="סגירה (Esc)">${ICON('close')}</button>
     <div class="fbbody">
-      <h2>נשמח לשמוע מכם</h2>
+      <h2>נשמח לשמוע מכם<button class="fbaddr fbmineb" id="fbMineB">מה כבר שלחתי</button></h2>
       <p class="fblead">נתקלתם בתקלה? חסר לכם משהו? יש לכם רעיון? כתבו לנו. כל הודעה עוזרת לנו לשפר את @@APP_NAME@@.</p>
       <p class="fblead">אנחנו קוראים כל תגובה וכל בקשה, רק שלפעמים עוברים כמה ימים עד שאנחנו משיבים.</p>
       <div class="fbseg" role="radiogroup">${FB_KINDS.map(([k, n]) => `<button data-k="${k}" role="radio">${n}</button>`).join('')}</div>
@@ -80,6 +80,7 @@ function feedbackPanel(){
   document.body.appendChild(p);
   $('#tbFeed').classList.add('on');
   $('#fbText').value = FB.text; $('#fbMail').value = FB.email;
+  $('#fbMineB').onclick = () => void feedbackMine();   // 64-feedback-sent.ts
   $('#fbX').onclick = $('#fbCancel').onclick = feedbackClose;
   $$('[data-k]', p).forEach(b => b.onclick = () => { FB.kind = b.dataset.k; feedbackKinds(); });
   $('#fbSend').onclick = feedbackSend;
@@ -174,7 +175,7 @@ async function feedbackSend(){
     const p = $('#fbp'); if (p) p.remove(); $('#tbFeed').classList.remove('on');
     if (r && r.ok) toast('ההודעה הגיעה אלינו. תודה רבה שכתבתם!', 4200);
     else {
-      toast(r && r.answered ? 'תודה שכתבתם! השליחה לא הצליחה כרגע. ההודעה שמורה, והתוכנה תנסה לשלוח אותה שוב מעצמה.' : 'תודה שכתבתם! אין חיבור כרגע. ההודעה שמורה, והיא תישלח מעצמה כשיהיה חיבור.', 5000);
+      toast(r && r.answered ? 'תודה שכתבתם! לא קיבלנו אישור שההודעה הגיעה. היא שמורה, והתוכנה תנסה שוב מעצמה.' : 'תודה שכתבתם! אין חיבור כרגע. ההודעה שמורה, והיא תישלח מעצמה כשיהיה חיבור.', 5000);
       feedbackWaits();
     }
   } catch(e) {

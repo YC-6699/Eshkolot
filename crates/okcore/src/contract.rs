@@ -111,6 +111,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("ext_search_send", crate::extsearch::ext_search_send),
     cmd!("ext_search_status", crate::extsearch::ext_search_status),
     cmd!("feedback_flush", crate::api::feedback_flush),
+    cmd!("feedback_list", crate::api::feedback_list),
     cmd!("feedback_pending", crate::api::feedback_pending),
     cmd!("feedback_send", crate::api::feedback_send),
     cmd!("fonts_list", crate::api::fonts_list),

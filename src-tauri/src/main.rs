@@ -9,6 +9,7 @@ mod ai_bridge;
 #[cfg(windows)]
 mod alert_win;
 mod any_keys;
+mod awake;
 mod cal_flyout;
 mod hotkey;
 mod print;
@@ -446,12 +447,16 @@ fn main() {
             work_tray::work_tray,
             work_tray::work_idle,
             any_keys::any_keys,
+            awake::awake,
             open_file_arg,
             open_link_arg
         ])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {
+            if let tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Focused(_), .. } = event {
+                awake::focus_moved(app);
+            }
             if let tauri::RunEvent::Exit = event {
                 if let Some(s) = app.try_state::<AppState>() {
                     s.0.shutdown();
