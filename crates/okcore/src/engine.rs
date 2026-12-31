@@ -182,6 +182,8 @@ impl Engine {
     pub fn open(data_dir: &Path) -> Result<Arc<Engine>> {
         std::fs::create_dir_all(data_dir)?;
         let _ = crate::booktext::OCR_DIR.set(data_dir.join("ocr"));
+        // the libraries were moved to another drive (nothing holds them now)
+        crate::place::finish(data_dir);
         // updates of book packs that could not take the old pack's place last time (nothing holds them now)
         crate::okpack::finish_pending(&crate::packget::dir(data_dir));
         // the locked books that Otzaria's library on this computer opened (locks.rs)

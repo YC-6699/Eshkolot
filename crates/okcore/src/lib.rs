@@ -51,6 +51,7 @@ pub mod packget;
 pub mod packindex;
 pub mod packlinks;
 pub mod pdfview;
+pub mod place;
 pub mod platform;
 pub mod query;
 pub mod refs;

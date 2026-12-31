@@ -3,6 +3,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=../../app.json");
     let app: serde_json::Value = std::fs::read_to_string("../../app.json").ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    println!("cargo:rustc-env=OK_APP_NAME={}", app["name"].as_str().unwrap_or(""));
     println!("cargo:rustc-env=OK_FEEDBACK_URL={}", app["feedbackUrl"].as_str().unwrap_or(""));
     // renamed repositories: "old=new;old=new"
     let moves = app["repoMoves"].as_object().map(|m| m.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{k}={v}"))).collect::<Vec<_>>().join(";")).unwrap_or_default();

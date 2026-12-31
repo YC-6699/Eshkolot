@@ -102,6 +102,7 @@ async function fxLoad(){
   // the book packs (41-packs.js)
   PACKS.list = []; PACKS.gone = [];
   for (const p of DESK.store.get('packs') || []) { const h = await deskFile(p); if (h) PACKS.list.push(h); else PACKS.gone.push(p); }
+  if (PACKS.gone.length) void placeCheck(); // (kept on a drive that is not connected: 43-pack-place.ts)
   return FX.handles;
 }
 async function fxSave(){
