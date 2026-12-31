@@ -127,6 +127,7 @@ export default async function handler(req, res) {
       const r = await gh('PUT', `contents/${name}`, { message: `צילום למשוב ${b.at}`, content: data });
       // 422: this very picture was already kept by an earlier try of the same report
       if (!r.ok && r.status !== 422) return out(502, { error: `github ${r.status}` });
+      res.setHeader('X-Feedback-Taken', '0');
       return out(200, { ok: true, name });
     }
     if (b.op === 'report') {

@@ -87,7 +87,7 @@ else {
 
   test('a picture, then the report: one issue with the picture in it, made with the server\'s key', async () => {
     let r = await call({ op: 'shot', at, n: 1, ext: 'png', data: PNG });
-    assert.equal(r.st, 200); assert.equal(r.j.name, `shots/${at}-1.png`);
+    assert.equal(r.st, 200); assert.equal(r.j.name, `shots/${at}-1.png`); assert.equal(r.taken, '0');
     // the same picture sent again by a second try is fine
     r = await call({ op: 'shot', at, n: 1, ext: 'png', data: PNG });
     assert.equal(r.st, 200);
