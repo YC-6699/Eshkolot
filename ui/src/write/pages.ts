@@ -33,6 +33,8 @@ export interface PagesOf {
   more?: string;
   /** gets the way to close the pages from outside */
   handle?: { close?: () => void };
+  /** the document is on a limited book: the same without the book's own text, which is counted when it goes out */
+  bare?: () => Promise<EditorState>;
 }
 
 // ---------------------------------------------------------------- the document as plain HTML
@@ -556,9 +558,10 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     `<label class="wchk" title="שורה בראש כל עמוד: שם ${of.what} ושם הפרק"><input type="checkbox" data-k="head"${conf.head ? ' checked' : ''}>כותרת עמוד</label>`;
   const outs = `<button type="button" class="wb" data-out="pdf" title="שמירת העמודים כקובץ PDF">${icon('file')}<span>שמירה כ־PDF</span></button>
       <button type="button" class="wb pri" data-out="print" title="הדפסה">${icon('printer')}<span>הדפסה</span></button>`;
+  const own = of.bare ? `<label class="wchk" title="הטקסט של הספר נספר במכסה היומית שלו. בלעדיו יודפסו רק הכותרות, מה שכתבתם, והמילים שעליהן כתבתם."><input type="checkbox" id="wpgBare">בלי טקסט הספר</label>` : '';
   const viewHtml = `<div class="wpgview" id="wpgView" tabindex="0"><style id="wpgCss"></style><div class="wpg wpgpages" id="wpgPages"></div></div>
     <div class="wpg wpgmeasure" id="wpgHost" aria-hidden="true"></div>`;
-  side.innerHTML = `<div class="wpgside"><div class="wpgouts">${outs}</div><span class="wpgcount" id="wpgCount"></span><h4>הדף</h4><div class="wpgfields">${fields}</div>${of.more ?? ''}</div>`;
+  side.innerHTML = `<div class="wpgside"><div class="wpgouts">${outs}</div><span class="wpgcount" id="wpgCount"></span>${own}<h4>הדף</h4><div class="wpgfields">${fields}</div>${of.more ?? ''}</div>`;
   box.innerHTML = viewHtml;
   box.classList.add('inwork');
   of.host.appendChild(box);
@@ -616,8 +619,19 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   // the pane beside the pages closes them when it goes
   if (of.handle) of.handle.close = close;
   let timer = 0;
+  const whole = of.state;
   form.addEventListener('change', (ev) => {
     const t = ev.target;
+    if (t instanceof HTMLInputElement && t.id === 'wpgBare' && of.bare) {
+      void (t.checked ? of.bare() : Promise.resolve(whole)).then(
+        (s) => {
+          of.state = s;
+          void layout();
+        },
+        (e: unknown) => HOST.toast(errText(e)),
+      );
+      return;
+    }
     if (!(t instanceof HTMLInputElement || t instanceof HTMLSelectElement)) return;
     const k = t.dataset['k'];
     if (!k) return;

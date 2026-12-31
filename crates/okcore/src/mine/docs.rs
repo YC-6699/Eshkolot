@@ -7,7 +7,7 @@
 //! Saving is the editor's, every few seconds, with no action of the user. A version is kept by itself: when a
 //! save comes and the last kept version is older than [`VER_EVERY_MS`], the text as it was BEFORE that save is
 //! kept (compressed); a version the user names is kept for good. A deleted document stays thirty days.
-use super::{now, open, plain, writing};
+use super::{hollow, now, open, plain, writing};
 use crate::contract::{lenient, Nothing};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -124,8 +124,16 @@ pub(crate) struct OfDoc {
     id: i64,
 }
 
-pub(crate) fn body_of(db: &Connection, id: i64) -> Result<(Info, String)> {
+/// A document as it is kept: one written on a limited book without the book's own text (`hollow.rs`).
+pub(crate) fn kept_of(db: &Connection, id: i64) -> Result<(Info, String)> {
     db.query_row(&format!("SELECT {COLS}, body FROM doc WHERE id = ?1 AND gone IS NULL"), [id], |r| Ok((info(r)?, r.get::<_, String>(11)?))).optional()?.context("אין חיבור כזה")
+}
+
+/// A document with its whole text.
+pub(crate) fn body_of(db: &Connection, id: i64) -> Result<(Info, String)> {
+    let (info, body) = kept_of(db, id)?;
+    let data = db.path().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf).unwrap_or_default();
+    Ok((info, hollow::fill_text(&data, body)))
 }
 
 /// A document with its text.
@@ -271,7 +279,7 @@ pub(crate) struct DocAppendArgs {
 pub(crate) fn mine_doc_append(data: &Path, a: DocAppendArgs) -> Result<i64> {
     let _g = writing();
     let db = open(data)?;
-    let (info, old) = body_of(&db, a.id)?;
+    let (info, old) = kept_of(&db, a.id)?;
     // a notebook is a collection: the words become a new note of it, with their place
     if info.kind == "notebook" {
         return super::nb::clip(&db, a.id, &a.lines, &a.path, a.i.unwrap_or(-1), a.k.as_deref().unwrap_or(""), &a.label);
@@ -300,13 +308,21 @@ pub(crate) fn mine_doc_append(data: &Path, a: DocAppendArgs) -> Result<i64> {
 /// A new document with this text → its number.
 pub(crate) fn create(db: &Connection, kind: &str, title: &str, author: &str, base: &str, body: &Value) -> Result<i64> {
     let t = now();
+    let mut own;
+    let body = if hollow::src(body).is_some() {
+        own = body.clone();
+        hollow::hollow(&mut own, None);
+        &own
+    } else {
+        body
+    };
     db.execute("INSERT INTO doc(kind, title, author, base, body, plain, t, mt) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)", params![kind, title.trim(), author.trim(), base, body.to_string(), plain_of(body), t])?;
     Ok(db.last_insert_rowid())
 }
 
 /// Another text for a document, as a save of the editor would put it.
 pub(crate) fn replace_body(db: &Connection, id: i64, body: &Value) -> Result<()> {
-    let (_, old) = body_of(db, id)?;
+    let (_, old) = kept_of(db, id)?;
     set_body(db, id, &old, &body.to_string(), &plain_of(body), now())
 }
 
@@ -315,33 +331,36 @@ pub(crate) fn mine_doc_put(data: &Path, a: DocPutArgs) -> Result<Put> {
     let _g = writing();
     let db = open(data)?;
     let t = now();
-    let text = match a.body {
+    let id = a.id.unwrap_or(0);
+    let was = if id > 0 { Some(kept_of(&db, id)?) } else { None };
+    // (the text of a limited book is taken out before anything is kept or compared)
+    let own = a.body.and_then(|b| hollow::hollow_text(b, was.as_ref().map(|w| w.1.as_str())));
+    let sent = own.as_deref().or(a.body);
+    let text = match sent {
         Some(b) => {
             let v: Value = serde_json::from_str(b).context("the document's text is not JSON")?;
             Some(plain_of(&v))
         }
         None => None,
     };
-    let id = a.id.unwrap_or(0);
-    if id <= 0 {
+    let Some((was, old)) = was else {
         let kind = a.kind.as_deref().unwrap_or("book");
         if kind != "book" && kind != "notebook" {
             bail!("a document is a book or a notebook");
         }
         db.execute(
             "INSERT INTO doc(kind, title, author, base, body, plain, t, mt) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-            params![kind, a.title.as_deref().unwrap_or("").trim(), a.author.as_deref().unwrap_or("").trim(), a.base.as_deref().unwrap_or(""), a.body.unwrap_or("{}"), text.as_deref().unwrap_or(""), t],
+            params![kind, a.title.as_deref().unwrap_or("").trim(), a.author.as_deref().unwrap_or("").trim(), a.base.as_deref().unwrap_or(""), sent.unwrap_or("{}"), text.as_deref().unwrap_or(""), t],
         )?;
         let id = db.last_insert_rowid();
-        if let (Some(label), Some(body)) = (a.version.as_deref().filter(|l| !l.trim().is_empty()), a.body) {
+        if let (Some(label), Some(body)) = (a.version.as_deref().filter(|l| !l.trim().is_empty()), sent) {
             keep_version(&db, id, t, label.trim(), body)?;
         }
         sweep(&db)?;
         return Ok(Put { id, mt: t, rev: 0, over: false });
-    }
-    let (was, old) = body_of(&db, id)?;
+    };
     let mut over = false;
-    if let Some(body) = a.body {
+    if let Some(body) = sent {
         // a notebook of items is changed by its own commands only: an editor left open on it by an older version (a
         // tab of another desk, a step back) would write its empty text over every item
         let items = |b: &str| serde_json::from_str::<Value>(b).is_ok_and(|v| super::nb::is_items(&v));
@@ -410,7 +429,7 @@ pub(crate) struct DocCopyArgs {
 pub(crate) fn mine_doc_copy(data: &Path, a: DocCopyArgs) -> Result<i64> {
     let _g = writing();
     let db = open(data)?;
-    let (i, body) = body_of(&db, a.id)?;
+    let (i, body) = kept_of(&db, a.id)?;
     let kind = a.kind.filter(|k| k == "book" || k == "notebook").unwrap_or(i.kind);
     let t = now();
     let plain: String = db.query_row("SELECT plain FROM doc WHERE id = ?1", [a.id], |r| r.get(0))?;
@@ -463,7 +482,7 @@ pub(crate) fn mine_doc_ver(data: &Path, a: OfDocVer) -> Result<String> {
         return Ok(String::new());
     }
     let z: Vec<u8> = db.query_row("SELECT body FROM doc_ver WHERE id = ?1", [a.id], |r| r.get(0)).optional()?.context("אין גרסה כזאת")?;
-    Ok(String::from_utf8(zstd::decode_all(&z[..])?)?)
+    Ok(hollow::fill_text(data, String::from_utf8(zstd::decode_all(&z[..])?)?))
 }
 
 #[derive(Deserialize)]
@@ -779,9 +798,12 @@ pub(crate) fn mine_docs_import(data: &Path, a: DocsImportArgs) -> Result<Importe
     let _g = writing();
     let db = open(data)?;
     let (mut added, mut changed) = (0, 0);
-    for k in &rows {
+    for k in &mut rows {
         if k.kind != "notebook" && k.kind != "book" {
             continue;
+        }
+        if let Some(own) = hollow::hollow_text(&k.body, None) {
+            k.body = own;
         }
         let Ok(v) = serde_json::from_str::<Value>(&k.body) else { continue };
         let have: Option<(i64, String)> = db.query_row("SELECT id, body FROM doc WHERE kind = ?1 AND t = ?2 ORDER BY id LIMIT 1", params![k.kind, k.t], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
@@ -870,7 +892,7 @@ fn is_inline(n: &Value) -> bool {
 }
 
 /// Every line of text of the document, a line a block, for the search.
-fn plain_of(body: &Value) -> String {
+pub(crate) fn plain_of(body: &Value) -> String {
     /// The side headings that stand in a block: their words are an attribute, each a line of its own.
     fn sides(n: &Value, out: &mut String) {
         if kind(n) == "sideh" {

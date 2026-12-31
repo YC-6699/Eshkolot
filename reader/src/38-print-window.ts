@@ -70,6 +70,8 @@ interface PrintJob {
   doc?: PrintDoc;
   /** the pages may not be saved as a file (a book that may only be printed); asked again after each choice */
   noPdf?: boolean | (() => boolean);
+  /** the books whose words may be on the pages (41-limits.ts: a limited one gives so much a day); without it, those the pages name */
+  limited?: () => (Reader.Book | undefined)[];
   /** what the page's choices are at first in this place (kept apart for it under this name) */
   page?: { key: string; def: Partial<PrintConf> };
   /** the choices of the page that this place has */
@@ -119,10 +121,10 @@ function printCss(css: string, root: string): string {
   return css.replace(/(^|\})\s*([^{}@]+)\{/g, (_m, a: string, sel: string) => a + '\n' + sel.split(',').map(s => /^\s*body\b/.test(s) ? root + s.replace(/^\s*body\b/, '') : root + ' ' + s.trim()).join(',') + '{');
 }
 /** a text that is ready, printed: its blocks and its styles */
-function printText(o: { title: string; html: string | (() => Promise<string> | string); css?: string; font?: string; key?: string; def?: Partial<PrintConf>; rows?: () => PrintRow[]; noPdf?: boolean; more?: PrintJob['more'] }): Promise<boolean> {
+function printText(o: { title: string; html: string | (() => Promise<string> | string); css?: string; font?: string; key?: string; def?: Partial<PrintConf>; rows?: () => PrintRow[]; noPdf?: boolean; limited?: () => (Reader.Book | undefined)[]; more?: PrintJob['more'] }): Promise<boolean> {
   return printOpen({
     title: o.title, noPdf: o.noPdf === true, page: { key: o.key ?? 'all', def: { nums: 'num', ...o.def } },
-    ...(o.rows ? { rows: o.rows } : {}), ...(o.more ? { more: o.more } : {}),
+    ...(o.rows ? { rows: o.rows } : {}), ...(o.more ? { more: o.more } : {}), ...(o.limited ? { limited: o.limited } : {}),
     flow: async () => {
       let parts: PrintAtom[] | null = printAtoms(typeof o.html === 'string' ? o.html : await o.html());
       if (!parts.length) return null;
@@ -174,7 +176,7 @@ function printOpen(job: PrintJob): Promise<boolean> {
     let conf: PrintConf | null = null, set: PrintSetter | null = null;
     const keepP = S.pdfPrint ?? {};
     const o = { printer: keepP.printer ?? '', duplex: keepP.duplex ?? 'one', color: keepP.color !== false, per: keepP.per === 2 ? 2 : 1, parity: keepP.parity ?? 'all', paper: { ...keepP.paper }, copies: 1, which: 'all', range: '' };
-    let printers: string[] = [], def = '', caps: { duplex: boolean; color: boolean; papers: [string, number, number][] } | null = null;
+    let printers: string[] = [], paperPrinters: string[] = [], def = '', caps: { duplex: boolean; color: boolean; papers: [string, number, number][] } | null = null;
     const total = (): number => doc ? doc.n : pages.length;
     const end = (sent: boolean): void => {
       if (answered) return;
@@ -477,6 +479,13 @@ function printOpen(job: PrintJob): Promise<boolean> {
       const papers = c.sheets.length * o.copies;
       if (how === 'print' && papers > PRINT_MANY && !await okConfirm(`למדפסת יישלחו ${printNum(papers)} דפים. להדפיס?`, { ok: 'הדפסה' })) return;
       if (answered || printing) return;
+      // paper only when the printer is known to be one: a printer that writes a file is a copy
+      const words = doc ? await limitPdfText(job.limited?.() ?? [], c.list) : limitHtml(c.list.map(n => pages[n - 1]?.innerHTML ?? '').join(' '));
+      const books = job.limited ? job.limited() : await limitNamed(words);
+      if (books.some(limitOn)) {
+        const by = how === 'print' && paperPrinters.includes(o.printer) ? 'print' : 'copy';
+        if (!await limitTake(books, words, by) || answered || printing) return;
+      }
       let path = '';
       if (how === 'pdf' && T) {
         const p: unknown = await DESK.saveAs(printFileName(job.title) + '.pdf');
@@ -518,9 +527,10 @@ function printOpen(job: PrintJob): Promise<boolean> {
     if (job.flow) void printSetter().then(s => { if (answered) return; set = s; conf = conf ?? printConf(s, job); drawPage(); }).catch(() => undefined);
     void make();
     q('#prGo').focus();
-    void ppPrinters().then((P: { native?: boolean; printers?: unknown; default?: unknown }) => {
+    void ppPrinters().then((P: { native?: boolean; printers?: unknown; paper?: unknown; default?: unknown }) => {
       if (answered) return;
       printers = P.native && Array.isArray(P.printers) ? P.printers.filter((x): x is string => typeof x === 'string') : [];
+      paperPrinters = Array.isArray(P.paper) ? P.paper.filter((x): x is string => typeof x === 'string') : [];
       def = typeof P.default === 'string' ? P.default : '';
       if (!printers.length) { draw(); return; }
       if (!printers.includes(o.printer)) o.printer = printers.includes(def) ? def : printers[0] ?? '';
@@ -557,8 +567,9 @@ async function printPut(how: 'print' | 'pdf', path: string, o: PrintOut, p: { cs
   }
 }
 /** Pages that are ready (a document of the editor, a report): the print window over them, or straight into a file. */
-async function printPages(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }): Promise<boolean> {
-  if (how === 'print') return printOpen({ title: o.title, sheets: async () => o });
+async function printPages(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }, books: (Reader.Book | undefined)[] = []): Promise<boolean> {
+  if (how === 'print') return printOpen({ title: o.title, sheets: async () => o, limited: () => books });
+  if (!await limitTake(books, limitHtml(o.html))) return false;
   let path = '';
   if (DESK.T) {
     const p: unknown = await DESK.saveAs(printFileName(o.title) + '.pdf');

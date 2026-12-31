@@ -127,6 +127,12 @@ async function nbPicsOf(nb: number, items: NbItem[]): Promise<Map<string, NbPic>
 }
 const nbWidths = (pics: Map<string, NbPic>): Map<string, number> => new Map([...pics].map(([k, p]) => [k, p.w]));
 
+/** The books of the marks among these items: their words were not counted when they came here, as a quote's were (41-limits.ts). */
+function nbMarkBooks(d: Engine.MineNb, items: NbItem[]): Reader.Book[] {
+  const at = new Set(items.filter(it => it.kind === 'mark').map(it => it.of));
+  return d.marks.filter(m => at.has(m.t)).flatMap(m => LIB.byPath.get(m.book) ?? []);
+}
+
 /* ---------- the window where it is chosen ---------- */
 async function nbPrint(id: number): Promise<void> {
   let d: Engine.MineNb;
@@ -165,7 +171,7 @@ async function nbPrint(id: number): Promise<void> {
   };
   let pics: Map<string, NbPic> | null = null;
   await printOpen({
-    title, page: { key: 'nb', def: { nums: 'num', head: false } }, empty: 'לא נבחר מה להדפיס',
+    title, limited: () => nbMarkBooks(d, chosen()), page: { key: 'nb', def: { nums: 'num', head: false } }, empty: 'לא נבחר מה להדפיס',
     rows: () => [
       { id: 'items', name: '', kind: 'part', draw: list },
       { id: 'form', name: 'הסידור', kind: 'select', val: how.form, opts: [['cards', 'כמו במחברת'], ['sheet', 'דף מקורות ממוספר']], set: v => { how.form = v === 'sheet' ? 'sheet' : 'cards'; keep(); } },
@@ -185,6 +191,9 @@ async function nbPrint(id: number): Promise<void> {
 }
 /** What was chosen as a new book that is being written, its pictures copied into it. */
 async function nbPrintAsDoc(d: Engine.MineNb, items: NbItem[], how: NbPrintHow): Promise<void> {
+  // (the words a mark of the notebook stands on are the book's own)
+  const at = new Set(items.filter(it => it.kind === 'mark').map(it => it.of));
+  if (!await limitTake(nbMarkBooks(d, items), d.marks.filter(m => at.has(m.t)).map(m => m.quote).join('\n'))) return;
   try {
     const widths = nbWidths(await nbPicsOf(d.info.id, items));
     const title = d.info.title || 'מחברת';

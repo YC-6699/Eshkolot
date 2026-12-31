@@ -107,7 +107,7 @@ function pdfPrint(){
   /** the pages at print sharpness, as pictures: only when the engine cannot put them on the printer itself */
   let prep = 0;
   printOpen({
-    title: f.title,
+    title: f.title, limited: () => [f],
     doc: {
       n: PDFV.pages.length, cur: PDFV.cur, vis: pdfPagesOnScreen(), rtl,
       size: n => pdfSz(n - 1),

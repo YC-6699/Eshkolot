@@ -26,10 +26,10 @@ unsafe fn from_wide(p: *const u16) -> String {
     String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
 }
 
-/// `{printers: [name, …], default: name | null}`
+/// `{printers: [name, …], paper: [those that print on paper, not into a file], default: name | null}`
 #[cfg(windows)]
 pub fn printers() -> Value {
-    use windows_sys::Win32::Graphics::Printing::{EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_4W};
+    use windows_sys::Win32::Graphics::Printing::{EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_2W, PRINTER_INFO_4W};
     let mut list = Vec::new();
     unsafe {
         let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
@@ -44,6 +44,21 @@ pub fn printers() -> Value {
                     let name = from_wide(i.pPrinterName);
                     if !name.is_empty() && !list.contains(&name) {
                         list.push(name);
+                    }
+                }
+            }
+        }
+        // which of them print on paper, by their ports and drivers; one that did not tell is not in this list
+        let mut paper = Vec::new();
+        let (mut need, mut n) = (0u32, 0u32);
+        EnumPrintersW(flags, std::ptr::null(), 2, std::ptr::null_mut(), 0, &mut need, &mut n);
+        if need > 0 {
+            let mut buf = vec![0u64; (need as usize).div_ceil(8)];
+            if EnumPrintersW(flags, std::ptr::null(), 2, buf.as_mut_ptr() as *mut u8, need, &mut need, &mut n) != 0 {
+                for i in std::slice::from_raw_parts(buf.as_ptr() as *const PRINTER_INFO_2W, n as usize) {
+                    let name = from_wide(i.pPrinterName);
+                    if okcore::limits::on_paper(&name, &from_wide(i.pPortName), &from_wide(i.pDriverName)) {
+                        paper.push(name);
                     }
                 }
             }
@@ -63,12 +78,12 @@ pub fn printers() -> Value {
                 list.insert(0, d);
             }
         }
-        json!({ "printers": list, "default": def })
+        json!({ "printers": list, "paper": paper, "default": def })
     }
 }
 #[cfg(not(windows))]
 pub fn printers() -> Value {
-    json!({ "printers": [], "default": null })
+    json!({ "printers": [], "paper": [], "default": null })
 }
 
 /// what a printer can do: `{duplex, color, papers: [[name, width mm, height mm], …]}`

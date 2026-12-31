@@ -13,6 +13,7 @@ pub mod docs;
 pub mod docx;
 pub mod docx_in;
 mod docx_look;
+pub(crate) mod hollow;
 pub mod marks;
 pub mod nb;
 mod opening;
