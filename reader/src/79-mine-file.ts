@@ -10,8 +10,9 @@
    Here too: the instructions for an AI program (his request of the same day), by which it makes of a Word file a file
    that opens here as a book (the engine's easy.rs and ai_book.md).
    ===================================================================== */
-/** the files of the books, by the documents' numbers (null = the book has none); `timers` = a file waits to be written; `said` = told once */
-const MFILE: { at: Map<number, Engine.MineFile | null>; timers: Map<number, number>; said: Set<string> } = { at: new Map(), timers: new Map(), said: new Set() };
+/** the files of the books, by the documents' numbers (null = the book has none); `timers` = a file waits to be written; `run` = being written now, `next` = to be written again after it; `said` = told once */
+const MFILE: { at: Map<number, Engine.MineFile | null>; timers: Map<number, number>; run: Map<number, Promise<unknown>>; next: Map<number, Promise<Engine.MineFile | null>>; said: Set<string> }
+  = { at: new Map(), timers: new Map(), run: new Map(), next: new Map(), said: new Set() };
 const mfileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 const mfileWhen = (t: number): string => new Date(t).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -19,6 +20,18 @@ const mfileWhen = (t: number): string => new Date(t).toLocaleString('he-IL', { d
 async function writeFileSync(id: number, quiet = false): Promise<Engine.MineFile | null> {
   clearTimeout(MFILE.timers.get(id));
   MFILE.timers.delete(id);
+  // a disk that does not answer holds one request of a book, and one more that waits for it, however long it takes
+  const run = MFILE.run.get(id);
+  if (run) {
+    const next = MFILE.next.get(id) ?? run.then(() => { MFILE.next.delete(id); return writeFileSync(id, quiet); });
+    MFILE.next.set(id, next);
+    return next;
+  }
+  const mine = writeFileNow(id, quiet);
+  MFILE.run.set(id, mine.finally(() => { MFILE.run.delete(id); }));
+  return mine;
+}
+async function writeFileNow(id: number, quiet: boolean): Promise<Engine.MineFile | null> {
   let st: Engine.MineFile | null;
   try { st = await DESK.call('mine_file_sync', { id }); } catch (e) { console.warn('book file', e); return MFILE.at.get(id) ?? null; }
   MFILE.at.set(id, st);

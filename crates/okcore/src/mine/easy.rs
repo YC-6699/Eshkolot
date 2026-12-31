@@ -8,6 +8,7 @@
 //! The file is written by a machine that errs, so the reading never gives up and never drops a word: a tag that is not
 //! known leaves its words in their place, a tag that was not closed is closed, and all of it is told (`notes`, each
 //! with its line), in words the user can send back to the AI as they are.
+use super::docs::FILE_MAX;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -95,6 +96,8 @@ pub(crate) fn find(bytes: &[u8]) -> Option<Easy> {
         return Some(Easy { text: ours(bytes)?, pics: Vec::new() });
     }
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    // the pictures of one file, all together (a file may come from anyone)
+    let mut room = 5 * TEXT_MAX;
     let (mut text, mut pics) = (None, Vec::new());
     for n in 0..z.len() {
         let Ok(f) = z.by_index(n) else { continue };
@@ -108,11 +111,14 @@ pub(crate) fn find(bytes: &[u8]) -> Option<Easy> {
         if !page && !pic {
             continue;
         }
+        // a picture too heavy for a book is told of when it is kept (`file_put`): it is read only so far as to know it
+        let most = if pic { FILE_MAX as u64 + 1 } else { TEXT_MAX };
         let mut b = Vec::new();
-        if f.take(TEXT_MAX).read_to_end(&mut b).is_err() {
+        if f.take(most).read_to_end(&mut b).is_err() || (pic && b.len() as u64 > room) {
             continue;
         }
         if pic {
+            room -= b.len() as u64;
             pics.push((name, b));
         } else if text.is_none() {
             text = ours(&b);

@@ -19,14 +19,17 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 /// the form of the file; a file of a later form is not read by this program
 const FORM: u32 = 1;
 /// the most a book's text may weigh, opened (a file may come from anyone)
 const TEXT_MAX: u64 = 400 * 1024 * 1024;
+/// … and its head, the names of its pictures above all
+const HEAD_MAX: u64 = 8 * 1024 * 1024;
 const HEAD: &str = "book.json";
 const TEXT: &str = "text.json";
 
@@ -57,9 +60,24 @@ struct Book {
     head: Head,
     text: String,
     sig: String,
-    bytes: Vec<u8>,
+    /// the file itself, open: its pictures are read from it one by one, as they are needed
+    zip: zip::ZipArchive<std::fs::File>,
 }
 
+/// The lock of the files themselves. A disk that does not answer (a drive on the network, a folder of a cloud) may hold
+/// the one who reads or writes a file for long, and must never hold up the saving of what is written: the lock of the
+/// writes (`writing`) is taken only beside the database, inside this one, and never around a file.
+fn files() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// a file's sha256, read piece by piece
+fn sig_of_file(f: &mut std::fs::File) -> std::io::Result<String> {
+    let mut h = Sha256::new();
+    std::io::copy(f, &mut h)?;
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
 fn sig_of(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -122,26 +140,27 @@ fn read(path: &Path) -> Result<Option<Book>> {
     if f.read_exact(&mut magic).is_err() || &magic != b"PK\x03\x04" {
         return Ok(None);
     }
-    let bytes = std::fs::read(path).with_context(|| format!("הקובץ לא נקרא: {}", path.display()))?;
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(&bytes[..])).map_err(|_| anyhow!("הקובץ פגום, ואין אפשרות לפתוח אותו"))?;
-    let entry = |z: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str| -> Option<String> {
+    f.rewind()?;
+    let broken = || anyhow!("הקובץ פגום, ואין אפשרות לפתוח אותו");
+    let mut z = zip::ZipArchive::new(f.try_clone()?).map_err(|_| broken())?;
+    let entry = |z: &mut zip::ZipArchive<std::fs::File>, name: &str, most: u64| -> Option<String> {
         let mut s = String::new();
-        z.by_name(name).ok()?.take(TEXT_MAX).read_to_string(&mut s).ok()?;
+        z.by_name(name).ok()?.take(most).read_to_string(&mut s).ok()?;
         Some(s)
     };
-    let Some(head) = entry(&mut z, HEAD) else { return Ok(None) };
+    let Some(head) = entry(&mut z, HEAD, HEAD_MAX) else { return Ok(None) };
     let form = serde_json::from_str::<Value>(&head).ok().and_then(|v| v["form"].as_u64()).unwrap_or(0);
     if form > u64::from(FORM) {
         bail!("הקובץ נשמר בגרסה חדשה יותר של התוכנה. עדכנו את התוכנה, ופתחו אותו שוב.");
     }
-    let broken = || anyhow!("הקובץ פגום, ואין אפשרות לפתוח אותו");
     let head: Head = serde_json::from_str(&head).map_err(|_| broken())?;
-    let text = entry(&mut z, TEXT).ok_or_else(broken)?;
+    let text = entry(&mut z, TEXT, TEXT_MAX).ok_or_else(broken)?;
     if head.kind != "book" || serde_json::from_str::<Value>(&text).is_err() {
         return Err(broken());
     }
-    let sig = sig_of(&bytes);
-    Ok(Some(Book { head, text, sig, bytes }))
+    f.rewind()?;
+    let sig = sig_of_file(&mut f).with_context(|| format!("הקובץ לא נקרא: {}", path.display()))?;
+    Ok(Some(Book { head, text, sig, zip: z }))
 }
 
 /// The document as a file's bytes.
@@ -201,23 +220,21 @@ fn tie(db: &Connection, id: i64, path: &Path, sig: &str, mt: i64) -> Result<()> 
     Ok(())
 }
 
-/// Writes the document into the file and ties them.
-fn write(db: &Connection, id: i64, path: &Path) -> Result<()> {
-    let (mt, bytes) = pack(db, id)?;
+/// Writes a book into its file, through `<file>.part` (one left there by a writing that was cut off is written over).
+fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut part = path.as_os_str().to_os_string();
     part.push(".part");
     let part = PathBuf::from(part);
     let put = || -> std::io::Result<()> {
         let mut f = std::fs::File::create(&part)?;
-        f.write_all(&bytes)?;
+        f.write_all(bytes)?;
         f.sync_all()
     };
     if let Err(e) = put() {
         let _ = std::fs::remove_file(&part);
         return Err(e).context("אין אפשרות לכתוב במקום הזה");
     }
-    put_file(&part, path)?;
-    tie(db, id, path, &sig_of(&bytes), mt)
+    put_file(&part, path)
 }
 
 /// Whether a book the user is writing is kept in this file (so nothing else of the program is written over it).
@@ -237,17 +254,26 @@ pub struct FileState {
     pub why: String,
 }
 
-fn sync(db: &Connection, id: i64) -> Result<Option<FileState>> {
-    let Some(t) = tie_of(db, id)? else { return Ok(None) };
-    let (i, _) = body_of(db, id)?;
+/// (the caller holds `files`)
+fn sync(data: &Path, id: i64) -> Result<Option<FileState>> {
+    let db = open(data)?;
+    let Some(t) = tie_of(&db, id)? else { return Ok(None) };
+    let (i, _) = body_of(&db, id)?;
     let path = Path::new(&t.path);
     let say = |state, why: String| Ok(Some(FileState { path: t.path.clone(), state, why }));
     if !path.is_file() {
         return say("missing", String::new());
     }
+    // the file as it is now; a document that was let go of its file meanwhile stays so
+    let note = |sig: &str, mt: i64| -> Result<()> {
+        let (size, at) = stamp(path);
+        let _g = writing();
+        db.execute("UPDATE doc_out SET sig = ?3, size = ?4, at = ?5, mt = ?6 WHERE doc = ?1 AND path = ?2", params![id, t.path, sig, size, at, mt])?;
+        Ok(())
+    };
     if stamp(path) != (t.size, t.at) {
-        match std::fs::read(path) {
-            Ok(b) if sig_of(&b) == t.sig => tie(db, id, path, &t.sig, t.mt)?,
+        match std::fs::File::open(path).and_then(|mut f| sig_of_file(&mut f)) {
+            Ok(sig) if sig == t.sig => note(&sig, t.mt)?,
             Ok(_) => return say("changed", String::new()),
             Err(e) => return say("error", format!("הקובץ לא נקרא: {e}")),
         }
@@ -255,16 +281,23 @@ fn sync(db: &Connection, id: i64) -> Result<Option<FileState>> {
     if i.mt == t.mt {
         return say("same", String::new());
     }
-    match write(db, id, path) {
-        Ok(()) => say("saved", String::new()),
-        Err(e) => say("error", format!("{e:#}")),
+    let (mt, bytes) = pack_now(&db, id)?;
+    if let Err(e) = write(path, &bytes) {
+        return say("error", format!("{e:#}"));
     }
+    note(&sig_of(&bytes), mt)?;
+    say("saved", String::new())
+}
+/// `pack`, of a text and pictures of one moment
+fn pack_now(db: &Connection, id: i64) -> Result<(i64, Vec<u8>)> {
+    let _g = writing();
+    pack(db, id)
 }
 
 /// The document's file gets the text of now, when it has a file and nobody else changed it → what became of it.
 pub(crate) fn mine_file_sync(data: &Path, a: OfDoc) -> Result<Option<FileState>> {
-    let _g = writing();
-    sync(&open(data)?, a.id)
+    let _f = files();
+    sync(data, a.id)
 }
 
 /// Before the program closes: every document that changed since its file was written. A file on a disk that does not
@@ -278,11 +311,10 @@ pub fn sync_all(data: &Path) {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let run = || -> Result<()> {
-            let _g = writing();
-            let db = open(&data)?;
-            let ids: Vec<i64> = db.prepare("SELECT doc.id FROM doc JOIN doc_out ON doc_out.doc = doc.id WHERE doc.gone IS NULL AND doc.mt <> doc_out.mt")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let _f = files();
+            let ids: Vec<i64> = open(&data)?.prepare("SELECT doc.id FROM doc JOIN doc_out ON doc_out.doc = doc.id WHERE doc.gone IS NULL AND doc.mt <> doc_out.mt")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             for id in ids {
-                let _ = sync(&db, id);
+                let _ = sync(&data, id);
             }
             Ok(())
         };
@@ -302,8 +334,12 @@ pub(crate) struct FileSaveArgs {
 
 /// Saves the document as a file at the place the user chose; from now on the file follows the document.
 pub(crate) fn mine_file_save(data: &Path, a: FileSaveArgs) -> Result<FileState> {
+    let _f = files();
+    let (db, path) = (open(data)?, Path::new(&a.path));
+    let (mt, bytes) = pack_now(&db, a.id)?;
+    write(path, &bytes)?;
     let _g = writing();
-    write(&open(data)?, a.id, Path::new(&a.path))?;
+    tie(&db, a.id, path, &sig_of(&bytes), mt)?;
     Ok(FileState { path: a.path, state: "saved", why: String::new() })
 }
 
@@ -394,14 +430,13 @@ pub struct Opened {
 }
 
 /// The file's text, name and pictures become the document's.
-fn take(db: &Connection, id: i64, b: &Book) -> Result<()> {
+fn take(db: &Connection, id: i64, b: &mut Book) -> Result<()> {
     let h = &b.head;
     let v: Value = serde_json::from_str(&b.text)?;
     let plain = plain_of(&v);
     db.execute("UPDATE doc SET title = ?2, author = ?3, base = ?4, body = ?5, plain = ?6, mt = ?7, gone = NULL, words = -1, rev = rev + 1 WHERE id = ?1", params![id, h.title.trim(), h.author.trim(), h.base, b.text, plain, h.mt])?;
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(&b.bytes[..]))?;
     for (n, p) in h.files.iter().enumerate() {
-        let Ok(f) = z.by_name(&format!("files/{n}")) else { continue };
+        let Ok(f) = b.zip.by_name(&format!("files/{n}")) else { continue };
         let mut data = Vec::new();
         f.take(FILE_MAX as u64 + 1).read_to_end(&mut data)?;
         if data.is_empty() || data.len() > FILE_MAX {
@@ -417,10 +452,11 @@ fn take(db: &Connection, id: i64, b: &Book) -> Result<()> {
 /// among the document's versions, whichever of the two the user chose.
 pub(crate) fn mine_file_open(data: &Path, a: FileOpenArgs) -> Result<Opened> {
     let path = Path::new(&a.path);
+    let _f = files();
     let b = found(path)?;
-    let _g = writing();
+    let g = writing();
     let mut db = open(data)?;
-    let b = match b {
+    let mut b = match b {
         Found::Book(b) => b,
         Found::Easy(e, sig) => return make(&mut db, &e, &sig),
         Found::None => bail!("הקובץ אינו ספר שנכתב בתוכנה"),
@@ -452,14 +488,14 @@ pub(crate) fn mine_file_open(data: &Path, a: FileOpenArgs) -> Result<Opened> {
                 tx.last_insert_rowid()
             }
         };
-        take(&tx, id, &b)?;
+        take(&tx, id, &mut b)?;
         (id, true)
     } else if from_file {
         let (_, old) = body_of(&tx, l.id)?;
         if old != b.text && old.len() > 2 {
             keep_version(&tx, l.id, now(), "לפני פתיחת הקובץ", &old)?;
         }
-        take(&tx, l.id, &b)?;
+        take(&tx, l.id, &mut b)?;
         (l.id, true)
     } else {
         if l.state == "both" {
@@ -475,7 +511,9 @@ pub(crate) fn mine_file_open(data: &Path, a: FileOpenArgs) -> Result<Opened> {
     tie(&tx, id, path, &b.sig, if taken || l.state == "same" { mt } else { -1 })?;
     tx.commit()?;
     if !taken && l.state != "same" {
-        let _ = sync(&db, id);
+        // (a file that is open is not written over in Windows)
+        drop((g, b));
+        let _ = sync(data, id);
     }
     Ok(Opened { id, title, taken, notes: Vec::new() })
 }
