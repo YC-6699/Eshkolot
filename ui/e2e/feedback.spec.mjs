@@ -55,4 +55,16 @@ test('the feedback window: kind, text, a picture, an optional e-mail; kept to se
   await expect(page.locator('#fbp')).toHaveCount(0);
   await expect(page.locator('#toast')).toContainText('תישלח');
   expect((await page.evaluate(() => DESK.call('feedback_pending', {}))).pending).toBe(1);
+  // "מה כבר שלחתי": the report is there, waiting; going back, what is written in the form is still in it
+  await page.locator('#tbFeed').click();
+  await page.locator('#fbText').fill('טיוטה');
+  await page.locator('#fbMineB').click();
+  const mine = page.locator('#fbp .fbmi').filter({ hasText: 'הצעה לבדיקה' });
+  await expect(mine).toHaveCount(1);
+  await expect(mine).toContainText('רעיון או בקשה');
+  await expect(mine.locator('.s')).toHaveText('ממתינה לשליחה');
+  await expect(page.locator('#fbText')).toBeHidden();
+  await page.locator('#fbBack').click();
+  await expect(page.locator('#fbText')).toHaveValue('טיוטה');
+  await expect(page.locator('#fbp .fbmi')).toHaveCount(0);
 });

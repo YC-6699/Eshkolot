@@ -30,6 +30,9 @@ declare namespace Reader {
     pz?: string | number;
     /** the document (its path) that `pz` was set in: another document shown in the tab begins at its own kept size */
     pzb?: string;
+    /** how a PDF's pages are laid out in this tab (one page or two, the cover alone, the order, gaps): each tab has its own;
+        `Settings.pdfv` holds the last chosen, which a new tab begins with (pdfLay, 36-pdf-viewer.js) */
+    pl?: PdfLay;
     /** the size of the text's letters in this tab, in pixels, once it was changed inside the tab (the pinch, Ctrl + the
         wheel, + and −): each tab has its own, the settings' size is where a tab begins (81-book-view.js) */
     fs?: number;
@@ -165,11 +168,13 @@ declare namespace Reader {
     sound: boolean;
   }
   /** How the PDF viewer shows the pages (`S.pdfv`, `pdfOpt`, 36-pdf-viewer.js). */
-  interface PdfView {
-    two?: boolean;
-    cover?: boolean;
-    rtl?: boolean;
-    gaps?: boolean;
+  interface PdfLay {
+    two: boolean;
+    cover: boolean;
+    rtl: boolean;
+    gaps: boolean;
+  }
+  interface PdfView extends Partial<PdfLay> {
     tool?: string;
     colors?: string;
     side?: any;
@@ -499,6 +504,8 @@ declare namespace Reader {
     histMax?: number | string;
     /** the program opens where it was, or on the home page */
     startAt?: 'last' | 'home';
+    /** the screen is kept on: while the program is in front, or as long as it is open; not set = as Windows does (65-awake.ts) */
+    awake?: 'off' | 'front' | 'open';
     desks?: Desk[];
     deskCur?: string;
     favs?: string[];
