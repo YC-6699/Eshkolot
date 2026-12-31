@@ -176,7 +176,7 @@ function printOpen(job: PrintJob): Promise<boolean> {
     let conf: PrintConf | null = null, set: PrintSetter | null = null;
     const keepP = S.pdfPrint ?? {};
     const o = { printer: keepP.printer ?? '', duplex: keepP.duplex ?? 'one', color: keepP.color !== false, per: keepP.per === 2 ? 2 : 1, parity: keepP.parity ?? 'all', paper: { ...keepP.paper }, copies: 1, which: 'all', range: '' };
-    let printers: string[] = [], paperPrinters: string[] = [], def = '', caps: { duplex: boolean; color: boolean; papers: [string, number, number][] } | null = null;
+    let printers: string[] = [], def = '', caps: { duplex: boolean; color: boolean; papers: [string, number, number][] } | null = null;
     const total = (): number => doc ? doc.n : pages.length;
     const end = (sent: boolean): void => {
       if (answered) return;
@@ -483,8 +483,9 @@ function printOpen(job: PrintJob): Promise<boolean> {
       const words = doc ? await limitPdfText(job.limited?.() ?? [], c.list) : limitHtml(c.list.map(n => pages[n - 1]?.innerHTML ?? '').join(' '));
       const books = job.limited ? job.limited() : await limitNamed(words);
       if (books.some(limitOn)) {
-        const by = how === 'print' && paperPrinters.includes(o.printer) ? 'print' : 'copy';
-        if (!await limitTake(books, words, by) || answered || printing) return;
+        const printer = o.printer, can: unknown = how === 'print' ? await ppCaps(printer) : null;
+        const by = can && typeof can === 'object' && 'onPaper' in can && can.onPaper === true ? 'print' : 'copy';
+        if (!await limitTake(books, words, by) || answered || printing || o.printer !== printer) return;
       }
       let path = '';
       if (how === 'pdf' && T) {
@@ -527,10 +528,9 @@ function printOpen(job: PrintJob): Promise<boolean> {
     if (job.flow) void printSetter().then(s => { if (answered) return; set = s; conf = conf ?? printConf(s, job); drawPage(); }).catch(() => undefined);
     void make();
     q('#prGo').focus();
-    void ppPrinters().then((P: { native?: boolean; printers?: unknown; paper?: unknown; default?: unknown }) => {
+    void ppPrinters().then((P: { native?: boolean; printers?: unknown; default?: unknown }) => {
       if (answered) return;
       printers = P.native && Array.isArray(P.printers) ? P.printers.filter((x): x is string => typeof x === 'string') : [];
-      paperPrinters = Array.isArray(P.paper) ? P.paper.filter((x): x is string => typeof x === 'string') : [];
       def = typeof P.default === 'string' ? P.default : '';
       if (!printers.length) { draw(); return; }
       if (!printers.includes(o.printer)) o.printer = printers.includes(def) ? def : printers[0] ?? '';
