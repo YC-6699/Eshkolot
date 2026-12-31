@@ -133,6 +133,8 @@ function setSections(){
         G('', [setPrevRow()]),
         G('כתב', [
           fontRow('font', 'fs', 'fbold', 'גופן הספרים', '', 14, 40),
+          // right under the books' font: whoever changes that one with the Bible open sees at once why it stayed as it was
+          { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן התנ"ך', d: 'לכל טקסט שיש בו טעמים. כשכבוי, גם הוא מוצג בגופן הספרים.', on: () => S.tfontOn !== false, after: eshFontNote, kw: 'גופן נפרד לטקסט עם טעמים כתר Keter מקרא' },
           fontRow('cfont', 'cfs', 'cbold', 'גופן המפרשים', '', 12, 30),
           ...bookFsRows(),   // a size for each book apart (81-book-view.js)
         ]),
@@ -146,9 +148,7 @@ function setSections(){
         G('', [setPrevRow()]),
         G('', [
           sw('nikud', 'ניקוד', ''),
-          Object.assign(sw('teamim', 'טעמי המקרא', 'כשהם מוסתרים, גם המקף שבין המילים מוסתר, ובמקומו רווח.'), { sub: () => [
-            { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן נפרד לטקסט עם טעמים', d: 'כשכבוי, גם טקסט עם טעמים מוצג בגופן הספרים.', on: () => S.tfontOn !== false, kw: 'גופן טעמים כתר Keter' },
-          ] }),
+          sw('teamim', 'טעמי המקרא', 'כשהם מוסתרים, גם המקף שבין המילים מוסתר, ובמקומו רווח.'),
           eshSdsRow(),   // one switch, and the Bible of אשכולות in its font (85-eshkolot-tanakh.ts)
           // shown unless turned off (81-book-view.js takes them out of the text shown)
           Object.assign(sw('punct', 'סימני פיסוק', 'פסיק, נקודה, נקודתיים, סימן שאלה וסימן קריאה. הספר עצמו לא משתנה.'), { on: () => S.punct !== false, kw: 'פיסוק נקודות פסיקים' }),
@@ -512,8 +512,8 @@ function setShow(id, path){
     else if (r.kind === 'font') el.onchange = () => { S[r.k] = el.value; after(r); };
     else if (r.kind === 'swfont') {
       const swb = $('.setsw', el), sl = $('select', el);
-      swb.onclick = () => { const v = !r.on(); S[r.k] = v; swb.classList.toggle('on', v); swb.setAttribute('aria-checked', v); sl.disabled = !v; after(r); };
-      sl.onchange = () => { S[r.fk] = sl.value; after(r); };
+      swb.onclick = () => { const v = !r.on(); S[r.k] = v; swb.classList.toggle('on', v); swb.setAttribute('aria-checked', v); sl.disabled = !v; after(r); if (r.after) r.after(); };
+      sl.onchange = () => { S[r.fk] = sl.value; after(r); if (r.after) r.after(); };
     }
     else if (r.kind === 'fontsz') {
       $('select', el).onchange = e => { S[r.k] = e.target.value; after(r); };

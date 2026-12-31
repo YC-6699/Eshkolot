@@ -466,7 +466,6 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   expect(await page.evaluate(() => [S.fs, getComputedStyle(document.documentElement).getPropertyValue('--fs')])).toEqual([30, '30px']);
   await row.locator('input[type=range]').fill('22');
   // text with teamim has its own font (Tanakh Eshkolot), which can be changed or turned off
-  await page.locator('#okSet .settabs [role=tab]', { hasText: 'ניקוד ופיסוק' }).click();
   const tf = page.locator('#okSet select[data-font="tfont"]');
   await expect(tf).toBeVisible();
   const mark = await page.evaluate(() => { const d = document.createElement('div'); d.className = 'base'; d.innerHTML = render('בְּרֵאשִׁ֖ית בָּרָ֣א <b>אֱלֹהִ֑ים</b> ואמר'); document.body.appendChild(d); const r = [d.querySelectorAll('.tm').length, getComputedStyle(d.querySelector('.tm')).fontFamily]; d.remove(); return r; });
@@ -475,23 +474,25 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   await tf.selectOption('Tanakh Eshkolot Bold');
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tfont'))).toMatch(/^"Tanakh Eshkolot Bold"/);
   await tf.selectOption('');
-  // the switch and the font are one row, inside the row of the teamim (a sub-setting)
-  await expect(page.locator('#okSet .setgrp[data-g="teamim"] .setsub .setsw[aria-label="גופן נפרד לטקסט עם טעמים"]')).toBeVisible();
-  await page.locator('#okSet .setsw[aria-label="גופן נפרד לטקסט עם טעמים"]').click();
+  // the switch and the font are one row, right under the books' font
+  const own = page.locator('#okSet .setsw[aria-label=\'גופן התנ"ך\']');
+  await own.click();
   await expect(tf).toBeDisabled();
   expect(await page.evaluate(() => document.body.classList.contains('tmfont'))).toBe(false);
-  await page.locator('#okSet .setsw[aria-label="גופן נפרד לטקסט עם טעמים"]').click();
+  await own.click();
   await expect(tf).toBeEnabled();
-  // with the teamim hidden, their font folds away; the arrow folds and opens it by hand too
-  await page.locator('#okSet .setsw[aria-label="טעמי המקרא"]').click();
-  await expect(tf).toHaveCount(0);
-  await page.locator('#okSet .setsw[aria-label="טעמי המקרא"]').click();
-  await expect(page.locator('#okSet .setgrp.open[data-g="teamim"]')).toHaveCount(1);
-  await page.locator('#okSet [data-exp="teamim"]').click();
-  await expect(page.locator('#okSet .setgrp.open[data-g="teamim"]')).toHaveCount(0);
-  await expect(page.locator('#okSet [data-exp="teamim"] .setsum')).toHaveText('פעיל');
-  await page.locator('#okSet [data-exp="teamim"]').click();
-  await expect(tf).toBeVisible();
+  // a setting that follows another is folded inside it: away while that one is off, and by its arrow
+  await page.locator('#okSet .settabs [role=tab]', { hasText: 'סימונים' }).click();
+  const sub = page.locator('#okSet .setgrp[data-g="fn"] .setsub select');
+  await expect(sub).toBeVisible();
+  await page.locator('#okSet .setsw[aria-label="הפניות להערות"]').click();
+  await expect(sub).toHaveCount(0);
+  await page.locator('#okSet .setsw[aria-label="הפניות להערות"]').click();
+  await expect(page.locator('#okSet .setgrp.open[data-g="fn"]')).toHaveCount(1);
+  await page.locator('#okSet [data-exp="fn"]').click();
+  await expect(page.locator('#okSet .setgrp.open[data-g="fn"]')).toHaveCount(0);
+  await page.locator('#okSet [data-exp="fn"]').click();
+  await expect(sub).toBeVisible();
   await page.keyboard.press('Escape');
 });
 
