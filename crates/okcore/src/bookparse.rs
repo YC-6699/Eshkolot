@@ -55,6 +55,9 @@ pub struct Entry {
     pub ord: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rend: Option<i64>,
+    /// the passage's own number, where the book writes it only in the heading before it (`passage_numbers`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -222,6 +225,51 @@ pub fn parse(text: &str, title: &str) -> Value {
     parse_book(text, title).to_json()
 }
 
+/// The numbers a commentary gives its passages, where the book has them only as headings, `<h3>סעיף קטן ד</h3>` (the Shach
+/// on Yoreh De'ah): the passage right after such a heading gets the number, `Entry::no`, as a window beside a text shows a
+/// commentary without its headings. A passage that writes a number at its head itself gets none. A heading "סעיף ד" may
+/// name the se'if of the text the book is on, and not the passage: it is the passages' own number only in a book where
+/// these headings nearly always count up one by one, or nearly always hold one passage each.
+fn passage_numbers(e: &mut [Entry]) {
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    static OWN: OnceLock<Regex> = OnceLock::new();
+    let head = HEAD.get_or_init(|| Regex::new(r#"^(סעיף קטן|ס["״'׳]{1,2}ק|אות|הערה|סעיף)\s+([א-ת]["״'׳א-ת]{0,6})[.:]?$"#).unwrap());
+    // "(ד)", "[ד]", "ד)", "(ס"ק ד)", "ס"ק ד'": any number; one with no bracket, "ד.", only when it is the heading's own
+    let own = OWN.get_or_init(|| Regex::new(r#"^\s*(?:[(\[{]?\s*ס["״'׳]{1,2}ק\s|[(\[{]?\s*(?:[א-ת]["״'׳]?){1,3}\s*[)\]}])"#).unwrap());
+    // (the heading, its number's letters, the number, whether it says "סעיף")
+    let mut found: Vec<(usize, String, i64, bool)> = vec![];
+    let (mut seifs, mut singles, mut jumps, mut last) = (0usize, 0usize, 0usize, 0i64);
+    for i in 0..e.len() {
+        let Some(level) = e[i].h.filter(|&h| h > 1) else { continue };
+        let m = e[i].text.as_deref().filter(|t| t.len() < 40).and_then(|t| head.captures(t));
+        let Some((kind, letters, n)) = m.and_then(|m| Some((m[1].to_string(), m[2].replace(['"', '״', '\'', '׳'], ""), gem(&m[2])? as i64))) else {
+            last = 0;
+            continue;
+        };
+        let seif = kind == "סעיף";
+        if seif {
+            seifs += 1;
+            jumps += usize::from(n != last + 1);
+            singles += usize::from(e.get(i + 1).is_some_and(|x| x.h.is_none()) && e.get(i + 2).is_none_or(|x| x.h.is_some_and(|h| h <= level)));
+        }
+        last = n;
+        if e.get(i + 1).is_some_and(|x| x.h.is_none()) {
+            found.push((i, letters, n, seif));
+        }
+    }
+    let theirs = jumps * 20 <= seifs || singles * 10 >= seifs * 9;
+    for (i, letters, _, seif) in found {
+        if seif && !theirs {
+            continue;
+        }
+        let line = strip_tags(&e[i + 1].html);
+        let first = js_trim(&line).split_whitespace().next().unwrap_or("").replace(['"', '״', '\'', '׳', '.', ':'], "");
+        if first != letters && !own.is_match(&line) {
+            e[i + 1].no = Some(letters);
+        }
+    }
+}
+
 pub fn parse_book(text: &str, title: &str) -> Parsed {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let mut e: Vec<Entry> = Vec::new();
@@ -249,13 +297,13 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
                     _ => k.other += 1,
                 }
             }
-            e.push(Entry { h: Some(lv), text: Some(t), html: inner.to_string(), ph: Some(ph), raw, sets: false, label: false, addr: Addr::Unset, ord: None, rend: None });
+            e.push(Entry { h: Some(lv), text: Some(t), html: inner.to_string(), ph: Some(ph), raw, sets: false, label: false, addr: Addr::Unset, ord: None, rend: None, no: None });
         } else if !js_trim(l).is_empty() {
             text_lines += 1;
             if brackets().is_match(l) {
                 bracket_lines += 1;
             }
-            e.push(Entry { h: None, text: None, html: l.to_string(), ph: None, raw, sets: false, label: false, addr: Addr::Unset, ord: None, rend: None });
+            e.push(Entry { h: None, text: None, html: l.to_string(), ph: None, raw, sets: false, label: false, addr: Addr::Unset, ord: None, rend: None, no: None });
         }
         raw += 1;
         match next {
@@ -263,6 +311,7 @@ pub fn parse_book(text: &str, title: &str) -> Parsed {
             None => break,
         }
     }
+    passage_numbers(&mut e);
     // which heading levels carry addresses
     let levels: Vec<usize> = (2..=6).filter(|&lv| hcount[lv] > 0).collect();
     let mut dom: [Option<&'static str>; 7] = [None; 7];
@@ -466,6 +515,19 @@ mod tests {
         assert_eq!(b["E"][5]["addr"], json!([2]));
         assert_eq!(b["E"][5]["ord"], 1);
         assert!(b["E"][0].get("addr").is_none());
+    }
+    #[test]
+    fn a_passage_whose_number_is_only_in_its_heading_gets_it() {
+        let nos = |t: &str| parse_book(t, "ספר").e.iter().filter(|e| e.h.is_none()).map(|e| e.no.clone().unwrap_or_default()).collect::<Vec<_>>();
+        // only the first line after the heading, and never a second number beside one the passage writes itself
+        assert_eq!(nos("<h2>סימן א</h2>\nפתיחה\n<h3>סעיף קטן א</h3>\n<b>וכן המנהג. </b>מלה\nהמשך\n<h3>סעיף קטן ט\"ו</h3>\nמלה\n<h3>ס\"ק טז</h3>\n(טז) מלה\n<h3>אות יז</h3>\nיז מת ביו\"ט"), ["", "א", "", "טו", "", ""]);
+        // "סעיף" that counts the passages, and one that names the se'if of the text spoken of
+        assert_eq!(nos("<h2>סימן א</h2>\n<h3>סעיף א</h3>\nמלה\n<h3>סעיף ב</h3>\nמלה\nמלה"), ["א", "ב", ""]);
+        assert_eq!(nos("<h2>סימן א</h2>\n<h3>סעיף א</h3>\nמלה\nמלה\n<h3>סעיף ד</h3>\nמלה\nמלה"), ["", "", "", ""]);
+        // the place's own headings are no number of a passage
+        // a passage that opens with a short word and a stop has no number of its own
+        assert_eq!(nos("<h3>אות א</h3>\n<b>דין.</b> מלה\n<h3>אות ב</h3>\nב. מלה\n<h3>אות ג</h3>\n[כ\"ג] מלה"), ["א", "", ""]);
+        assert_eq!(nos("<h2>סימן א</h2>\nמלה\n<h2>פרק ב</h2>\nמלה"), ["", ""]);
     }
     #[test]
     fn the_numbers_written_in_the_book_count_its_verses() {

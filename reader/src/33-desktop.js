@@ -118,7 +118,7 @@ function fxOpened(){
   if (FX.gone && FX.gone.length) toast(`לא נמצאו: ${FX.gone.map(DESK.baseName).join(', ')} (הגדרות ← ספרייה)`, 7000);
   if (isMainWin()) { deskSyncSearchRoots(); deskCrashNotice(); }
   // the packs' updates and their search indexes, a little later (43-pack-setup.js)
-  setTimeout(pksAutoUpdate, 15000); setTimeout(pksIxEnsure, 5000);
+  setTimeout(pksGoOn, 5000); setTimeout(pksAutoUpdate, 15000); setTimeout(pksIxEnsure, 5000);
   setTimeout(lockAuto, 1500);   // Otzaria's library may have been installed since (85-locks.ts)
 }
 /** on the places screen (fxSetup, 43-pack-setup.js), after "מחיקת האינדקס והספרים מהתוכנה": one click brings the places back */

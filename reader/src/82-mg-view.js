@@ -732,7 +732,10 @@ function mgWherePick(anchor, k){
   $$('input', p).forEach(c => c.onchange = () => { S.mgWhere = S.mgWhere || {}; const n = comKey(mgLab(k)); if (c.value) S.mgWhere[n] = c.value; else delete S.mgWhere[n]; save(); closePops(); mgComms(); });
 }
 // a commentary's own heading of the place ("פסוק ד") is the place already named above
-function mgBlockHtml(c, bl){ const idx = bl.idx.filter(i => !c.E[i].h); return blockHtml(c, idx.length ? Object.assign({}, bl, { idx }) : bl); }
+function mgBlockHtml(c, bl){ const idx = bl.idx.filter(i => !c.E[i].h); return idx.length ? idx.map(i => mgNo(c.E[i].no) + render(c.E[i].html)).join('<br>') : blockHtml(c, bl); }
+/** a passage's own number, when the book has it only in the heading before it (the engine's `no`): drawn by the style, as
+    the books that write it in the passage show it, and no word of the line. @param {string} [n] */
+function mgNo(n){ return n ? `<span class="psgno" data-n="${esc(n)}"></span>` : ''; }
 // the same in pieces of a few thousand letters (.mgck): a piece off the screen is not laid out (content-visibility), so
 // eighty windows holding a whole chapter's commentary cost only what is seen, also while the page's width changes
 // Only the first few thousand letters of a window (`room`) go into the page at once; the next pieces wait as empty
@@ -742,7 +745,7 @@ const MGZ = { lines: new Map(), n: 0, io: null };
 function mgChunks(c, bl, room){
   const idx = bl.idx.filter(i => !c.E[i].h); const out = []; let cur = [], n = 0;
   // each line is wrapped with its number in the book (span.mgl[data-ci]): the words of the text it speaks of, 85-eshkolot-anchors.ts
-  for (const i of idx.length ? idx : bl.idx) { const h = c.E[i].html; cur.push([i, h]); n += h.length; if (n >= 4000) { out.push([cur, n]); cur = []; n = 0; } }
+  for (const i of idx.length ? idx : bl.idx) { const h = c.E[i].html; cur.push([i, h, c.E[i].no]); n += h.length; if (n >= 4000) { out.push([cur, n]); cur = []; n = 0; } }
   if (cur.length) out.push([cur, n]);
   if (c.meta && (mgIsTr(c.meta) || baseIs(c.meta))) for (const [x] of out) x.vs = true;
   return out.map(([x, len]) => {
@@ -751,8 +754,8 @@ function mgChunks(c, bl, room){
     return `<div class="mgck mgz" data-z="${id}" style="height:${Math.max(1, Math.round(len / 50))}lh"></div>`;
   }).join('');
 }
-/** a piece of a commentary's lines, [number in the book, its html] each (`vs`: a translation, whose lines are verses) */
-function mgLines(x){ return x.map(([i, h]) => `<span class="mgl" data-ci="${i}">${x.vs ? verseNo(render(h)) : render(h)}</span>`).join('<br>'); }
+/** a piece of a commentary's lines, [number in the book, its html, the passage's own number] each (`vs`: a translation, whose lines are verses) */
+function mgLines(x){ return x.map(([i, h, no]) => `<span class="mgl" data-ci="${i}">${mgNo(no)}${x.vs ? verseNo(render(h)) : render(h)}</span>`).join('<br>'); }
 /** the waiting pieces of the windows just drawn are watched; a piece seen is put in, and the one after it too */
 function mgLazy(){
   if (MGZ.io) MGZ.io.disconnect();

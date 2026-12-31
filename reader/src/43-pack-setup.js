@@ -18,6 +18,7 @@ const PKS = {
   busy: new Map(),   // path -> { version, stage: 'download' | 'apply' }: an update under way, shown beside the pack
   ix: new Map(),     // path -> pack_index_status entry: how far the pack's ready search index covers it, a build under way
   ixWatch: false,
+  wentOn: false,     // the downloads that were not finished were gone on with in this run
 };
 // the open libraries' list (app.json → packsIndex); on the test server only what a test sets, never the real list on the internet
 const PKS_INDEX_URL = () => DESK.store.get('packsIndex') || (DESK.dev ? '' : '@@APP_PACKS_INDEX@@');
@@ -38,7 +39,7 @@ const fileOk = f => f && (f.url || (Array.isArray(f.parts) && f.parts.length)) &
 const setToken = (id, t) => { const all = tokens(); if (t) all[id] = t; else delete all[id]; DESK.store.set('packTokens', all); };
 const needsToken = url => /api\.github\.com/.test(url || '');
 // the progress bar beside a pack on the places screen (when it is drawn)
-const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
+const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; const w = document.getElementById('pkwait-' + id), x = document.getElementById('pkstop-' + id); if (w) w.hidden = !J.waiting; if (x) x.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
 
 async function pksLoadIndex(){
   const url = PKS_INDEX_URL();
@@ -68,7 +69,7 @@ async function pksWatch(key, job, total, onTick, what){
   }
   PKS.jobs.delete(key);
   if (J.state === 'error') throw new Error(J.error || what + ' נכשלה');
-  if (J.state === 'stopped') throw new Error(what + ' הופסקה');
+  if (J.state === 'stopped') throw Object.assign(new Error(what + ' הופסקה'), { stopped: true });
   return J;
 }
 // ---- a pack's ready search index (the manifest's `index`): it comes once, with the pack, so this computer does
@@ -195,6 +196,37 @@ async function pksIxBeforeExport(h, tick){
 }
 PKS.ixEnsure = pksIxEnsure; PKS.ixRefresh = pksIxRefresh; PKS.ixBeforeExport = pksIxBeforeExport; // the tests use them
 
+// a library the user asked to download is kept in mind until it is in: a download that was cut off goes on from where it
+// stopped — by itself while the program runs (packget.rs), and at the next start when the program was closed meanwhile
+const pksWanted = () => { const w = DESK.store.get('packsWanted'); return Array.isArray(w) ? w.filter(p => p && p.id && p.manifest) : []; };
+const pksWant = (p, on) => DESK.store.set('packsWanted', pksWanted().filter(x => x.id !== p.id).concat(on ? [{ id: p.id, name: p.name, manifest: p.manifest }] : []));
+const noNet = e => /חיבור/.test(String(e && e.message || e));
+/** a new library brought and put in the library, the user told of it; `quiet`: gone on with by itself */
+async function pksGet(p, quiet){
+  pksWant(p, true);
+  try {
+    const h = await pksDownloadNew(p, tickOf(p.id));
+    pksWant(p, false);
+    toast(`הורדה הושלמה: ${(PKS.info.get(h.path) || {}).name || p.name}`, 5000); if (LIB.ready) await pksReload();
+  } catch(e) {
+    if (e && e.stopped) { pksWant(p, false); toast('ההורדה בוטלה', 3000); }
+    else if (noNet(e)) {
+      if (quiet) console.warn('pack download', e); else toast('אין כרגע חיבור לאינטרנט. ההורדה תמשיך מעצמה כשהחיבור יחזור.', 8000);
+      PKS.wentOn = false; addEventListener('online', () => pksGoOn(), { once: true });
+    }
+    else { pksWant(p, false); toast('ההורדה נכשלה: ' + (e.message || e), 8000); }
+  }
+  fxRedraw();
+}
+/** the downloads that were not finished when the program was closed go on (once in a run, and when the connection is back) */
+async function pksGoOn(){
+  if (PKS.wentOn || !isMainWin()) return; PKS.wentOn = true;
+  for (const h of PACKS.list) if (!PKS.info.has(h.path)) await pksInfo(h);
+  for (const p of pksWanted()) {
+    if (installedIds().has(p.id)) { pksWant(p, false); continue; }
+    if (!PKS.jobs.has(p.id)) pksGet(p, true);
+  }
+}
 async function pksDownloadNew(p, onTick){
   const token = tokenFor(p.id);
   const man = await DESK.call('net_json', { url: p.manifest, token });
@@ -418,7 +450,7 @@ function pksNote(h, note){
   localStorage.setItem('ok-desk-packNote', JSON.stringify(all));
 }
 const pksNoteOf = h => JSON.parse(localStorage.getItem('ok-desk-packNote') || '{}')[h.path] || null;
-PKS.autoUpdate = pksAutoUpdate; // the tests start it at once
+PKS.goOn = pksGoOn; PKS.autoUpdate = pksAutoUpdate; // the tests start it at once
 
 // ---- the welcome screen, and later "מקומות הספרייה"
 // a short word in a pack's update button ("מעודכן"), for a few seconds; the button then is itself again
@@ -441,7 +473,7 @@ async function fxSetup(){
   const have = installedIds();
   const offer = (PKS.index || []).filter(p => p.manifest && !have.has(p.id) && p.kind !== 'private');
   const job = id => PKS.jobs.get(id);
-  const bar = (id, J) => `<div class="pkbar" id="pkbar-${esc(id)}" ${J ? '' : 'hidden'}><div class="pkfill" style="width:${J && J.total ? Math.round(100 * J.done / J.total) : 0}%"></div><span>${J ? (J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done)) : ''}</span></div>`;
+  const bar = (id, J) => `<div class="pkbar" id="pkbar-${esc(id)}" ${J ? '' : 'hidden'}><div class="pkfill" style="width:${J && J.total ? Math.round(100 * J.done / J.total) : 0}%"></div><span>${J ? (J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done)) : ''}</span></div><div class="lbnote pkwait" id="pkwait-${esc(id)}" ${J && J.waiting ? '' : 'hidden'}>החיבור לאינטרנט נקטע. ההורדה תמשיך מעצמה מהמקום שבו נעצרה, כשהחיבור יחזור.</div>`;
   // one plain screen: what the library has, what can be added (big tiles), and one button to open it
   const item = (ic, name, meta, acts, cls = '', extra = '') => `<div class="lbitem ${cls}"><span class="lbic">${ICON(ic)}</span><div class="lbname"><b>${name}</b>${meta ? `<small>${meta}</small>` : ''}${extra}</div><div class="lbacts">${acts}</div></div>`;
   const iconBtn = (ic, title, attr) => `<button class="lbbtn" title="${title}" aria-label="${title}" ${attr}>${ICON(ic)}</button>`;
@@ -459,7 +491,7 @@ async function fxSetup(){
     + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');
   const otzItems = FIXED.filter(s => FX.handles[s.key]).map(s => item(s.kind === 'file' ? 'database' : 'folder', esc(s.label), `<bdi dir="ltr">${esc(fxWhere(FX.handles[s.key]))}</bdi>`, iconBtn('close', 'הסרה', `data-fxoff="${s.key}"`))).join('');
   const offerItems = offer.map(p => item('download', esc(p.name), p.size ? fmtSize(p.size) : '',
-    `<button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)) + pksOwnCopyHtml(p) + pksAboutHtml(p))).join('');
+    `<button class="lbbtn" id="pkstop-${esc(p.id)}" data-pkstop="${esc(p.id)}" title="ביטול ההורדה" aria-label="ביטול ההורדה" ${job(p.id) ? '' : 'hidden'}>${ICON('close')}</button><button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)) + pksOwnCopyHtml(p) + pksAboutHtml(p))).join('');
   const noOffer = !offer.length && !PACKS.list.length;
   const has = PACKS.list.length || PACKS.gone.length || dirItems || otzItems;
   // on the first start the main view; later, inside the settings (61-settings-moved.js)
@@ -480,10 +512,10 @@ async function fxSetup(){
   $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxRedraw(); });
   $$('[data-pkget]').forEach(b => b.onclick = async () => {
     const p = offer.find(x => x.id === b.dataset.pkget); b.disabled = true; b.textContent = 'מוריד…';
-    try { const h = await pksDownloadNew(p, tickOf(p.id)); toast(`הורדה הושלמה: ${(PKS.info.get(h.path) || {}).name || p.name}`, 5000); if (LIB.ready) await pksReload(); }
-    catch(e) { toast('ההורדה נכשלה: ' + (e.message || e), 8000); }
-    fxRedraw();
+    pksGet(p);
   });
+  $$('[data-pkstop]').forEach(b => b.onclick = () => { const J = PKS.jobs.get(b.dataset.pkstop); if (J && J.job) { b.disabled = true; DESK.call('pack_download_stop', { job: J.job }); } });
+  if (first) pksGoOn();
   $$('[data-pkupd]').forEach(b => b.onclick = async () => {
     const i = +b.dataset.pkupd, h = PACKS.list[i]; b.disabled = true; b.classList.add('busy'); b.title = 'בודק…';
     let said = null;

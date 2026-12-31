@@ -601,6 +601,12 @@ pub(crate) fn pack_download_status(_: &Arc<Engine>, a: OfJob) -> Result<crate::p
     crate::packget::status(a.job)
 }
 
+/// The user gave a download up: what came of it is deleted.
+pub(crate) fn pack_download_stop(_: &Arc<Engine>, a: OfJob) -> Result<()> {
+    crate::packget::stop(a.job);
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct PackImportArgs {

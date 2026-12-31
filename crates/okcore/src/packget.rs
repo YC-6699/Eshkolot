@@ -6,6 +6,11 @@
 //! assets and need the subscriber's token (`Authorization: Bearer …`). A big pack may be published
 //! in parts (`file.parts`), downloaded one after the other into one file.
 //!
+//! A download that was cut off goes on from where it stopped: what came is kept beside the place of the file
+//! (`<file>.part`, with a note of which file it is, `<file>.part.of`), and the server is asked for the rest. While the
+//! program runs it is tried again by itself until the connection is back; after the program was closed, or the
+//! computer turned off, the next download of the very same file begins from there. The sha256 is of the whole file.
+//!
 //! A pack file the user received is imported: copied into `<data>/packs` (in the background, with
 //! its progress), and from then on the program uses and updates only its own copy. The user's file
 //! is only read, never changed, moved or deleted.
@@ -17,7 +22,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -55,29 +60,50 @@ pub(crate) fn moved(url: &str) -> Option<String> {
     })
 }
 
+/// A connection that broke, or a server that is busy for now: the same request may succeed later.
+#[derive(Debug)]
+struct Broken(String);
+impl std::fmt::Display for Broken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Broken {}
+
 fn request(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::Response<ureq::Body>> {
-    match request1(url, token, accept) {
+    request_from(url, token, accept, 0, None)
+}
+
+/// The file from its byte `from` on (0 = all of it), its body read for at most `within`.
+fn request_from(url: &str, token: Option<&str>, accept: &str, from: u64, within: Option<Duration>) -> Result<ureq::http::Response<ureq::Body>> {
+    match request1(url, token, accept, from, within) {
         Err(e) if e.to_string().contains("לא נמצא") => match moved(url) {
-            Some(u) => request1(&u, token, accept),
+            Some(u) => request1(&u, token, accept, from, within),
             None => Err(e),
         },
         r => r,
     }
 }
 
-fn request1(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::Response<ureq::Body>> {
+fn request1(url: &str, token: Option<&str>, accept: &str, from: u64, within: Option<Duration>) -> Result<ureq::http::Response<ureq::Body>> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         bail!("כתובת לא תקינה: {url}");
     }
-    let mut r = agent().get(url).header("Accept", accept).header("User-Agent", concat!("ohalei-kedem/", env!("CARGO_PKG_VERSION")));
+    let mut r = agent().get(url).config().timeout_recv_body(within).build().header("Accept", accept).header("User-Agent", concat!("ohalei-kedem/", env!("CARGO_PKG_VERSION")));
     if let Some(t) = token.filter(|t| !t.trim().is_empty() && !public_github(url)) {
         r = r.header("Authorization", &format!("Bearer {}", t.trim()));
     }
-    let res = r.call().map_err(|e| anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})"))?;
+    if from > 0 {
+        // the bytes as they are kept there: a compressed answer would count others
+        r = r.header("Range", &format!("bytes={from}-")).header("Accept-Encoding", "identity");
+    }
+    let res = r.call().map_err(|e| Broken(format!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})")))?;
     match res.status().as_u16() {
         200..=299 => Ok(res),
         401 | 403 => bail!("אין הרשאה להוריד את הקובץ (מפתח הגישה חסר או אינו תקף)"),
         404 => bail!("הקובץ לא נמצא בשרת"),
+        416 if from > 0 => Ok(res), // nothing after that byte: the file is all here
+        s @ (408 | 429 | 500..=599) => Err(Broken(format!("השרת החזיר שגיאה {s}")).into()),
         s => bail!("השרת החזיר שגיאה {s}"),
     }
 }
@@ -113,6 +139,8 @@ pub(crate) struct Job {
     out: PathBuf,
     /// the file is ready, but it could not take the old pack's place yet: it will at the next start
     deferred: AtomicBool,
+    /// the connection broke, and the download waits to go on
+    waiting: AtomicBool,
 }
 
 fn jobs() -> &'static Mutex<HashMap<u64, Arc<Job>>> {
@@ -189,6 +217,9 @@ pub fn start(mut d: Download) -> Result<Started> {
     let sha = d.sha256.to_lowercase();
     let out = PathBuf::from(d.out.ok_or_else(|| anyhow!("חסר מקום לשמירה"))?);
     let (token, swap) = (d.token, d.swap.unwrap_or(false));
+    if let Some(job) = under_way(&out) {
+        return Ok(Started { job });
+    }
     let job = spawn(out.clone(), total, move |job| download(job, &parts, token.as_deref(), &sha, &out, swap))?;
     Ok(Started { job })
 }
@@ -203,6 +234,9 @@ pub fn start_index(data_dir: &Path, mut d: Download) -> Result<Started> {
     let dir = data_dir.join("corpus-packs");
     std::fs::create_dir_all(&dir)?;
     let out = dir.join(format!("{}.okindex", if id.is_empty() { "pack" } else { &id }));
+    if let Some(job) = under_way(&out) {
+        return Ok(Started { job });
+    }
     let token = d.token;
     let data = data_dir.to_path_buf();
     let job = spawn(out.clone(), total, move |job| {
@@ -213,9 +247,15 @@ pub fn start_index(data_dir: &Path, mut d: Download) -> Result<Started> {
     Ok(Started { job })
 }
 
+/// The job that is bringing a file to this very place now: one that waits for the connection may last, and a second one
+/// would write into the same file.
+fn under_way(out: &Path) -> Option<u64> {
+    jobs().lock().iter().find(|(_, j)| j.out == out && !j.stop.load(Ordering::SeqCst) && j.state.lock().0 == "running").map(|(id, _)| *id)
+}
+
 /// Runs a job in a background thread below normal priority; its number is returned at once.
 pub(crate) fn spawn(out: PathBuf, total: u64, work: impl FnOnce(&Job) -> Result<()> + Send + 'static) -> Result<u64> {
-    let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out, deferred: false.into() });
+    let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out, deferred: false.into(), waiting: false.into() });
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     jobs().lock().insert(id, job.clone());
     std::thread::Builder::new().name("pack-download".into()).spawn(move || {
@@ -235,7 +275,8 @@ fn part_of(out: &Path) -> PathBuf {
     out.with_extension(format!("{}.part", out.extension().and_then(|e| e.to_str()).unwrap_or("")))
 }
 
-/// Copies from `from` into `f`, counting the bytes on the job and hashing them, until the end or a stop.
+/// Copies from `from` into `f`, counting the bytes on the job and hashing them, until the end or a stop. What could
+/// not be read is a `Broken`; what could not be written is not.
 fn pump(job: &Job, from: &mut dyn Read, f: &mut std::fs::File, h: &mut Sha256) -> Result<u64> {
     let mut buf = vec![0u8; 1024 * 1024];
     let mut got = 0u64;
@@ -243,7 +284,11 @@ fn pump(job: &Job, from: &mut dyn Read, f: &mut std::fs::File, h: &mut Sha256) -
         if job.stop.load(Ordering::SeqCst) {
             bail!("stopped");
         }
-        let n = from.read(&mut buf)?;
+        let n = match from.read(&mut buf) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(Broken(format!("החיבור נקטע ({e})")).into()),
+        };
         if n == 0 {
             return Ok(got);
         }
@@ -254,33 +299,59 @@ fn pump(job: &Job, from: &mut dyn Read, f: &mut std::fs::File, h: &mut Sha256) -
     }
 }
 
+/// The note beside a file that is being downloaded: the sha256 of the whole file it is the beginning of.
+fn note_of(part: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.of", part.display()))
+}
+
+fn drop_part(part: &Path) {
+    let _ = std::fs::remove_file(note_of(part));
+    let _ = std::fs::remove_file(part);
+}
+
+/// Beginnings of files that no one went on with for two weeks (a version that a newer one replaced) take no more room.
+pub(crate) fn sweep(dir: &Path, but: &Path) {
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let part = f.path().with_extension("");
+        if !f.file_name().to_string_lossy().ends_with(".part.of") || part == but {
+            continue;
+        }
+        let old = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|d| d > Duration::from_secs(14 * 86400));
+        if old(&part) && old(&f.path()) {
+            drop_part(&part);
+        }
+    }
+}
+
+/// How long a broken download waits before each try, and after how many tries in a row that brought nothing it gives up
+/// (about half a day; what came is kept). One that never got a byte is told of soon: the address itself may be blocked.
+#[cfg(not(test))]
+const PAUSES: [u64; 6] = [2_000, 5_000, 10_000, 20_000, 30_000, 60_000];
+#[cfg(test)]
+const PAUSES: [u64; 6] = [20, 20, 20, 20, 20, 20];
+/// One answer is read for so long at most, and the next goes on from there: a connection that died without a word would
+/// else be waited for for ever.
+#[cfg(not(test))]
+const ONE_ANSWER: Duration = Duration::from_secs(180);
+#[cfg(test)]
+const ONE_ANSWER: Duration = Duration::from_secs(2);
+const TRIES: usize = 720;
+const TRIES_AT_FIRST: usize = 3;
+
 pub(crate) fn download(job: &Job, parts: &[(String, u64)], token: Option<&str>, sha: &str, out: &Path, swap: bool) -> Result<()> {
+    let part = part_of(out);
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d)?;
+        sweep(d, &part);
     }
-    let part = part_of(out);
     let r = (|| -> Result<()> {
-        let mut f = std::fs::File::create(&part)?;
-        let mut h = Sha256::new();
-        for (i, (url, size)) in parts.iter().enumerate() {
-            let mut res = request(url, token, "application/octet-stream")?;
-            if parts.len() == 1 {
-                if let Some(n) = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()) {
-                    job.total.store(n, Ordering::Relaxed);
-                }
-            }
-            let mut body = res.body_mut().with_config().limit(u64::MAX).reader();
-            let n = pump(job, &mut body, &mut f, &mut h)?;
-            if parts.len() > 1 && *size > 0 && n != *size {
-                bail!("חלק {} של הקובץ לא הורד במלואו. נסו שוב מאוחר יותר.", i + 1);
-            }
-        }
-        f.sync_all()?;
-        drop(f);
-        let got = h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
-        if got != sha {
+        // what an earlier download of this very file brought
+        let ours = std::fs::read_to_string(note_of(&part)).is_ok_and(|n| n.trim() == sha);
+        let had = ours && bring(job, parts, token, &part, sha, true)?;
+        if !had && !bring(job, parts, token, &part, sha, false)? {
             bail!("הקובץ שהורד פגום (החתימה אינה תואמת). נסו שוב מאוחר יותר.");
         }
+        let _ = std::fs::remove_file(note_of(&part));
         if swap || !out.exists() {
             if !okpack::swap_or_defer(out, &part)? {
                 job.deferred.store(true, Ordering::Relaxed);
@@ -290,10 +361,121 @@ pub(crate) fn download(job: &Job, parts: &[(String, u64)], token: Option<&str>, 
         }
         Ok(())
     })();
-    if r.is_err() {
-        let _ = std::fs::remove_file(&part);
+    job.waiting.store(false, Ordering::Relaxed);
+    if let Err(e) = &r {
+        // only what a broken connection left is kept, to go on from there
+        if job.stop.load(Ordering::SeqCst) || !e.is::<Broken>() {
+            drop_part(&part);
+        }
     }
     r
+}
+
+/// Brings the file into `part`, going on after what is there (`go_on`) or from its beginning, and again each time the
+/// connection breaks. Whether what is there in the end is the file, by its sha256.
+fn bring(job: &Job, parts: &[(String, u64)], token: Option<&str>, part: &Path, sha: &str, go_on: bool) -> Result<bool> {
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(!go_on).open(part)?;
+    let mut h = Sha256::new();
+    job.done.store(0, Ordering::Relaxed);
+    let whole: u64 = parts.iter().map(|p| p.1).sum();
+    // (where a later part begins is known only by the sizes of those before it)
+    if go_on && ((parts.len() > 1 && parts.iter().any(|p| p.1 == 0)) || (whole > 0 && f.metadata()?.len() > whole)) {
+        return Ok(false);
+    }
+    std::fs::write(note_of(part), sha)?;
+    // what is here is read again, as the sha256 is of the whole file
+    let (mut at, mut buf) = (0u64, vec![0u8; 1024 * 1024]);
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 || job.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        h.update(&buf[..n]);
+        at += n as u64;
+        job.done.store(at, Ordering::Relaxed);
+    }
+    drop(buf);
+    f.seek(SeekFrom::Start(at))?;
+    let (mut i, mut start) = (0usize, 0u64);
+    let (mut tries, mut any) = (0usize, at > 0);
+    let mut ranges = true; // until the server shows that it knows none
+    while let Some((url, size)) = parts.get(i) {
+        if *size > 0 && at >= start + size {
+            (i, start) = (i + 1, start + size);
+            continue;
+        }
+        let before = at;
+        let r = one(job, url, token, at - start, if parts.len() > 1 { *size } else { 0 }, &mut ranges, &mut f, &mut h);
+        // what was written, whether the piece ended or broke
+        at = f.stream_position()?;
+        any |= at > before;
+        match r {
+            Ok(()) => {
+                if parts.len() > 1 && *size > 0 && at != start + size {
+                    bail!("חלק {} של הקובץ לא הורד במלואו. נסו שוב מאוחר יותר.", i + 1);
+                }
+                (i, start) = (i + 1, at);
+            }
+            Err(e) if e.is::<Broken>() && !job.stop.load(Ordering::SeqCst) => {
+                if at > before {
+                    tries = 0; // (it goes on at once)
+                    continue;
+                }
+                tries += 1;
+                if tries >= if any { TRIES } else { TRIES_AT_FIRST } {
+                    f.sync_all()?;
+                    return Err(e);
+                }
+                job.waiting.store(true, Ordering::Relaxed);
+                let until = std::time::Instant::now() + Duration::from_millis(PAUSES[(tries - 1).min(PAUSES.len() - 1)]);
+                while std::time::Instant::now() < until && !job.stop.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(PAUSES[0].min(250)));
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    f.sync_all()?;
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>() == sha)
+}
+
+/// One request for a part of the file, from its byte `from` on, written on at the place of `f`. `size`: the part's, when
+/// the file comes in several (0 = the file is one).
+#[allow(clippy::too_many_arguments)] // (one step of `bring`, on all that it holds)
+fn one(job: &Job, url: &str, token: Option<&str>, from: u64, size: u64, ranges: &mut bool, f: &mut std::fs::File, h: &mut Sha256) -> Result<()> {
+    let mut res = request_from(url, token, "application/octet-stream", from, ranges.then_some(ONE_ANSWER))?;
+    job.waiting.store(false, Ordering::Relaxed);
+    let status = res.status().as_u16();
+    if status == 416 {
+        return Ok(());
+    }
+    let len = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    // a server that knows no ranges sends the file from its beginning: what is here already is passed over
+    let mut skip = if status == 206 { 0 } else { from };
+    *ranges &= skip == 0;
+    if let Some(n) = len.filter(|_| size == 0) {
+        job.total.store(if status == 206 { from + n } else { n }, Ordering::Relaxed);
+    }
+    let mut body = res.body_mut().with_config().limit(u64::MAX).reader();
+    let mut buf = vec![0u8; if skip > 0 { 1024 * 1024 } else { 0 }];
+    while skip > 0 {
+        if job.stop.load(Ordering::SeqCst) {
+            bail!("stopped");
+        }
+        let most = skip.min(buf.len() as u64) as usize;
+        match body.read(&mut buf[..most]) {
+            Ok(0) => bail!("הקובץ בשרת השתנה. נסו שוב."),
+            Ok(n) => skip -= n as u64,
+            Err(e) => return Err(Broken(format!("החיבור נקטע ({e})")).into()),
+        }
+    }
+    let n = pump(job, &mut body, f, h)?;
+    // an answer that ended early without saying so
+    let due = if size > 0 { Some(size - from) } else { len.map(|l| if status == 206 { l } else { l - from.min(l) }) };
+    if due.is_some_and(|d| n < d) {
+        return Err(Broken("החיבור נקטע".into()).into());
+    }
+    Ok(())
 }
 
 /// How a background job stands (a download, an import, an export, an update from a file).
@@ -309,12 +491,22 @@ pub struct JobStatus {
     pub out: String,
     /// the file is ready, but takes the old pack's place only at the next start
     pub deferred: bool,
+    /// the connection broke: the download goes on from where it stopped when it is back
+    pub waiting: bool,
 }
 
 pub fn status(job: u64) -> Result<JobStatus> {
     let j = jobs().lock().get(&job).cloned().ok_or_else(|| anyhow!("אין הורדה כזו"))?;
     let st = j.state.lock().clone();
-    Ok(JobStatus { state: st.0, error: st.1, done: j.done.load(Ordering::Relaxed), total: j.total.load(Ordering::Relaxed), out: j.out.to_string_lossy().into_owned(), deferred: j.deferred.load(Ordering::Relaxed) })
+    Ok(JobStatus {
+        state: st.0,
+        error: st.1,
+        done: j.done.load(Ordering::Relaxed),
+        total: j.total.load(Ordering::Relaxed),
+        out: j.out.to_string_lossy().into_owned(),
+        deferred: j.deferred.load(Ordering::Relaxed),
+        waiting: j.waiting.load(Ordering::Relaxed),
+    })
 }
 
 pub fn stop(job: u64) {
@@ -473,7 +665,8 @@ fn applying_shown<T>(job: &Job, out: &Path, total: u64, work: impl FnOnce() -> R
 
 fn import(job: &Job, data_dir: &Path, src: &Path, out: &Path) -> Result<()> {
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))?;
-    let part = part_of(out);
+    // (not the name of a download's file, which may be waiting there to go on)
+    let part = out.with_extension("okpack.copy");
     let r = (|| -> Result<()> {
         let mut from = std::fs::File::open(src)?;
         let mut f = std::fs::File::create(&part)?;
@@ -612,7 +805,7 @@ pub fn remove(data_dir: &Path, path: &str) -> Result<bool> {
     if let (Some(id), Ok(c)) = (id, crate::corpus::get(data_dir)) {
         c.remove_pack_index(&id);
     }
-    for x in [part_of(&p), p.with_extension("okpack.bak"), okpack::pending_of(&p), PathBuf::from(format!("{}.delta", p.display())), PathBuf::from(format!("{}.new", p.display()))] {
+    for x in [part_of(&p), note_of(&part_of(&p)), p.with_extension("okpack.bak"), okpack::pending_of(&p), PathBuf::from(format!("{}.delta", p.display())), PathBuf::from(format!("{}.new", p.display()))] {
         let _ = std::fs::remove_file(x);
     }
     match std::fs::remove_file(&p) {
@@ -631,7 +824,7 @@ mod tests {
     fn an_update_applied_from_a_file_shows_how_far_it_came_by_the_size_written() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("new.okpack");
-        let job = Job { done: 0.into(), total: 1000.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out: out.clone(), deferred: false.into() };
+        let job = Job { done: 0.into(), total: 1000.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out: out.clone(), deferred: false.into(), waiting: false.into() };
         let mut seen = vec![];
         applying_shown(&job, &out, 1000, || {
             for n in [200usize, 600, 1400] {
@@ -769,6 +962,93 @@ mod tests {
         let url = serve(body, Some("secret"));
         assert_eq!(get_json(&url, Some("secret")).unwrap()["version"], "2");
         let _ = d;
+    }
+
+    /// A server of one file that breaks: the n-th answer sends only `cuts[n]` bytes of what was asked for, and then the
+    /// connection is closed (`stall`: stays open, silent); after the last of them it sends all. What was asked is kept.
+    fn serve_broken(body: Vec<u8>, cuts: Vec<usize>, ranges: bool, stall: bool) -> (String, Arc<Mutex<Vec<String>>>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let asked = Arc::new(Mutex::new(vec![]));
+        let a2 = asked.clone();
+        std::thread::spawn(move || {
+            let mut open = vec![];
+            for (i, s) in l.incoming().enumerate() {
+                let mut s = s.unwrap();
+                let mut req = vec![0u8; 8192];
+                let n = s.read(&mut req).unwrap_or(0);
+                let req = String::from_utf8_lossy(&req[..n]).to_lowercase();
+                let range = req.lines().find_map(|l| l.strip_prefix("range: bytes=")).unwrap_or("").to_string();
+                let from: usize = range.trim_end_matches('-').parse().unwrap_or(0);
+                a2.lock().push(range);
+                let from = if ranges { from } else { 0 };
+                let rest = &body[from..];
+                let head = if from > 0 { format!("206 Partial Content\r\nContent-Range: bytes {from}-{}/{}", body.len() - 1, body.len()) } else { "200 OK".into() };
+                let _ = write!(s, "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", rest.len());
+                let _ = s.write_all(&rest[..cuts.get(i).copied().unwrap_or(rest.len()).min(rest.len())]);
+                let _ = s.flush();
+                if stall && i < cuts.len() {
+                    open.push(s);
+                }
+            }
+        });
+        (format!("http://{addr}/f"), asked)
+    }
+
+    fn sha_of(b: &[u8]) -> String {
+        Sha256::digest(b).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn a_download_that_was_cut_off_goes_on_from_where_it_stopped() {
+        let d = tempfile::tempdir().unwrap();
+        let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let out = d.path().join("p.okpack");
+        // cut twice, once with nothing coming at all
+        let (url, asked) = serve_broken(body.clone(), vec![70_000, 0, 50_000], true, false);
+        let s = wait(start(dl(json!({ "url": url, "sha256": sha_of(&body), "size": body.len(), "out": out.to_string_lossy() }))).unwrap().job);
+        assert_eq!((s.state.as_str(), s.done, s.total, s.waiting), ("ok", 200_000, 200_000, false), "{:?}", s.error);
+        assert_eq!(std::fs::read(&out).unwrap(), body);
+        assert_eq!(*asked.lock(), ["", "70000-", "70000-", "120000-"]);
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1, "nothing is left beside the file");
+        // a server that knows no ranges: what is here already is passed over
+        let (url, _) = serve_broken(body.clone(), vec![70_000, 90_000], false, false);
+        let s = wait(start(dl(json!({ "url": url, "sha256": sha_of(&body), "out": out.to_string_lossy(), "swap": true }))).unwrap().job);
+        assert_eq!((s.state.as_str(), s.done), ("ok", 200_000), "{:?}", s.error);
+        // a connection that died without a word
+        let (url, asked) = serve_broken(body.clone(), vec![70_000], true, true);
+        let s = wait(start(dl(json!({ "url": url, "sha256": sha_of(&body), "out": out.to_string_lossy(), "swap": true }))).unwrap().job);
+        assert_eq!((s.state.as_str(), asked.lock().len()), ("ok", 2), "{:?}", s.error);
+    }
+
+    #[test]
+    fn a_download_goes_on_also_after_the_program_was_closed() {
+        let d = tempfile::tempdir().unwrap();
+        let body: Vec<u8> = (0..100_000u32).map(|i| (i % 241) as u8).collect();
+        let (a, b) = body.split_at(60_000);
+        let (out, sha) = (d.path().join("p.okpack"), sha_of(&body));
+        let part = part_of(&out);
+        let get = |parts: Value| wait(start(dl(json!({ "parts": parts, "sha256": sha, "out": out.to_string_lossy(), "swap": true }))).unwrap().job);
+        // what was here when it was closed: the first part and some of the second
+        std::fs::write(&part, &body[..75_000]).unwrap();
+        std::fs::write(note_of(&part), &sha).unwrap();
+        let ((ua, aa), (ub, ab)) = (serve_broken(a.to_vec(), vec![], true, false), serve_broken(b.to_vec(), vec![], true, false));
+        let s = get(json!([{ "url": ua, "size": a.len() }, { "url": ub, "size": b.len() }]));
+        assert_eq!((s.state.as_str(), s.done), ("ok", 100_000), "{:?}", s.error);
+        assert_eq!(std::fs::read(&out).unwrap(), body);
+        assert_eq!((aa.lock().len(), ab.lock().clone()), (0, vec!["15000-".to_string()]));
+        // the beginning of another version, or one that was spoilt, is not gone on with: the file is brought anew
+        for (was, note) in [(&b"another version"[..], "00"), (&[7u8; 5000][..], &sha)] {
+            std::fs::write(&part, was).unwrap();
+            std::fs::write(note_of(&part), note).unwrap();
+            let s = get(json!([{ "url": ua, "size": a.len() }, { "url": ub, "size": b.len() }]));
+            assert_eq!(s.state, "ok", "{:?}", s.error);
+            assert_eq!(std::fs::read(&out).unwrap(), body);
+        }
+        // a server that is not there at all is told of soon
+        let s = get(json!([{ "url": "http://127.0.0.1:9/f", "size": 5 }]));
+        assert_eq!(s.state, "error");
+        assert!(s.error.unwrap().contains("אין חיבור"));
     }
 
     #[test]
