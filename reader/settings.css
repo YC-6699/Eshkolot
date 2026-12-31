@@ -156,6 +156,9 @@
 .setcard:has(> .setrow > .setctl > .setprev){background:var(--paper)}
 .setprev{max-height:190px;overflow:hidden;text-align:justify;-webkit-mask-image:linear-gradient(#000 82%,transparent);mask-image:linear-gradient(#000 82%,transparent)}
 .setprev .pvb{font-family:var(--font);font-size:var(--fs);line-height:var(--lh)}
+/* by the marks the verse is as the Bible of אשכולות shows it: with the marks on, in the font that has them */
+body.sds .setprev[data-part="marks"] .pvt,body.sds .setprev[data-part="marks"] .pvt .tm{font-family:"Tanakh Eshkolot","Noto Serif Hebrew",serif}
+.setprev[data-part="font"]{max-height:240px}
 body.fbold .setprev .pvb{font-weight:bold}
 .setprev .pvc{font-family:var(--cfont);font-size:var(--cfs);line-height:1.55;color:var(--ink);margin-top:6px;padding-top:8px;border-top:1px dashed var(--line)}
 body.cbold .setprev .pvc{font-weight:bold}
