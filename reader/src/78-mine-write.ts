@@ -87,11 +87,13 @@ function wrLook(): WriteLook {
 function wrLookAll(): void {
   for (const id of WR.frames.keys()) wrPage(id)?.look();
 }
+const WR_FONTS_OWN = [...SET_FONTS_OWN, 'Noto Sans Hebrew'];
 async function wrFonts(): Promise<string[]> {
   if (WR.fonts) return WR.fonts;
-  let sys: string[] = [];
-  try { sys = (await DESK.call('fonts_list', {})).map(f => f.family); } catch (e) { console.warn('fonts', e); }
-  WR.fonts = [...new Set([...SET_FONTS_OWN, 'Noto Sans Hebrew', ...sys])];
+  let sys: string[];
+  // not kept when it failed: the next book that is opened asks again
+  try { sys = (await DESK.call('fonts_list', {})).map(f => f.family); } catch (e) { console.warn('fonts', e); return WR_FONTS_OWN; }
+  WR.fonts = [...new Set([...WR_FONTS_OWN, ...sys])];
   return WR.fonts;
 }
 window.WRITEHOST = {
@@ -114,6 +116,7 @@ window.WRITEHOST = {
     const p: unknown = await DESK.saveAs(name);
     return typeof p === 'string' && p ? p : null;
   },
+  ownFonts: WR_FONTS_OWN,
   fonts: wrFonts,
   changed(id, title) {
     if (WR.titles.get(id) !== title) writeRenamed(id, title);

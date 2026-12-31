@@ -398,7 +398,8 @@ async function boot(): Promise<void> {
     conf,
     page,
     look: HOST.look(),
-    fonts: [],
+    fonts: HOST.ownFonts,
+    fontsIn: false,
     linking: false,
     touch,
     flush,
@@ -409,6 +410,8 @@ async function boot(): Promise<void> {
       };
       openStyles(app.styles);
       draw();
+      app.layout.base = app.styles['normal']?.size ?? 0;
+      app.layout.update(true);
       // the letters of a font that was still on its way are measured when it is here
       void glyphsReady([app.look.font, ...Object.values(app.styles).map((s) => s.font ?? '')]).then((any) => {
         if (any) draw();
@@ -431,10 +434,13 @@ async function boot(): Promise<void> {
   });
   look();
   sh.stat(statText);
+  app.layout.base = styles['normal']?.size ?? 0;
   app.layout.update(true);
   app.redraw();
   void HOST.fonts().then((f) => {
     app.fonts = f;
+    app.fontsIn = true;
+    app.redraw();
   });
 
   function look(): void {

@@ -9,7 +9,7 @@ import { actBtn, actRow } from './acts.ts';
 import { BUILTIN, styleIds, styleName } from './app.ts';
 import type { App, StyleDef } from './app.ts';
 import { BGS, COLORS, OPEN_ROWS, SIZES } from './bar.ts';
-import { blockAttr, markOn, markValue, moveBlock, setBlockAttr, setMark, setStyle, styleOf } from './commands.ts';
+import { blockAttr, markOn, markValue, moveBlock, peelMark, setBlockAttr, setMark, setStyle, styleOf } from './commands.ts';
 import { findClose, findReplace, findSet, findState, findStep } from './find.ts';
 import { DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { analysisOf } from './links.ts';
@@ -64,6 +64,10 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
     app.touch();
     app.redraw();
   };
+  /** the letters of a style's paragraphs that had a font (a size, a colour) of their own follow the style again */
+  const peel = (id: string, mark: string): void => {
+    peelMark(id, mark)(view.state, view.dispatch, view);
+  };
   const styleDef = (id: string): StyleDef => app.styles[id] ?? { name: styleName(app.styles, id) };
 
   /* ---------- on what the pane acts ---------- */
@@ -104,6 +108,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
         if (c === 'strong' || c === 'em') {
           const k = c === 'strong' ? 'bold' : 'italic';
           styleSet(id, (s) => (s[k] = !s[k]));
+          if (!app.styles[id]?.[k]) peel(id, c);
         } else if (c.startsWith('al-')) {
           const a = c.slice(3);
           styleSet(id, (s) => {
@@ -152,7 +157,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
         const f = el?.dataset['s'];
         if (!el || !f) return;
         const n = numVal(el);
-        if (tgt.style)
+        if (tgt.style) {
           styleSet(tgt.style, (s) => {
             if (f === 'font') {
               if (el.value) s.font = el.value;
@@ -162,7 +167,8 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
               else s.size = n;
             }
           });
-        else if (f === 'font') exec(setMark('font', el.value ? { f: el.value } : null));
+          if (f === 'font' || f === 'size') peel(tgt.style, f);
+        } else if (f === 'font') exec(setMark('font', el.value ? { f: el.value } : null));
         else if (f === 'size') exec(setMark('size', n ? { s: n } : null));
       });
       box.addEventListener('click', (ev) => {
@@ -171,11 +177,13 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
         if (!b || (mark !== 'color' && mark !== 'bg')) return;
         const c = b.dataset['v'] ?? '';
         if (!tgt.style) return exec(setMark(mark, c ? { c } : null));
-        if (mark === 'color')
+        if (mark === 'color') {
           styleSet(tgt.style, (s) => {
             if (c) s.color = c;
             else delete s.color;
           });
+          peel(tgt.style, 'color');
+        }
       });
       font.update?.(box);
     },
@@ -184,10 +192,13 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
       const st = tgt.style ? styleDef(tgt.style) : null;
       const fsel = q<HTMLSelectElement>(box, '[data-s="font"]');
       const cur = st ? (st.font ?? '') : (markValue(view.state, 'font', 'f') ?? '');
-      if (fsel && document.activeElement !== fsel) {
+      // drawn again when the computer's fonts come in, even with the list in hand: until then it is nearly empty
+      const says = [st ? 1 : 0, cur, app.fonts.length, app.fontsIn ? 1 : 0].join('|');
+      if (fsel && fsel.dataset['says'] !== says) {
+        fsel.dataset['says'] = says;
         // a font a style has from a Word file, which this computer may lack, is still its font
         const list = cur && !app.fonts.includes(cur) ? [cur, ...app.fonts] : app.fonts;
-        fsel.innerHTML = `<option value="">${st ? 'הגופן הרגיל של הכתיבה' : 'גופן הסגנון'}</option>` + list.map((f) => `<option${f === cur ? ' selected' : ''}>${esc(f)}</option>`).join('');
+        fsel.innerHTML = `<option value="">${st ? 'הגופן הרגיל של הכתיבה' : 'גופן הסגנון'}</option>` + list.map((f) => `<option${f === cur ? ' selected' : ''}>${esc(f)}</option>`).join('') + (app.fontsIn ? '' : '<option disabled>טוען את הגופנים שבמחשב…</option>');
       }
       const size = st ? (st.size ? String(st.size) : '') : (markValue(view.state, 'size', 's') ?? '');
       put(box, 'size', size === '0' ? '' : size, st ? 'רגיל' : 'הסגנון');

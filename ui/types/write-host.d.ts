@@ -52,6 +52,8 @@ interface WriteHost {
   pickFile(title: string, exts: string[]): Promise<string | null>;
   /** a place to write a file at: its path, or null */
   saveFile(name: string, ext: string, what: string): Promise<string | null>;
+  /** the fonts that come with the program: there at once, while the computer's are still being read */
+  ownFonts: string[];
   /** the fonts of the program and of the computer */
   fonts(): Promise<string[]>;
   /** the document's name changed, or it was saved: the tab and the lists follow */
