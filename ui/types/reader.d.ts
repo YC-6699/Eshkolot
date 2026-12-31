@@ -1145,7 +1145,7 @@ declare namespace Reader {
   /** An action a key can run (`KEYS.add`, 80-shortcuts.js). */
   interface KeyAction {
     id: string;
-    /** its group in the settings: 'app', 'tabs', 'book', 'tools' */
+    /** its group in the settings: 'app', 'tabs', 'book', 'tools', 'any' */
     g: string;
     name: string;
     /** a line under its name */
@@ -1155,6 +1155,8 @@ declare namespace Reader {
     run: (e?: KeyboardEvent) => any;
     /** it can run now */
     when?: () => any;
+    /** its keys work from any other program too (87-outside.ts) */
+    any?: boolean;
     /** it runs (with Ctrl or Alt) while the user types in a box too */
     typing?: boolean;
     /** it runs again while the key is held */

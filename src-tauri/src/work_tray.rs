@@ -9,7 +9,7 @@
 //   a click    – a running clock takes a break, a break ends, and with no clock it starts on the job worked on last
 //   two clicks – the program opens at the tool (`--work`)
 //   the menu   – the same, the end of the record, another job of the last ones, and hiding the icon
-//   a shortcut – one key combination that does the click from any program (`hotkey`, Windows' RegisterHotKey)
+//   a shortcut – one key combination that does the click from any program (`hotkey`, registered by hotkey.rs)
 //   away       – with the clock running and no key or mouse for `idle` minutes (or the computer asleep), the stretch
 //                is NOTED when the user is back (`gap_note`); the icon turns amber with a mark, and the program
 //                asks whether the work went on. The clock is never stopped by itself.
@@ -128,6 +128,7 @@ pub fn work_tray(app: AppHandle, args: Value) -> Value {
             v["hotkey_again"] = json!(true);
         }
         write_json(&data, &v);
+        crate::tray::wake();
     }
     crate::tray::autorun_now(&data);
     if cfg.on && !crate::tray::helper_running(&data) {
@@ -207,6 +208,22 @@ fn refresh_now(app: &AppHandle) {
     FORCE.store(true, Ordering::SeqCst);
     let a = app.clone();
     std::thread::spawn(move || tick(&a));
+}
+
+/// Kept for the program, which tells the user that Windows refused the combination ("" = it took it)
+fn note_failed(data: &Path, spec: &str) {
+    let mut v = read_json(data);
+    if !v.is_object() {
+        return;
+    }
+    if spec.is_empty() {
+        if v.as_object_mut().and_then(|o| o.remove("hotkey_failed")).is_none() {
+            return;
+        }
+    } else {
+        v["hotkey_failed"] = json!(spec);
+    }
+    write_json(data, &v);
 }
 
 fn menu(app: &AppHandle, c: &Clock, jobs: &[(i64, String)]) -> Option<Menu<tauri::Wry>> {
@@ -349,7 +366,8 @@ pub fn tick(app: &AppHandle) -> bool {
     let cfg = st.cfg.0.clone();
     if st.hotkey != cfg.hotkey || (!cfg.on && !st.hotkey.is_empty()) {
         st.hotkey = if cfg.on { cfg.hotkey.clone() } else { String::new() };
-        hotkey::set(app, &data, &st.hotkey);
+        let (a, d, spec) = (app.clone(), data.clone(), st.hotkey.clone());
+        crate::hotkey::set(crate::hotkey::Slot::Clock, &st.hotkey, move || act_toggle(&a), move |ok| note_failed(&d, if ok { "" } else { &spec }));
     }
     if !cfg.on {
         if st.shown.take().is_some() {
@@ -409,113 +427,4 @@ pub fn tick(app: &AppHandle) -> bool {
         let _ = app.run_on_main_thread(move || draw(&a, &c, &text, &jobs));
     }
     true
-}
-
-/* ---------------- the shortcut from any program ---------------- */
-
-mod hotkey {
-    use super::*;
-
-    /// "Ctrl+Alt+Space" → Windows' modifiers and key (the names are those of the program's shortcuts: a key by its
-    /// place on the keyboard, `KeyL`, `Digit1`, `F9`, `Space`)
-    #[cfg_attr(not(windows), allow(dead_code))]
-    pub fn parse(spec: &str) -> Option<(u32, u32)> {
-        let (mut mods, mut key) = (0u32, None);
-        for part in spec.split('+') {
-            match part {
-                "Alt" => mods |= 0x1,
-                "Ctrl" => mods |= 0x2,
-                "Shift" => mods |= 0x4,
-                "Win" => mods |= 0x8,
-                "Space" => key = Some(0x20),
-                p if p.len() == 4 && p.starts_with("Key") => key = p.chars().nth(3).filter(|c| c.is_ascii_uppercase()).map(|c| c as u32),
-                p if p.len() == 6 && p.starts_with("Digit") => key = p.chars().nth(5).filter(|c| c.is_ascii_digit()).map(|c| c as u32),
-                p if p.starts_with('F') => key = p[1..].parse::<u32>().ok().filter(|n| (1..=24).contains(n)).map(|n| 0x6f + n),
-                _ => return None,
-            }
-        }
-        // a key alone would be taken from every program
-        (mods & 0xb != 0).then_some(())?;
-        key.map(|k| (mods, k))
-    }
-
-    #[cfg(windows)]
-    static THREAD: Mutex<u32> = Mutex::new(0);
-
-    /// The combination that does the click from any program is this one from now (`""` = none). Windows gives a
-    /// registered combination to the thread that asked for it, so a thread of its own waits for it.
-    pub fn set(app: &AppHandle, data: &Path, spec: &str) {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
-            use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, PostThreadMessageW, MSG, WM_HOTKEY, WM_QUIT};
-            let mut th = THREAD.lock().unwrap_or_else(|e| e.into_inner());
-            if *th != 0 {
-                // SAFETY: a message to a thread of ours by its number; when it is gone the call only fails
-                unsafe { PostThreadMessageW(*th, WM_QUIT, 0, 0) };
-                *th = 0;
-            }
-            let Some((mods, key)) = parse(spec) else { return };
-            let (app, data, spec) = (app.clone(), data.to_path_buf(), spec.to_string());
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                // SAFETY: plain calls of this thread: it registers the combination for itself (no window), reads its
-                // own messages into a MSG it owns, and takes the registration back before it ends
-                unsafe {
-                    let ok = RegisterHotKey(std::ptr::null_mut(), 1, mods | 0x4000, key) != 0; // MOD_NOREPEAT
-                    let _ = tx.send(if ok { GetCurrentThreadId() } else { 0 });
-                    note_failed(&data, if ok { "" } else { &spec });
-                    if !ok {
-                        return;
-                    }
-                    let mut msg: MSG = std::mem::zeroed();
-                    while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-                        if msg.message == WM_HOTKEY {
-                            act_toggle(&app);
-                        }
-                    }
-                    UnregisterHotKey(std::ptr::null_mut(), 1);
-                }
-            });
-            *th = rx.recv_timeout(Duration::from_secs(3)).unwrap_or(0);
-        }
-        #[cfg(not(windows))]
-        let _ = (app, data, spec);
-    }
-
-    /// Kept for the program, which tells the user that Windows refused the combination ("" = it took it)
-    #[cfg(windows)]
-    fn note_failed(data: &Path, spec: &str) {
-        let mut v = read_json(data);
-        if !v.is_object() {
-            return;
-        }
-        if spec.is_empty() {
-            if v.get("hotkey_failed").is_none() {
-                return;
-            }
-            v.as_object_mut().map(|o| o.remove("hotkey_failed"));
-        } else {
-            v["hotkey_failed"] = json!(spec);
-        }
-        write_json(data, &v);
-    }
-
-    #[cfg(test)]
-    mod tests {
-        #[test]
-        fn a_combination_is_read_by_the_names_of_the_programs_shortcuts() {
-            assert_eq!(super::parse("Ctrl+Alt+Space"), Some((0x3, 0x20)));
-            assert_eq!(super::parse("Ctrl+Shift+KeyW"), Some((0x6, 0x57)));
-            assert_eq!(super::parse("Alt+F9"), Some((0x1, 0x78)));
-            assert_eq!(super::parse("Ctrl+Digit1"), Some((0x2, 0x31)));
-            // no key alone, and nothing unknown
-            assert_eq!(super::parse("KeyW"), None);
-            assert_eq!(super::parse("Shift+KeyW"), None);
-            assert_eq!(super::parse("Ctrl+Alt"), None);
-            assert_eq!(super::parse("Ctrl+Banana"), None);
-            assert_eq!(super::parse(""), None);
-        }
-    }
 }

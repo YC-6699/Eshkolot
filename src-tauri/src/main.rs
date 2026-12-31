@@ -8,8 +8,11 @@ use tauri::Manager;
 mod ai_bridge;
 #[cfg(windows)]
 mod alert_win;
+mod any_keys;
 mod cal_flyout;
+mod hotkey;
 mod print;
+mod selected;
 #[cfg(windows)]
 mod taskbar_text;
 mod tray;
@@ -442,6 +445,7 @@ fn main() {
             tray::cal_tray,
             work_tray::work_tray,
             work_tray::work_idle,
+            any_keys::any_keys,
             open_file_arg,
             open_link_arg
         ])

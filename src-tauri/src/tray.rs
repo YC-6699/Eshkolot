@@ -13,7 +13,8 @@
 //   tray.lock – held by the running helper (one helper at a time; the program starts one when none holds it)
 //   tray.pid  – the helper's process, closed by the installer before it installs (NSIS_HOOK_PREINSTALL, apply-name.mjs)
 // The helper reads tray.json again when it changes (it looks every 20 s) and quits when the date was turned off.
-// The same helper also keeps the work clock's icon (work_tray.rs), and lives while either is on.
+// The same helper also keeps the work clock's icon (work_tray.rs) and the keys that open the program from any other
+// (any_keys.rs), and lives while one of them is on.
 // Starting with Windows is the value AUTORUN of HKCU\…\Run, set and removed by the program with the setting, and
 // removed by the uninstaller.
 use okcore::hcal;
@@ -237,6 +238,43 @@ fn picture(rd: i64) -> Option<tauri::image::Image<'static>> {
     hcal::icon::day_icon(&hcal::day_label(d), size).map(|px| tauri::image::Image::new_owned(px, size as u32, size as u32))
 }
 
+/// The helper's sleep between two looks, which a changed setting ends at once (`wake`): an event of Windows' by a name
+/// both know, so nothing is asked again and again
+fn rest(ms: u64) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+        static EVENT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        // SAFETY: an event that wakes one waiter and falls back by itself, with a name that ends in a zero; its handle
+        // is kept for the helper's whole life
+        let ev = *EVENT.get_or_init(|| unsafe { CreateEventW(std::ptr::null(), 0, 0, WAKE.as_ptr()) } as usize);
+        if ev != 0 {
+            // SAFETY: the handle above, never closed
+            unsafe { WaitForSingleObject(ev as _, ms.min(u32::MAX as u64 - 1) as u32) };
+            return;
+        }
+    }
+    std::thread::sleep(Duration::from_millis(ms));
+}
+/// The program changed a setting of the helper's: it looks now
+pub(crate) fn wake() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+        // SAFETY: the helper's event by its name, opened, set and closed here; with no helper there is none
+        unsafe {
+            let ev = OpenEventW(EVENT_MODIFY_STATE, 0, WAKE.as_ptr());
+            if !ev.is_null() {
+                SetEvent(ev);
+                CloseHandle(ev);
+            }
+        }
+    }
+}
+#[cfg(windows)]
+static WAKE: std::sync::LazyLock<Vec<u16>> = std::sync::LazyLock::new(|| "Local\\EshkolotHelperWake\0".encode_utf16().collect());
+
 /// The program's own file, started apart (the helper, or the program to open the calendar)
 pub(crate) fn spawn_self(arg: &str) -> bool {
     spawn_self_with(&[arg])
@@ -273,7 +311,7 @@ fn autorun(on: bool) {
 
 /// The helper starts with Windows while the date or the work clock's icon (work_tray.rs) is on
 pub(crate) fn autorun_now(data: &Path) {
-    autorun(Cfg::from_json(&read_json(data)).live() || crate::work_tray::on(data));
+    autorun(Cfg::from_json(&read_json(data)).live() || crate::work_tray::on(data) || crate::any_keys::on(data));
 }
 
 fn open_lock(data: &Path) -> std::io::Result<std::fs::File> {
@@ -350,6 +388,7 @@ pub fn cal_tray(app: AppHandle, args: Value) -> Value {
     let clock = false;
     if old.is_null() || Cfg::from_json(&old) != cfg {
         write_json(&data, &cfg.to_json());
+        wake();
     }
     autorun_now(&data);
     if cfg.live() && !helper_running(&data) {
@@ -463,8 +502,8 @@ fn hide_by_user(app: &AppHandle) {
         crate::win_clock::apply(false);
         crate::win_clock::space_restore();
     }
-    if crate::work_tray::on(&h.data) || Cfg::from_json(&v).live() {
-        // the helper stays for the work clock's icon or the reminders; the date goes now
+    if crate::work_tray::on(&h.data) || crate::any_keys::on(&h.data) || Cfg::from_json(&v).live() {
+        // the helper stays for the work clock's icon, the reminders or the keys (any_keys.rs); the date goes now
         hide_date(app);
     } else {
         app.exit(0);
@@ -712,7 +751,7 @@ pub fn helper_main() {
                 std::process::exit(0);
             }
             let _ = std::fs::write(dir(&data).join("tray.pid"), std::process::id().to_string());
-            let work = crate::work_tray::on(&data);
+            let work = crate::work_tray::on(&data) || crate::any_keys::on(&data);
             told_open(&data);
             let h = Helper { data, _lock: lock, cfg: Mutex::new((Cfg::default(), None)) };
             if !reload(&h).live() && !work {
@@ -764,6 +803,7 @@ pub fn helper_main() {
                 loop {
                     let cfg = reload(&handle.state::<Helper>());
                     let work = crate::work_tray::tick(&handle);
+                    let keys = crate::any_keys::tick(&handle.state::<Helper>().data);
                     // Windows' clock comes back before the text goes, and goes only once the text is there (below)
                     #[cfg(windows)]
                     if !cfg.instead() {
@@ -775,7 +815,7 @@ pub fn helper_main() {
                     } else {
                         crate::win_clock::space_restore();
                     }
-                    if !cfg.live() && !work {
+                    if !cfg.live() && !work && !keys {
                         handle.exit(0);
                         return;
                     }
@@ -839,7 +879,7 @@ pub fn helper_main() {
                     if work {
                         ms = ms.min(crate::work_tray::TICK.as_millis() as u64);
                     }
-                    std::thread::sleep(Duration::from_millis(ms));
+                    rest(ms);
                 }
             });
             Ok(())
