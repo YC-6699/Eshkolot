@@ -103,7 +103,7 @@ function ppThumb(n){
 /** The print window (38-print-window.ts) over the PDF: its pages, and the two ways they are sent. */
 function pdfPrint(){
   const f = LIB.files[ST.bookId]; if (!f || !$('#pdfv')) return;
-  const rtl = pdfOpt().rtl, rot = PDFV.rot, tok = PDFV.token;
+  const rtl = pdfLay().rtl, rot = PDFV.rot, tok = PDFV.token;
   /** the pages at print sharpness, as pictures: only when the engine cannot put them on the printer itself */
   let prep = 0;
   printOpen({

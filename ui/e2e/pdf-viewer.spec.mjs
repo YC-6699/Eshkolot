@@ -415,6 +415,38 @@ test(mode + ': ' + 'each tab has its own size of the pages: a zoom in one tab ne
   await page.waitForTimeout(600);
   expect(await side.evaluate(() => [S.tabs[0].pz, Math.round(pdfPct())])).toEqual([60, 60]);
 });
+test(mode + ': ' + 'each tab has its own page display: two pages in one tab leave the others as they were', async ({ page }) => {
+  await openDoc(page, mode, 'מסמך ארוך', 300);
+  const lay = () => page.evaluate(() => [document.querySelectorAll('#pdfv .pdfrow').length > 0, document.querySelector('#pLay-two').classList.contains('on')]);
+  const shown = i => page.waitForFunction(k => S.tabIdx === k && PDFV.pages.length > 0 && !!document.querySelector('#pdfv .pdfp canvas'), i);
+  const leave = () => page.evaluate(() => { document.querySelectorAll('#pdfv .pdfp canvas').forEach(c => c.remove()); });
+  const toTab = async i => { await leave(); await page.locator(`#tabs .tab[data-t="${i}"]`).click(); await shown(i); };
+  await expect.poll(lay).toEqual([false, false]);
+  await leave();
+  await page.evaluate(() => openInNewTab({ p: S.tabs[0].params.p, pg: 40 }));
+  await shown(1);
+  await page.locator('#pLay-two').click();
+  await expect.poll(lay).toEqual([true, true]);
+  await page.locator('#pLay-cover').click();
+  await toTab(0);
+  await expect.poll(lay).toEqual([false, false]);
+  await toTab(1);
+  await expect.poll(lay).toEqual([true, true]);
+  expect(await page.evaluate(() => S.tabs.map(t => [t.pl.two, t.pl.cover]))).toEqual([[false, false], [true, true]]);
+  // back to one page there, while a copy of the tab made before keeps two
+  await leave();
+  await page.locator('#tabs .tab[data-t="1"]').click({ button: 'right' });
+  await page.locator('#ctx.ctx2 button').filter({ hasText: 'שכפול הלשונית' }).click();
+  await shown(2);
+  await expect.poll(lay).toEqual([true, true]);
+  await toTab(1);
+  await page.locator('#pLay-two').click();
+  await toTab(2);
+  await expect.poll(lay).toEqual([true, true]);
+  // and it is kept with the tab when the program is opened again
+  await page.evaluate(() => save());
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ohalei-kedem')).tabs.map(t => t.pl.two))).toEqual([false, false, true]);
+});
 test(mode + ': ' + 'a book keeps its own size: closed and opened again, it opens at the size it had', async ({ page }) => {
   await openDoc(page, mode, 'מסמך ארוך', 300);
   const pct = () => page.evaluate(() => Math.round(pdfPct()));

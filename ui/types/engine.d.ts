@@ -747,6 +747,19 @@ declare namespace Engine {
    * connection, so trying every few minutes would only send the same again. So too a report whose file cannot be read
    */
   answered: boolean, };
+  type FeedbackMine = {
+  /**
+   * when it was written (ms)
+   */
+  at: number, kind: string, text: string,
+  /**
+   * how many pictures went with it (the pictures themselves are not kept)
+   */
+  pics: number,
+  /**
+   * "sent", "waits" (it will be sent by itself), or "refused" (the server would not take it)
+   */
+  state: string, };
   type FeedbackPending = {
   /**
    * how many reports wait to be sent
@@ -3145,6 +3158,7 @@ declare namespace Engine {
     ext_search_send: { args: ExtSearchArgs; answer: ExtSearchSent };
     ext_search_status: { args: Nothing; answer: ExtSearchStatus };
     feedback_flush: { args: Nothing; answer: FeedbackFlushed };
+    feedback_list: { args: Nothing; answer: Array<FeedbackMine> };
     feedback_pending: { args: Nothing; answer: FeedbackPending };
     feedback_send: { args: FeedbackReport; answer: FeedbackSent };
     fonts_list: { args: FontsListArgs; answer: Array<Font> };
