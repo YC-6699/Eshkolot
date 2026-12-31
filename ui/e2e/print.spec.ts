@@ -83,6 +83,34 @@ test('a book is printed: this chapter, a range, the whole book; its commentaries
   expect(await page.evaluate(() => PRINTW.last)).toMatchObject({ how: 'print', title: expect.stringContaining('בראשית') });
 });
 
+test('the commentaries printed round the text, at its sides, under it and in windows: every passage is there once', async ({ page }) => {
+  await start(page);
+  await openBook(page, 'mg');
+  const dlg = page.locator('#printWin');
+  for (const at of ['sides', 'knee', 'gemara', 'mikraot', 'spread']) {
+    await page.keyboard.press('Control+p');
+    if (at === 'sides') {
+      await dlg.locator('#prR-coms summary, #prR-coms button').first().click();
+      const tick = dlg.locator('#prR-coms input[type=checkbox]').first();
+      if (!await tick.isChecked()) await tick.check();
+    }
+    await dlg.locator('#prR-at').selectOption(at);
+    // (a page of windows says who stands beside the text; one commentary alone has nobody to change places with)
+    await expect(dlg.locator('#prR-one')).toHaveCount(at === 'mikraot' || at === 'spread' ? 1 : 0);
+    const t = await pages(page);
+    for (let i = 1; i <= 4; i++) {
+      expect(t.split(`פירוש ${i} בפרק א`), at).toHaveLength(2);
+      expect(t.split(`פסוק ${i} של פרק א`), at).toHaveLength(2);
+    }
+    expect(await page.evaluate(() => S.print?.book?.at)).toBe(at);
+  }
+  // two pages that face each other begin with an empty page, which the preview does not open on
+  await page.keyboard.press('Control+p');
+  await expect(dlg.locator('#prSheetN')).toHaveText(/^2 מתוך/);
+  await expect(dlg.locator('.prpaper .wpg-page.empty')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});
+
 test('one choice of the page after another: the first one stays', async ({ page }) => {
   await start(page);
   await openBook(page, 'plain');

@@ -14,6 +14,7 @@ pub mod docs;
 pub mod docx;
 pub mod docx_in;
 mod docx_look;
+mod docx_page;
 mod easy;
 pub mod marks;
 pub mod nb;

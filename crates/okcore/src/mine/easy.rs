@@ -15,12 +15,18 @@ use std::io::Read;
 /// Every tag with the attributes it has; a tag named here is told in the instructions, and the other way round.
 pub(crate) const TAGS: &[(&str, &[&str])] = &[
     ("sefer", &["title", "author"]),
-    ("page", &["paper", "top", "bottom", "side", "bind", "one-sided", "size", "notes-size", "columns", "notes-columns", "numbers", "header"]),
+    (
+        "page",
+        &["paper", "top", "bottom", "side", "bind", "one-sided", "size", "notes-size", "columns", "notes-columns", "numbers", "first-number", "numbers-from", "header", "layout", "facing", "open-lines", "smallest", "last-line", "main-name"],
+    ),
+    ("page-head", &["inner", "middle", "outer", "font", "size", "bold", "line", "gap", "on-title", "on-chapter", "two-chapters"]),
+    ("page-foot", &["inner", "middle", "outer", "line"]),
+    ("place", &["text", "at", "font", "size", "width", "columns", "name", "line", "run", "big"]),
     ("style", &["id", "name", "group", "font", "size", "bold", "italic", "color", "align", "before", "after", "first", "line", "open", "open-at"]),
     ("text", &["kind", "name", "mark", "restart", "place", "at", "font", "size", "ref-up", "ref-bold", "ref-color", "ref-size", "ref-wrap", "num-up", "num-bold", "num-color", "num-size", "num-wrap"]),
     ("title", &[]),
-    ("h1", BLOCK),
-    ("h2", BLOCK),
+    ("h1", CHAPTER),
+    ("h2", SECTION),
     ("h3", BLOCK),
     ("h4", BLOCK),
     ("p", &["style", "align", "indent", "before", "after", "line", "first", "open", "id", "of"]),
@@ -55,13 +61,19 @@ pub(crate) const TAGS: &[(&str, &[&str])] = &[
     ("side", &[]),
     ("bookmark", &["name"]),
 ];
+const CHAPTER: &[&str] = &["short", "layout", "style", "align", "indent", "before", "after", "line", "first", "id", "of"];
+const SECTION: &[&str] = &["short", "style", "align", "indent", "before", "after", "line", "first", "id", "of"];
 const BLOCK: &[&str] = &["style", "align", "indent", "before", "after", "line", "first", "id", "of"];
+/// where a text's name is written over it
+const NAME_AT: &[(&str, &str)] = &[("page", "page"), ("chapter", "chap"), ("none", "none")];
+/// the pages' layouts, as `LayId` of pagelay.ts calls them
+const LAYOUTS: &[(&str, &str)] = &[("one", "one"), ("under", "notes"), ("sides", "sides"), ("two-under", "knee"), ("around", "gemara"), ("windows", "mikraot"), ("face", "face")];
 /// other names an AI is used to, from HTML
 const ALSO: &[(&str, &str)] = &[("strong", "b"), ("em", "i"), ("del", "s"), ("strike", "s"), ("h5", "h4"), ("h6", "h4"), ("blockquote", "quote"), ("footnote", "note")];
 /// tags that only hold others: nothing is said of them
 const CLEAR: &[&str] = &["div", "section", "body", "html", "main", "article", "tbody", "thead", "tfoot"];
 /// tags with nothing in them, which HTML writes without closing
-const VOID: &[&str] = &["br", "hr", "img", "toc", "sources", "pagebreak", "bookmark", "page", "style"];
+const VOID: &[&str] = &["br", "hr", "img", "toc", "sources", "pagebreak", "bookmark", "page", "page-head", "page-foot", "place", "style"];
 /// the order the editor's form keeps the marks of a word in (ui/src/write/schema.ts)
 const MARKS: &[&str] = &["strong", "em", "underline", "strike", "sup", "sub", "small", "font", "size", "color", "bg", "link", "cite", "dh", "wl"];
 const BUILTIN: &[(&str, &str)] = &[("normal", "רגיל"), ("h1", "כותרת 1"), ("h2", "כותרת 2"), ("h3", "כותרת 3"), ("h4", "כותרת 4"), ("quote", "ציטוט"), ("small", "טקסט קטן"), ("title", "שם החיבור"), ("center", "שורה ממורכזת")];
@@ -381,6 +393,13 @@ struct Make<'a> {
     pics: &'a [(String, Vec<u8>)],
     used: HashSet<String>,
     seq: usize,
+    /// the pages: the head and the foot, the layout and what was set for it, the texts' places, and the chapters that
+    /// have a layout of their own
+    head: Map<String, Value>,
+    layout: Option<&'static str>,
+    lay: Map<String, Value>,
+    places: Vec<Value>,
+    parts: Map<String, Value>,
 }
 
 fn num(v: &str) -> Option<f64> {
@@ -494,7 +513,7 @@ fn tidy(line: Vec<Value>) -> Vec<Value> {
     }
     out
 }
-const BLOCKS: &[&str] = &["title", "h1", "h2", "h3", "h4", "p", "quote", "ul", "ol", "li", "table", "tr", "th", "td", "img", "hr", "pagebreak", "toc", "sources", "text", "page", "style", "sefer"];
+const BLOCKS: &[&str] = &["title", "h1", "h2", "h3", "h4", "p", "quote", "ul", "ol", "li", "table", "tr", "th", "td", "img", "hr", "pagebreak", "toc", "sources", "text", "page", "page-head", "page-foot", "place", "style", "sefer"];
 fn is_block(e: &El) -> bool {
     BLOCKS.contains(&e.tag.as_str()) || (CLEAR.contains(&e.tag.as_str()) && e.kids.iter().any(|k| matches!(k, Kid::El(x) if is_block(x))))
 }
@@ -629,7 +648,117 @@ impl Make<'_> {
         if let Some(v) = self.one_of(e, "numbers", &[("hebrew", "heb"), ("digits", "num"), ("none", "none")]) {
             p.insert("nums".into(), json!(v));
         }
+        for (k, to, max) in [("first-number", "start", 9999.0), ("numbers-from", "from", 999.0)] {
+            if let Some(v) = self.number(e, k, 1.0, max) {
+                self.head.insert(to.into(), v);
+            }
+        }
+        self.layout = self.one_of(e, "layout", LAYOUTS);
+        if let Some(l) = self.layout {
+            p.insert("lay".into(), json!(l));
+        }
+        for (k, to, min, max) in [("open-lines", "rows", 0.0, 12.0), ("smallest", "keep", 20.0, 100.0)] {
+            if let Some(v) = self.number(e, k, min, max) {
+                self.lay.insert(to.into(), v);
+            }
+        }
+        if let Some(v) = self.flag(e, "facing") {
+            self.lay.insert("spread".into(), json!(v));
+        }
+        if let Some(v) = self.one_of(e, "last-line", &[("middle", "m"), ("start", "s")]) {
+            self.lay.insert("mid".into(), json!(v == "m"));
+        }
+        if let Some(v) = self.one_of(e, "main-name", NAME_AT) {
+            self.lay.insert("main".into(), json!(v));
+        }
         Value::Object(p)
+    }
+    /// The head or the foot of the pages: what stands in its three places, and how it looks.
+    fn page_line(&mut self, e: &El) {
+        let up = e.tag == "page-head";
+        let places: Vec<Value> = ["inner", "middle", "outer"]
+            .iter()
+            .map(|k| {
+                let v = e.get(k).unwrap_or_default().trim();
+                let known = [("", ""), ("none", ""), ("title", "title"), ("author", "author"), ("chapter", "chap"), ("section", "sec"), ("range", "range"), ("number", "num")];
+                match known.iter().find(|(w, _)| *w == v) {
+                    Some((_, k)) => json!({"k": k}),
+                    // anything else is the user's own words
+                    None => json!({"k": "text", "t": v}),
+                }
+            })
+            .collect();
+        self.head.insert(if up { "head" } else { "foot" }.into(), json!(places));
+        if let Some(v) = self.one_of(e, "line", &[("none", "none"), ("thin", "thin"), ("double", "double")]) {
+            self.head.insert(if up { "line" } else { "fline" }.into(), json!(v));
+        }
+        if !up {
+            return;
+        }
+        if let Some(v) = e.get("font") {
+            self.head.insert("font".into(), json!(v));
+        }
+        for (k, min, max) in [("size", 40.0, 160.0), ("gap", 0.0, 20.0)] {
+            if let Some(v) = self.number(e, k, min, max) {
+                self.head.insert(k.into(), v);
+            }
+        }
+        for (k, to) in [("bold", "bold"), ("on-title", "onTitle"), ("on-chapter", "onOpen")] {
+            if let Some(v) = self.flag(e, k) {
+                self.head.insert(to.into(), json!(v));
+            }
+        }
+        if let Some(v) = self.flag(e, "two-chapters") {
+            self.head.insert("chap".into(), json!(if v { "both" } else { "first" }));
+        }
+    }
+    /// Where one text stands on the pages, and how it looks there. The text is known by its name.
+    fn place(&mut self, e: &El) {
+        let name = e.get("text").unwrap_or_default();
+        let Some(sid) = self.streams.iter().skip(1).find(|s| s.name == name).map(|s| s.id.clone()) else {
+            return self.notes.say(e.line, format!("התג <place> מדבר על הטקסט \"{name}\", ואין טקסט בשם הזה"));
+        };
+        let ats: &[(&str, &'static str)] = &[
+            ("under", "foot"),
+            ("inner", "in"),
+            ("outer", "out"),
+            ("beside-top", "tr"),
+            ("window", "win"),
+            ("window-facing", "winl"),
+            ("facing", "left"),
+            ("margin-inner", "mrgi"),
+            ("margin-outer", "mrgo"),
+            ("beside", "beside"),
+            ("after", "end"),
+            ("none", "none"),
+        ];
+        let Some(at) = self.one_of(e, "at", ats) else {
+            if e.get("at").is_none() {
+                self.notes.say(e.line, format!("בתג <place> של \"{name}\" חסר at"));
+            }
+            return;
+        };
+        let mut p = Map::from_iter([("sid".to_string(), json!(sid)), ("at".to_string(), json!(at))]);
+        if let Some(v) = e.get("font") {
+            p.insert("font".into(), json!(v));
+        }
+        for (k, to, min, max) in [("size", "size", 4.0, 60.0), ("width", "w", 8.0, 60.0), ("columns", "cols", 1.0, 4.0)] {
+            if let Some(v) = self.number(e, k, min, max) {
+                p.insert(to.into(), v);
+            }
+        }
+        if let Some(v) = self.one_of(e, "name", NAME_AT) {
+            p.insert("name".into(), json!(v));
+        }
+        if let Some(v) = self.one_of(e, "line", &[("none", "none"), ("short", "short"), ("thin", "thin"), ("double", "double")]) {
+            p.insert("line".into(), json!(v));
+        }
+        for k in ["run", "big"] {
+            if let Some(v) = self.flag(e, k) {
+                p.insert(k.into(), json!(v));
+            }
+        }
+        self.places.push(Value::Object(p));
     }
     /// A text of the book as its tag says it. The words come later: the texts are known before the first note is read.
     fn declare(&mut self, e: &El) -> usize {
@@ -981,6 +1110,21 @@ impl Make<'_> {
             "h1" | "h2" | "h3" | "h4" => {
                 let mut a = self.block_attrs(e);
                 a.insert("level".into(), json!(e.tag[1..].parse::<i64>().unwrap_or(1)));
+                if let Some(v) = e.get("short").map(str::trim).filter(|v| !v.is_empty()) {
+                    a.insert("short".into(), json!(v));
+                }
+                if let Some(l) = self.one_of(e, "layout", LAYOUTS) {
+                    // a chapter's own layout is kept by its heading's id
+                    let id = match a.get("id").and_then(|i| i.as_str()) {
+                        Some(i) => i.to_string(),
+                        None => {
+                            self.seq += 1;
+                            format!("c{}", self.seq)
+                        }
+                    };
+                    a.insert("id".into(), json!(id));
+                    self.parts.insert(id, json!(l));
+                }
                 self.paragraph(&e.kids, "heading", a, at, out);
             }
             "quote" => {
@@ -1027,7 +1171,7 @@ impl Make<'_> {
             "toc" => out.push(json!({"type": "toc"})),
             "sources" => out.push(json!({"type": "srcindex"})),
             // said at the head of the book, and read there
-            "page" | "style" => self.notes.say(e.line, format!("התג <{}> עומד רק בתחילת הקובץ, לפני הטקסטים", e.tag)),
+            "page" | "page-head" | "page-foot" | "place" | "style" => self.notes.say(e.line, format!("התג <{}> עומד רק בתחילת הקובץ, לפני הטקסטים", e.tag)),
             _ => self.blocks(&e.kids, at, out),
         }
     }
@@ -1170,13 +1314,14 @@ fn pair(streams: &mut [Stream], notes: &mut Notes) {
 pub(crate) fn read(book: &Easy) -> Made {
     let mut notes = Notes::default();
     let top = tree(&book.text, &mut notes);
-    let mut m = Make { notes, streams: Vec::new(), styles: HashMap::new(), pics: &book.pics, used: HashSet::new(), seq: 0 };
+    let mut m = Make { notes, streams: Vec::new(), styles: HashMap::new(), pics: &book.pics, used: HashSet::new(), seq: 0, head: Map::new(), layout: None, lay: Map::new(), places: Vec::new(), parts: Map::new() };
     let empty = El { tag: "sefer".into(), attrs: Vec::new(), kids: Vec::new(), line: 1 };
     let root = top.kids.iter().find_map(|k| if let Kid::El(e) = k { (e.tag == "sefer").then_some(e) } else { None }).unwrap_or(&empty);
     m.check(root);
     // first what the book is made of: its styles, its page and its texts, wherever they were written
     let (mut styles, mut page, mut main) = (Map::new(), Value::Null, None);
     let mut texts: Vec<(usize, &El)> = Vec::new();
+    let mut places: Vec<&El> = Vec::new();
     m.add("main", "הטקסט הראשי");
     for k in &root.kids {
         let Kid::El(e) = k else { continue };
@@ -1192,6 +1337,14 @@ pub(crate) fn read(book: &Easy) -> Made {
             "page" => {
                 m.check(e);
                 page = m.page(e);
+            }
+            "page-head" | "page-foot" => {
+                m.check(e);
+                m.page_line(e);
+            }
+            "place" => {
+                m.check(e);
+                places.push(e);
             }
             "text" => {
                 m.check(e);
@@ -1221,7 +1374,7 @@ pub(crate) fn read(book: &Easy) -> Made {
         None => {
             m.notes.say(root.line, "אין בקובץ <text kind=\"main\">. מה שנכתב מחוץ לטקסטים הוא הטקסט הראשי.".into());
             for k in &root.kids {
-                if !matches!(k, Kid::El(e) if ["text", "page", "style"].contains(&e.tag.as_str())) {
+                if !matches!(k, Kid::El(e) if ["text", "page", "page-head", "page-foot", "place", "style"].contains(&e.tag.as_str())) {
                     m.blocks(std::slice::from_ref(k), At::Main, &mut blocks);
                 }
             }
@@ -1245,7 +1398,21 @@ pub(crate) fn read(book: &Easy) -> Made {
             m.streams[n].content = b;
         }
     }
-    let Make { mut streams, mut notes, used, .. } = m;
+    for e in places {
+        m.place(e);
+    }
+    let Make { mut streams, mut notes, used, head, layout, mut lay, places, parts, .. } = m;
+    if !places.is_empty() {
+        lay.insert("places".into(), json!(places));
+    }
+    for (k, v) in [("hf", head), ("parts", parts), ("lays", if lay.is_empty() { Map::new() } else { Map::from_iter([(layout.unwrap_or("notes").to_string(), Value::Object(lay))]) })] {
+        if !v.is_empty() {
+            if !page.is_object() {
+                page = json!({});
+            }
+            page[k] = Value::Object(v);
+        }
+    }
     pair(&mut streams, &mut notes);
     for (n, _) in book.pics.iter().filter(|(n, _)| !used.contains(n)) {
         notes.say(0, format!("התמונה \"{n}\" צורפה לקובץ ואינה מופיעה בטקסט"));
@@ -1332,8 +1499,8 @@ mod tests {
     #[test]
     fn notes_commentaries_and_a_text_beside_go_to_their_texts() {
         let g = guide();
-        let ex: Vec<&str> = g.split("```xml").skip(1).map(|x| x.split("```").next().unwrap()).collect();
-        let m = easy(ex[1]);
+        let ex = |title: &str| g.split("```xml").map(|x| x.split("```").next().unwrap()).find(|x| x.contains(&format!("title=\"{title}\""))).unwrap().to_string();
+        let m = easy(&ex("דוגמה להערות"));
         let texts = m.body["doc"]["content"].as_array().unwrap();
         assert_eq!(texts.iter().map(|s| s["attrs"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["הטקסט הראשי", "הערות", "מקורות"]);
         // the note on a note stands before the source that comes after it in the text
@@ -1342,11 +1509,11 @@ mod tests {
         let refs = of(&m, "fnref");
         assert_eq!(refs[0]["attrs"]["aid"], texts[1]["content"][0]["attrs"]["aid"]);
 
-        let m = easy(ex[2]);
+        let m = easy(&ex("דוגמה לפירוש"));
         let dh = of(&m, "text").into_iter().find(|t| t["text"] == "המילים שעליהן הפירוש").unwrap();
         assert_eq!(dh["marks"].as_array().unwrap().len(), 2);
 
-        let m = easy(ex[3]);
+        let m = easy(&ex("דוגמה לטקסט מקביל"));
         assert_eq!(m.body["doc"]["content"][1]["content"][2]["attrs"]["of"], "a2");
         // with no names, by their order
         let m = easy("<sefer title='x'><text kind='main'><p>א</p><h2>ב</h2></text><text kind='side'><p>1</p><p>2</p></text></sefer>");
@@ -1374,6 +1541,29 @@ mod tests {
         assert_eq!(words(&m.body["doc"]["content"][1]), "ב [ג]");
         assert_eq!(m.notes.len(), 1);
         assert!(find("סתם טקסט".as_bytes()).is_none());
+    }
+
+    /// The page as the instructions tell it is what the pages read (`pageConf` of setter.ts).
+    #[test]
+    fn the_layout_of_the_pages_and_every_texts_place() {
+        let g = guide();
+        let ex = g.split("```xml").skip(1).map(|x| x.split("```").next().unwrap()).find(|x| x.contains("<place ")).unwrap();
+        let m = easy(ex);
+        let p = &m.body["page"];
+        assert_eq!(p["lay"], "gemara");
+        let texts = m.body["doc"]["content"].as_array().unwrap();
+        let sid = |n: &str| texts.iter().find(|t| t["attrs"]["name"] == n).unwrap()["attrs"]["id"].clone();
+        let places = p["lays"]["gemara"]["places"].as_array().unwrap();
+        assert_eq!((&places[0]["sid"], &places[0]["at"]), (&sid("פירוש ראשון"), &json!("in")));
+        assert!(places.iter().any(|x| x["sid"] == sid("מקורות") && x["at"] == "mrgo"));
+        assert_eq!(p["hf"]["head"], json!([{"k": "chap"}, {"k": "title"}, {"k": "num"}]));
+        assert_eq!(p["hf"]["foot"][1], json!({"k": "text", "t": "לעילוי נשמת"}));
+        // a chapter with a layout and a short name of its own
+        let h = of(&m, "heading");
+        let own = h.iter().find(|h| h["attrs"].get("short").is_some()).unwrap();
+        assert_eq!(p["parts"][own["attrs"]["id"].as_str().unwrap()], "notes");
+        let m = easy("<sefer title='x'><place text='אין' at='under'/><text kind='main'><p>א</p></text></sefer>");
+        assert!(m.notes.len() == 1 && m.notes[0].contains("<place>") && m.body.get("page").is_none(), "{:?}", m.notes);
     }
 
     #[test]

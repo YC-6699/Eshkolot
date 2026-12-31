@@ -8,7 +8,30 @@
    ===================================================================== */
 
 type PrintParsed = Awaited<ReturnType<typeof loadBook>>;
-interface PrintBookHow { what: string; from: number; to: number; part: number; coms: Set<number>; at: string; notes: boolean; nikud: boolean; teamim: boolean; flow: boolean }
+interface PrintBookHow { what: string; from: number; to: number; part: number; coms: Set<number>; at: string; one: number; two: number; names: boolean; notes: boolean; nikud: boolean; teamim: boolean; flow: boolean }
+/** The places of the commentaries. The first and the last three are of this file; the others are the layouts of the pages
+    (ui/src/write/pagelay.ts), the very ones of a book that is written in the program. */
+const PRINT_AT: [string, string][] = [['foot', 'מתחת לטקסט'], ['sides', 'בשני צדי הטקסט'], ['knee', 'מתחת לטקסט, שניים צמודים'], ['gemara', 'צורת הדף, סביב הטקסט'], ['mikraot', 'מקראות גדולות, בחלונות'], ['spread', 'מקראות גדולות, על שני עמודים'], ['after', 'אחרי כל קטע'], ['end', 'בסוף, כל מפרש לבדו']];
+const printLaid = (at: string): boolean => at === 'sides' || at === 'knee' || at === 'gemara' || at === 'mikraot' || at === 'spread';
+/** Who stands at the two places that a layout has beside the text: the one chosen, else the first of the commentaries
+    (at the side of a מקראות גדולות page a translation, when there is one). */
+function printBeside(kids: Reader.Book[], h: { at: string; one: number; two: number }): { one: Reader.Book | null; two: Reader.Book | null } {
+  const by = (id: number): Reader.Book | null => kids.find(k => printId(k) === id) ?? null;
+  if (h.at === 'mikraot' || h.at === 'spread') return { one: h.one === -1 ? null : by(h.one) ?? kids.find(k => mgIsTr(k)) ?? null, two: null };
+  const one = by(h.one) ?? kids.find(k => printId(k) !== h.two) ?? null;
+  return { one, two: by(h.two) ?? kids.find(k => k !== one) ?? null };
+}
+function printLay(kids: Reader.Book[], h: PrintBookHow): PrintFlow['lay'] {
+  if (!kids.length || !printLaid(h.at)) return undefined;
+  const big = h.at === 'mikraot' || h.at === 'spread', b = printBeside(kids, h);
+  const wins = kids.filter(k => k !== b.one), here = h.at === 'spread' ? Math.ceil(wins.length / 2) : wins.length;
+  type Place = import('../../ui/src/write/setter.ts').PlaceConf;
+  const at = (k: Reader.Book): Place['at'] => k === b.one ? big ? 'tr' : 'in' : k === b.two ? 'out' : !big ? 'foot' : wins.indexOf(k) < here ? 'win' : 'winl';
+  // the two at the text first, and then the others as they are in the list
+  const order = [b.one, b.two, ...kids.filter(k => k !== b.one && k !== b.two)].filter((k): k is Reader.Book => !!k);
+  const places = order.map((k): Place => ({ sid: 'k' + printId(k), at: at(k), name: h.names ? 'page' : 'none' }));
+  return { id: big ? 'mikraot' : h.at === 'sides' ? 'sides' : h.at === 'knee' ? 'knee' : 'gemara', conf: { places, ...(h.at === 'spread' ? { spread: true } : {}) } };
+}
 /** what a commentary says on a unit (82-mg-view.js, mgLoadKid) */
 interface PrintBlock { key: string; idx: number[] }
 interface PrintKid { c: Parameters<typeof mgBlockHtml>[0]; m: PrintBlock[]; tc?: unknown; tm?: PrintBlock[] }
@@ -69,7 +92,21 @@ function printKidHtml(k: Reader.Book, r: PrintKid, bls: PrintBlock[], notes: boo
   return printHtml(root) + own.map(n => `<br><small class="prnote"><b>${esc(n.mk)}</b> ${n.html}</small>`).join('');
 }
 
+/** The lines of a passage as paragraphs of its own: a line that ends in the middle of a page is then drawn as it is,
+    and only the one the page cuts is spread to its whole width. */
+function printLines(el: HTMLElement): HTMLElement {
+  if (el.querySelector(':scope > p,:scope > div')) return el;
+  const out = [document.createElement('p')];
+  for (const n of Array.from(el.childNodes)) {
+    if (n instanceof HTMLBRElement) out.push(document.createElement('p'));
+    else out[out.length - 1]?.append(n);
+  }
+  el.replaceChildren(...out.filter(p => p.childNodes.length > 0));
+  return el;
+}
+
 const PRINT_BOOK_CSS = `
+.wpg .pn>p{margin:0}
 .wpg h1{font-size:1.32em;margin:.7em 0 .5em}
 .wpg h2,.wpg h3{font-size:1.1em}
 .wpg p.st-title{font-size:1.75em;margin:.2em 0 .5em}
@@ -106,8 +143,8 @@ async function printBook(): Promise<void> {
   const hasNik = has(/[\u05B0-\u05BC]/), hasTea = has(/[\u0591-\u05AE]/), hasNotes = bookHasNotes(b);
   // words chosen in the book: one more thing that may be printed, with its source
   const si = selInfo(), chosen = si && window.getSelection()?.anchorNode?.parentElement?.closest('#view') ? { text: String(selCopyText(si)), cite: String(selCite(si)) } : null;
-  const h: PrintBookHow = { what: 'unit', from: at, to: at, part, coms: new Set(shown.map(k => printId(k))), at: kept.at === 'after' || kept.at === 'end' ? kept.at : 'foot', notes: kept.notes !== false, nikud: !!S.nikud, teamim: !!S.teamim, flow: shas ? S.shasKt === false : !!S.flow };
-  const keep = (): void => { S.print = { ...S.print, book: { at: h.at, notes: h.notes } }; save(); };
+  const h: PrintBookHow = { what: 'unit', from: at, to: at, part, coms: new Set(shown.map(k => printId(k))), at: PRINT_AT.some(([x]) => x === kept.at) ? kept.at ?? 'foot' : 'foot', one: 0, two: 0, names: kept.names !== false, notes: kept.notes !== false, nikud: !!S.nikud, teamim: !!S.teamim, flow: shas ? S.shasKt === false : !!S.flow };
+  const keep = (): void => { S.print = { ...S.print, book: { at: h.at, notes: h.notes, names: h.names } }; save(); };
   const units: { title?: string; start: number; end: number }[] = b.units;
   const unitName = (n: number): string => units[n]?.title || String(n + 1);
   const job: PrintJob = {
@@ -126,7 +163,17 @@ async function printBook(): Promise<void> {
       if (h.what === 'sel') return rows;
       if (all.length) {
         rows.push({ id: 'coms', name: '', kind: 'part', draw: (box, again) => printComs(box, all, h.coms, now, again) });
-        if (h.coms.size) rows.push({ id: 'at', name: 'מקום המפרשים', kind: 'select', val: h.at, opts: [['foot', 'מתחת לטקסט'], ['after', 'אחרי כל קטע'], ['end', 'בסוף, כל מפרש לבדו']], set: v => { h.at = v; keep(); } });
+        if (h.coms.size) rows.push({ id: 'at', name: 'מקום המפרשים', kind: 'select', val: h.at, opts: PRINT_AT, set: v => { h.at = v; h.one = h.two = 0; keep(); } });
+        if (h.coms.size && printLaid(h.at)) {
+          const kids = all.filter(k => h.coms.has(printId(k))), b = printBeside(kids, h), big = h.at === 'mikraot' || h.at === 'spread';
+          const opts = kids.map((k): [string, string] => [String(printId(k)), String(mgLab(k))]);
+          // the two change places when one is put where the other stands
+          if (big) rows.push({ id: 'one', name: 'לצד הטקסט', kind: 'select', val: String(b.one ? printId(b.one) : -1), opts: [['-1', 'בלי'], ...opts], set: v => { h.one = Number(v); } });
+          else if (kids.length > 1) rows.push(
+            { id: 'one', name: 'בצד הכריכה', kind: 'select', val: String(b.one ? printId(b.one) : 0), opts, set: v => { h.two = b.two && printId(b.two) === Number(v) && b.one ? printId(b.one) : b.two ? printId(b.two) : 0; h.one = Number(v); } },
+            { id: 'two', name: 'בצד החיצוני', kind: 'select', val: String(b.two ? printId(b.two) : 0), opts, set: v => { h.one = b.one && printId(b.one) === Number(v) && b.two ? printId(b.two) : b.one ? printId(b.one) : 0; h.two = Number(v); } });
+          rows.push({ id: 'names', name: 'שמות המפרשים', kind: 'check', val: h.names, set: v => { h.names = v === '1'; keep(); } });
+        }
       }
       if (hasNotes) rows.push({ id: 'notes', name: 'הערות', kind: 'check', val: h.notes, set: v => { h.notes = v === '1'; keep(); } });
       if (hasNik) rows.push({ id: 'nikud', name: 'ניקוד', kind: 'check', val: h.nikud, set: v => { h.nikud = v === '1'; } });
@@ -192,7 +239,8 @@ function printBookFlow(f: Reader.Book, b: PrintParsed, h: PrintBookHow, at: numb
   /** the commentaries that wait for the end of the paragraph they are on */
   let wait: { k: Reader.Book; html: string }[] = [];
   const areas: PrintArea[] = [];
-  if (kids.length && h.at === 'foot') for (const k of kids) areas.push({ sid: 'k' + printId(k), name: String(mgLab(k)), kind: 'dh', named: true });
+  const foot = h.at === 'foot' || printLaid(h.at), lay = printLay(kids, h);
+  if (kids.length && foot) for (const k of kids) areas.push({ sid: 'k' + printId(k), name: String(mgLab(k)), kind: 'dh', named: true, font: S.cfont || 'Frank Ruehl CLM' });
   if (h.notes) areas.push({ sid: 'fn', name: 'הערות', kind: 'notes', ...(areas.length ? { named: true } : {}) });
 
   const unitAtoms = (u: { title?: string; start: number; end: number }, maps: Map<number, PrintKid>, last: boolean): PrintAtom[] => {
@@ -249,10 +297,10 @@ function printBookFlow(f: Reader.Book, b: PrintParsed, h: PrintBookHow, at: numb
       const label = verseBook(b) && !b.paraLines && key ? heb(e.ord).replace(/["']/g, '') : '';
       const coms = said(key, lead);
       lead = false;
-      if (h.at === 'foot') for (const c of [...coms].reverse()) {
+      if (foot) for (const c of [...coms].reverse()) {
         const id = 'c' + ++seq, el = document.createElement('div');
         el.className = 'pn'; el.innerHTML = (label ? `<span class="prk">${esc(label)}</span>` : '') + c.html;
-        notes.set(id, { sid: 'k' + printId(c.k), el });
+        notes.set(id, { sid: 'k' + printId(c.k), el: printLines(el) });
         const m = document.createElement('span');
         m.dataset['aid'] = id;
         root.prepend(m);
@@ -292,7 +340,7 @@ function printBookFlow(f: Reader.Book, b: PrintParsed, h: PrintBookHow, at: numb
   /** what was made of the unit before, but for its last paragraph, which this unit may go on with */
   let held: PrintAtom[] = [];
   return {
-    title, areas, notes, font: tanakh ? 'Tanakh Eshkolot' : S.font ?? '',
+    title, areas, notes, ...(lay ? { lay } : {}), font: tanakh ? 'Tanakh Eshkolot' : S.font ?? '',
     css: PRINT_BOOK_CSS + `\n.wpg{--prc:${quote(S.cfont || 'Frank Ruehl CLM')},"Noto Serif Hebrew",serif;--prcs:${nsize}pt}`,
     next: async () => {
       for (;;) {

@@ -807,7 +807,8 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
   };
 
   /* ---------- the pages, and the ways out ---------- */
-  const handle: { close?: () => void } = {};
+  const handle: { close?: () => void; update?: () => void } = {};
+  let fontsSeen = -1;
   let closing = false;
   const pages: PaneDef = {
     id: 'pages',
@@ -819,8 +820,23 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
       const more = `<h4>שמירה במקום אחר</h4>${actRow('file', ctx.pinned('file'))}${actRow('word', ctx.pinned('word'))}${actRow('publish', ctx.pinned('publish'))}${actRow('pack', ctx.pinned('pack'))}`;
       openPages(
         {
-          state: view.state,
+          get state() {
+            return view.state;
+          },
           title: app.info.title,
+          author: app.info.author,
+          fonts: () => app.fonts,
+          setHead: (pos, attrs) => {
+            const n = view.state.doc.nodeAt(pos);
+            if (n?.type.name === 'heading') view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...n.attrs, ...attrs }));
+          },
+          headId: (pos) => {
+            const n = view.state.doc.nodeAt(pos);
+            if (n?.type.name !== 'heading') return '';
+            const id = str(n.attrs['id']) || newId('p');
+            if (!n.attrs['id']) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...n.attrs, id }));
+            return id;
+          },
           styles: app.styles,
           font: app.look.font,
           what: 'הספר',
@@ -830,6 +846,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           handle,
           closed: () => {
             delete handle.close;
+            delete handle.update;
             if (!closing) ctx.close();
             view.focus();
           },
@@ -840,6 +857,11 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           app.touch();
         },
       );
+    },
+    update() {
+      // the computer's fonts came in: they are in the lists
+      if (fontsSeen >= 0 && fontsSeen !== app.fonts.length) handle.update?.();
+      fontsSeen = app.fonts.length;
     },
     closed() {
       closing = true;

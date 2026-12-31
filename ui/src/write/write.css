@@ -50,7 +50,7 @@ body{--wedge:color-mix(in srgb,var(--ink) 30%,var(--bg))}
 .wstyle{width:104px}.wfontb{width:128px}.wsize{width:62px}
 #wmid{display:flex;flex:1;min-height:0}
 #wwork{position:relative;display:flex;flex-direction:column;flex:1;min-width:0}
-#wpane{display:flex;flex-direction:column;flex:none;width:262px;border-inline-end:1px solid var(--wedge);background:color-mix(in srgb,var(--top) 55%,var(--bg));box-shadow:-3px 0 8px -4px rgba(0,0,0,.22);position:relative;z-index:4}
+#wpane{display:flex;flex-direction:column;flex:none;width:272px;border-inline-end:1px solid var(--wedge);background:color-mix(in srgb,var(--top) 55%,var(--bg));box-shadow:-3px 0 8px -4px rgba(0,0,0,.22);position:relative;z-index:4}
 #wpane[hidden]{display:none}
 #wpane>header{display:flex;align-items:center;justify-content:space-between;flex:none;height:34px;padding:0 12px 0 6px;border-bottom:1px solid var(--line)}
 #wpane>header b{font-size:14px;color:var(--brand)}
@@ -158,7 +158,73 @@ body{--wedge:color-mix(in srgb,var(--ink) 30%,var(--bg))}
 #wpages.inwork{position:absolute;z-index:20}
 .wpgside .wpgouts{display:flex;gap:6px;margin-bottom:6px}
 .wpgside .wpgouts .wb{flex:1;padding:0 6px}
-.wpgside .wpgcount{display:block;min-width:0;margin:0 0 6px;text-align:start;font-size:12px}
+.wpgside .wpgcount{display:block;min-width:0;margin:0;text-align:start;font-size:12px}
+.wpgbar{display:flex;align-items:center;justify-content:space-between;min-height:22px;margin-bottom:4px}
+.wpbox .wpgbar .wlink{color:var(--muted)}
+.wpbox .wpgbar .wlink.on{color:var(--brand);font-weight:600}
+.wpgsecs{margin-bottom:14px}
+.wpgsec{border-top:1px solid var(--line)}
+.wpgsec:last-child{border-bottom:1px solid var(--line)}
+.wpgsec>summary{display:flex;align-items:center;gap:7px;height:34px;cursor:pointer;font:600 13px var(--ui);color:var(--brand);list-style:none}
+.wpgsec>summary::-webkit-details-marker{display:none}
+.wpgsec>summary::before{content:"";flex:none;width:6px;height:6px;margin:0 3px;border:solid var(--muted);border-width:0 0 1.5px 1.5px;transform:rotate(45deg);transition:transform .15s}
+.wpgsec[open]>summary::before{transform:rotate(-45deg) translate(1px,-1px)}
+.wpgsec[open]{padding-bottom:10px}
+.wpgsec>summary:hover{color:var(--ink)}
+.wpbox .wfld.wide{width:auto;min-width:0}
+.wpbox .wchk{height:auto;min-height:24px;line-height:1.3}
+/* the layouts, each a small drawing */
+.wlays{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.wlays button{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;padding:7px 3px 5px;border:1px solid transparent;border-radius:8px;background:none;cursor:pointer;font-size:11px;line-height:1.25}
+.wlays button:hover{background:var(--hov)}
+.wlays button.on{border-color:var(--brand);background:var(--brandSoft);color:var(--brand);font-weight:600}
+.wlays svg{width:41px;height:56px;opacity:1}
+.wlays svg.two{width:76px;height:52px;margin:2px 0}
+.wlays .pg{fill:#fff;stroke:#9aa3a8;stroke-width:.8}
+.wlays path{fill:none;stroke-width:1.5}
+.wlays .m{stroke:#1d3b45;stroke-width:2}
+.wlays .a{stroke:#4d93a6}
+.wlays .b{stroke:#c39a5a}
+.wlays .f{stroke:#a4adb1}
+/* the chosen layout, large, with the names of the texts at their places */
+.wbig{display:flex;justify-content:center;gap:2px;margin:2px 0 8px}
+.wbigpg{position:relative;width:168px;aspect-ratio:210/290;border:1px solid var(--line);border-radius:3px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.wbig.two .wbigpg{width:117px}
+.wzone{position:absolute;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:center;align-content:center;justify-content:center;gap:3px;padding:2px;border:1px solid #c9d3d6;border-radius:4px;background:#f1f5f6;overflow:hidden;color:#51626a;font:11px/1.25 var(--ui);text-align:center}
+.wzone.up{flex-wrap:nowrap;writing-mode:vertical-rl}
+.wzone.up .wchip{max-width:none;max-height:100%;padding:6px 1px;min-height:0;min-width:19px}
+.wzone.deco{border-style:dashed;background:none}
+.wzone.empty{border-style:dashed;background:none;color:#8b989d}
+button.wzone.main{border-color:#1d3b45;background:#e2ebee;color:#1d3b45;font-weight:600;cursor:pointer}
+button.wzone.main.on{outline:2px solid var(--brand)}
+.wmrg{position:absolute;top:10%;height:40%;width:4%;border-radius:2px;background:#d9c39c}
+.wmrg.r{right:2.5%}.wmrg.l{left:2.5%}
+.wchip{max-width:100%;min-height:19px;padding:1px 6px;border:1px solid #b9c7cc;border-radius:10px;background:#fff;color:#1d3b45;font:11px/1.3 var(--ui);cursor:grab;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wchip:hover{border-color:#005873}
+.wchip.on{background:#005873;border-color:#005873;color:#fff}
+.wzone.may,.wtray.may{border-color:var(--brand2);border-style:dashed}
+.wzone.drop,.wtray.drop{background:color-mix(in srgb,var(--brand2) 28%,var(--bg));border-style:solid}
+.wtray{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:27px;margin-bottom:4px;padding:3px 7px;border:1px solid var(--line);border-radius:7px;font-size:12px}
+.wtray>span{color:var(--muted)}
+.wtray em{font-style:normal;color:var(--muted);opacity:.7}
+.wtray.off{border-style:dashed}
+.wptext{margin:8px 0;padding:9px 10px 6px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.wpbox .wptext h5{margin:0 0 6px}
+.wpgsec .whint{margin:6px 0 8px}
+/* the head and the foot, on a small page */
+.wready{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.wready button{height:24px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:11.5px;cursor:pointer}
+.wready button:hover{background:var(--hov)}
+.wready button.on{border-color:var(--brand);background:var(--brandSoft);color:var(--brand)}
+.whpage{padding:7px 7px;border:1px solid var(--line);border-radius:4px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.15);margin-bottom:9px}
+.whrow{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.whrow button{height:25px;min-width:0;padding:0 4px;border:1px solid #c9d3d6;border-radius:5px;background:#f1f5f6;color:#1d3b45;font:11px var(--ui);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.whrow button.empty{border-style:dashed;background:none;color:#8b989d}
+.whrow button:hover{border-color:#005873}
+.whtext{height:52px;margin:7px 10px;background:repeating-linear-gradient(#d5dcdf 0 2px,transparent 2px 8px)}
+.wchap{margin-bottom:8px;padding:7px 9px 3px;border:1px solid var(--line);border-radius:8px}
+.wchap.on{border-color:var(--brand)}
+.wchap>b{display:block;margin-bottom:4px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wpgside .wpgfields{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
 .wpgside .wpgfields .wfld{min-width:0}
 .wpgside .wpgfields .wchk{grid-column:1/-1}
@@ -365,6 +431,8 @@ body{--wedge:color-mix(in srgb,var(--ink) 30%,var(--bg))}
 #wpages.busy [data-out]{opacity:.45;pointer-events:none}
 .wpgview{flex:1;min-height:0;overflow:auto;padding:22px 0 60px;outline:0}
 .wpgpages{display:flex;flex-direction:column;align-items:center;gap:22px;margin:0 auto;width:max-content}
+.wpgpages.two{display:grid;grid-template-columns:auto auto;gap:22px 4px;justify-content:center}
+.wpgpages.two .wpg-page:first-child{grid-column:2}
 .wpgpages .wpg-page{flex:none;box-shadow:0 1px 3px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.12)}
 /* the page that is being set: laid out like every page, seen by nobody */
 .wpgmeasure{position:fixed;top:0;inset-inline-start:0;visibility:hidden;pointer-events:none;z-index:-1}

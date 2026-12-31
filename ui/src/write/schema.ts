@@ -144,9 +144,10 @@ const nodes: Record<string, NodeSpec> = {
     group: 'block',
     content: 'inline*',
     defining: true,
-    attrs: { ...blockDefaults, level: { default: 1 } },
-    parseDOM: [1, 2, 3, 4, 5, 6].map((l) => ({ tag: 'h' + l, getAttrs: (el: HTMLElement) => ({ ...blockFromDom(el), level: Math.min(l, 4) }) })),
-    toDOM: (n): DOMOutputSpec => ['h' + Number(n.attrs['level']), blockAttrs(n.attrs), 0],
+    /** `short` = its name at the head of the pages, where the whole of it is too long; '' = as it is */
+    attrs: { ...blockDefaults, level: { default: 1 }, short: { default: '' } },
+    parseDOM: [1, 2, 3, 4, 5, 6].map((l) => ({ tag: 'h' + l, getAttrs: (el: HTMLElement) => ({ ...blockFromDom(el), level: Math.min(l, 4), short: el.dataset['short'] || '' }) })),
+    toDOM: (n): DOMOutputSpec => ['h' + Number(n.attrs['level']), { ...blockAttrs(n.attrs), ...(str(n.attrs['short']) ? { 'data-short': str(n.attrs['short']) } : {}) }, 0],
   },
   /** a note of a `notes` / `dh` stream */
   note: {

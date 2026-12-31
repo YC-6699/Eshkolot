@@ -153,14 +153,14 @@ test('a side heading is tied to its words and written in the margin; a bookmark 
   await page.keyboard.press('Control+z');
   // on the pages the side heading stands in the margin, and the bookmark is not printed
   await fr.locator('#wrail [data-p="pages"]').click();
-  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy|wait/, { timeout: 60000 });
   await expect(fr.locator('#wpgPages .psh')).toHaveCount(1);
   expect(await fr.locator('#wpgPages .psh').evaluate(e => getComputedStyle(e, '::after').content)).toContain('עניין הפסקה');
   await expect(fr.locator('#wpgPages .pbm').first()).toBeHidden();
   // the main text in two columns, on the pages alone: a chapter's heading crosses both, and its text stands in two
-  await fr.locator('#wpane [data-k="mcols"]').selectOption('2');
+  await fr.locator('#wpane [data-p="c:mcols"]').selectOption('2');
   await expect(fr.locator('#wpgPages .wpg-in.m2').first()).toBeVisible({ timeout: 60000 });
-  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy|wait/, { timeout: 60000 });
   const two = await fr.locator('#wpgPages .wpg-page').first().evaluate((pg) => {
     const box = pg.querySelector('.wpg-in')?.getBoundingClientRect();
     const h1 = pg.querySelector('.wpg-in > h1')?.getBoundingClientRect();
@@ -215,7 +215,7 @@ test('a new book begins in one window of four ways; a book with notes opens with
   await saved(request, made?.id ?? 0, '"rm":{"wrap":"()","up":false}');
   // on the pages the same
   await fr.locator('#wrail [data-p="pages"]').click();
-  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy|wait/, { timeout: 60000 });
   await expect(fr.locator('#wpages .pfn').first()).toHaveText('(1)');
   await expect(fr.locator('#wpages .pnl').first()).toHaveText('1.');
   // a note on a note: with the cursor in the note, the same key adds a note to a text of notes after it, made when there is none
@@ -235,7 +235,7 @@ test('a new book begins in one window of four ways; a book with notes opens with
   await expect(fr.locator('.ProseMirror > section.ws-notes').nth(0).locator('sup.wfn')).toHaveCount(1);
   // on the pages both notes stand under the text, the note and the note on it
   await fr.locator('#wrail [data-p="pages"]').click();
-  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy|wait/, { timeout: 60000 });
   await expect(fr.locator('#wpgPages .pn')).toHaveCount(2);
   await expect(fr.locator('#wpgPages .pn').nth(0).locator('.pfn')).toHaveText('א');
   await expect(fr.locator('#wpgPages .pn').nth(1)).toContainText('הערה על ההערה');

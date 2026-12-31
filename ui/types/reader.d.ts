@@ -185,7 +185,7 @@ declare namespace Reader {
   /** The last choices of the print window (38-print-window.ts): those of the page, for each place apart, and those of a book of text. */
   interface Print {
     page?: Record<string, Partial<import('../src/write/setter.ts').PageConf>>;
-    book?: { at?: string; notes?: boolean };
+    book?: { at?: string; notes?: boolean; names?: boolean };
   }
   /** The last choices of the printer, in every place that prints (38-print-window.ts; the name is from when only a PDF had them). */
   interface PdfPrint {

@@ -41,6 +41,8 @@ interface PrintFlow {
   areas?: PrintArea[];
   /** the notes under the text, by their places in it (`data-aid`); a part that comes later adds its own */
   notes?: Map<string, { sid: string; el: HTMLElement }>;
+  /** how the texts stand on the page (ui/src/write/pagelay.ts); without it one under another */
+  lay?: { id: PrintConf['lay']; conf?: import('../../ui/src/write/setter.ts').LayConf };
   /** the next blocks, or null when there are no more */
   next: () => Promise<PrintAtom[] | null>;
 }
@@ -244,12 +246,15 @@ function printOpen(job: PrintJob): Promise<boolean> {
     };
 
     /* ---------- the preview ---------- */
-    const step = (d: number): void => { sh += d; draw(); };
+    let went = false;
+    const step = (d: number): void => { went = true; sh += d; draw(); };
     let drawn = 0;
     const draw = (): void => {
       if (answered) return;
       const c = chosen(), n = c.sheets.length, box = q('#prSheet');
       sh = Math.max(0, Math.min(sh, n - 1));
+      // pages that face each other begin with an empty one (the left page of the first pair is an even one): the preview begins after it
+      if (!sh && !went && n > 1 && c.sheets[0]?.every(x => pages[x - 1]?.classList.contains('empty'))) sh = 1;
       const list = c.sheets[sh] ?? [];
       const z = sheetSize(list), mine = ++drawn;
       const fit = Math.min((box.clientWidth - 20) / (z.w * PRINT_MM), (box.clientHeight - 20) / (z.h * PRINT_MM));
@@ -293,7 +298,7 @@ function printOpen(job: PrintJob): Promise<boolean> {
     const make = async (): Promise<void> => {
       const n = ++run;
       if (doc) { draw(); doc.ready?.(chosen().list); return; }
-      making = true; fault = ''; q('#printWin .prw').classList.add('busy');
+      making = true; fault = ''; went = false; q('#printWin .prw').classList.add('busy');
       draw();
       const gone = (): boolean => n !== run;
       try {
@@ -312,8 +317,9 @@ function printOpen(job: PrintJob): Promise<boolean> {
           if (gone()) return;
           if (!f) pages = [];
           else {
-            size = set.pageSize(conf);
-            css = set.pagesCss(conf, f.font ?? S.font ?? '', '') + (f.css ?? '');
+            const use: PrintConf = f.lay ? { ...conf, lay: f.lay.id, lays: f.lay.conf ? { [f.lay.id]: f.lay.conf } : {} } : { ...conf, lay: 'notes', lays: {} };
+            size = set.pageSize(use);
+            css = set.pagesCss(use, f.font ?? S.font ?? '', '') + (f.css ?? '');
             q('#prCss').textContent = css;
             await document.fonts.ready;
             // each run measures in a box of its own: one that was stopped may still be on its way out when the next begins
@@ -324,7 +330,7 @@ function printOpen(job: PrintJob): Promise<boolean> {
               // the pictures' heights are known only when they are read
               if (a) await Promise.all(a.flatMap(x => $$<HTMLImageElement>('img', x.el)).map(i => i.decode().catch(() => undefined)));
               return a;
-            } }, conf);
+            } }, use);
             // the first pages are shown as soon as they are there
             let shown = 0;
             try {
@@ -388,8 +394,18 @@ function printOpen(job: PrintJob): Promise<boolean> {
       const c = conf, box = q('#prPage > div');
       const put = (k: keyof PrintConf) => (v: string): void => {
         const now = conf ?? c;   // as it is at this moment: another choice may have changed it since the rows were drawn
-        const next = need(set, 'the setter').pageConf({ ...now, [k]: k === 'paper' || k === 'nums' ? v : k === 'head' ? v === '1' : Number(v) });
+        const next = need(set, 'the setter').pageConf({ ...now, [k]: k === 'paper' || k === 'nums' ? v : Number(v) });
         conf = { ...next, land: k === 'land' ? v === '1' : now.land === true };
+        const name = job.page?.key ?? 'all';
+        S.print = { ...S.print, page: { ...S.print?.page, [name]: conf } }; save();
+      };
+      /** the head and the foot, one of the arrangements that are ready (ui/src/write/pagehead.ts) */
+      const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+      const list = set.HEAD_READY;
+      const ready = (): string => c.head ? list.find(r => same(r.c.head, c.hf.head) && same(r.c.foot, c.hf.foot) && r.c.line === c.hf.line)?.id ?? 'plain' : '';
+      const putHead = (v: string): void => {
+        const now = conf ?? c, r = list.find(x => x.id === v), set0 = need(set, 'the setter');
+        conf = { ...now, head: !!r, ...(r ? { hf: { ...set0.headDefaults(), ...r.c } } : {}) };
         const name = job.page?.key ?? 'all';
         S.print = { ...S.print, page: { ...S.print?.page, [name]: conf } }; save();
       };
@@ -399,13 +415,13 @@ function printOpen(job: PrintJob): Promise<boolean> {
         { id: 'size', name: 'גודל האותיות', kind: 'num', val: c.size, min: 7, max: 30, step: 0.5, set: put('size') },
         ...(job.two ? [
           { id: 'nsize', name: 'אותיות המפרשים וההערות', kind: 'num', val: c.nsize, min: 6, max: 24, step: 0.5, set: put('nsize') } as const,
-          { id: 'cols', name: 'טורי המפרשים וההערות', kind: 'select', val: String(c.cols), opts: [['1', 'אחד'], ['2', 'שניים']], set: put('cols') } satisfies PrintRow,
+          { id: 'cols', name: 'טורי המפרשים וההערות', kind: 'select', val: String(c.cols), opts: [['1', 'אחד'], ['2', 'שניים'], ['3', 'שלושה']], set: put('cols') } satisfies PrintRow,
         ] : []),
-        { id: 'mcols', name: 'טורי הטקסט', kind: 'select', val: String(c.mcols), opts: [['1', 'אחד'], ['2', 'שניים']], set: put('mcols') },
+        { id: 'mcols', name: 'טורי הטקסט', kind: 'select', val: String(c.mcols), opts: [['1', 'אחד'], ['2', 'שניים'], ['3', 'שלושה']], set: put('mcols') },
         { id: 'side', name: 'שוליים (מ"מ)', kind: 'num', val: c.side, min: 5, max: 60, set: put('side') },
         { id: 'bind', name: 'תוספת לכריכה (מ"מ)', kind: 'num', val: c.bind, min: 0, max: 40, set: put('bind') },
         { id: 'nums', name: 'מספרי עמודים', kind: 'select', val: c.nums, opts: [['heb', 'באותיות'], ['num', 'בספרות'], ['none', 'בלי']], set: put('nums') },
-        { id: 'head', name: 'שם הספר והפרק בראש העמוד', kind: 'check', val: c.head, set: put('head') },
+        { id: 'hready', name: 'כותרת העמוד', kind: 'select', val: ready(), opts: [...set.HEAD_READY.map((r): [string, string] => [r.id, r.name]), ['', 'בלי כותרת']], tip: 'מה כתוב בראש העמוד ובתחתיתו', set: putHead },
       ];
       q('#prPage').hidden = false;
       box.innerHTML = rowsHtml(rows);
