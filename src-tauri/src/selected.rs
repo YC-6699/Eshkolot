@@ -3,10 +3,29 @@
 // else to install). Asked only when the user pressed such a key.
 //   1. Windows' accessibility (UI Automation): the program says itself what is marked in it, and nothing is touched.
 //   2. A program that does not tell: Ctrl+C is sent to it, the text read, and what the clipboard held is put back.
-//      Never to a console (there Ctrl+C stops what runs), and not when the clipboard cannot be kept whole.
+//      Never to a console (there Ctrl+C stops what runs), a far computer's window or an editor of code (with
+//      nothing marked it copies the whole line), and not when what the clipboard holds cannot be put back.
 
 /// The most letters taken: a longer mark is cut at a word
 const MOST: usize = 400;
+
+/// Programs that never get a Ctrl+C from us, by their file's name (letters small, no ".exe"): consoles, also those inside
+/// an editor of code, windows of a far or a virtual computer, and editors that copy the line when nothing is marked
+#[cfg_attr(not(windows), allow(dead_code))]
+#[rustfmt::skip]
+const NO_COPY: &[&str] = &[
+    "cmd", "powershell", "pwsh", "conhost", "openconsole", "windowsterminal", "wsl", "bash", "mintty", "putty", "kitty", "hyper", "tabby",
+    "alacritty", "wezterm-gui", "conemu", "conemu64", "cmder", "mobaxterm", "xshell", "securecrt", "termius", "warp", "ttermpro",
+    "mstsc", "msrdc", "vmconnect", "virtualboxvm", "vmware", "vmplayer", "vmware-view", "wfica32", "cdviewer", "anydesk", "teamviewer", "rustdesk", "vncviewer", "tvnviewer",
+    "code", "code - insiders", "vscodium", "cursor", "windsurf", "devenv", "zed", "sublime_text", "notepad++",
+    "idea64", "pycharm64", "webstorm64", "phpstorm64", "clion64", "goland64", "rider64", "rustrover64", "rubymine64", "datagrip64", "studio64",
+];
+/// May Ctrl+C be sent to the program of this file?
+#[cfg_attr(not(windows), allow(dead_code))]
+fn may_copy(file: &str) -> bool {
+    let f = file.to_lowercase();
+    !f.is_empty() && !NO_COPY.contains(&f.strip_suffix(".exe").unwrap_or(&f))
+}
 
 pub enum Marked {
     /// the program in front is ours: its window knows its own marked words
@@ -54,12 +73,12 @@ pub fn marked() -> Marked {
 
 #[cfg(windows)]
 mod win {
-    use super::{line, Marked, MOST};
+    use super::{line, may_copy, Marked, MOST};
     use std::time::{Duration, Instant};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId};
     use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HWND};
-    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData};
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
     use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
     use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP};
@@ -71,7 +90,8 @@ mod win {
         if front.is_null() {
             return Marked::Nothing;
         }
-        if ours(front) {
+        let file = file_of(front);
+        if ours(&file) {
             return Marked::Ours;
         }
         let class = class_of(front);
@@ -81,7 +101,7 @@ mod win {
             Some(_) if !class.starts_with("Chrome_WidgetWin") => return Marked::Nothing,
             _ => {}
         }
-        if matches!(class.as_str(), "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS" | "mintty" | "PuTTY" | "Progman" | "WorkerW" | "CabinetWClass" | "Shell_TrayWnd") {
+        if matches!(class.as_str(), "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS" | "mintty" | "PuTTY" | "Progman" | "WorkerW" | "CabinetWClass" | "Shell_TrayWnd") || !may_copy(&file) {
             return Marked::Nothing;
         }
         copied().map_or(Marked::Nothing, |t| line(&t))
@@ -94,8 +114,8 @@ mod win {
         String::from_utf16_lossy(&b[..n.max(0) as usize])
     }
 
-    /// Is this window of the program itself (its other process)?
-    fn ours(w: HWND) -> bool {
+    /// The name of the file of the program a window belongs to ('' = Windows does not tell, as of one run by an administrator)
+    fn file_of(w: HWND) -> String {
         let mut b = [0u16; 1024];
         let mut n = b.len() as u32;
         // SAFETY: a process opened only to ask its file's name, into a buffer of the length told, and closed
@@ -104,14 +124,18 @@ mod win {
             GetWindowThreadProcessId(w, &mut pid);
             let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if p.is_null() {
-                return false;
+                return String::new();
             }
             let ok = QueryFullProcessImageNameW(p, 0, b.as_mut_ptr(), &mut n) != 0;
             CloseHandle(p);
             ok
         };
-        let of = std::path::PathBuf::from(String::from_utf16_lossy(&b[..n as usize]));
-        ok && std::env::current_exe().is_ok_and(|me| me.file_name().is_some_and(|m| of.file_name().is_some_and(|o| m.eq_ignore_ascii_case(o))))
+        let path = if ok { String::from_utf16_lossy(&b[..n as usize]) } else { String::new() };
+        path.rsplit('\\').next().unwrap_or("").to_string()
+    }
+    /// Is it the program itself (its other process)?
+    fn ours(file: &str) -> bool {
+        std::env::current_exe().is_ok_and(|me| me.file_name().is_some_and(|m| m.eq_ignore_ascii_case(file)))
     }
 
     /// What the program in front says is marked: Some("") = nothing is, None = it does not tell
@@ -196,7 +220,8 @@ mod win {
         false
     }
 
-    /// Everything the clipboard holds that is plain memory; None = it cannot be kept (busy, or very large)
+    /// Everything the clipboard holds that is plain memory; None = it cannot be kept (busy, very large, or a drawing
+    /// that has no other form)
     fn keep() -> Option<Vec<(u32, Vec<u8>)>> {
         if !open() {
             return None;
@@ -204,10 +229,12 @@ mod win {
         let mut out = vec![];
         let mut all = 0usize;
         let mut fits = true;
+        let mut drawing = false;
         // SAFETY: the clipboard is open; each handle of plain memory is locked, copied by its own size and let go
         unsafe {
             let mut f = EnumClipboardFormats(0);
             while f != 0 {
+                drawing |= matches!(f, 3 | 14); // CF_METAFILEPICT, CF_ENHMETAFILE
                 if plain(f) {
                     let h = GetClipboardData(f);
                     let size = if h.is_null() { 0 } else { GlobalSize(h) };
@@ -226,7 +253,9 @@ mod win {
             }
             CloseClipboard();
         }
-        fits.then_some(out)
+        // text, a picture or files: what the user would paste is kept
+        let whole = !drawing || out.iter().any(|(f, _)| matches!(f, 1 | 7 | 8 | 13 | 15 | 17));
+        (fits && whole).then_some(out)
     }
     /// Is a format plain memory? Not pictures kept as handles (Windows makes them again from the plain ones), not a
     /// program's private ones, and not OLE's own, which point into the program that copied
@@ -243,10 +272,15 @@ mod win {
         if !open() {
             return;
         }
+        // Windows' clipboard history (Win+V) already has it from the time it was copied: not once more
+        let quiet: Vec<u16> = "ExcludeClipboardContentFromMonitorProcessing".encode_utf16().chain([0]).collect();
+        // SAFETY: a name that ends with a zero; asked again it is the same number
+        let quiet = unsafe { RegisterClipboardFormatW(quiet.as_ptr()) };
+        let note = (quiet, vec![0u8; 4]);
         // SAFETY: the clipboard is open and emptied; each block is filled by its own size, and is Windows' once it is set
         unsafe {
             EmptyClipboard();
-            for (f, d) in was {
+            for (f, d) in was.iter().chain((!was.is_empty() && quiet != 0).then_some(&note)) {
                 let h = GlobalAlloc(GMEM_MOVEABLE, d.len());
                 if h.is_null() {
                     continue;
@@ -277,6 +311,8 @@ mod tests {
         assert_eq!(of(" ברא\r\n\u{7}אלהים\t"), "ברא אלהים");
         assert_eq!(of(" \r\n"), "");
         assert_eq!(of(&"אבג ".repeat(300)).chars().count(), 399);
+        assert!(may_copy("WINWORD.EXE") && may_copy("chrome.exe"));
+        assert!(!may_copy("Code.exe") && !may_copy("mstsc.exe") && !may_copy("Code - Insiders.exe") && !may_copy(""));
         assert_eq!(encode("א \"&"), "%D7%90%20%22%26");
     }
 }
