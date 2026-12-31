@@ -201,6 +201,8 @@ PKS.ixEnsure = pksIxEnsure; PKS.ixRefresh = pksIxRefresh; PKS.ixBeforeExport = p
 const pksWanted = () => { const w = DESK.store.get('packsWanted'); return Array.isArray(w) ? w.filter(p => p && p.id && p.manifest) : []; };
 const pksWant = (p, on) => DESK.store.set('packsWanted', pksWanted().filter(x => x.id !== p.id).concat(on ? [{ id: p.id, name: p.name, manifest: p.manifest }] : []));
 const noNet = e => /חיבור/.test(String(e && e.message || e));
+// the server itself is at fault for a while (packget.rs: 408, 429, 5xx): what came is kept, and the next start goes on
+const srvDown = e => /השרת החזיר שגיאה (408|429|5\d\d)/.test(String(e && e.message || e));
 /** a new library brought and put in the library, the user told of it; `quiet`: gone on with by itself */
 async function pksGet(p, quiet){
   pksWant(p, true);
@@ -213,6 +215,9 @@ async function pksGet(p, quiet){
     else if (noNet(e)) {
       if (quiet) console.warn('pack download', e); else toast('אין כרגע חיבור לאינטרנט. ההורדה תמשיך מעצמה כשהחיבור יחזור.', 8000);
       PKS.wentOn = false; addEventListener('online', () => pksGoOn(), { once: true });
+    }
+    else if (srvDown(e)) {
+      if (quiet) console.warn('pack download', e); else toast('השרת אינו זמין כרגע. ההורדה תמשיך מעצמה כשהתוכנה תיפתח שוב, ואפשר גם ללחוץ שוב על הורדה.', 9000);
     }
     else { pksWant(p, false); toast('ההורדה נכשלה: ' + (e.message || e), 8000); }
   }

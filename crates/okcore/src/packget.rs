@@ -137,6 +137,8 @@ pub(crate) struct Job {
     /// running | ok | error | stopped
     state: Mutex<(String, Option<String>)>,
     out: PathBuf,
+    /// the sha256 of the file it brings ('' = no download)
+    sha: String,
     /// the file is ready, but it could not take the old pack's place yet: it will at the next start
     deferred: AtomicBool,
     /// the connection broke, and the download waits to go on
@@ -217,10 +219,10 @@ pub fn start(mut d: Download) -> Result<Started> {
     let sha = d.sha256.to_lowercase();
     let out = PathBuf::from(d.out.ok_or_else(|| anyhow!("חסר מקום לשמירה"))?);
     let (token, swap) = (d.token, d.swap.unwrap_or(false));
-    if let Some(job) = under_way(&out) {
+    if let Some(job) = under_way(&out, &sha) {
         return Ok(Started { job });
     }
-    let job = spawn(out.clone(), total, move |job| download(job, &parts, token.as_deref(), &sha, &out, swap))?;
+    let job = begin(out.clone(), total, sha.clone(), move |job| download(job, &parts, token.as_deref(), &sha, &out, swap))?;
     Ok(Started { job })
 }
 
@@ -234,12 +236,12 @@ pub fn start_index(data_dir: &Path, mut d: Download) -> Result<Started> {
     let dir = data_dir.join("corpus-packs");
     std::fs::create_dir_all(&dir)?;
     let out = dir.join(format!("{}.okindex", if id.is_empty() { "pack" } else { &id }));
-    if let Some(job) = under_way(&out) {
+    if let Some(job) = under_way(&out, &sha) {
         return Ok(Started { job });
     }
     let token = d.token;
     let data = data_dir.to_path_buf();
-    let job = spawn(out.clone(), total, move |job| {
+    let job = begin(out.clone(), total, sha.clone(), move |job| {
         download(job, &parts, token.as_deref(), &sha, &out, true)?;
         crate::corpus::install_pack_index(&data, &out)?;
         Ok(())
@@ -247,20 +249,41 @@ pub fn start_index(data_dir: &Path, mut d: Download) -> Result<Started> {
     Ok(Started { job })
 }
 
-/// The job that is bringing a file to this very place now: one that waits for the connection may last, and a second one
-/// would write into the same file.
-fn under_way(out: &Path) -> Option<u64> {
-    jobs().lock().iter().find(|(_, j)| j.out == out && !j.stop.load(Ordering::SeqCst) && j.state.lock().0 == "running").map(|(id, _)| *id)
+/// The job that is bringing this very file to this place now: one that waits for the connection may last, and a second
+/// one would write into the same file. One that brings another file there (a version that a newer one replaced
+/// meanwhile) is stopped: the new one begins when it has ended (`begin`).
+fn under_way(out: &Path, sha: &str) -> Option<u64> {
+    let jobs = jobs().lock();
+    let running = || jobs.iter().filter(|(_, j)| j.out == out && !j.stop.load(Ordering::SeqCst) && j.state.lock().0 == "running");
+    let same = running().find(|(_, j)| j.sha == sha).map(|(id, _)| *id);
+    if same.is_none() {
+        running().filter(|(_, j)| !j.sha.is_empty()).for_each(|(_, j)| j.stop.store(true, Ordering::SeqCst));
+    }
+    same
 }
 
 /// Runs a job in a background thread below normal priority; its number is returned at once.
 pub(crate) fn spawn(out: PathBuf, total: u64, work: impl FnOnce(&Job) -> Result<()> + Send + 'static) -> Result<u64> {
-    let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out, deferred: false.into(), waiting: false.into() });
+    begin(out, total, String::new(), work)
+}
+
+/// `spawn` for the download of the file `sha`: it waits first for the downloads to the same place that were stopped,
+/// which may still be reading, and take what they brought away with them.
+fn begin(out: PathBuf, total: u64, sha: String, work: impl FnOnce(&Job) -> Result<()> + Send + 'static) -> Result<u64> {
+    let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out, sha, deferred: false.into(), waiting: false.into() });
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
-    jobs().lock().insert(id, job.clone());
+    let before: Vec<Arc<Job>> = {
+        let mut jobs = jobs().lock();
+        let b = jobs.values().filter(|j| !job.sha.is_empty() && j.out == job.out && j.stop.load(Ordering::SeqCst)).cloned().collect();
+        jobs.insert(id, job.clone());
+        b
+    };
     std::thread::Builder::new().name("pack-download".into()).spawn(move || {
         platform::background_thread();
-        let r = work(&job);
+        while before.iter().any(|j| j.state.lock().0 == "running") && !job.stop.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let r = if job.stop.load(Ordering::SeqCst) { Err(anyhow!("stopped")) } else { work(&job) };
         let mut st = job.state.lock();
         *st = match r {
             Ok(()) => ("ok".into(), None),
@@ -309,15 +332,16 @@ fn drop_part(part: &Path) {
     let _ = std::fs::remove_file(part);
 }
 
-/// Beginnings of files that no one went on with for two weeks (a version that a newer one replaced) take no more room.
+/// Beginnings of files that no one went on with for two weeks (a version that a newer one replaced) take no more room,
+/// nor does the copy of a library's file (`import`) that the program was closed in the middle of, after a day.
 pub(crate) fn sweep(dir: &Path, but: &Path) {
+    let old = |p: &Path, days: u64| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|d| d > Duration::from_secs(days * 86400));
     for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let part = f.path().with_extension("");
-        if !f.file_name().to_string_lossy().ends_with(".part.of") || part == but {
-            continue;
-        }
-        let old = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|d| d > Duration::from_secs(14 * 86400));
-        if old(&part) && old(&f.path()) {
+        let (name, path) = (f.file_name().to_string_lossy().into_owned(), f.path());
+        let part = path.with_extension("");
+        if name.ends_with(".okpack.copy") && old(&path, 1) {
+            let _ = std::fs::remove_file(&path);
+        } else if name.ends_with(".part.of") && part != but && old(&part, 14) && old(&path, 14) {
             drop_part(&part);
         }
     }
@@ -667,6 +691,9 @@ fn import(job: &Job, data_dir: &Path, src: &Path, out: &Path) -> Result<()> {
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))?;
     // (not the name of a download's file, which may be waiting there to go on)
     let part = out.with_extension("okpack.copy");
+    if let Some(d) = out.parent() {
+        sweep(d, &part_of(out));
+    }
     let r = (|| -> Result<()> {
         let mut from = std::fs::File::open(src)?;
         let mut f = std::fs::File::create(&part)?;
@@ -805,7 +832,7 @@ pub fn remove(data_dir: &Path, path: &str) -> Result<bool> {
     if let (Some(id), Ok(c)) = (id, crate::corpus::get(data_dir)) {
         c.remove_pack_index(&id);
     }
-    for x in [part_of(&p), note_of(&part_of(&p)), p.with_extension("okpack.bak"), okpack::pending_of(&p), PathBuf::from(format!("{}.delta", p.display())), PathBuf::from(format!("{}.new", p.display()))] {
+    for x in [part_of(&p), note_of(&part_of(&p)), p.with_extension("okpack.copy"), p.with_extension("okpack.bak"), okpack::pending_of(&p), PathBuf::from(format!("{}.delta", p.display())), PathBuf::from(format!("{}.new", p.display()))] {
         let _ = std::fs::remove_file(x);
     }
     match std::fs::remove_file(&p) {
@@ -824,7 +851,7 @@ mod tests {
     fn an_update_applied_from_a_file_shows_how_far_it_came_by_the_size_written() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("new.okpack");
-        let job = Job { done: 0.into(), total: 1000.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out: out.clone(), deferred: false.into(), waiting: false.into() };
+        let job = Job { done: 0.into(), total: 1000.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out: out.clone(), sha: String::new(), deferred: false.into(), waiting: false.into() };
         let mut seen = vec![];
         applying_shown(&job, &out, 1000, || {
             for n in [200usize, 600, 1400] {
@@ -1019,6 +1046,40 @@ mod tests {
         let (url, asked) = serve_broken(body.clone(), vec![70_000], true, true);
         let s = wait(start(dl(json!({ "url": url, "sha256": sha_of(&body), "out": out.to_string_lossy(), "swap": true }))).unwrap().job);
         assert_eq!((s.state.as_str(), asked.lock().len()), ("ok", 2), "{:?}", s.error);
+    }
+
+    #[test]
+    fn a_newer_version_takes_the_place_of_a_download_that_waits() {
+        let d = tempfile::tempdir().unwrap();
+        let (old, new) = (vec![1u8; 90_000], vec![2u8; 80_000]);
+        let out = d.path().join("p.okpack");
+        let ask = |url: &str, b: &[u8]| start(dl(json!({ "url": url, "sha256": sha_of(b), "out": out.to_string_lossy(), "swap": true }))).unwrap().job;
+        let (u1, asked) = serve_broken(old.clone(), vec![40_000], true, true); // (it stands still in the middle)
+        let (u2, _) = serve_broken(new.clone(), vec![], true, false);
+        let a = ask(&u1, &old);
+        while asked.lock().is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(ask(&u1, &old), a, "the same file: the job there is");
+        let b = ask(&u2, &new);
+        assert_ne!(a, b);
+        assert_eq!((wait(b).state.as_str(), wait(a).state.as_str()), ("ok", "stopped"));
+        assert_eq!(std::fs::read(&out).unwrap(), new);
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_copy_that_was_cut_off_is_cleared_away_after_a_day() {
+        let d = tempfile::tempdir().unwrap();
+        let (was, now) = (d.path().join("a.okpack.copy"), d.path().join("b.okpack.copy"));
+        for p in [&was, &now] {
+            std::fs::write(p, "x").unwrap();
+        }
+        let f = std::fs::File::options().write(true).open(&was).unwrap();
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(2 * 86400)).unwrap();
+        drop(f);
+        sweep(d.path(), Path::new(""));
+        assert_eq!((was.exists(), now.exists()), (false, true));
     }
 
     #[test]
