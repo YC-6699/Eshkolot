@@ -58,29 +58,53 @@ try {
   Start-Sleep 10
   if (-not (Get-Process -Id $main.ProcessId -ErrorAction SilentlyContinue)) { throw 'the program did not stay open' }
 
+  # the program that opened has no such keys in its own settings and says so to the helper: they are chosen anew, or
+  # the next press would reach no one
+  Wait-For 'the program told its own choice (none)' { -not (Get-Content $file -Raw | ConvertFrom-Json).keys.search } 60
+  Put @{ keys = $keys }
+  Start-Process $exe -ArgumentList '--tray'   # one that runs already keeps its place, and this one leaves
+  Start-Sleep 2
+  $ev = $null
+  if ([Threading.EventWaitHandle]::TryOpenExisting('Local\EshkolotHelperWake', [ref]$ev)) { $ev.Set() | Out-Null }
+  Wait-For 'the keys are held again' {
+    $free = [K]::RegisterHotKey([IntPtr]::Zero, 10, $mods, 0x4B)
+    if ($free) { [K]::UnregisterHotKey([IntPtr]::Zero, 10) | Out-Null }
+    -not $free
+  } 30
+
   # words marked in another program go with the press: the running copy gets them, comes forward, and no second one
   # is left; what the clipboard held is there afterwards
   $txt = Join-Path $env:TEMP 'marked.txt'
   [IO.File]::WriteAllText($txt, 'alpha beta', (New-Object Text.UTF8Encoding $true))
-  Set-Clipboard 'kept'
-  $np = Start-Process notepad $txt -PassThru
-  Start-Sleep 5
-  [K]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0x41, 0, 0, [UIntPtr]::Zero)
-  [K]::keybd_event(0x41, 0, 2, [UIntPtr]::Zero); [K]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
-  Start-Sleep 1
-  Write-Host "in front: $((Get-Process -Id (Front)).ProcessName)"
-  # the start that carries the link lives for a moment only: caught as Windows starts it
+  # the start that carries the link lives for a moment only: caught as Windows starts it, and tried again when missed
   Register-CimIndicationEvent -Query "SELECT * FROM __InstanceCreationEvent WITHIN 0.05 WHERE TargetInstance ISA 'Win32_Process' AND TargetInstance.Name='eshkolot.exe'" -SourceIdentifier link
-  Start-Sleep 1
-  Press 0x4B
-  $e = Wait-Event -SourceIdentifier link -Timeout 15
-  Write-Host "the link: $($e.SourceEventArgs.NewEvent.TargetInstance.CommandLine)"
-  if ("$($e.SourceEventArgs.NewEvent.TargetInstance.CommandLine)" -notlike '*://search*q=alpha%20beta*') { Write-Host '::warning::the marked words were not seen in the link' }
-  if ((Get-Clipboard) -ne 'kept') { throw "the clipboard was changed: $(Get-Clipboard)" }
-  try { Wait-For 'the running copy comes to the front' { (Front) -eq $main.ProcessId } 10 } catch { Write-Host "::warning::$_ (in front: $(Front), the program: $($main.ProcessId))" }
+  $sent = $false; $came = $false
+  for ($try = 1; $try -le 3 -and -not ($sent -and $came); $try++) {
+    Get-Event -SourceIdentifier link -ErrorAction SilentlyContinue | Remove-Event
+    Set-Clipboard 'kept'
+    $np = Start-Process notepad $txt -PassThru
+    Start-Sleep 5
+    [K]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0x41, 0, 0, [UIntPtr]::Zero)
+    [K]::keybd_event(0x41, 0, 2, [UIntPtr]::Zero); [K]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep 1
+    Write-Host "try ${try}, in front: $((Get-Process -Id (Front)).ProcessName)"
+    Press 0x4B
+    $e = Wait-Event -SourceIdentifier link -Timeout 15
+    $line = "$($e.SourceEventArgs.NewEvent.TargetInstance.CommandLine)"
+    Write-Host "the link: $line"
+    if ($line -like '*://search*q=alpha%20beta*') { $sent = $true }
+    for ($i = 0; $i -lt 50 -and (Front) -ne $main.ProcessId; $i++) { Start-Sleep -Milliseconds 200 }
+    if ((Front) -eq $main.ProcessId) { $came = $true }
+    Write-Host "in front after it: $((Get-Process -Id (Front)).ProcessName)"
+    if ((Get-Clipboard) -ne 'kept') { throw "the clipboard was changed: $(Get-Clipboard)" }
+    Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
+  }
+  if (-not $sent) { throw 'the marked words did not go with the press' }
+  if (-not $came) { throw 'the running copy did not come to the front' }
+  Write-Host 'ok: the marked words went with the press, and the running copy came to the front'
+  Start-Sleep 2
   $two = @(Get-CimInstance Win32_Process -Filter "Name='eshkolot.exe'" | Where-Object { $_.CommandLine -like '*://*' })
   if ($two.Count -ne 1) { throw "copies of the program: $($two.Count)" }
-  Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue
 } finally {
   Stop-Ours
   Remove-Item $file -ErrorAction SilentlyContinue
