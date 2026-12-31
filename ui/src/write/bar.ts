@@ -31,6 +31,7 @@ function fontMenu(app: App, at: HTMLElement | { x: number; y: number }): void {
   const cur = markValue(app.view.state, 'font', 'f');
   const rows: (MenuRow | '-')[] = [{ t: 'גופן הסגנון', on: cur === '', run: () => exec(app, setMark('font', null)) }, '-'];
   for (const f of app.fonts) rows.push({ t: f, on: cur === f, css: `font-family:"${f.replace(/["\\;]/g, '')}"`, run: () => exec(app, setMark('font', { f })) });
+  if (!app.fontsIn) rows.push({ t: 'טוען את הגופנים שבמחשב…', off: true, run: () => undefined });
   menu(at, rows);
 }
 function sizeMenu(app: App, at: HTMLElement | { x: number; y: number }): void {

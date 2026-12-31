@@ -383,8 +383,10 @@ PKS.updateFromFile = pksUpdateFromFile; // the tests use it
 // a library file the user chose or opened by a double click: a whole library is imported, an update (the same
 // extension; told apart by what is inside, its meta delta_from) is applied to the installed library it was made from
 async function pksAddFile(p){
+  // a book the user writes has the same extension: it opens in the editor (79-mine-file.ts)
+  if (await bookFileOpen(p)) return;
   let v = null;
-  try { v = await DESK.call('pack_version', { path: p }); } catch(e) { toast('הקובץ אינו קובץ ספרייה של התוכנה', 7000); return; }
+  try { v = await DESK.call('pack_version', { path: p }); } catch(e) { toast('הקובץ אינו קובץ של התוכנה, או שהוא פגום', 7000); return; }
   if (v && (v.delta_from || v.delta_from_hash)) { await pksUpdateFromFile(p); fxRedraw(); return; }
   if (PACKS.list.some(h => h.path === p)) { toast('הקובץ כבר בספרייה'); return; }
   const b = $('#pkAddFile'); if (b) { b.disabled = true; b.textContent = 'מעתיק…'; }

@@ -99,6 +99,7 @@ async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', arg: strin
   const q = DOCS.q[kind] || '';
   body.innerHTML = `<div class="mdbar">
       <button class="pbtn pri" id="dcNew">${ICON('plus')}<span>${nb ? 'מחברת חדשה' : 'ספר חדש'}</span></button>
+      ${nb ? '' : `<button class="pbtn" id="dcFile" title="פתיחת ספר שנשמר כקובץ @@APP_NAME@@, גם ממחשב אחר">${ICON('wfile')}<span>פתיחת קובץ…</span></button>`}
       <div class="mngrow"></div>
       <div class="mnfind mdfind"><input id="dcQ" type="search" placeholder="${nb ? 'חיפוש בתוך המחברות' : 'חיפוש בתוך החיבורים'}" value="${esc(q)}" aria-label="חיפוש">${ICON('search')}</div>
     </div>
@@ -107,6 +108,8 @@ async function docsDraw(body: HTMLElement, kind: 'notebook' | 'book', arg: strin
       ? 'מחברת היא אוסף לנושא אחד: פתקים, קישורים לספרים, מסמכים, הערות, חיפושים, משימות, תמונות וקבצים. מתוך כל ספר: מסמנים מילים, לחיצה ימנית, "הוספה למחברת", והמילים נכנסות כפתק חדש עם קישור למקומן. בין המקורות כותבים בחופשיות.'
       : 'חיבור נשמר מעצמו בזמן הכתיבה, וגרסאות קודמות שלו נשמרות. אפשר להוסיף לו טקסטים מקושרים: הערות, פירוש על דיבור המתחיל וטקסט מקביל.'}</span></div>`;
   need($('#dcNew', body), '#dcNew').onclick = () => docNew(kind);
+  const openF = $('#dcFile', body);
+  if (openF) openF.onclick = () => { void bookFilePick(); };
   const box = need($('#dcList', body), '#dcList');
   const drawList = (): void => {
     if (!list.length) { box.innerHTML = nb ? mineEmpty('notebook', 'עוד אין מחברות', 'מחברת היא מקום אחד לנושא: כל מה שאספתם בשבילו, פתקים, קישורים, מסמכים ועוד.') : mineEmpty('pen', 'עוד לא התחלתם חיבור', 'כאן כותבים ספר: טקסט ראשי, ואיתו הערות, פירוש וטקסט מקביל, כולם מקושרים זה לזה.'); return; }

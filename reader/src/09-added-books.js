@@ -24,6 +24,11 @@ const PACK_EXTS = [PACK_EXT, 'okpack', 'okdelta'];
 const PACK_FILE_RE = new RegExp('\\.(' + PACK_EXTS.join('|') + ')$', 'i');
 function packFilesSplit(list){ const all = [...(list || [])]; return { packs: all.filter(f => PACK_FILE_RE.test(f.name)), books: all.filter(f => !PACK_FILE_RE.test(f.name)) }; }
 async function packFilesDropped(packs){
+  // a book that is written (79-mine-file.ts) is a zip, or an AI's text, which begins with a tag; anything else is a library
+  if (/^\uFEFF?(PK|\s*[<`])/.test(await packs[0].slice(0, 200).text().catch(() => ''))) {
+    if (await okConfirm(`"${packs[0].name.replace(PACK_FILE_RE, '')}" הוא ספר לכתיבה.\nבחלון שייפתח בחרו אותו שוב, והוא ייפתח.`, { title: 'פתיחת ספר', ok: 'בחירת הקובץ' })) void bookFilePick();
+    return;
+  }
   const f = packs[0], upd = /\.okdelta$/i.test(f.name) || /^עדכון/.test(f.name), nm = f.name.replace(PACK_FILE_RE, '');
   const size = f.size >= 1073741824 ? (f.size / 1073741824).toFixed(1) + ' ג\'יגה' : Math.max(1, Math.round(f.size / 1048576)) + ' מגה';
   const ok = await okConfirm(upd

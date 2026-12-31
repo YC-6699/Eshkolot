@@ -21,6 +21,8 @@ const STRIP = 12;
 /** the main text's own margin at its sides (.ProseMirror in write.css), and the room between two texts side by side */
 const SIDE = 44;
 const GAP = 68;
+/** and that room where the texts are narrow */
+const GAP_LOW = 36;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const q = (id: string): string => id.replace(/["\\]/g, '');
@@ -31,6 +33,8 @@ export class Layout {
   private gSide = document.createElement('div');
   private gLow = document.createElement('div');
   private key = '';
+  /** the size of the document's regular style, points (0 = it has none, and the texts have the writing's own) */
+  base = 0;
   private anchors = new Map<string, HTMLElement[]>();
   private raf = 0;
   /** the pane the user is scrolling himself: it is not moved under his hand */
@@ -112,14 +116,15 @@ export class Layout {
     if (cols.length > 1) {
       // texts side by side are rows of one grid, so the strip that parts them into sheets is drawn in their ground
       const n = cols.length;
+      const gap = (r.width - sideW) / n < 420 ? GAP_LOW : GAP;
       const stops = ['var(--paper) 0'];
       for (let k = 1; k < n; k++) {
-        const at = (d: number): string => `calc((100% - ${2 * SIDE + GAP * (n - 1)}px) * ${k / n} + ${SIDE + GAP * (k - 0.5) + d}px)`;
+        const at = (d: number): string => `calc((100% - ${2 * SIDE + gap * (n - 1)}px) * ${k / n} + ${SIDE + gap * (k - 0.5) + d}px)`;
         const [a, b] = [at(-STRIP / 2), at(STRIP / 2)];
         const [a1, b1] = [at(-STRIP / 2 - 1), at(STRIP / 2 + 1)];
         stops.push(`var(--paper) ${a1}`, `var(--line) ${a1}`, `var(--line) ${a}`, `var(--bg) ${a}`, `var(--bg) ${b}`, `var(--line) ${b}`, `var(--line) ${b1}`, `var(--paper) ${b1}`);
       }
-      css += `.ProseMirror{max-width:none;column-gap:${GAP}px;background:linear-gradient(to left,${stops.join(',')})}`;
+      css += `.ProseMirror{max-width:none;column-gap:${gap}px;background:linear-gradient(to left,${stops.join(',')})}`;
     }
     cols.forEach((s, n) => {
       css += `.ProseMirror>section[data-id="${q(s.id)}"]>*{grid-column:${n + 1}}`;
@@ -139,7 +144,10 @@ export class Layout {
       const font = str(s.node.attrs['font']);
       const size = Number(s.node.attrs['size']) || 0;
       if (!font && !size) continue;
-      const sel = s.kind === 'main' || s.kind === 'par' ? `.ProseMirror>section[data-id="${q(s.id)}"]>*` : `.ProseMirror>section[data-id="${q(s.id)}"]`;
+      const sec = `.ProseMirror>section[data-id="${q(s.id)}"]`;
+      const sel = s.kind === 'main' || s.kind === 'par' ? sec + '>*' : sec;
+      // the text's own comes before the regular style's (a paragraph of another style keeps that style's)
+      css += `${sec} p:not([class*="st-"]){${font ? `font-family:"${font.replace(/["\\;{}]/g, '')}",var(--wfont);` : ''}${size && this.base ? `font-size:${(this.base * Math.max(50, Math.min(200, size))) / 100}pt;` : ''}}`;
       css += `${sel}{${font ? `font-family:"${font.replace(/["\\;{}]/g, '')}",var(--wfont);` : ''}${size ? `font-size:${Math.max(50, Math.min(200, size))}%;` : ''}}`;
     }
     this.sheet.textContent = css;

@@ -1,7 +1,7 @@
 // Everything the editor can be asked to do, by name: ONE list, from which the quick access strip, the panes' rows
 // and every button's tip are made (the owner's design, Dec 28 2026: a right-hand bar of a few panes, and a thin
 // strip to which ANY action may be pinned). An action's `id` is what `cmd` of main.ts gets.
-import { esc, icon } from './host.ts';
+import { HOST, esc, icon } from './host.ts';
 
 export interface Act {
   id: string;
@@ -74,9 +74,10 @@ export const ACTS: Act[] = [
   A('pane-add', 'הוספה', 'טבלה, תמונה, הערה, פירוש, כותרת צד, תוכן עניינים ועוד.', 'plus', 'go'),
   A('pages', 'תצוגת עימוד', 'הספר מעומד על דפים, כפי שיודפס. מכאן גם מדפיסים ושומרים.', 'wpages', 'go', 'Ctrl+P'),
   A('pane-info', 'מידע', 'שם הספר והמחבר, מתי נשמר, כמה זמן עבדתם עליו וכמה מילים יש בו.', 'winfo', 'go'),
+  A('file', 'קובץ ' + HOST.appName, 'שומר את הספר כקובץ, במקום שתבחרו. פותחים אותו בלחיצה כפולה, גם במחשב אחר, וממשיכים לכתוב.', 'wfile', 'out'),
   A('word', 'קובץ Word', 'שומר את הספר כקובץ Word.', 'wword', 'out', 'F12'),
   A('publish', 'ספר בספרייה', 'מציג את הספר בספרייה כספר, או מעדכן אותו שם.', 'book', 'out'),
-  A('pack', 'קובץ ספרייה', 'שומר את הספר כקובץ שאפשר לתת למישהו אחר.', 'wpack', 'out'),
+  A('pack', 'קובץ ספרייה', 'שומר את הספר כקובץ לקריאה: מי שמקבל אותו מוסיף אותו לספרייה שלו.', 'wpack', 'out'),
   A('versions', 'גרסאות קודמות', 'הספר כפי שהיה בזמנים קודמים, ושחזור.', 'clock', 'out'),
 ];
 const BY = new Map(ACTS.map((a) => [a.id, a]));
