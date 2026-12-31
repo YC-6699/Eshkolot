@@ -37,6 +37,8 @@ interface WriteLook {
 }
 
 interface WriteHost {
+  /** the program's name */
+  appName: string;
   call: Engine.Call;
   confirm(msg: string, o?: { ok?: string; cancel?: string; danger?: boolean; title?: string }): Promise<boolean>;
   prompt(msg: string, def?: string, o?: { ok?: string; title?: string }): Promise<string | null>;
@@ -62,6 +64,16 @@ interface WriteHost {
   word(id: number, title: string): Promise<void>;
   /** the document as a library file, to give to someone else: whoever adds it has the book, with the texts written on it */
   pack(id: number, title: string): Promise<void>;
+  /** the document as a file of its own (`.eshkolot`), which follows it: what became of the file, saving it at a place the
+   *  user chooses, writing it now, leaving it, showing it in its folder, and choosing when it was changed elsewhere */
+  file: {
+    state(id: number): Promise<Engine.MineFile | null>;
+    save(id: number, title: string): Promise<void>;
+    sync(id: number): Promise<void>;
+    off(id: number): Promise<void>;
+    show(path: string): void;
+    choose(path: string): Promise<void>;
+  };
   /** the document as a book of the library (again: the book there is made anew), and whether it stands there now */
   publish(id: number): Promise<void>;
   shown(id: number): boolean;
@@ -80,6 +92,8 @@ interface WritePage {
   quote(q: WriteQuote, atEnd: boolean): void;
   /** the theme or a setting changed */
   look(): void;
+  /** what became of the document's own file changed (WriteHost.file): the pane that shows it is drawn again */
+  file(): void;
   /** the document's name, for its tab */
   title(): string;
   focus(): void;

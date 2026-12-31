@@ -816,7 +816,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
     ic: 'wpages',
     key: 'Ctrl+P',
     draw(box) {
-      const more = `<h4>שמירה במקום אחר</h4>${actRow('word', ctx.pinned('word'))}${actRow('publish', ctx.pinned('publish'))}${actRow('pack', ctx.pinned('pack'))}`;
+      const more = `<h4>שמירה במקום אחר</h4>${actRow('file', ctx.pinned('file'))}${actRow('word', ctx.pinned('word'))}${actRow('publish', ctx.pinned('publish'))}${actRow('pack', ctx.pinned('pack'))}`;
       openPages(
         {
           state: view.state,
@@ -859,6 +859,21 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
     const mm = r === 1 ? 'דקה' : `${r} דקות`;
     return h ? (r ? `${hh} ו־${mm}` : hh) : mm;
   };
+  /** the file of its own that the book is kept in, when it has one */
+  const fileDraw = async (box: HTMLElement): Promise<void> => {
+    const f = await HOST.file.state(DOC_ID).catch(() => null);
+    const el = q(box, '.wfilebox');
+    if (!el) return;
+    el.dataset['path'] = f?.path ?? '';
+    if (!f) {
+      el.innerHTML = actRow('file', ctx.pinned('file'));
+      return;
+    }
+    const says =
+      f.state === 'missing' ? 'הקובץ אינו במקומו, ולכן אינו מתעדכן.' : f.state === 'changed' ? 'הקובץ השתנה מחוץ לתוכנה.' : f.state === 'error' ? 'הקובץ לא נכתב. ' + f.why : 'הקובץ מתעדכן מעצמו בזמן הכתיבה.';
+    el.innerHTML = `<h5>הספר נשמר גם בקובץ</h5><div class="wfpath" title="${esc(f.path)}">${icon('wfile')}<bdi>${esc(f.path.split(/[\\/]/).pop() ?? '')}</bdi></div><p class="whint">${esc(says)}</p>
+      <div class="wprow">${f.state === 'changed' ? '<button type="button" class="wb" data-f="choose" title="בחירת הנוסח\nהנוסח שבקובץ או זה שבתוכנה. השני נשמר בגרסאות קודמות.">בחירת הנוסח…</button>' : ''}<button type="button" class="wb" data-f="show" title="הצגה בתיקייה\nפותח את התיקייה שהקובץ בה.">הצגה בתיקייה</button><button type="button" class="wb" data-c="file" title="שמירה במקום אחר\nהספר יישמר בקובץ במקום שתבחרו, ומעכשיו יתעדכן שם. הקובץ הקודם נשאר.">במקום אחר…</button><button type="button" class="wb" data-f="off" title="ניתוק\nהספר נשאר בתוכנה, והקובץ נשאר כמו שהוא ולא יתעדכן יותר.">ניתוק</button></div>`;
+  };
   let infoAt = 0;
   let infoDoc: PMNode | null = null;
   const info: PaneDef = {
@@ -871,6 +886,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
       box.innerHTML = `<label class="wfld"><span>שם הספר</span><input data-i="title" value="${esc(i.title)}"></label>
         <label class="wfld"><span>שם המחבר</span><input data-i="author" value="${esc(i.author)}"></label>
         <dl class="winfo"></dl>
+        <div class="wfilebox"></div>
         ${actRow('versions', ctx.pinned('versions'))}
         <p class="whint">הספר נשמר מעצמו בזמן הכתיבה. זמן העבודה נספר רק בזמן שכותבים בו.</p>`;
       box.addEventListener('change', (ev) => {
@@ -890,6 +906,16 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           (e: unknown) => HOST.toast('השמירה נכשלה: ' + errText(e)),
         );
       });
+      const fbox = q(box, '.wfilebox');
+      fbox?.addEventListener('click', (ev) => {
+        const b = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-f]') : null;
+        const path = fbox.dataset['path'] ?? '';
+        if (b?.dataset['f'] === 'show') HOST.file.show(path);
+        else if (b?.dataset['f'] === 'off') void HOST.file.off(DOC_ID);
+        else if (b?.dataset['f'] === 'choose') void HOST.file.choose(path);
+      });
+      fbox?.addEventListener('wfile', () => void fileDraw(box));
+      void fileDraw(box);
       infoDoc = null;
       info.update?.(box);
     },

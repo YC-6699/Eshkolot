@@ -22,7 +22,7 @@ const KEEP_GONE_MS: i64 = 30 * 24 * 3600 * 1000;
 const VER_EVERY_MS: i64 = 10 * 60 * 1000;
 const DAY_MS: i64 = 24 * 3600 * 1000;
 /// the most a picture may weigh
-const FILE_MAX: usize = 40 * 1024 * 1024;
+pub(crate) const FILE_MAX: usize = 40 * 1024 * 1024;
 
 /// A document without its text, for the lists.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -88,6 +88,7 @@ fn sweep(db: &Connection) -> Result<()> {
     let old = now() - KEEP_GONE_MS;
     db.execute("DELETE FROM doc_ver WHERE doc IN (SELECT id FROM doc WHERE gone IS NOT NULL AND gone < ?1)", [old])?;
     db.execute("DELETE FROM doc_file WHERE doc IN (SELECT id FROM doc WHERE gone IS NOT NULL AND gone < ?1)", [old])?;
+    db.execute("DELETE FROM doc_out WHERE doc IN (SELECT id FROM doc WHERE gone IS NOT NULL AND gone < ?1)", [old])?;
     db.execute("DELETE FROM doc WHERE gone IS NOT NULL AND gone < ?1", [old])?;
     Ok(())
 }
@@ -121,7 +122,7 @@ pub(crate) fn mine_docs(data: &Path, a: DocsArgs) -> Result<Vec<Info>> {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct OfDoc {
     #[cfg_attr(test, ts(type = "number"))]
-    id: i64,
+    pub(crate) id: i64,
 }
 
 pub(crate) fn body_of(db: &Connection, id: i64) -> Result<(Info, String)> {
@@ -870,7 +871,7 @@ fn is_inline(n: &Value) -> bool {
 }
 
 /// Every line of text of the document, a line a block, for the search.
-fn plain_of(body: &Value) -> String {
+pub(crate) fn plain_of(body: &Value) -> String {
     /// The side headings that stand in a block: their words are an attribute, each a line of its own.
     fn sides(n: &Value, out: &mut String) {
         if kind(n) == "sideh" {

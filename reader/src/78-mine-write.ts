@@ -46,6 +46,7 @@ Object.assign(ICONS, {
   wdown: '<path d="m6 10 6 6 6-6"/>',
   wstyle: '<path d="M5 8V6h14v2M12 6v13M9 19h6"/>',
   wword: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="m8 13 1.3 5 1.7-4 1.7 4 1.3-5"/>',
+  wfile: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="m9 17 .6-2.4 4.6-4.6 1.8 1.8-4.6 4.6z"/>',
   wpages: '<rect x="4" y="3.5" width="11" height="15" rx="1.5"/><path d="M8 21h10.5a1.5 1.5 0 0 0 1.5-1.5V7"/>',
   wpack: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
   wfont: '<path d="m5 19 6-14h2l6 14"/><path d="M8 14h8"/>',
@@ -97,6 +98,7 @@ async function wrFonts(): Promise<string[]> {
   return WR.fonts;
 }
 window.WRITEHOST = {
+  appName: '@@APP_NAME@@',
   call: DESK.call,
   confirm: (msg, o) => okConfirm(msg, o ?? {}),
   prompt: (msg, def, o) => okPrompt(msg, def ?? '', o ?? {}),
@@ -119,11 +121,20 @@ window.WRITEHOST = {
   ownFonts: WR_FONTS_OWN,
   fonts: wrFonts,
   changed(id, title) {
+    writeFileTouch(id);
     if (WR.titles.get(id) !== title) writeRenamed(id, title);
     else wkWriting();   // saved after a change: the work clock may be offered (88-work-nudge.ts)
   },
   word: (id, title) => writeWord(id, title),
   pack: (id, title) => writePack(id, title),
+  file: {
+    state: id => writeFileHost.state(id),
+    save: (id, title) => writeFileHost.save(id, title),
+    sync: id => writeFileHost.sync(id),
+    off: id => writeFileHost.off(id),
+    show: path => writeFileHost.show(path),
+    choose: path => writeFileHost.choose(path),
+  },
   publish: id => writePublish(id),
   shown: id => WRPUB.has(id),
   pages: async (how, o) => { await printPages(how, o); },
@@ -204,7 +215,7 @@ function writeSync(): void {
     const page = wrPage(id);
     if (!open.has(id)) {
       WR.frames.delete(id);
-      Promise.resolve(page?.flush()).catch(() => {}).then(() => fr.remove());
+      Promise.resolve(page?.flush()).catch(() => {}).then(() => { fr.remove(); if (MFILE.at.get(id)) void writeFileSync(id); });
     } else if (left) page?.flush().catch(() => {});
   }
 }
@@ -233,6 +244,7 @@ function writeShow(): void {
     f.src = 'write.html?id=' + id + (typeof p['q'] === 'string' && p['q'] ? '&q=' + encodeURIComponent(p['q']) : '');
     need($('#main'), '#main').appendChild(f);
     WR.frames.set(id, f);
+    void writeFileCheck(id);
     if (!WR.titles.has(id)) void writeTitles().then(() => writeRenamed(id, writeTitleOf(id)));
   }
   writeSync();
@@ -384,7 +396,8 @@ function writeOnBook(first: Reader.Book | null, marks: boolean): void {
     it with "קובץ ספרייה" and has the book and the texts written on it; nothing changes here. */
 async function writePack(id: number, title: string): Promise<void> {
   await writeFlush(id);
-  const p: unknown = await DESK.saveAs(wrFileName(title) + '.' + PACK_EXT);
+  // a name of its own: the file the book is written in may stand in the same folder, with the same extension
+  const p: unknown = await DESK.saveAs(wrFileName(title) + ' - לקריאה.' + PACK_EXT);
   if (typeof p !== 'string' || !p) return;
   const path = PACK_FILE_RE.test(p) ? p : p + '.' + PACK_EXT;
   try {
@@ -397,12 +410,13 @@ async function writePack(id: number, title: string): Promise<void> {
 function writeDocRows(d: Engine.MineDocInfo): CtxRow[] {
   const rows: CtxRow[] = ['-', { t: 'ייצוא ל־Word…', ic: 'wword', run: () => { void writeWord(d.id, d.title); } }];
   if (d.kind === 'book') {
+    rows.push({ t: 'שמירה כקובץ @@APP_NAME@@…', ic: 'wfile', run: () => { void writeFileSave(d.id, d.title); } });
     if (WRPUB.has(d.id)) rows.push(
       { t: 'פתיחת הספר שבספרייה', ic: 'book', run: () => writeOpenInLibrary(d.id) },
       { t: 'עדכון הספר שבספרייה', ic: 'download', run: () => { void writePublish(d.id); } },
       { t: 'הסרה מהספרייה', ic: 'close', run: () => { void writeUnpublish(d.id); } });
     else rows.push({ t: 'הצגה בספרייה כספר', ic: 'book', run: () => { void writePublish(d.id); } });
-    rows.push({ t: 'ייצוא כקובץ ספרייה…', ic: 'wpack', run: () => { void writePack(d.id, d.title); } });
+    rows.push({ t: 'ייצוא כקובץ ספרייה, לקריאה…', ic: 'wpack', run: () => { void writePack(d.id, d.title); } });
   }
   return rows;
 }

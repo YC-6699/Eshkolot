@@ -12,7 +12,6 @@ async function packFileArg(){
   if (!p) return;
   for (let i = 0; i < 600 && !(LIB.ready || document.getElementById('pkAddFile')); i++) await new Promise(r => setTimeout(r, 200));
   if (typeof window.pksAddFile !== 'function') { toast('את קובץ הספרייה מוסיפים בהגדרות ← ספרייה ← קובץ ספרייה', 8000); return; }
-  toast('קובץ ספרייה: ' + String(p).split(/[\\/]/).pop(), 4000);
   await window.pksAddFile(p);
 }
 window.packFileArg = packFileArg;

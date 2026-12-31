@@ -1009,6 +1009,10 @@ impl Drop for Work {
 pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
     let db = open(data)?;
     let (info, body) = body_of(&db, a.id)?;
+    // both kinds of file have one extension: a file to read is never put over the file a book is written in
+    if super::docfile::is_tied(&db, &a.path)? {
+        bail!("בקובץ הזה נשמר ספר שאתם כותבים. בחרו שם אחר לקובץ הספרייה.");
+    }
     drop(db);
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
     let made = books(&info.title, &v, format!("{}-{}", a.id, info.t))?;

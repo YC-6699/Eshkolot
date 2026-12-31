@@ -4,6 +4,9 @@ fn main() {
     println!("cargo:rerun-if-changed=../../app.json");
     let app: serde_json::Value = std::fs::read_to_string("../../app.json").ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     println!("cargo:rustc-env=OK_FEEDBACK_URL={}", app["feedbackUrl"].as_str().unwrap_or(""));
+    // the program's name and its files' extension, as the instructions for an AI tell them (mine/easy.rs)
+    println!("cargo:rustc-env=OK_APP_NAME={}", app["name"].as_str().unwrap_or(""));
+    println!("cargo:rustc-env=OK_PACK_EXT={}", app["packExt"].as_str().unwrap_or("eshkolot").trim_start_matches('.').to_ascii_lowercase());
     // renamed repositories: "old=new;old=new"
     let moves = app["repoMoves"].as_object().map(|m| m.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{k}={v}"))).collect::<Vec<_>>().join(";")).unwrap_or_default();
     println!("cargo:rustc-env=OK_REPO_MOVES={moves}");

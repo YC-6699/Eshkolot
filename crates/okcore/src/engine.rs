@@ -358,6 +358,8 @@ impl Engine {
         self.cancel.store(true, Ordering::SeqCst);
         let _ = self.jobs.send(Job::Shutdown);
         *self.watcher.lock() = None;
+        // the books that are kept in files of their own get the last words written
+        crate::mine::docfile::sync_all(&self.data_dir);
     }
 
     pub fn rebuild(&self) -> Result<()> {

@@ -334,5 +334,14 @@ button.nbsrc:hover{background:var(--brand);color:var(--priInk)}
 .nwtile{display:grid;grid-template-columns:72px 1fr;grid-template-rows:auto 1fr;column-gap:13px;row-gap:3px;align-items:start;padding:12px 13px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);text-align:start;cursor:pointer;font-family:var(--ui)}
 .nwtile:hover,.nwtile:focus-visible{border-color:var(--brand);background:var(--brandSoft);outline:0}
 .nwtile .nwart{grid-row:1/3;width:72px;height:64px;stroke:none}
+/* an AI's book (79-mine-file.ts): how it is made, and what was not right in it */
+.mnform .mnlink{align-self:flex-start;padding:2px 0;border:0;background:none;color:var(--brand);font:13.5px var(--ui);cursor:pointer}
+.mnform .mnlink:hover{text-decoration:underline}
+.mfai ol{margin:0;padding-inline-start:22px;font:14px/1.6 var(--ui)}
+.mfai li+li{margin-top:7px}
+.mfnotes ul{max-height:46vh;margin:0;padding:10px 26px 10px 12px;overflow:auto;border:1px solid var(--line);border-radius:9px;font:13.5px/1.55 var(--ui)}
+/* two texts of one book, here and in its file (79-mine-file.ts) */
+.nwtile .mfic{grid-row:1/3;align-self:center;justify-self:center;color:var(--brand)}
+.nwtile .mfic svg{width:38px;height:38px}
 .nwtile b{align-self:end;font:600 14.5px var(--ui);color:var(--brand)}
 .nwtile small{font:12.5px/1.45 var(--ui);color:var(--muted)}
