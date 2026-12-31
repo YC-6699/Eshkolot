@@ -10,6 +10,11 @@
 //
 // A picture goes in a request of its own (a request here is at most 4.5 MB). Nothing can be read
 // through this address, only added; sizes and the number of reports an hour are limited.
+//
+// A report is taken ONCE: the program tries again until it hears "taken", and an answer may be lost on its way
+// (a filter that changes it, a connection cut) — one report once came in 19 times. So its issue carries a mark
+// (`<!-- r:… -->`, made of the report's time and words), a report already here is answered with the number it
+// has, and "taken" is said in a header too (`X-Feedback-Taken`), for a program whose answer's body was spoilt.
 import { createHash } from 'node:crypto';
 
 // a picture's way to GitHub may take longer than the 10 seconds a function gets by default
@@ -17,7 +22,7 @@ export const config = { maxDuration: 30 };
 
 const REPO = process.env.FEEDBACK_REPO || 'YC-6699/Eshkolot-Feedback';
 const API = process.env.FEEDBACK_API || 'https://api.github.com';
-const MAX_TEXT = 60000, MAX_SHOT = 3.4e6 /* base64 letters */, PER_HOUR = 60, IP_HOUR = 12;
+const MAX_TEXT = 60000, MAX_SHOT = 3.4e6 /* base64 letters */, PER_HOUR = 60, IP_HOUR = 12, IP_TRIES = 40, PAGES = 5;
 const KINDS = { bug: 'תקלה', idea: 'בקשת פונקציה', typo: 'טעות בספר', book: 'טעות בספר' };
 
 const gh = (method, path, body) => fetch(`${API}/repos/${REPO}${path ? `/${path}` : ''}`, {
@@ -55,6 +60,25 @@ const okAt = (at) => Number.isSafeInteger(at) && at > 1.6e12 && at < Date.now() 
 const okN = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
 const okExt = (e) => e === 'png' || e === 'jpg';
 const shotName = (at, n, ext) => `shots/${at}-${n}.${ext}`;
+// a report's mark in its issue, and the issue it already has: among the newest ones, back to the time it was written
+const markOf = (at, text) => `<!-- r:${createHash('sha256').update(`${at}|${text}`).digest('hex').slice(0, 24)} -->`;
+const bare = (s) => String(s || '').replace(/\r/g, '').trim();
+async function latest(mark, body, at) {
+  const all = [];
+  let page = 1;
+  for (; page <= PAGES; page++) {
+    const r = await gh('GET', `issues?state=all&sort=created&direction=desc&per_page=100&page=${page}`);
+    if (!r.ok) break;
+    const list = await r.json();
+    all.push(...list.filter((i) => !i.pull_request));
+    // an issue made before there were marks is known by the very same words and details
+    const had = all.find((i) => bare(i.body).includes(mark) || (!/<!-- r:/.test(i.body || '') && bare(i.body) === bare(body)));
+    if (had) return { had, all };
+    // (an hour's grace: the user's clock may be a little ahead)
+    if (list.length < 100 || Date.parse(list[list.length - 1].created_at) < at - 36e5) break;
+  }
+  return { had: null, all };
+}
 // the last answer of the check (GET), and the key it was asked with
 const CHECK_KEEP = 60000;
 let checked = { key: '', at: 0, ans: null };
@@ -103,6 +127,7 @@ export default async function handler(req, res) {
       const r = await gh('PUT', `contents/${name}`, { message: `צילום למשוב ${b.at}`, content: data });
       // 422: this very picture was already kept by an earlier try of the same report
       if (!r.ok && r.status !== 422) return out(502, { error: `github ${r.status}` });
+      res.setHeader('X-Feedback-Taken', '0');
       return out(200, { ok: true, name });
     }
     if (b.op === 'report') {
@@ -112,14 +137,7 @@ export default async function handler(req, res) {
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return out(400, { error: 'email' });
       const shots = Array.isArray(b.shots) ? b.shots.slice(0, 5) : [];
       for (const s of shots) if (!Array.isArray(s) || !okN(s[0]) || !okExt(s[1])) return out(400, { error: 'shots' });
-      if (await count(`fb:r:${who}`, 3600) > IP_HOUR) return out(429, { error: 'too many' });
-      // and a limit for everyone together, by the repository itself: the reports of the last hour
-      const since = new Date(Date.now() - 36e5).toISOString();
-      const lr = await gh('GET', `issues?state=all&per_page=100&since=${since}`);
-      if (lr.ok) {
-        const n = (await lr.json()).filter((i) => !i.pull_request && Date.parse(i.created_at) > Date.now() - 36e5).length;
-        if (n >= PER_HOUR) return out(429, { error: 'too many' });
-      }
+      if (await count(`fb:a:${who}`, 3600) > IP_TRIES) return out(429, { error: 'too many' });
       const kind = KINDS[b.kind] || 'משוב';
       const first = [...(text.split('\n')[0] || '')].slice(0, 70).join('');
       let body = `${text}\n\n---\n`;
@@ -129,9 +147,16 @@ export default async function handler(req, res) {
       shots.forEach(([n, ext], i) => {
         body += `**צילום ${i + 1}:**\n\n![צילום ${i + 1}](https://github.com/${REPO}/blob/main/${shotName(b.at, n, ext)}?raw=true)\n\n`;
       });
-      const r = await gh('POST', 'issues', { title: `[${kind}] ${first}`, body });
+      const taken = (number) => { res.setHeader('X-Feedback-Taken', String(number)); return out(200, { ok: true, number }); };
+      const mark = markOf(b.at, text);
+      const { had, all } = await latest(mark, body, b.at);
+      if (had) return taken(had.number || 0);
+      if (await count(`fb:r:${who}`, 3600) > IP_HOUR) return out(429, { error: 'too many' });
+      // and a limit for everyone together, by the repository itself: the reports of the last hour
+      if (all.filter((i) => Date.parse(i.created_at) > Date.now() - 36e5).length >= PER_HOUR) return out(429, { error: 'too many' });
+      const r = await gh('POST', 'issues', { title: `[${kind}] ${first}`, body: `${body}${mark}\n` });
       if (!r.ok) return out(502, { error: `github ${r.status}` });
-      return out(200, { ok: true, number: (await r.json()).number || 0 });
+      return taken((await r.json().catch(() => ({}))).number || 0);
     }
     return out(400, { error: 'op' });
   } catch (e) {
