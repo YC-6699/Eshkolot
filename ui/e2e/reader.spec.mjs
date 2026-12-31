@@ -481,6 +481,20 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   expect(await page.evaluate(() => document.body.classList.contains('tmfont'))).toBe(false);
   await own.click();
   await expect(tf).toBeEnabled();
+  // the sample by the fonts: a line in the books' font beside the verse, which is in the Bible's
+  const fam = sel => page.evaluate(q => getComputedStyle(document.querySelector(q)).fontFamily, sel);
+  await books.selectOption('Noto Rashi Hebrew');
+  expect(await fam('#okSet .pvb:not(.pvt)')).toMatch(/^"Noto Rashi Hebrew"/);
+  expect(await fam('#okSet .pvt .sn')).toMatch(/^"Tanakh Eshkolot"/);
+  await books.selectOption('');
+  // the sample by the marks shows sheva na and dagesh chazak, and follows their switch, whatever the Bible's font is
+  await tf.selectOption('Noto Rashi Hebrew');
+  await page.locator('#okSet .settabs [role=tab]', { hasText: 'ניקוד ופיסוק' }).click();
+  const sds = () => page.evaluate(() => ['.sn', '.dh'].map(q => { const c = getComputedStyle(document.querySelector('#okSet .pvt ' + q)); return [c.fontFamily.split(',')[0], c.fontFeatureSettings]; }));
+  expect(await sds()).toEqual([['"Tanakh Eshkolot"', '"ss01"'], ['"Tanakh Eshkolot"', '"ss02"']]);
+  await page.locator('#okSet .setsw[aria-label="שווא נע ודגש חזק"]').click();
+  expect(await sds()).toEqual([['"Noto Rashi Hebrew"', 'normal'], ['"Noto Rashi Hebrew"', 'normal']]);
+  await page.locator('#okSet .setsw[aria-label="שווא נע ודגש חזק"]').click();
   // a setting that follows another is folded inside it: away while that one is off, and by its arrow
   await page.locator('#okSet .settabs [role=tab]', { hasText: 'סימונים' }).click();
   const sub = page.locator('#okSet .setgrp[data-g="fn"] .setsub select');
