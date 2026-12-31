@@ -255,7 +255,7 @@ async function pksUpdateRun(h, v, man, token, opts, busy){
   // (its name says which: "<id>-from-<books_hash>.okdelta")
   const hash = v.books_hash || '';
   const d = (man.deltas || []).find(x => x.from && (x.from === hash || x.from === v.version || (hash && (x.from_hash === hash || (x.name || '').includes('-from-' + hash.slice(0, 12))))));
-  let done = false, now = true;
+  let done = false, now = true, why = null;
   if (d && d.url && d.sha256) {
     try {
       const tmp = h.path + '.delta', out = h.path + '.new';
@@ -265,9 +265,11 @@ async function pksUpdateRun(h, v, man, token, opts, busy){
       const r = await DESK.call('pack_swap', { target: h.path, new: out });
       now = !(r && r.now === false);
       done = true;
-    } catch(e) { console.warn('pack delta', e); }
+    } catch(e) { why = e; console.warn('pack delta', e); }
   }
-  if (!done && hash && man.books_hash === hash) return { state: 'current', version: v.version };
+  // the same books: the whole pack is not downloaded for what is only said of it, but the user is told that the update
+  // did not come in, and why (never "up to date", as the installed version is still the one before)
+  if (!done && hash && man.books_hash === hash) { if (why) throw why; return { state: 'current', version: v.version }; }
   if (!done) {
     if (!fileOk(man.file)) throw new Error('קובץ העדכונים של החבילה אינו שלם');
     const J = await pksRun(v.id, { ...fileArgs(man.file), out: h.path, token, swap: true }, tick);
