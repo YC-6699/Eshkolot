@@ -7,6 +7,11 @@
 //! before anything opens them, what changed meanwhile is copied too, the links take the folders' places, and only
 //! then the files at the old place are deleted. `<data>/place.json` notes a move under way, so a program that was
 //! closed in the middle of one goes on with it.
+//!
+//! What must never happen is that the libraries in use are deleted. So the two folders are exchanged together or not at
+//! all (`switch`); while they are, what was there waits as `<part>.old`, and is put back whenever its place is empty
+//! (`heal`); it is deleted only after both are in the new place, under a name of its own, `<part>.gone-N` (`clear`); and a
+//! copy that a folder of the program already leads to is not taken away (`give_up`).
 
 use crate::contract::Nothing;
 use anyhow::{anyhow, bail, Result};
@@ -61,6 +66,10 @@ fn root(data: &Path, place: &str) -> PathBuf {
         PathBuf::from(place)
     }
 }
+/// Is anything there, even a link that leads nowhere now?
+fn there(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
+}
 fn is_link(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
@@ -77,6 +86,10 @@ fn link(at: &Path, to: &Path) -> Result<()> {
 fn link(at: &Path, to: &Path) -> Result<()> {
     Ok(std::os::unix::fs::symlink(to, at)?)
 }
+/// A link of ours whose drive is not connected.
+fn away(data: &Path) -> bool {
+    PARTS.iter().map(|p| data.join(p)).any(|p| is_link(&p) && !p.exists())
+}
 /// Takes the link away; what it leads to is not touched.
 fn unlink(at: &Path) -> Result<()> {
     if cfg!(windows) {
@@ -87,7 +100,7 @@ fn unlink(at: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The files of a folder, each by its place in it → (its size, when it changed). No link is followed.
+/// The files of a folder, each by its place in it → (its size, when it changed).
 fn files(dir: &Path) -> Result<Vec<(PathBuf, u64, SystemTime)>> {
     let mut out = Vec::new();
     let mut todo = vec![PathBuf::new()];
@@ -98,7 +111,8 @@ fn files(dir: &Path) -> Result<Vec<(PathBuf, u64, SystemTime)>> {
         }
         for e in std::fs::read_dir(&at)? {
             let e = e?;
-            let m = e.metadata()?;
+            // (a file the user himself put there as a link is brought too)
+            let m = std::fs::metadata(e.path())?;
             let rel = d.join(e.file_name());
             if m.is_dir() {
                 todo.push(rel);
@@ -155,12 +169,26 @@ fn target(data: &Path, n: &Note, part: &str) -> PathBuf {
     }
 }
 
+/// Is this part in the new place already?
+fn moved(data: &Path, n: &Note, part: &str) -> bool {
+    let at = data.join(part);
+    if n.to.is_empty() {
+        there(&at) && !is_link(&at)
+    } else {
+        is_link(&at) && same_dir(&at, &target(data, n, part))
+    }
+}
+
+const AWAY: &str = "הכונן שהספריות שמורות בו אינו מחובר";
 type Left = Vec<(PathBuf, PathBuf, u64, SystemTime)>;
 /// What is still to be copied: (from, to, size, changed), and the files at the new place that the old one has no more.
 fn left(data: &Path, n: &Note) -> Result<(Left, Vec<PathBuf>)> {
     let (mut todo, mut gone) = (Vec::new(), Vec::new());
-    for p in PARTS {
-        let (a, b) = (root(data, &n.from).join(p), target(data, n, p));
+    if away(data) {
+        bail!("{AWAY}");
+    }
+    for p in PARTS.into_iter().filter(|p| !moved(data, n, p)) {
+        let (a, b) = (data.join(p), target(data, n, p));
         let have = files(&a)?;
         gone.extend(files(&b)?.into_iter().filter(|f| !have.iter().any(|h| h.0 == f.0)).map(|f| b.join(f.0)));
         todo.extend(have.into_iter().map(|(r, s, t)| (a.join(&r), b.join(&r), s, t)).filter(|(_, to, s, t)| !same(to, *s, *t)));
@@ -198,9 +226,6 @@ fn run(data: &Path, n: Note) -> Arc<Job> {
     std::thread::spawn(move || {
         crate::platform::background_thread();
         let work = || -> Result<()> {
-            if !root(&d, &n.from).is_dir() {
-                bail!("הכונן שהספריות שמורות בו אינו מחובר");
-            }
             let (todo, _) = left(&d, &n)?;
             j.total.store(todo.iter().map(|t| t.2).sum(), Ordering::Relaxed);
             // (what an update changed while the first round went on is brought by the second)
@@ -210,14 +235,22 @@ fn run(data: &Path, n: Note) -> Arc<Job> {
         };
         let r = work();
         if r.is_err() && j.stop.load(Ordering::SeqCst) {
-            give_up(&d, &n);
+            let _ = give_up(&d, &n);
         }
         *j.end.lock() = Some(r.map_err(|e| said(&e)));
     });
     job
 }
-/// The copy that was begun is taken away; the place in use is not touched.
-fn give_up(data: &Path, n: &Note) {
+/// The copy that was begun is taken away; the place in use is not touched. When a part of the libraries is in the new
+/// place already, nothing is deleted: the next start ends the move.
+fn give_up(data: &Path, n: &Note) -> Result<()> {
+    let here = PARTS.iter().filter(|p| !n.to.is_empty() && moved(data, n, p)).count();
+    if here == PARTS.len() {
+        return settle(data);
+    }
+    if here > 0 {
+        bail!("חלק מהספריות כבר עבר למקום החדש. ההעברה תושלם בהפעלה הבאה של התוכנה.");
+    }
     let _ = std::fs::remove_file(note_file(data));
     for p in PARTS {
         let _ = std::fs::remove_dir_all(target(data, n, p));
@@ -225,6 +258,7 @@ fn give_up(data: &Path, n: &Note) {
     if !n.to.is_empty() {
         let _ = std::fs::remove_dir(&n.to);
     }
+    Ok(())
 }
 
 /// Tried again for a while: Windows refuses to rename or delete what another program (an antivirus) holds open.
@@ -239,53 +273,101 @@ fn again(f: impl Fn() -> Result<()>) -> Result<()> {
     }
 }
 
-/// The new place takes the old one's: each step may be the last before the computer is turned off, and is then found done.
-fn switch(data: &Path, n: &Note) -> Result<()> {
+fn old_of(data: &Path, part: &str) -> PathBuf {
+    data.join(format!("{part}.old"))
+}
+/// An exchange that was cut off in its middle left a part with nothing in its place: what was there is put back.
+fn heal(data: &Path) {
     for p in PARTS {
-        let (at, to) = (data.join(p), target(data, n, p));
-        let old = data.join(format!("{p}.old"));
-        if n.to.is_empty() {
-            if is_link(&at) {
-                std::fs::create_dir_all(&to)?;
-                unlink(&at)?;
+        let (at, old) = (data.join(p), old_of(data, p));
+        if there(&old) {
+            if !is_link(&at) {
+                let _ = std::fs::remove_dir(&at); // (only an empty one: a link that was being made)
             }
-            if !at.exists() && to.exists() {
-                again(|| Ok(std::fs::rename(&to, &at)?))?;
+            if !there(&at) {
+                let _ = again(|| Ok(std::fs::rename(&old, &at)?));
             }
-            continue;
         }
-        std::fs::create_dir_all(&to)?;
-        if std::fs::read_link(&at).is_ok_and(|l| same_dir(&l, &to)) {
-            continue;
-        }
-        let was = std::fs::read_link(&at).ok();
-        if was.is_some() {
-            unlink(&at)?;
-        } else if at.exists() {
-            again(|| Ok(std::fs::rename(&at, &old)?))?;
-        }
-        if let Err(e) = link(&at, &to) {
-            let _ = std::fs::remove_dir(&at);
-            match was {
-                Some(w) => link(&at, &w)?,
-                None if old.exists() => std::fs::rename(&old, &at)?,
-                None => {}
+    }
+}
+/// One part goes to the new place; what was there waits beside it. When it cannot, it is as it was.
+fn exchange(data: &Path, n: &Note, part: &str) -> Result<()> {
+    let (at, to, old) = (data.join(part), target(data, n, part), old_of(data, part));
+    std::fs::create_dir_all(&to)?;
+    if there(&old) {
+        bail!("{} קיים", old.display());
+    }
+    if there(&at) {
+        again(|| Ok(std::fs::rename(&at, &old)?))?;
+    }
+    let put = if n.to.is_empty() { again(|| Ok(std::fs::rename(&to, &at)?)) } else { link(&at, &to) };
+    if put.is_err() {
+        heal(data);
+    }
+    put
+}
+/// A part goes back to where it was.
+fn back(data: &Path, n: &Note, part: &str) -> Result<()> {
+    let at = data.join(part);
+    if n.to.is_empty() {
+        again(|| Ok(std::fs::rename(&at, target(data, n, part))?))?;
+    } else {
+        unlink(&at)?;
+    }
+    heal(data);
+    Ok(())
+}
+/// The new place takes the old one's, the two parts together or neither.
+fn switch(data: &Path, n: &Note) -> Result<()> {
+    let mut went = vec![];
+    for p in PARTS.into_iter().filter(|p| !moved(data, n, p)) {
+        if let Err(e) = exchange(data, n, p) {
+            for w in went {
+                let _ = back(data, n, w);
             }
             return Err(e);
         }
+        went.push(p);
     }
-    // all is in the new place, and in use there: only now what was at the old one is deleted
+    settle(data)
+}
+/// All is in the new place, and in use there: only now what was at the old one is deleted.
+fn settle(data: &Path) -> Result<()> {
     for p in PARTS {
-        let old = if n.from.is_empty() { data.join(format!("{p}.old")) } else { Path::new(&n.from).join(p) };
-        if old.exists() {
-            let _ = again(|| Ok(std::fs::remove_dir_all(&old)?));
+        let old = old_of(data, p);
+        if there(&old) {
+            let to = gone_of(data, p).find(|g| !there(g)).ok_or_else(|| anyhow!("{} קיים", old.display()))?;
+            again(|| Ok(std::fs::rename(&old, &to)?))?;
         }
     }
-    if !n.from.is_empty() {
-        let _ = std::fs::remove_dir(&n.from); // (only when nothing else is in it)
-    }
     let _ = std::fs::remove_file(note_file(data));
+    clear(data);
     Ok(())
+}
+fn gone_of(data: &Path, part: &str) -> impl Iterator<Item = PathBuf> {
+    let at = data.join(part);
+    (1..10).map(move |i| at.with_extension(format!("gone-{i}")))
+}
+/// Deletes what a move that ended left at the old place; what cannot be deleted now is deleted at one of the next starts.
+fn clear(data: &Path) {
+    for g in PARTS.iter().flat_map(|p| gone_of(data, p)).filter(|g| there(g)) {
+        let Ok(to) = std::fs::read_link(&g) else {
+            let _ = std::fs::remove_dir_all(&g);
+            continue;
+        };
+        let folder = to.parent().filter(|f| f.is_dir());
+        if folder.is_none() {
+            continue; // its drive is not connected now
+        }
+        let used = PARTS.iter().any(|p| same_dir(&data.join(p), &to));
+        if !used && to.exists() && std::fs::remove_dir_all(&to).is_err() {
+            continue;
+        }
+        let _ = unlink(&g);
+        if let Some(f) = folder.filter(|f| f.file_name().is_some_and(|n| n.to_string_lossy().starts_with(FOLDER))) {
+            let _ = std::fs::remove_dir(f); // (only when nothing else is in it)
+        }
+    }
 }
 fn same_dir(a: &Path, b: &Path) -> bool {
     matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
@@ -294,20 +376,28 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 /// At the start of the program, before anything opens a library: a move whose files are all there is done, and one
 /// that was cut off goes on in the background.
 pub fn finish(data: &Path) {
+    heal(data);
+    clear(data);
     let Some(n) = note(data) else { return };
     if n.from == n.to {
         let _ = std::fs::remove_file(note_file(data));
         return;
     }
-    // (the exchange itself was cut off: some of it is done)
-    let begun = now(data) == n.to || PARTS.iter().map(|p| data.join(p)).any(|at| if n.to.is_empty() { !is_link(&at) } else { !at.exists() && !is_link(&at) || at.with_extension("old").exists() });
-    let done = if begun && n.ready {
-        switch(data, &n).is_ok()
-    } else {
-        n.ready && root(data, &n.from).is_dir() && left(data, &n).is_ok_and(|(l, _)| l.iter().map(|x| x.2).sum::<u64>() <= AT_START) && bring(data, &n, &Job::default()).is_ok() && switch(data, &n).is_ok()
+    let end = || -> Result<()> {
+        if !n.ready || left(data, &n)?.0.iter().map(|x| x.2).sum::<u64>() > AT_START {
+            bail!("not yet");
+        }
+        bring(data, &n, &Job::default())?;
+        // (nothing is deleted at the old place before the new one was seen to hold all of it)
+        if !left(data, &n)?.0.is_empty() {
+            bail!("not all");
+        }
+        switch(data, &n)
     };
-    if !done {
-        run(data, Note { ready: false, ..n });
+    if end().is_err() {
+        let n = Note { ready: false, ..n };
+        let _ = write_note(data, &n);
+        run(data, n);
     }
 }
 
@@ -339,14 +429,14 @@ pub struct PlaceStatus {
 /// `place_status`
 pub(crate) fn place_status(data: &Path, _: Nothing) -> Result<PlaceStatus> {
     let at = now(data);
-    let dir = root(data, &at);
+    let (dir, missing) = (root(data, &at), away(data));
     let n = note(data);
     let job = JOB.lock().as_ref().filter(|j| j.0 == data).map(|j| j.1.clone());
     let end = job.as_ref().map(|j| j.end.lock().clone());
     Ok(PlaceStatus {
-        missing: !at.is_empty() && !dir.is_dir(),
+        missing,
         moved: !at.is_empty(),
-        size: PARTS.iter().filter_map(|p| files(&dir.join(p)).ok()).flatten().map(|f| f.1).sum(),
+        size: PARTS.iter().filter_map(|p| files(&data.join(p)).ok()).flatten().map(|f| f.1).sum(),
         dir: dir.to_string_lossy().into_owned(),
         to: n.as_ref().map(|n| root(data, &n.to).to_string_lossy().into_owned()),
         ready: n.is_some_and(|n| n.ready),
@@ -371,8 +461,8 @@ pub(crate) fn place_move(data: &Path, a: PlaceMove) -> Result<PlaceStatus> {
         bail!("העברה אחת כבר מתבצעת");
     }
     let from = now(data);
-    if !root(data, &from).is_dir() {
-        bail!("הכונן שהספריות שמורות בו אינו מחובר");
+    if away(data) {
+        bail!("{AWAY}");
     }
     let to = match a.dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
         None => String::new(),
@@ -392,15 +482,15 @@ pub(crate) fn place_move(data: &Path, a: PlaceMove) -> Result<PlaceStatus> {
         write_note(data, &n)
     };
     if let Err(e) = begin() {
-        give_up(data, &n);
+        let _ = give_up(data, &n);
         return Err(e);
     }
-    let empty = PARTS.iter().all(|p| files(&root(data, &n.from).join(p)).is_ok_and(|f| f.is_empty()));
+    let empty = PARTS.iter().all(|p| files(&data.join(p)).is_ok_and(|f| f.is_empty()));
     if empty {
         // no library yet: the place is changed at once, before the first is downloaded
         write_note(data, &Note { ready: true, ..n.clone() })?;
         if let Err(e) = switch(data, &n) {
-            let _ = std::fs::remove_file(note_file(data));
+            let _ = give_up(data, &n);
             return Err(e);
         }
     } else {
@@ -409,17 +499,29 @@ pub(crate) fn place_move(data: &Path, a: PlaceMove) -> Result<PlaceStatus> {
     place_status(data, Nothing {})
 }
 
+/// The name of our folder in the place the user chose.
+const FOLDER: &str = concat!(env!("OK_APP_NAME"), " - ספריות");
+/// A folder that a cloud service sends on: gigabytes would be sent, and its files taken off the computer to save room.
+fn in_cloud(p: &Path) -> bool {
+    let names = ["onedrive", "dropbox", "google drive", "googledrive", "my drive", "האחסון שלי", "icloud"];
+    p.components().any(|c| {
+        let c = c.as_os_str().to_string_lossy().to_lowercase();
+        names.iter().any(|n| c.starts_with(n))
+    })
+}
 /// A new folder of ours inside the one chosen, tried: a link to it works, and it can be written.
 fn new_folder(data: &Path, chosen: &Path) -> Result<PathBuf> {
     if !chosen.is_dir() {
         bail!("התיקייה שנבחרה לא נמצאה");
     }
     let real = std::fs::canonicalize(chosen)?;
+    if in_cloud(chosen) || in_cloud(&real) {
+        bail!("התיקייה שנבחרה מסונכרנת לענן (כמו OneDrive או Dropbox), והספריות היו נשלחות אליו. יש לבחור תיקייה אחרת.");
+    }
     if PARTS.iter().any(|p| std::fs::canonicalize(data.join(p)).is_ok_and(|d| real.starts_with(d))) {
         bail!("יש לבחור תיקייה אחרת: זו התיקייה שהספריות שמורות בה עכשיו");
     }
-    let name = concat!(env!("OK_APP_NAME"), " - ספריות");
-    let to = std::iter::once(name.to_string()).chain((2..100).map(|i| format!("{name} {i}"))).map(|n| chosen.join(n)).find(|p| !p.exists()).ok_or_else(|| anyhow!("לא ניתן היה ליצור שם תיקייה"))?;
+    let to = std::iter::once(FOLDER.to_string()).chain((2..100).map(|i| format!("{FOLDER} {i}"))).map(|n| chosen.join(n)).find(|p| !p.exists()).ok_or_else(|| anyhow!("לא ניתן היה ליצור שם תיקייה"))?;
     std::fs::create_dir(&to).map_err(|e| anyhow!("אי אפשר לכתוב בתיקייה שנבחרה ({e})"))?;
     let at = data.join("place.try");
     let _ = unlink(&at);
@@ -444,7 +546,7 @@ pub(crate) fn place_stop(data: &Path, _: Nothing) -> Result<()> {
         }
     }
     if let Some(n) = note(data) {
-        give_up(data, &n);
+        give_up(data, &n)?;
     }
     *JOB.lock() = None;
     Ok(())
@@ -531,13 +633,48 @@ mod tests {
         finish(d);
         assert!(wait(d).ready);
         // and the computer was turned off in the middle of the exchange itself
-        unlink(&d.join("packs")).unwrap();
+        std::fs::rename(d.join("packs"), d.join("packs.old")).unwrap();
         finish(d);
         let s = place_status(d, Nothing {}).unwrap();
         assert!(!s.moved && !is_link(&d.join("packs")) && !is_link(&d.join("corpus-packs")));
         assert_eq!((read(d, "packs/c.okpack"), read(d, "corpus-packs/a-1/x.idx")), ("third".into(), "index".into()));
         assert!(!ours.exists(), "our folder there is gone, and only it");
         assert_eq!(read(o, "שלי.txt"), "the user's own");
+
+        // one of the two folders cannot be exchanged: neither is, nothing is lost, and the move may be called off
+        let half = tempfile::tempdir().unwrap();
+        let h = half.path();
+        put(h, "packs/a.okpack", "first");
+        put(h, "corpus-packs/a-1/x.idx", "index");
+        put(h, "corpus-packs.old/held", "x");
+        let has = |d: &Path| (read(d, "packs/a.okpack"), read(d, "corpus-packs/a-1/x.idx")) == ("first".into(), "index".into());
+        move_to(h, Some(o)).unwrap();
+        wait(h);
+        finish(h);
+        assert!(wait(h).ready && has(h) && !is_link(&h.join("packs")) && !there(&h.join("packs.old")));
+        // (and were one of them in the new place all the same, it is not deleted with the copy)
+        let n = note(h).unwrap();
+        exchange(h, &n, "packs").unwrap();
+        assert!(place_stop(h, Nothing {}).is_err() && has(h) && h.join("packs.old/a.okpack").exists());
+        std::fs::remove_dir_all(h.join("corpus-packs.old")).unwrap();
+        finish(h);
+        assert!(has(h) && note(h).is_none() && is_link(&h.join("packs")) && is_link(&h.join("corpus-packs")));
+        assert_eq!(std::fs::read_dir(h).unwrap().count(), 2, "nothing is left of the old place");
+
+        // the user himself had put one of the two elsewhere: each is brought from where it is
+        let (mine, theirs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let m = mine.path();
+        put(theirs.path(), "books/a.okpack", "first");
+        put(m, "corpus-packs/a-1/x.idx", "index");
+        link(&m.join("packs"), &theirs.path().join("books")).unwrap();
+        move_to(m, Some(o)).unwrap();
+        assert!(wait(m).ready);
+        finish(m);
+        assert!(has(m) && is_link(&m.join("corpus-packs")) && !theirs.path().join("books").exists() && theirs.path().exists());
+
+        // a folder that is sent to a cloud
+        std::fs::create_dir(o.join("OneDrive - x")).unwrap();
+        assert!(move_to(m, Some(&o.join("OneDrive - x"))).is_err() && note(m).is_none());
 
         // no library yet: the place is changed at once
         let fresh = tempfile::tempdir().unwrap();
