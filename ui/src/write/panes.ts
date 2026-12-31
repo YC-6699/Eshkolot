@@ -9,7 +9,7 @@ import { actBtn, actRow } from './acts.ts';
 import { BUILTIN, styleIds, styleName } from './app.ts';
 import type { App, StyleDef } from './app.ts';
 import { BGS, COLORS, OPEN_ROWS, SIZES } from './bar.ts';
-import { blockAttr, markOn, markValue, moveBlock, setBlockAttr, setMark, setStyle, styleOf } from './commands.ts';
+import { blockAttr, markOn, markValue, moveBlock, peelMark, setBlockAttr, setMark, setStyle, styleOf } from './commands.ts';
 import { findClose, findReplace, findSet, findState, findStep } from './find.ts';
 import { DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
 import { analysisOf } from './links.ts';
@@ -66,6 +66,10 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
     app.touch();
     app.redraw();
   };
+  /** the letters of a style's paragraphs that had a font (a size, a colour) of their own follow the style again */
+  const peel = (id: string, mark: string): void => {
+    peelMark(id, mark)(view.state, view.dispatch, view);
+  };
   const styleDef = (id: string): StyleDef => app.styles[id] ?? { name: styleName(app.styles, id) };
 
   /* ---------- on what the pane acts ---------- */
@@ -106,6 +110,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
         if (c === 'strong' || c === 'em') {
           const k = c === 'strong' ? 'bold' : 'italic';
           styleSet(id, (s) => (s[k] = !s[k]));
+          if (!app.styles[id]?.[k]) peel(id, c);
         } else if (c.startsWith('al-')) {
           const a = c.slice(3);
           styleSet(id, (s) => {
@@ -154,7 +159,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
         const f = el?.dataset['s'];
         if (!el || !f) return;
         const n = numVal(el);
-        if (tgt.style)
+        if (tgt.style) {
           styleSet(tgt.style, (s) => {
             if (f === 'font') {
               if (el.value) s.font = el.value;
@@ -164,7 +169,8 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
               else s.size = n;
             }
           });
-        else if (f === 'font') exec(setMark('font', el.value ? { f: el.value } : null));
+          if (f === 'font' || f === 'size') peel(tgt.style, f);
+        } else if (f === 'font') exec(setMark('font', el.value ? { f: el.value } : null));
         else if (f === 'size') exec(setMark('size', n ? { s: n } : null));
       });
       box.addEventListener('click', (ev) => {
@@ -173,11 +179,13 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
         if (!b || (mark !== 'color' && mark !== 'bg')) return;
         const c = b.dataset['v'] ?? '';
         if (!tgt.style) return exec(setMark(mark, c ? { c } : null));
-        if (mark === 'color')
+        if (mark === 'color') {
           styleSet(tgt.style, (s) => {
             if (c) s.color = c;
             else delete s.color;
           });
+          peel(tgt.style, 'color');
+        }
       });
       font.update?.(box);
     },
@@ -186,10 +194,13 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
       const st = tgt.style ? styleDef(tgt.style) : null;
       const fsel = q<HTMLSelectElement>(box, '[data-s="font"]');
       const cur = st ? (st.font ?? '') : (markValue(view.state, 'font', 'f') ?? '');
-      if (fsel && document.activeElement !== fsel) {
+      // drawn again when the computer's fonts come in, even with the list in hand: until then it is nearly empty
+      const says = [st ? 1 : 0, cur, app.fonts.length, app.fontsIn ? 1 : 0].join('|');
+      if (fsel && fsel.dataset['says'] !== says) {
+        fsel.dataset['says'] = says;
         // a font a style has from a Word file, which this computer may lack, is still its font
         const list = cur && !app.fonts.includes(cur) ? [cur, ...app.fonts] : app.fonts;
-        fsel.innerHTML = `<option value="">${st ? 'הגופן הרגיל של הכתיבה' : 'גופן הסגנון'}</option>` + list.map((f) => `<option${f === cur ? ' selected' : ''}>${esc(f)}</option>`).join('');
+        fsel.innerHTML = `<option value="">${st ? 'הגופן הרגיל של הכתיבה' : 'גופן הסגנון'}</option>` + list.map((f) => `<option${f === cur ? ' selected' : ''}>${esc(f)}</option>`).join('') + (app.fontsIn ? '' : '<option disabled>טוען את הגופנים שבמחשב…</option>');
       }
       const size = st ? (st.size ? String(st.size) : '') : (markValue(view.state, 'size', 's') ?? '');
       put(box, 'size', size === '0' ? '' : size, st ? 'רגיל' : 'הסגנון');
@@ -807,7 +818,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
     ic: 'wpages',
     key: 'Ctrl+P',
     draw(box) {
-      const more = `<h4>שמירה במקום אחר</h4>${actRow('word', ctx.pinned('word'))}${actRow('publish', ctx.pinned('publish'))}${actRow('pack', ctx.pinned('pack'))}`;
+      const more = `<h4>שמירה במקום אחר</h4>${actRow('file', ctx.pinned('file'))}${actRow('word', ctx.pinned('word'))}${actRow('publish', ctx.pinned('publish'))}${actRow('pack', ctx.pinned('pack'))}`;
       openPages(
         {
           state: view.state,
@@ -851,6 +862,21 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
     const mm = r === 1 ? 'דקה' : `${r} דקות`;
     return h ? (r ? `${hh} ו־${mm}` : hh) : mm;
   };
+  /** the file of its own that the book is kept in, when it has one */
+  const fileDraw = async (box: HTMLElement): Promise<void> => {
+    const f = await HOST.file.state(DOC_ID).catch(() => null);
+    const el = q(box, '.wfilebox');
+    if (!el) return;
+    el.dataset['path'] = f?.path ?? '';
+    if (!f) {
+      el.innerHTML = actRow('file', ctx.pinned('file'));
+      return;
+    }
+    const says =
+      f.state === 'missing' ? 'הקובץ אינו במקומו, ולכן אינו מתעדכן.' : f.state === 'changed' ? 'הקובץ השתנה מחוץ לתוכנה.' : f.state === 'error' ? 'הקובץ לא נכתב. ' + f.why : 'הקובץ מתעדכן מעצמו בזמן הכתיבה.';
+    el.innerHTML = `<h5>הספר נשמר גם בקובץ</h5><div class="wfpath" title="${esc(f.path)}">${icon('wfile')}<bdi>${esc(f.path.split(/[\\/]/).pop() ?? '')}</bdi></div><p class="whint">${esc(says)}</p>
+      <div class="wprow">${f.state === 'changed' ? '<button type="button" class="wb" data-f="choose" title="בחירת הנוסח\nהנוסח שבקובץ או זה שבתוכנה. השני נשמר בגרסאות קודמות.">בחירת הנוסח…</button>' : ''}<button type="button" class="wb" data-f="show" title="הצגה בתיקייה\nפותח את התיקייה שהקובץ בה.">הצגה בתיקייה</button><button type="button" class="wb" data-c="file" title="שמירה במקום אחר\nהספר יישמר בקובץ במקום שתבחרו, ומעכשיו יתעדכן שם. הקובץ הקודם נשאר.">במקום אחר…</button><button type="button" class="wb" data-f="off" title="ניתוק\nהספר נשאר בתוכנה, והקובץ נשאר כמו שהוא ולא יתעדכן יותר.">ניתוק</button></div>`;
+  };
   let infoAt = 0;
   let infoDoc: PMNode | null = null;
   const info: PaneDef = {
@@ -863,6 +889,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
       box.innerHTML = `<label class="wfld"><span>שם הספר</span><input data-i="title" value="${esc(i.title)}"></label>
         <label class="wfld"><span>שם המחבר</span><input data-i="author" value="${esc(i.author)}"></label>
         <dl class="winfo"></dl>
+        <div class="wfilebox"></div>
         ${actRow('versions', ctx.pinned('versions'))}
         <p class="whint">הספר נשמר מעצמו בזמן הכתיבה. זמן העבודה נספר רק בזמן שכותבים בו.</p>`;
       box.addEventListener('change', (ev) => {
@@ -882,6 +909,16 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           (e: unknown) => HOST.toast('השמירה נכשלה: ' + errText(e)),
         );
       });
+      const fbox = q(box, '.wfilebox');
+      fbox?.addEventListener('click', (ev) => {
+        const b = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-f]') : null;
+        const path = fbox.dataset['path'] ?? '';
+        if (b?.dataset['f'] === 'show') HOST.file.show(path);
+        else if (b?.dataset['f'] === 'off') void HOST.file.off(DOC_ID);
+        else if (b?.dataset['f'] === 'choose') void HOST.file.choose(path);
+      });
+      fbox?.addEventListener('wfile', () => void fileDraw(box));
+      void fileDraw(box);
       infoDoc = null;
       info.update?.(box);
     },

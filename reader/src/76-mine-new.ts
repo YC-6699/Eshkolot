@@ -27,6 +27,7 @@ function docNewBook(): void {
         ${tile('dcOnBook', 'onbook', 'פירוש על ספר מהספרייה', 'הטקסט של הספר נשאר כמות שהוא, ואתם כותבים עליו.')}
         ${tile('dcWord', 'word', 'קובץ Word', 'ממשיכים ספר שהתחלתם ב־Word. הקובץ עצמו לא משתנה.')}
       </div>
+      <button class="mnlink" id="nwAi">הכנת ספר מ־Word בעזרת AI…</button>
     </div>`, 'mnpanel'), 'the window');
   const name = need($<HTMLInputElement>('#nwName', body), '#nwName');
   const make = async (notes: boolean): Promise<void> => {
@@ -49,6 +50,7 @@ function docNewBook(): void {
   need($('#nwNotes', body), '#nwNotes').onclick = () => { void make(true); };
   need($('#dcOnBook', body), '#dcOnBook').onclick = () => { closePanel(); writeOnBook(null, false); };
   need($('#dcWord', body), '#dcWord').onclick = () => { closePanel(); void writeFromWord('book'); };
+  need($('#nwAi', body), '#nwAi').onclick = aiGuideWindow;
   name.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); void make(false); } };
   setTimeout(() => name.focus(), 0);
 }

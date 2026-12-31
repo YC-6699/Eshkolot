@@ -232,6 +232,11 @@ async function boot(): Promise<void> {
       });
     await saving;
   };
+  /** Ctrl+S: saved at once, and the book's own file with it */
+  const saveNow = (): void => {
+    dirty = true;
+    void flush().then(() => HOST.file.sync(DOC_ID));
+  };
   // The text is saved a few seconds after the last change (the setting). But typing that never rests would then never
   // be saved: so no change waits longer than four times that, and never more than half a minute.
   const touch = (): void => {
@@ -341,8 +346,7 @@ async function boot(): Promise<void> {
     F12: wcmd('word'),
     'Mod-k': wcmd('link'),
     'Mod-s': () => {
-      dirty = true;
-      void flush();
+      saveNow();
       return true;
     },
     F3: () => {
@@ -428,7 +432,8 @@ async function boot(): Promise<void> {
     conf,
     page,
     look: HOST.look(),
-    fonts: [],
+    fonts: HOST.ownFonts,
+    fontsIn: false,
     linking: false,
     touch,
     flush,
@@ -439,6 +444,8 @@ async function boot(): Promise<void> {
       };
       openStyles(app.styles);
       draw();
+      app.layout.base = app.styles['normal']?.size ?? 0;
+      app.layout.update(true);
       // the letters of a font that was still on its way are measured when it is here
       void glyphsReady([app.look.font, ...Object.values(app.styles).map((s) => s.font ?? '')]).then((any) => {
         if (any) draw();
@@ -467,10 +474,13 @@ async function boot(): Promise<void> {
   });
   look();
   sh.stat(statText);
+  app.layout.base = styles['normal']?.size ?? 0;
   app.layout.update(true);
   app.redraw();
   void HOST.fonts().then((f) => {
     app.fonts = f;
+    app.fontsIn = true;
+    app.redraw();
   });
 
   function look(): void {
@@ -752,6 +762,9 @@ async function boot(): Promise<void> {
         return versionsDialog(app, restore);
       case 'pages':
         return sh.open('pages');
+      case 'file':
+        void flush().then(() => HOST.file.save(DOC_ID, info.title));
+        return;
       case 'word':
         void flush().then(() => HOST.word(DOC_ID, info.title));
         return;
@@ -842,8 +855,7 @@ async function boot(): Promise<void> {
     if (!k) return;
     ev.preventDefault();
     if (k === 'save') {
-      dirty = true;
-      void flush();
+      saveNow();
     } else cmd(k, document.body);
   });
   view.dom.addEventListener('wcmd', (ev) => {
@@ -971,6 +983,7 @@ async function boot(): Promise<void> {
   window.WRITE = {
     flush,
     title: () => info.title,
+    file: () => document.querySelector('.wfilebox')?.dispatchEvent(new Event('wfile')),
     look,
     focus: () => view.focus(),
     pages: () => {

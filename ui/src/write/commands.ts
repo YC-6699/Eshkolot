@@ -1,7 +1,7 @@
 // What the editor's buttons, keys and menus do to the document.
 import { setBlockType, splitBlockAs, toggleMark } from 'prosemirror-commands';
 import { Fragment } from 'prosemirror-model';
-import type { MarkType, Node as PMNode, NodeType } from 'prosemirror-model';
+import type { Mark, MarkType, Node as PMNode, NodeType } from 'prosemirror-model';
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
 import type { Command, EditorState, Transaction } from 'prosemirror-state';
@@ -97,6 +97,38 @@ function eachBlock(state: EditorState, f: (node: PMNode, pos: number) => void): 
     }
     return true;
   });
+}
+/** A style changed: the letters of its paragraphs follow it. Text that was pasted, or came from a Word file, often
+ *  carries a font, a size or a colour on every letter, which hid the style's own; what most of a paragraph's letters
+ *  carry is that paragraph's look and not a word set apart, so it is taken off, and a word that differs stays. */
+export function peelMark(style: string, name: string): Command {
+  return (state, dispatch) => {
+    const type = markType(name);
+    const tr = state.tr;
+    state.doc.descendants((node, pos) => {
+      if (node.type.name === 'stream' && node.attrs['lock']) return false;
+      if (!node.isTextblock) return true;
+      const id = node.type.name === 'heading' ? 'h' + Number(node.attrs['level']) : str(node.attrs['style']) || 'normal';
+      if (id !== style) return false;
+      let all = 0;
+      const has = new Map<string, { mark: Mark; n: number }>();
+      node.descendants((k) => {
+        const len = k.isText ? (k.text ?? '').replace(/\s/g, '').length : 0;
+        all += len;
+        const mark = len ? type.isInSet(k.marks) : undefined;
+        if (!mark) return;
+        const key = JSON.stringify(mark.attrs);
+        const had = has.get(key);
+        if (had) had.n += len;
+        else has.set(key, { mark, n: len });
+      });
+      for (const { mark, n } of has.values()) if (n * 2 > all) tr.removeMark(pos + 1, pos + 1 + node.content.size, mark);
+      return false;
+    });
+    if (!tr.docChanged) return false;
+    dispatch?.(tr);
+    return true;
+  };
 }
 export function setBlockAttr(attr: string, value: unknown): Command {
   return (state, dispatch) => {

@@ -77,6 +77,8 @@ export interface App {
   page: PageConf;
   look: WriteLook;
   fonts: string[];
+  /** the computer's fonts are in the list (reading them all may take a while) */
+  fontsIn: boolean;
   /** tying words of the main text to words of the text beside it: the mode is on */
   linking: boolean;
   /** something that is kept with the document changed: it is saved soon */

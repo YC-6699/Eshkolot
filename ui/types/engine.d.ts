@@ -96,6 +96,11 @@ declare namespace Engine {
    * book gets a name of its own, "name (2).ext"
    */
   replace?: boolean | null, };
+  type AiGuideArgs = {
+  /**
+   * the file the instructions are written into, chosen by the user; not said = only the text is asked for
+   */
+  path?: string | null, };
   type AiSet = { on: boolean, };
   type AiStatus = {
   /**
@@ -784,6 +789,13 @@ declare namespace Engine {
    * server busy or stopped), so the user is not told that he has no internet
    */
   answered?: boolean, };
+  type FileLookArgs = { path: string, };
+  type FileOpenArgs = { path: string,
+  /**
+   * where each has a text of its own: the one that stays the document's, "file" or "ours"
+   */
+  keep?: 'file' | 'ours' | null, };
+  type FileSaveArgs = { id: number, path: string, };
   type FindArgs = {
   /**
    * words to find in the notes and in the words they were written on
@@ -1396,6 +1408,36 @@ declare namespace Engine {
    */
   missing: number, };
   type MineDocsKeys = { keys: Array<string>, };
+  type MineFile = { path: string,
+  /**
+   * "saved" = written now; "same" = it already holds the text of now; "changed" = the file was changed elsewhere, and
+   * was not written; "missing" = it is not in its place; "error" = it could not be written (`why`)
+   */
+  state: 'saved' | 'same' | 'changed' | 'missing' | 'error', why: string, };
+  type MineFileLook = {
+  /**
+   * the document here, 0 when it is not here
+   */
+  id: number, title: string,
+  /**
+   * "new" = it is not here; "same"; "file" = only the file changed since the two were the same, "ours" = only the
+   * document here; "both" = each has a text of its own, and the user chooses; "easy" = a book an AI program wrote by
+   * the instructions (easy.rs), of which a new document is made
+   */
+  state: 'new' | 'same' | 'file' | 'ours' | 'both' | 'easy',
+  /**
+   * when the file's text and the one here were last changed
+   */
+  mt: number, mine: number, };
+  type MineFileOpened = { id: number, title: string,
+  /**
+   * the text of the document here became the file's
+   */
+  taken: boolean,
+  /**
+   * a book an AI wrote: what in its file was not as the instructions say, each with its line
+   */
+  notes: Array<string>, };
   type MineFromBook = { id: number,
   /**
    * how many of the user's notes on the book went in, and how many found no place (they come last, on no words)
@@ -3207,6 +3249,7 @@ declare namespace Engine {
     mikdash_check: { args: MikdashCheckArgs; answer: Untyped };
     mikdash_remove: { args: MikdashModel; answer: null };
     mikdash_status: { args: Nothing; answer: Untyped };
+    mine_ai_guide: { args: AiGuideArgs; answer: string };
     mine_counts: { args: Nothing; answer: MineCounts };
     mine_doc_append: { args: DocAppendArgs; answer: number };
     mine_doc_bare: { args: OfLimited; answer: string };
@@ -3231,6 +3274,11 @@ declare namespace Engine {
     mine_docs_keep: { args: Nothing; answer: MineDocsKeys };
     mine_docs_published: { args: Nothing; answer: Array<MinePublishedDoc> };
     mine_docx_read: { args: DocxReadArgs; answer: number };
+    mine_file_look: { args: FileLookArgs; answer: MineFileLook | null };
+    mine_file_off: { args: OfDoc; answer: boolean };
+    mine_file_open: { args: FileOpenArgs; answer: MineFileOpened };
+    mine_file_save: { args: FileSaveArgs; answer: MineFile };
+    mine_file_sync: { args: OfDoc; answer: MineFile | null };
     mine_mark_del: { args: OfId; answer: boolean };
     mine_mark_put: { args: MineMark; answer: number };
     mine_marks: { args: OfBook; answer: Array<MineMark> };

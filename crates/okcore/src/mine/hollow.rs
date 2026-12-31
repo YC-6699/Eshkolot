@@ -662,6 +662,41 @@ mod tests {
     }
 
     #[test]
+    fn its_file_holds_the_users_own_and_opens_whole_beside_the_book() {
+        use super::super::docfile::{mine_file_open, mine_file_save, mine_file_sync};
+        let (one, two, usb) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (id, v) = written(one.path(), &LINES);
+        let path = usb.path().join("א.eshkolot").to_string_lossy().into_owned();
+        mine_file_save(one.path(), args(json!({"id": id, "path": path}))).unwrap();
+        let text = |p: &str| {
+            let mut z = zip::ZipArchive::new(std::fs::File::open(p).unwrap()).unwrap();
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut z.by_name("text.json").unwrap(), &mut s).unwrap();
+            s
+        };
+        assert_eq!(text(&path), raw(one.path(), id));
+        assert!(!text(&path).contains("שלישית"));
+        // at a computer that has the book: whole, and nothing of the book is kept there either
+        pack(two.path(), &LINES);
+        let o = mine_file_open(two.path(), args(json!({ "path": path }))).unwrap();
+        assert_eq!(plain_of(&body(two.path(), o.id)), plain_of(&v));
+        assert_eq!(on(&body(two.path(), o.id), "d1"), "הספר שיש ");
+        assert_eq!(mine_file_sync(two.path(), args(json!({"id": o.id}))).unwrap().unwrap().state, "same");
+        // a file that holds the book's text all the same is taken without it
+        let full = usb.path().join("ב.eshkolot").to_string_lossy().into_owned();
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&full).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        for (name, s) in [("book.json", json!({"form": 1, "kind": "book", "title": "ב", "t": 7, "mt": 8}).to_string()), ("text.json", v.to_string())] {
+            z.start_file(name, o).unwrap();
+            std::io::Write::write_all(&mut z, s.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        let o = mine_file_open(two.path(), args(json!({ "path": full }))).unwrap();
+        assert!(!raw(two.path(), o.id).contains("שלישית"));
+        assert_eq!(plain_of(&body(two.path(), o.id)), plain_of(&v));
+    }
+
+    #[test]
     fn what_leaves_such_a_document_is_the_users_own_or_is_counted() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();

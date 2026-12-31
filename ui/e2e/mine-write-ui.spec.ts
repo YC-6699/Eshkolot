@@ -334,3 +334,45 @@ test('every text is a sheet of its own on the same ground: a text side by side, 
   }
   expect(await fr.locator('.ProseMirror').evaluate(e => getComputedStyle(e).backgroundImage)).toContain('linear-gradient');
 });
+
+test('a font chosen for a style is seen in all of its paragraphs, also where the letters had a font of their own; and the list of fonts fills when the computer\'s come in', async ({ page, request }) => {
+  await start(page);
+  // the computer's fonts come only after the pane is open
+  let give = (): void => undefined;
+  const wait = new Promise<void>(res => { give = res; });
+  await page.route('**/api/fonts_list', async route => { await wait; await route.fulfill({ json: [{ family: 'גופן מהמחשב', niqqud: true, teamim: false }] }); });
+  const worn = (s: string, f: string) => ({ type: 'text', text: s, marks: [{ type: 'font', attrs: { f } }] });
+  const doc = { type: 'doc', content: [
+    { type: 'stream', attrs: { id: 'main', kind: 'main', name: 'הטקסט הראשי' }, content: [
+      { type: 'paragraph', content: [worn('פסקה שהודבקה, וכל אות בה באה עם גופן משלה, ורק ', 'David'), worn('מילה', 'Noto Rashi Hebrew'), worn(' אחת שונה.', 'David')] },
+      p('פסקה רגילה.'),
+      { type: 'heading', attrs: { level: 1 }, content: [worn('כותרת', 'David')] },
+    ] },
+  ] };
+  const made = await api(request, 'mine_doc_put', { kind: 'book', title: 'גופנים', body: JSON.stringify({ v: 1, doc }) });
+  await page.evaluate(id => writeOpen(id, 'גופנים'), made.id);
+  const fr = await editor(page);
+  const font = (sel: string) => fr.locator(sel).first().evaluate(e => { let n: Node = e; while (n.firstChild) n = n.firstChild; const at = n.parentElement; return at ? getComputedStyle(at).fontFamily.split(',')[0]?.replace(/"/g, '') : ''; });
+  await fr.locator(P).nth(0).click();
+  await fr.locator('#wrail [data-p="font"]').click();
+  const list = fr.locator('#wpane [data-s="font"]');
+  await expect(list.locator('option', { hasText: 'טוען את הגופנים' })).toHaveCount(1);
+  await list.focus();
+  give();
+  await expect(list.locator('option', { hasText: 'גופן מהמחשב' })).toHaveCount(1);
+  await expect(list.locator('option', { hasText: 'טוען את הגופנים' })).toHaveCount(0);
+  expect(await font(P)).toBe('David');
+  await fr.locator('#wpane [data-tg="style"]').click();
+  await list.selectOption('SBL BibLit');
+  expect(await font(P)).toBe('SBL BibLit');
+  expect(await fr.locator(P).nth(1).evaluate(e => getComputedStyle(e).fontFamily)).toContain('SBL BibLit');
+  // the word that was set apart stays so, and a paragraph of another style is not touched
+  await expect(fr.locator('.ProseMirror span[style*="Rashi"]')).toHaveText('מילה');
+  expect(await font('.ProseMirror h1')).toBe('David');
+  // on words chosen by hand
+  await fr.locator('#wpane [data-tg=""]').click();
+  await fr.locator(P).nth(1).dblclick();
+  await list.selectOption('גופן מהמחשב');
+  await expect(fr.locator(P).nth(1).locator('span[style*="גופן מהמחשב"]')).toHaveCount(1);
+  await saved(request, made.id, '"normal":{"name":"רגיל","font":"SBL BibLit"}');
+});

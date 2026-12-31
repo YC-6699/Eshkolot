@@ -9,10 +9,12 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::sync::Mutex;
 
+pub(crate) mod docfile;
 pub mod docs;
 pub mod docx;
 pub mod docx_in;
 mod docx_look;
+mod easy;
 pub(crate) mod hollow;
 pub mod marks;
 pub mod nb;
@@ -49,6 +51,8 @@ pub(crate) fn open(data: &Path) -> Result<Connection> {
          CREATE INDEX IF NOT EXISTS doc_ver_doc ON doc_ver(doc, t);
          CREATE TABLE IF NOT EXISTS doc_file(
            doc INTEGER NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '', data BLOB NOT NULL, PRIMARY KEY(doc, name));
+         CREATE TABLE IF NOT EXISTS doc_out(
+           doc INTEGER PRIMARY KEY, path TEXT NOT NULL, sig TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL, mt INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     // a database made before the documents' list had its own columns gets them, once (`user_version` says it has them)
