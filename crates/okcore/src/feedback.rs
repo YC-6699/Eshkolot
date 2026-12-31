@@ -167,7 +167,11 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
                 let _ = std::fs::remove_file(f);
                 continue;
             };
-            let mut res = post(url, &rep);
+            // one with pictures that was tried many times goes on without them: they are what is heavy to send again and
+            // again, and maybe what is stopped on the way. Its time stays, so the server knows it if it did arrive
+            let tries = f.with_extension("tries");
+            let n = std::fs::read_to_string(&tries).ok().and_then(|t| t.trim().parse::<u32>().ok()).unwrap_or(0);
+            let mut res = if n >= PIC_TRIES { post(url, &no_pics(&rep)) } else { post(url, &rep) };
             if let Err(Never(_)) = res {
                 // the server will never take this report as it is; its words still can arrive: without the
                 // pictures, and with the time of now
@@ -177,16 +181,19 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
                 Ok(_) => {
                     // removed first: a report that cannot be noted is still never sent twice
                     let _ = std::fs::remove_file(f);
+                    let _ = std::fs::remove_file(&tries);
                     note_sent(data, &rep);
                     sent += 1;
                 }
                 // nor so: it is put aside (never tried again, never counted), so it does not hold up those after it
                 Err(Never(_)) => {
                     let _ = std::fs::rename(f, f.with_extension("refused"));
+                    let _ = std::fs::remove_file(&tries);
                 }
                 // something answered, but not "taken": it waits, and those after it still have their turn (one
                 // whose words a filter stops, or whose answer never comes back, once held up all of them)
                 Err(Later(_)) => {
+                    let _ = std::fs::write(&tries, (n + 1).to_string());
                     answered = true;
                     left += 1;
                 }
@@ -201,12 +208,22 @@ fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
     Ok(Flushed { sent, left, answered })
 }
 
-/// A waiting report's words alone: no pictures, the time of now, and a line saying so with the computer's details.
+/// After so many tries that something answered without taking it, a waiting report goes without its pictures (the
+/// pauses between the tries grow, so this is many hours of them).
+const PIC_TRIES: u32 = 8;
+
+/// A waiting report's words alone, with the time of now.
 fn plain(rep: &Value) -> Value {
+    let mut r = no_pics(rep);
+    r["at"] = json!(now_ms() as u64);
+    r
+}
+
+/// A waiting report without its pictures, and a line saying so with the computer's details.
+fn no_pics(rep: &Value) -> Value {
     let mut r = rep.clone();
     let had = r.get("images").and_then(|v| v.as_array()).is_some_and(|v| !v.is_empty());
     r["images"] = Value::Null;
-    r["at"] = json!(now_ms() as u64);
     if had {
         let info = r.get("info").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
         r["info"] = json!(format!("{info}{}התמונות שצורפו לא התקבלו בשרת", if info.is_empty() { "" } else { " · " }));
@@ -216,7 +233,6 @@ fn plain(rep: &Value) -> Value {
 
 /// The reports kept for "מה כבר שלחתי" are the last ones.
 const SENT_KEEP: usize = 200;
-static SENT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A report the user wrote, as it is listed for him ("מה כבר שלחתי").
 #[derive(Serialize, Deserialize, Clone)]
@@ -249,7 +265,9 @@ fn read_sent(data: &Path) -> Vec<Mine> {
 
 /// Notes a report that arrived, for the user's own list. A failure here is no failure of the sending.
 fn note_sent(data: &Path, rep: &Value) {
-    let _one = SENT.lock().unwrap_or_else(|e| e.into_inner());
+    // held only by those that note (the list is read without it: the file is put in place whole)
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = read_sent(data);
     all.push(mine(rep, "sent"));
     let from = all.len().saturating_sub(SENT_KEEP);
@@ -261,10 +279,7 @@ fn note_sent(data: &Path, rep: &Value) {
 
 /// Every report the user wrote on this computer, the newest first: those that arrived, and those that still wait.
 pub fn list(data: &Path) -> Vec<Mine> {
-    let mut all = {
-        let _one = SENT.lock().unwrap_or_else(|e| e.into_inner());
-        read_sent(data)
-    };
+    let mut all = read_sent(data);
     if let Ok(rd) = std::fs::read_dir(outbox(data)) {
         for p in rd.flatten().map(|e| e.path()) {
             let state = match p.extension().and_then(|x| x.to_str()) {
@@ -581,6 +596,18 @@ mod tests {
         let (url, _) = server(|r| if r["text"] == "נחסמת" { (200, json!("<html>")) } else { (200, json!({ "ok": true, "number": 1 })) });
         let f = flush_to(&url, d.path()).unwrap();
         assert_eq!((f.sent, f.left, f.answered), (1, 1, true));
+        // one with a picture that is stopped every time goes at last without it, at its own time
+        let d2 = tempfile::tempdir().unwrap();
+        send_to(dead, d2.path(), &Report { text: "עם תמונה".into(), images: Some(vec![PIC.into()]), ..Default::default() }).unwrap();
+        let at = list(d2.path())[0].at;
+        let (url, asked) = server(|r| if r["op"] == "shot" { (200, json!("<html>")) } else { (200, json!({ "ok": true, "number": 1 })) });
+        for _ in 0..PIC_TRIES {
+            assert_eq!(flush_to(&url, d2.path()).unwrap().left, 1);
+        }
+        assert_eq!(flush_to(&url, d2.path()).unwrap().sent, 1);
+        let last = asked.lock().unwrap().last().cloned().unwrap();
+        assert_eq!((&last["op"], &last["at"], &last["shots"]), (&json!("report"), &json!(at), &json!([])));
+        assert_eq!(std::fs::read_dir(outbox(d2.path())).unwrap().count(), 0);
         // the user's own list: what arrived and what waits, the newest first
         let l = list(d.path());
         assert_eq!(l.iter().map(|m| (m.text.as_str(), m.state.as_str())).collect::<Vec<_>>(), [("עוברת", "sent"), ("נחסמת", "waits")]);

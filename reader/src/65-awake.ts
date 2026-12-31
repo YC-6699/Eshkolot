@@ -16,7 +16,7 @@ if (isMainWin()) awakeTell(); else awakeTold = awakeMode();
 
 SET_MORE.push(secs => {
   setAt(secs, 'gen/look/חלון ולשוניות').push({
-    kind: 'seg', k: 'awake', t: 'המסך לא נכבה', d: 'Windows מכבה את המסך כשלא נוגעים במחשב. כאן אפשר להשאיר אותו דולק בזמן הלימוד.',
+    kind: 'seg', k: 'awake', t: 'המסך לא נכבה', d: 'Windows מכבה את המסך כשלא נוגעים במחשב. כאן אפשר להשאיר אותו דולק. בינתיים גם המחשב לא נרדם, גם על סוללה.',
     opts: [['off', 'כבוי'], ['front', 'כשהתוכנה לפניכם'], ['open', 'כל עוד היא פתוחה']],
     get: awakeMode, kw: 'כיבוי מסך שינה דולק חיסכון בחשמל',
   });
