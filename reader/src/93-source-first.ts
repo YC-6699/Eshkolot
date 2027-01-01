@@ -10,7 +10,7 @@ const SRCF: { of: Reader.Book[] | null; base: Set<number>; rankKey: string; rank
   { of: null, base: new Set(), rankKey: '', rank: new Map(), said: new Map() };
 function srcFresh(): void {
   if (SRCF.of === LIB.files) return;
-  SRCF.of = LIB.files; SRCF.base = bfBaseIds(); SRCF.rankKey = ''; SRCF.said.clear();
+  SRCF.of = LIB.files; SRCF.base = new Set(bfBaseIds().keys()); SRCF.rankKey = ''; SRCF.said.clear();
 }
 /** the books that are a source themselves: the base texts of ספרי יסוד (53-base-books.js), in every copy */
 function srBase(): Set<number> { srcFresh(); return SRCF.base; }

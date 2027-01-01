@@ -8,6 +8,7 @@ pub mod backup;
 pub mod bases;
 pub mod bookmap;
 pub mod bookmeta;
+pub mod booknames;
 pub mod bookparse;
 pub mod bookrich;
 pub mod booktext;

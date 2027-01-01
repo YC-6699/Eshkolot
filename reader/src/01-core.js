@@ -999,27 +999,28 @@ function refFind(txt){
   }
   return null;
 }
+/** Opens the place of a book that its numbers name (`rest`: a chapter and a verse, a daf and "." or ":" after it).
+    @param {Reader.Book} f @param {string[]} rest */
+function gotoPlace(f, rest){
+  const num = t => gem(t) || +t;
+  loadBook(f.id).then(b => {
+    let u = 0, k = null;
+    if (rest.length && b.depth > 0) {
+      let v1;
+      if (b.kind0 === 'daf') { const g = num(rest[0]); const sep = rest[1] === '.' || rest[1] === ':' ? rest[1] : (/[:]$/.test(rest[0]) ? ':' : '.'); v1 = g * 2 + (sep === ':' ? 1 : 0); }
+      else v1 = num(rest[0]);
+      u = b.unitOfVal.get(String(v1)) ?? 0;
+      const vr = rest.find((t, i) => i > 0 && t !== '.' && t !== ':');
+      if (vr && b.kind0 !== 'daf') { const v2 = num(vr); if (v2 > 0) { const e = b.E.find(x => !x.h && x.addr && x.addr[0] === v1 && lineKey(b, x) && (b.depth === 1 ? x.ord === v2 : x.addr[1] === v2)); if (e) k = lineKey(b, e); } }
+    } else if (rest.length) { const g = num(rest[0]); if (g > 0 && g <= b.units.length) u = g - 1; }
+    ST.hl = null; go({ p: f.path, u, k });
+  });
+}
 function gotoRef(txt){
   if (!LIB.ready) return;
   txt = txt.trim(); if (!txt) return;
   const r = refFind(txt);
-  if (r) {
-    const { id, rest } = r;
-    const f = LIB.files[id];
-    loadBook(id).then(b => {
-      let u = 0, k = null;
-      if (rest.length && b.depth > 0) {
-        let v1;
-        if (b.kind0 === 'daf') { const g = gem(rest[0]); const sep = rest[1] === '.' || rest[1] === ':' ? rest[1] : (/[:]$/.test(rest[0]) ? ':' : '.'); v1 = g * 2 + (sep === ':' ? 1 : 0); }
-        else v1 = gem(rest[0]) || +rest[0];
-        u = b.unitOfVal.get(String(v1)) ?? 0;
-        const vr = rest.find((t, i) => i > 0 && t !== '.' && t !== ':');
-        if (vr && b.kind0 !== 'daf') { const v2 = gem(vr) || +vr; if (v2 > 0) { const e = b.E.find(x => !x.h && x.addr && x.addr[0] === v1 && lineKey(b, x) && (b.depth === 1 ? x.ord === v2 : x.addr[1] === v2)); if (e) k = lineKey(b, e); } }
-      } else if (rest.length) { const g = gem(rest[0]) || +rest[0]; if (g > 0 && g <= b.units.length) u = g - 1; }
-      ST.hl = null; go({ p: f.path, u, k });
-    });
-    return;
-  }
+  if (r) { gotoPlace(LIB.files[r.id], r.rest); return; }
   // otherwise: title search in the library pane
   S.libOpen = true; applySettings(); $('#libfilter').value = txt; drawTree();
 }

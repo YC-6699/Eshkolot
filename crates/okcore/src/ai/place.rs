@@ -72,6 +72,10 @@ fn kind_word(w: &str) -> Option<Kind> {
         _ => return None,
     })
 }
+/// The word says what the number after it counts (דף, סימן), or a daf's side, or is such a word and its number (פ"ג).
+pub fn says_number(w: &str) -> bool {
+    kind_word(w).is_some() || side_word(w).is_some() || joined(w).is_some()
+}
 /// A number joined to the first letter of its word: פ"ג, הי"ב, ס"ה, סק"כ, מ"ב.
 fn joined(w: &str) -> Option<(Kind, i64)> {
     if !w.contains('"') {
