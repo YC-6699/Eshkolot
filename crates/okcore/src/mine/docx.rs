@@ -6,8 +6,10 @@
 //! stand at the end), the second its endnotes; a parallel text stands beside the main one in a table without lines,
 //! a row a paragraph; and what Word has no form for — a commentary by its opening words, a third text of notes, a
 //! text that is tied to nothing — follows the main text under its own name, each note opened by its words in bold
-//! or by its mark. Everything is written right to left.
+//! or by its mark. Everything is written right to left. The paper, the margins, the head, the foot and the pages'
+//! numbers are the document's own (`docx_page.rs`).
 use super::docs::{attr, body_of, file_of, kids, kind, text_of};
+use super::docx_page;
 use super::hollow;
 use super::open;
 use super::opening;
@@ -152,6 +154,8 @@ struct Out<'a> {
     size: f64,
     /// the size of the opening word being written, and how far it stands under its line (half points)
     drop: (i64, i64),
+    /// the width a picture may take, in Word's units (EMU): what is between the page's margins
+    wide: i64,
 }
 
 const REL_LINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -532,7 +536,7 @@ impl<'a> Out<'a> {
         // 6.1 inches of text at most; a pixel of the screen is 9525 EMU
         let want = num_attr(n, "w");
         let wpx = if want >= 8.0 { want } else { pw as f64 };
-        let cx = ((wpx * 9525.0) as i64).min(5_580_000);
+        let cx = ((wpx * 9525.0) as i64).min(self.wide);
         let cy = (cx as f64 * ph as f64 / pw as f64) as i64;
         let jc = match attr(n, "align") {
             "right" => "left",
@@ -867,7 +871,7 @@ fn numbering_xml(lists: &[&str]) -> String {
 const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"";
 
 /// The whole .docx of a document's kept text.
-pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f64) -> Result<Vec<u8>> {
+pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value, font: &str, size: f64) -> Result<Vec<u8>> {
     let pm = &opening::mark_words(body);
     let null = Value::Null;
     let styles = body.get("styles").unwrap_or(&null);
@@ -963,22 +967,29 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
     let (foot_fmt, end_fmt) = (fmt_of(Slot::Foot), fmt_of(Slot::End));
     let pars: Vec<&Value> = streams.iter().filter(|s| s.kind == "par").map(|s| s.node).collect();
     let after: Vec<(&Value, &str)> = streams.iter().skip(1).filter(|s| s.slot == Slot::Listed && s.kind != "par").map(|s| (s.node, s.kind)).collect();
-    let mut o = Out { db, doc, streams, notes, lemma, label, foot: String::new(), end: String::new(), n_foot: 0, n_end: 0, rels: Vec::new(), media: Vec::new(), lists: Vec::new(), pic: 0, by_chapter, styles, size, drop: (0, 0) };
+    let mut o =
+        Out { db, doc, streams, notes, lemma, label, foot: String::new(), end: String::new(), n_foot: 0, n_end: 0, rels: Vec::new(), media: Vec::new(), lists: Vec::new(), pic: 0, by_chapter, styles, size, drop: (0, 0), wide: 5_580_000 };
 
     let note_pr = |restart: bool| {
         format!("<w:footnotePr><w:numFmt w:val=\"{foot_fmt}\"/>{0}</w:footnotePr><w:endnotePr><w:numFmt w:val=\"{end_fmt}\"/>{0}</w:endnotePr>", if restart { "<w:numStart w:val=\"1\"/><w:numRestart w:val=\"eachSect\"/>" } else { "" })
     };
-    let page = "<w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/><w:bidi/><w:rtlGutter/>";
+    let page = docx_page::of(body, main, named.0, named.1, NS);
+    o.wide = page.wide;
+    let mut sections = 0;
+    let mut section = |notes: String| {
+        sections += 1;
+        page.section(sections == 1, &notes)
+    };
     let mut body_xml = String::new();
     let ctx = Ctx::default();
     if pars.is_empty() {
         // the notes begin again at a chapter: a chapter is a section of the Word file, ended by its last paragraph
         let list = kids(main);
         if o.by_chapter {
-            let sect = format!("<w:sectPr>{}<w:type w:val=\"continuous\"/>{page}</w:sectPr>", note_pr(true));
             let is_h1 = |b: &Value| kind(b) == "heading" && num_attr(b, "level") as i64 == 1;
             for (i, b) in list.iter().enumerate() {
                 let ends = list.get(i + 1).is_some_and(is_h1) && i > 0;
+                let sect = if ends { section(format!("{}<w:type w:val=\"continuous\"/>", note_pr(true))) } else { String::new() };
                 if ends && matches!(kind(b), "paragraph" | "heading") {
                     o.para(b, &mut body_xml, &ctx, None, Some(&sect));
                 } else {
@@ -1045,7 +1056,7 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
         o.plain_par(&mut body_xml, "Heading1", attr(s, "name"), "<w:pageBreakBefore/>");
         o.blocks(kids(s), &mut body_xml, &ctx);
     }
-    let _ = write!(body_xml, "<w:sectPr>{}{}{page}</w:sectPr>", note_pr(o.by_chapter), if o.by_chapter { "<w:type w:val=\"continuous\"/>" } else { "" });
+    body_xml.push_str(&section(format!("{}{}", note_pr(o.by_chapter), if o.by_chapter { "<w:type w:val=\"continuous\"/>" } else { "" })));
 
     let document = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document {NS}><w:body>{body_xml}</w:body></w:document>");
     let sep = |tag: &str, text: &str| {
@@ -1056,7 +1067,7 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
     };
     let footnotes = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:footnotes {NS}>{}</w:footnotes>", sep("footnote", &o.foot));
     let endnotes = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:endnotes {NS}>{}</w:endnotes>", sep("endnote", &o.end));
-    let settings = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr><w:endnotePr><w:endnote w:id=\"-1\"/><w:endnote w:id=\"0\"/></w:endnotePr><w:themeFontLang w:val=\"en-US\" w:bidi=\"he-IL\"/></w:settings>";
+    let settings = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{}<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr><w:endnotePr><w:endnote w:id=\"-1\"/><w:endnote w:id=\"0\"/></w:endnotePr><w:themeFontLang w:val=\"en-US\" w:bidi=\"he-IL\"/></w:settings>", page.settings);
     let mut rels = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
          <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\
@@ -1070,10 +1081,14 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
         let _ = write!(part_rels, "<Relationship Id=\"rId{}\" Type=\"{kind}\" Target=\"{}\"{}/>", i + 11, esc(target), if *external { " TargetMode=\"External\"" } else { "" });
     }
     rels.push_str(&part_rels);
+    for (name, id, tag, _) in &page.parts {
+        let _ = write!(rels, "<Relationship Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{tag}\" Target=\"{name}\"/>");
+    }
     rels.push_str("</Relationships>");
     // a note may hold a link or a picture too: the notes' parts know the same relations
     let notes_rels = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">{part_rels}</Relationships>");
-    let types = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
+    let mut types = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
         <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>\
         <Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/><Default Extension=\"gif\" ContentType=\"image/gif\"/><Default Extension=\"bmp\" ContentType=\"image/bmp\"/>\
         <Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\
@@ -1081,7 +1096,12 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
         <Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>\
         <Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>\
         <Override PartName=\"/word/endnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml\"/>\
-        <Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/></Types>";
+        <Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>",
+    );
+    for (name, _, tag, _) in &page.parts {
+        let _ = write!(types, "<Override PartName=\"/word/{name}\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.{tag}+xml\"/>");
+    }
+    types.push_str("</Types>");
     let top = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
 
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -1090,19 +1110,23 @@ pub(crate) fn make(db: &Connection, doc: i64, body: &Value, font: &str, size: f6
     let styles_text = styles_xml(styles, font, size);
     let numbering = numbering_xml(&o.lists);
     for (name, text) in [
-        ("[Content_Types].xml", types),
+        ("[Content_Types].xml", types.as_str()),
         ("_rels/.rels", top),
         ("word/document.xml", document.as_str()),
         ("word/styles.xml", styles_text.as_str()),
         ("word/numbering.xml", numbering.as_str()),
         ("word/footnotes.xml", footnotes.as_str()),
         ("word/endnotes.xml", endnotes.as_str()),
-        ("word/settings.xml", settings),
+        ("word/settings.xml", settings.as_str()),
         ("word/_rels/document.xml.rels", rels.as_str()),
         ("word/_rels/footnotes.xml.rels", notes_rels.as_str()),
         ("word/_rels/endnotes.xml.rels", notes_rels.as_str()),
     ] {
         z.start_file(name, opt)?;
+        z.write_all(text.as_bytes())?;
+    }
+    for (name, _, _, text) in &page.parts {
+        z.start_file(format!("word/{name}"), opt)?;
         z.write_all(text.as_bytes())?;
     }
     for (name, bytes) in &o.media {
@@ -1135,14 +1159,14 @@ pub(crate) struct DocDocxArgs {
 /// A document as a Word file, written at the place the user chose → the file's size.
 pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<u64> {
     let db = open(data)?;
-    let (_, body) = body_of(&db, a.id)?;
+    let (info, body) = body_of(&db, a.id)?;
     let mut v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
     if a.bare == Some(true) {
         hollow::bare(&mut v);
     } else if let Some(book) = hollow::src(&v).and_then(|s| hollow::find(data, s)) {
         crate::limits::must(data, &[book], &hollow::book_text(&v))?;
     }
-    let bytes = make(&db, a.id, &v, a.font.as_deref().filter(|f| !f.is_empty()).unwrap_or("Frank Ruehl CLM"), a.size.filter(|s| *s >= 6.0 && *s <= 72.0).unwrap_or(13.0))?;
+    let bytes = make(&db, a.id, (&info.title, &info.author), &v, a.font.as_deref().filter(|f| !f.is_empty()).unwrap_or("Frank Ruehl CLM"), a.size.filter(|s| *s >= 6.0 && *s <= 72.0).unwrap_or(13.0))?;
     let part = format!("{}.part", a.path);
     if let Err(e) = std::fs::write(&part, &bytes) {
         let _ = std::fs::remove_file(&part);
@@ -1284,6 +1308,76 @@ mod tests {
         assert!(main[2]["attrs"].get("open").is_none());
     }
 
+    /// The page as it was set for the program's own pages: the paper, the margins, the head and the foot of a right
+    /// page and of a left one, and the numbers.
+    #[test]
+    fn the_word_file_has_the_page_the_head_and_the_numbers_of_the_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let t = |s: &str| json!({"type": "text", "text": s});
+        let p = |style: &str, s: String| json!({"type": "paragraph", "attrs": {"align": "", "style": style, "indent": 0}, "content": [t(&s)]});
+        let h = |level: i64, s: &str| json!({"type": "heading", "attrs": {"level": level, "align": "", "style": "", "indent": 0}, "content": [t(s), {"type": "fnref", "attrs": {"aid": "a1", "sid": "n1"}}]});
+        let long = "שורות של טקסט לדוגמה שנמשכות והולכות עד סוף העמוד. ".repeat(60);
+        let make = |page: Value| {
+            let mut body = json!({"v": 1, "doc": {"type": "doc", "content": [
+                {"type": "stream", "attrs": {"id": "main", "kind": "main"}, "content": [p("title", "ספר לדוגמה".into()), h(1, "פרק א"), p("", long.clone()), h(2, "סעיף א"), p("", long.clone()), h(1, "פרק ב"), p("", long.clone()), h(2, "סעיף ב"), p("", long.clone())]},
+                {"type": "stream", "attrs": {"id": "n1", "kind": "notes", "name": "הערות", "mark": "num"}, "content": [{"type": "note", "attrs": {"aid": "a1"}, "content": [p("", "הערה".into())]}]},
+            ]}});
+            if !page.is_null() {
+                body["page"] = page;
+            }
+            let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "ספר & דוגמה", "author": "המחבר", "body": body.to_string()})).unwrap()["id"].as_i64().unwrap();
+            let out = d.join("ספר.docx");
+            mine_doc_docx(d, args(json!({"id": id, "path": out.to_string_lossy()}))).unwrap();
+            std::fs::read(&out).unwrap()
+        };
+        let part = |b: &[u8], n: &str| {
+            let x = entry(b, n);
+            crate::booktext::Tree::parse(&x).unwrap();
+            x
+        };
+        // a document whose pages were never opened: the usual head and the number at the foot
+        let buf = make(Value::Null);
+        let doc = part(&buf, "word/document.xml");
+        assert!(doc.contains("<w:pgSz w:w=\"11906\" w:h=\"16838\"/>") && doc.contains("w:fmt=\"hebrew1\"") && doc.contains("<w:titlePg/>"), "{doc}");
+        let head = part(&buf, "word/header1.xml");
+        assert!(head.contains("ספר &amp; דוגמה") && head.contains(" STYLEREF 1 ") && head.contains(">פרק א<"), "{head}");
+        // the left page has them the other way round, and the page of the book's name has none
+        let even = part(&buf, "word/header2.xml");
+        assert!(even.find("STYLEREF").unwrap() < even.find("ספר &amp;").unwrap());
+        assert!(!part(&buf, "word/header3.xml").contains("<w:t"));
+        assert!(part(&buf, "word/settings.xml").contains("<w:evenAndOddHeaders/>") && !part(&buf, "word/settings.xml").contains("mirrorMargins"));
+        assert!(part(&buf, "word/footer4.xml").contains(" PAGE "));
+        for n in 1..=5 {
+            let name = if n <= 3 { format!("header{n}.xml") } else { format!("footer{n}.xml") };
+            assert!(part(&buf, "[Content_Types].xml").contains(&name) && part(&buf, "word/_rels/document.xml.rels").contains(&name) && doc.contains(&format!("r:id=\"rIdP{n}\"")), "{name}");
+        }
+        // as the user set it
+        let buf = make(
+            json!({"paper": "s17", "side": 20, "top": 18, "bind": 8, "nums": "num", "size": 12, "hf": {"head": [{"k": "num"}, {"k": "text", "t": "לעילוי נשמת"}, {"k": "range"}], "foot": [{"k": ""}, {"k": "author"}, {"k": ""}], "font": "David", "bold": true, "size": 100, "line": "double", "onTitle": true, "start": 5, "from": 3}}),
+        );
+        if let Ok(keep) = std::env::var("OK_DOCX_OUT") {
+            std::fs::write(format!("{keep}-page.docx"), &buf).unwrap();
+        }
+        let doc = part(&buf, "word/document.xml");
+        assert!(doc.contains("<w:pgSz w:w=\"9638\" w:h=\"13606\"/>") && doc.contains("w:right=\"1134\"") && doc.contains("w:gutter=\"454\"") && doc.contains("w:fmt=\"decimal\" w:start=\"5\"") && !doc.contains("titlePg"), "{doc}");
+        let head = part(&buf, "word/header1.xml");
+        assert!(
+            head.contains(" STYLEREF 2 ")
+                && head.contains("STYLEREF 2 \\l")
+                && head.contains(" &lt; 7 ")
+                && head.contains("לעילוי נשמת")
+                && head.contains("w:cs=\"David\"")
+                && head.contains("w:val=\"double\"")
+                && head.contains("<w:sz w:val=\"24\"/>"),
+            "{head}"
+        );
+        assert!(part(&buf, "word/settings.xml").contains("<w:mirrorMargins/><w:evenAndOddHeaders/>"));
+        // none at all
+        let buf = make(json!({"head": false, "nums": "none"}));
+        assert!(!part(&buf, "word/document.xml").contains("Reference w:type="));
+    }
+
     /// Word has no note on a note: the text of notes that a note leads to is listed after the text, and its mark
     /// stands in the footnote as it is written.
     #[test]
@@ -1409,7 +1503,7 @@ mod tests {
         ]}});
         let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "מקביל", "body": body.to_string()})).unwrap()["id"].as_i64().unwrap();
         let db = open(d).unwrap();
-        let buf = make(&db, id, &body, "David", 12.0).unwrap();
+        let buf = make(&db, id, ("חיבור", ""), &body, "David", 12.0).unwrap();
         let doc = entry(&buf, "word/document.xml");
         assert_eq!(doc.matches("<w:tr>").count(), 2);
         let second = doc.split("<w:tr>").nth(2).unwrap();

@@ -9,17 +9,20 @@
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import { type StyleDef, stylesCss } from './app.ts';
-import { $, DOC_ID, HOST, call, errText, esc, icon } from './host.ts';
+import { $, DOC_ID, HOST, call, errText } from './host.ts';
 import { type Analysis, analysisOf } from './links.ts';
 import { type MarkLook, headCss, markLook, markText, refCss } from './marks.ts';
 import { glyphsReady, openAttrs, openCss, openDeep, openOf, openWord } from './opening.ts';
+import { pagePane, view2 } from './pagepane.ts';
 import { alignCss, fmtCss } from './schema.ts';
-import { type Area, type Atom, PAPERS, type PageConf, Setter, type Source, el, hebMark, pageConf, pagesCss } from './setter.ts';
+import { type Atom, type LayId, PAPERS, type PageConf, type Placed, Setter, type Source, type TextInfo, el, headingText, isSpread, pageConf, pageLabel, pagesCss, placesOf } from './setter.ts';
 
 /** what is laid out on pages: a document of the editor, or what was gathered of a notebook to be printed */
 export interface PagesOf {
-  state: EditorState;
+  /** the document as it is now */
+  readonly state: EditorState;
   title: string;
+  author?: string;
   styles: Record<string, StyleDef>;
   /** the font of the text where the styles name none */
   font: string;
@@ -31,8 +34,13 @@ export interface PagesOf {
   /** what sets the pages and sends them out is drawn here, a pane beside them; `more` = HTML put after it */
   side: HTMLElement;
   more?: string;
+  /** the fonts that can be chosen */
+  fonts(): string[];
+  /** a heading's short name for the head of the pages; and the mark a chapter is known by, given to one that has none */
+  setHead(pos: number, attrs: { short?: string }): void;
+  headId(pos: number): string;
   /** gets the way to close the pages from outside */
-  handle?: { close?: () => void };
+  handle?: { close?: () => void; update?: () => void };
   /** the document is on a limited book: the same without the book's own text, which is counted when it goes out */
   bare?: () => Promise<EditorState>;
 }
@@ -98,8 +106,9 @@ class Drawer {
   constructor(
     private an: Analysis,
     private pics: Map<string, string>,
-    /** the notes that are shown at the foot of the page (the others go to the end) */
-    private under: Set<string>,
+    /** the texts of notes that stand on the page itself (the others go to the end), and those that have no place at all */
+    public under: Set<string>,
+    public hidden: Set<string>,
     private endLabel: Map<string, string>,
     /** the look the user gave the marks of each text of notes */
     private looks: Map<string, { rm: MarkLook; nm: MarkLook }>,
@@ -128,7 +137,7 @@ class Drawer {
     else if (n.type.name === 'fnref') {
       const aid = str(n.attrs['aid']);
       const a = this.an.anchors.get(aid);
-      if (!a) return;
+      if (!a || this.hidden.has(a.sid)) return;
       const s = el('sup', 'pfn');
       // a note at the foot of a page is found by its place; one that goes to the end only shows its mark
       if (this.under.has(a.sid)) s.dataset['aid'] = aid;
@@ -159,6 +168,7 @@ class Drawer {
         if (head) {
           p.dataset['hx'] = String(this.heads++);
           p.dataset['lv'] = String(level);
+          if (str(n.attrs['short'])) p.dataset['short'] = str(n.attrs['short']);
         }
         if (!head && !p.textContent && !p.querySelector('br')) p.appendChild(el('br'));
         return p;
@@ -304,69 +314,137 @@ function opened(e: HTMLElement | null, n: PMNode, prev: PMNode | null, styles: R
   e.classList.add('wop');
 }
 
-/** The whole document as the atoms of its main flow and the notes that go under them. */
-function draw(of: PagesOf, pics: Map<string, string>): Source {
+/** The texts of a document beside the main one, as the layouts know them. */
+export function textsOf(doc: PMNode): TextInfo[] {
+  const out: TextInfo[] = [];
+  doc.forEach((s, _off, i) => {
+    if (!i) return;
+    const k = str(s.attrs['kind']);
+    const place = str(s.attrs['place']);
+    const t: TextInfo = { sid: str(s.attrs['id']), name: str(s.attrs['name']), kind: k === 'dh' || k === 'par' || k === 'free' ? k : 'notes', len: s.content.size };
+    if (t.kind === 'notes' && (place === 'end' || place === 'endbook')) t.end = true;
+    if (str(s.attrs['font'])) t.font = str(s.attrs['font']);
+    const pct = Number(s.attrs['size']);
+    if (pct > 0) t.pct = pct;
+    out.push(t);
+  });
+  return out;
+}
+
+/** The whole document as the atoms of its main flow and what is written on it, by the layouts of its chapters. */
+function draw(of: PagesOf, pics: Map<string, string>, conf: PageConf): Source {
   const doc = of.state.doc;
   const an = analysisOf(of.state);
   const streams: PMNode[] = [];
   doc.forEach((s) => streams.push(s));
   const main = streams[0];
   const rest = streams.slice(1);
-  const kindOf = (s: PMNode): string => str(s.attrs['kind']);
-  const under = rest.filter((s) => kindOf(s) === 'dh' || (kindOf(s) === 'notes' && str(s.attrs['place']) !== 'end' && str(s.attrs['place']) !== 'endbook'));
-  const atEnd = rest.filter((s) => kindOf(s) === 'notes' && !under.includes(s));
-  const pars = rest.filter((s) => kindOf(s) === 'par');
-  const free = rest.filter((s) => kindOf(s) === 'free');
-  const looks = new Map(rest.filter((s) => kindOf(s) === 'notes').map((s) => [str(s.attrs['id']), { rm: markLook(s.attrs['rm']), nm: markLook(s.attrs['nm']) }]));
-  const d = new Drawer(an, pics, new Set(under.map((s) => str(s.attrs['id']))), new Map(), looks);
+  const areas = textsOf(doc);
+  const byId = new Map(rest.map((s) => [str(s.attrs['id']), s]));
+  const placed = new Map<LayId, Placed[]>();
+  const at = (l: LayId): Placed[] => {
+    let p = placed.get(l);
+    if (!p) placed.set(l, (p = placesOf(l, conf, conf.lays[l], areas)));
+    return p;
+  };
+  const looks = new Map(rest.filter((s) => str(s.attrs['kind']) === 'notes').map((s) => [str(s.attrs['id']), { rm: markLook(s.attrs['rm']), nm: markLook(s.attrs['nm']) }]));
+  const d = new Drawer(an, pics, new Set(), new Set(), new Map(), looks);
+  /** from here on: where each text stands */
+  let lay: LayId = conf.lay;
+  const layNow = (l: LayId): void => {
+    lay = l;
+    const p = at(l);
+    d.under = new Set(p.filter((x) => !['end', 'none', 'beside'].includes(x.at)).map((x) => x.sid));
+    d.hidden = new Set(p.filter((x) => x.at === 'none').map((x) => x.sid));
+  };
   const notes = new Map<string, { sid: string; el: HTMLElement }>();
-  for (const s of under) {
+  // a note may be written on a note: all of them are drawn with the marks of the layout of the book
+  layNow(conf.lay);
+  for (const s of rest) {
     const sid = str(s.attrs['id']);
     s.forEach((n) => {
       if (n.type.name === 'note' && an.anchors.has(str(n.attrs['aid']))) notes.set(str(n.attrs['aid']), { sid, el: d.note(str(n.attrs['aid']), n) });
     });
   }
+  const own = (e: HTMLElement, p: Placed | undefined, size: number): HTMLElement => {
+    if (p?.font) {
+      e.classList.add('ownf');
+      e.style.fontFamily = `"${p.font}","Frank Ruehl CLM","Noto Serif Hebrew",serif`;
+    }
+    if (p && Math.abs(p.size - size) > 0.01) {
+      e.classList.add('owns');
+      e.style.fontSize = p.size + 'pt';
+    }
+    return e;
+  };
+  // a parallel text: every paragraph of it belongs to the one of the main text it stands against; one that is tied to
+  // nothing goes with the one before it
+  const mainIds = new Set<string>();
+  let firstId = '';
+  main?.forEach((b) => {
+    const id = str(b.attrs['id']);
+    if (id) mainIds.add(id);
+    if (id && !firstId) firstId = id;
+  });
+  const parOf = new Map<string, Map<string, [PMNode, PMNode | null][]>>();
+  for (const s of rest) {
+    if (str(s.attrs['kind']) !== 'par') continue;
+    const by = new Map<string, [PMNode, PMNode | null][]>();
+    let to = firstId;
+    s.forEach((pb, _off, i) => {
+      const o = str(pb.attrs['of']);
+      if (o && mainIds.has(o)) to = o;
+      else if (!pb.textContent.trim() && !pb.childCount) return;
+      by.set(to, [...(by.get(to) ?? []), [pb, i > 0 ? s.child(i - 1) : null]]);
+    });
+    parOf.set(str(s.attrs['id']), by);
+  }
+  const parBlocks = (sid: string, id: string): HTMLElement[] =>
+    (parOf.get(sid)?.get(id) ?? []).flatMap(([pb, prev]) => {
+      const x = d.block(pb);
+      opened(x, pb, prev, of.styles);
+      return x ? [x] : [];
+    });
   const atoms: Atom[] = [];
   let fresh = false;
-  const push = (e: HTMLElement | null, n: PMNode | null): void => {
+  let turn: LayId | null = null;
+  const push = (e: HTMLElement | null, heading = false): void => {
     if (!e) return;
-    const heading = /^H[1-4]$/.test(e.tagName);
     const a: Atom = { el: e };
     if (fresh) a.fresh = true;
-    if (heading) a.heading = a.whole = true;
+    if (heading || /^H[1-4]$/.test(e.tagName)) a.heading = a.whole = true;
     if (e.classList.contains('pimg') || e.tagName === 'HR' || e.classList.contains('pdiv')) a.whole = true;
+    if (turn) a.lay = turn;
     fresh = false;
-    void n;
+    turn = null;
     atoms.push(a);
   };
   // the notes that go to the end of a chapter are kept until the chapter ends
-  const endOf = (place: string): PMNode[] => atEnd.filter((s) => (str(s.attrs['place']) === 'end') === (place === 'end'));
   const pending = new Map<string, string[]>();
-  const flushEnd = (list: PMNode[]): void => {
-    for (const s of list) {
-      const sid = str(s.attrs['id']);
-      const aids = pending.get(sid) ?? [];
-      if (!aids.length) continue;
+  const flushEnd = (place: 'end' | 'endbook'): void => {
+    for (const [sid, aids] of pending) {
+      const s = byId.get(sid);
+      // a text of notes that is put at the end by the layout alone goes after the book
+      if (!s || !aids.length || (str(s.attrs['place']) === 'end') !== (place === 'end')) continue;
       const h = el('h3');
       h.textContent = str(s.attrs['name']) || 'הערות';
-      atoms.push({ el: h, heading: true, whole: true });
+      push(h);
       for (const aid of aids) {
         const n = an.notes.get(aid);
-        if (n) atoms.push({ el: d.note(aid, n.node) });
+        if (n) push(own(d.note(aid, n.node), at(lay).find((x) => x.sid === sid), conf.size));
       }
       pending.set(sid, []);
     }
   };
-  const endSids = new Set(atEnd.map((s) => str(s.attrs['id'])));
   const collect = (n: PMNode): void => {
     n.descendants((k) => {
-      if (k.type.name === 'fnref' && endSids.has(str(k.attrs['sid'])) && an.anchors.has(str(k.attrs['aid']))) {
-        const sid = str(k.attrs['sid']);
-        pending.set(sid, [...(pending.get(sid) ?? []), str(k.attrs['aid'])]);
-      }
+      if (k.type.name !== 'fnref') return true;
+      const aid = str(k.attrs['aid']);
+      const sid = str(k.attrs['sid']);
+      if (at(lay).some((x) => x.sid === sid && x.at === 'end') && an.anchors.has(aid)) pending.set(sid, [...(pending.get(sid) ?? []), aid]);
       // the notes written on this note, in their place among the others
-      if (k.type.name === 'fnref' && an.anchors.get(str(k.attrs['aid']))?.sid === str(k.attrs['sid'])) {
-        const on = an.notes.get(str(k.attrs['aid']));
+      if (an.anchors.get(aid)?.sid === sid) {
+        const on = an.notes.get(aid);
         if (on) collect(on.node);
       }
       return true;
@@ -381,51 +459,78 @@ function draw(of: PagesOf, pics: Map<string, string>): Source {
       fresh = true;
       return;
     }
-    if (b.type.name === 'heading' && Number(b.attrs['level']) === 1 && seen) flushEnd(endOf('end'));
+    const chapter = b.type.name === 'heading' && Number(b.attrs['level']) === 1;
+    if (chapter && seen) flushEnd('end');
+    if (chapter) {
+      const l = conf.parts[str(b.attrs['id'])] ?? conf.lay;
+      if (l !== lay) {
+        layNow(l);
+        turn = l;
+      }
+    }
     seen = true;
     collect(b);
     const e = d.block(b);
     if (!e) return;
     opened(e, b, prev, of.styles);
-    if (!pars.length) {
-      push(e, b);
+    const id = str(b.attrs['id']);
+    const pars = at(lay).filter((p) => p.kind === 'par' && p.at !== 'none' && p.at !== 'end');
+    const beside = pars.filter((p) => p.at === 'beside');
+    // elsewhere on the page: found by the paragraph it stands against
+    const keys: string[] = [];
+    for (const p of pars) {
+      if (p.at === 'beside' || !id) continue;
+      const key = `par:${p.sid}:${id}`;
+      const l = parBlocks(p.sid, id);
+      if (!l.length) continue;
+      const box = el('div', 'pn par');
+      box.dataset['of'] = key;
+      box.append(...l);
+      notes.set(key, { sid: p.sid, el: box });
+      keys.push(key);
+    }
+    if (keys.length) e.dataset['par'] = keys.join(' ');
+    // what is no part of the text itself, or a chapter's name that nothing stands against, has the whole width
+    const wide = e.matches('h1,.st-title,.ptoc,.psix') && !(id && beside.some((p) => parBlocks(p.sid, id).length));
+    if (!beside.length || wide) {
+      push(e, /^H[1-4]$/.test(e.tagName));
       return;
     }
-    // a parallel text: the block and, beside it, the paragraphs that stand against it
+    // the block and, beside it, the paragraphs that stand against it
     const row = el('div', 'prow');
     const mainCell = el('div', 'pc');
     mainCell.appendChild(e);
     row.appendChild(mainCell);
-    const id = str(b.attrs['id']);
-    for (const p of pars) {
-      const cell = el('div', 'pc');
-      p.forEach((pb, _off, i) => {
-        if (id && str(pb.attrs['of']) === id) {
-          const x = d.block(pb);
-          opened(x, pb, i > 0 ? p.child(i - 1) : null, of.styles);
-          if (x) cell.appendChild(x);
-        }
-      });
+    for (const p of beside) {
+      const cell = own(el('div', 'pc'), p, conf.size);
+      if (id) cell.append(...parBlocks(p.sid, id));
       row.appendChild(cell);
     }
-    const a: Atom = { el: row };
-    if (fresh) a.fresh = true;
-    if (/^H[1-4]$/.test(e.tagName)) a.heading = a.whole = true;
-    fresh = false;
-    atoms.push(a);
+    push(row, /^H[1-4]$/.test(e.tagName));
   });
-  flushEnd(endOf('end'));
-  flushEnd(endOf('endbook'));
-  for (const s of free) {
+  flushEnd('end');
+  // what comes after the text is one text: pages that face each other are over
+  const after = (): void => {
+    if (!isSpread(lay, conf.lays[lay]) || turn) return;
+    layNow('notes');
+    turn = 'notes';
+  };
+  if ([...pending.values()].some((l) => l.length)) after();
+  flushEnd('endbook');
+  for (const p of at(conf.lay)) {
+    const s = byId.get(p.sid);
+    if (!s || p.kind !== 'free' || p.at === 'none') continue;
+    after();
     const h = el('h1');
     h.textContent = str(s.attrs['name']) || 'נספח';
     h.dataset['hx'] = String(d.heads++);
     h.dataset['lv'] = '1';
-    atoms.push({ el: h, fresh: true, heading: true, whole: true });
+    fresh = true;
+    push(h);
     s.forEach((b, _off, i) => {
       const x = d.block(b);
       opened(x, b, i > 0 ? s.child(i - 1) : null, of.styles);
-      push(x, b);
+      push(x && own(x, p, conf.size));
     });
   }
   // the contents and the index of the sources hold a line for each of their items; the numbers come when the pages are made
@@ -439,7 +544,7 @@ function draw(of: PagesOf, pics: Map<string, string>): Source {
       for (const h of heads) {
         const line = el('p', 'l' + (h.dataset['lv'] ?? '1'));
         const name = el('span');
-        name.textContent = h.textContent ?? '';
+        name.textContent = headingText(h);
         const n = el('span', 'ptn');
         n.dataset['to'] = h.dataset['hx'] ?? '';
         n.textContent = '000';
@@ -466,8 +571,10 @@ function draw(of: PagesOf, pics: Map<string, string>): Source {
       }
     }
   }
-  const areas: Area[] = under.map((s) => ({ sid: str(s.attrs['id']), name: str(s.attrs['name']), kind: kindOf(s) === 'dh' ? 'dh' : 'notes' }));
-  return { title: of.title, atoms, areas, notes, pars: pars.length > 0 };
+  // the first name of a main text is only what the program calls it: then the book's own name stands over it
+  const called = str(main?.attrs['name']);
+  const name = called && called !== 'הטקסט הראשי' ? called : of.title;
+  return { title: of.title, author: of.author ?? '', name, atoms, areas, notes, pars: areas.some((t) => t.kind === 'par') };
 }
 
 // ---------------------------------------------------------------- the pages
@@ -480,7 +587,7 @@ interface Made {
 }
 
 /** Lays the document out on pages. */
-async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n: number) => void): Promise<Made> {
+async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n: number) => void, stopped: () => boolean): Promise<Made> {
   // the pictures, as addresses that hold the picture itself (the pages are printed from another window too)
   const pics = new Map<string, string>();
   const names = new Set<string>();
@@ -496,7 +603,7 @@ async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n
       console.warn('picture', name, e);
     }
   }
-  const src = draw(of, pics);
+  const src = draw(of, pics, conf);
   await document.fonts.ready;
   // a picture's height is known only when it has loaded
   const holder = el('div', 'wpg-page');
@@ -509,7 +616,7 @@ async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n
     i.style.maxHeight = p.h - conf.top - conf.bottom - 40 + 'mm';
   }
   const s = new Setter(host, src, conf);
-  await s.run(say);
+  await s.run(say, stopped);
   // the numbers of the pages, where the contents and the index of the sources name them
   const heads = new Map<string, number>();
   const srcs = new Map<string, Set<number>>();
@@ -517,12 +624,12 @@ async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n
     page.querySelectorAll<HTMLElement>('[data-hx]').forEach((h) => {
       if (!heads.has(h.dataset['hx'] ?? '')) heads.set(h.dataset['hx'] ?? '', i);
     });
-    page.querySelectorAll<HTMLElement>('.wpg-main [data-src]').forEach((q) => {
+    page.querySelectorAll<HTMLElement>('.wpg-in [data-src]').forEach((q) => {
       const l = q.dataset['src'] ?? '';
       if (l) srcs.set(l, (srcs.get(l) ?? new Set()).add(i));
     });
   });
-  const shown = (i: number): string => (conf.nums === 'num' || conf.nums === 'none' ? String(i + 1) : hebMark(i + 1));
+  const shown = (i: number): string => pageLabel(conf, i, true);
   for (const page of s.pages) {
     page.querySelectorAll<HTMLElement>('.ptn[data-to]').forEach((n) => {
       const at = heads.get(n.dataset['to'] ?? '');
@@ -542,26 +649,31 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   document.querySelector('#wpages')?.remove();
   const box = el('div');
   box.id = 'wpages';
-  const opt = (v: string, t: string, cur: string): string => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
   const side = of.side;
-  const lab = (t: string, tip: string, inner: string): string => `<label class="wfld"${tip ? ` title="${esc(tip)}"` : ''}><span>${t}</span>${inner}</label>`;
-  const fields =
-    lab('דף', '', `<select data-k="paper">${Object.entries(PAPERS).map(([k, p]) => opt(k, p.name, conf.paper)).join('')}</select>`) +
-    lab('אותיות', 'גודל האותיות של הטקסט הראשי, בנקודות', `<input type="number" data-k="size" min="7" max="30" step="0.5" value="${conf.size}">`) +
-    lab('הערות', 'גודל האותיות של ההערות והפירוש שמתחת לטקסט, בנקודות', `<input type="number" data-k="nsize" min="6" max="24" step="0.5" value="${conf.nsize}">`) +
-    lab('טורי הטקסט', 'הטקסט הראשי בטור אחד או בשני טורים. רק בעמודים: בזמן הכתיבה הוא תמיד טור אחד.', `<select data-k="mcols">${opt('1', 'אחד', String(conf.mcols))}${opt('2', 'שניים', String(conf.mcols))}</select>`) +
-    lab('טורי ההערות', 'ההערות והפירוש שמתחת לטקסט, בטור אחד או בשניים', `<select data-k="cols">${opt('1', 'אחד', String(conf.cols))}${opt('2', 'שניים', String(conf.cols))}</select>`) +
-    lab('שוליים', 'השוליים שבצדי הדף, במילימטרים', `<input type="number" data-k="side" min="5" max="60" value="${conf.side}">`) +
-    lab('כריכה', 'תוספת לשוליים בצד שבו כורכים את הדפים, במילימטרים. היא קיימת רק בעמודים המודפסים, לא בזמן הכתיבה.', `<input type="number" data-k="bind" min="0" max="40" value="${conf.bind}">`) +
-    lab('צדי ההדפסה', 'בהדפסה דו־צדדית הצד של הכריכה מתחלף מעמוד לעמוד: בעמוד הראשון מימין, בשני משמאל. בהדפסה על צד אחד הוא תמיד מימין.', `<select data-k="one" aria-label="צדי ההדפסה">${opt('', 'דו־צדדי', conf.one ? '1' : '')}${opt('1', 'צד אחד', conf.one ? '1' : '')}</select>`) +
-    lab('מספרי עמודים', '', `<select data-k="nums">${opt('heb', 'באותיות', conf.nums)}${opt('num', 'בספרות', conf.nums)}${opt('none', 'בלי', conf.nums)}</select>`) +
-    `<label class="wchk" title="שורה בראש כל עמוד: שם ${of.what} ושם הפרק"><input type="checkbox" data-k="head"${conf.head ? ' checked' : ''}>כותרת עמוד</label>`;
-  const outs = `<button type="button" class="wb" data-out="pdf" title="שמירת העמודים כקובץ PDF">${icon('file')}<span>שמירה כ־PDF</span></button>
-      <button type="button" class="wb pri" data-out="print" title="הדפסה">${icon('printer')}<span>הדפסה</span></button>`;
-  const own = of.bare ? `<label class="wchk" title="הטקסט של הספר נספר במכסה היומית שלו. בלעדיו יודפסו רק הכותרות, מה שכתבתם, והמילים שעליהן כתבתם."><input type="checkbox" id="wpgBare">בלי טקסט הספר</label>` : '';
   const viewHtml = `<div class="wpgview" id="wpgView" tabindex="0"><style id="wpgCss"></style><div class="wpg wpgpages" id="wpgPages"></div></div>
     <div class="wpg wpgmeasure" id="wpgHost" aria-hidden="true"></div>`;
-  side.innerHTML = `<div class="wpgside"><div class="wpgouts">${outs}</div><span class="wpgcount" id="wpgCount"></span>${own}<h4>הדף</h4><div class="wpgfields">${fields}</div>${of.more ?? ''}</div>`;
+  let timer = 0;
+  const pane = pagePane({
+    box: side,
+    conf,
+    what: of.what,
+    own: of.bare ? `<label class="wchk" title="בלי טקסט הספר\nהטקסט של הספר נספר במכסה היומית שלו. בלעדיו יודפסו רק הכותרות, מה שכתבתם, והמילים שעליהן כתבתם."><input type="checkbox" id="wpgBare"><span>בלי טקסט הספר</span></label>` : '',
+    more: of.more ?? '',
+    doc: () => of.state.doc,
+    fonts: () => of.fonts(),
+    setHead: (pos, attrs) => of.setHead(pos, attrs),
+    headId: (pos) => of.headId(pos),
+    change: (edit) => {
+      const next = structuredClone(conf);
+      edit(next);
+      Object.assign(conf, pageConf(next));
+      changed(conf);
+      window.clearTimeout(timer);
+      // (from now on the pages that are seen are not those of what is chosen: nothing is printed of them)
+      box.classList.add('wait');
+      timer = window.setTimeout(() => void layout(), 60);
+    },
+  });
   box.innerHTML = viewHtml;
   box.classList.add('inwork');
   of.host.appendChild(box);
@@ -577,7 +689,11 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   const theCss = (): string => pagesCss(conf, font(), stylesCss(of.styles, '.wpg'), openCss('.wpg', font().replace(/["\\;{}<>]/g, '')));
   const fit = (): void => {
     const p = PAPERS[conf.paper] ?? { w: 210, h: 297, name: 'A4' };
-    const px = (p.w / 25.4) * 96;
+    // as an open book: the first page at the left, and after it two and two
+    const two = view2.on ?? (isSpread(conf.lay, conf.lays[conf.lay]) || Object.values(conf.parts).some((l) => isSpread(l, conf.lays[l])));
+    pagesEl.classList.toggle('two', two);
+    form.querySelector('[data-two]')?.classList.toggle('on', two);
+    const px = (p.w / 25.4) * 96 * (two ? 2 : 1) + (two ? 4 : 0);
     const z = Math.min(1.25, Math.max(0.3, (view.clientWidth - 56) / px));
     pagesEl.style.setProperty('zoom', String(z));
   };
@@ -590,9 +706,13 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     box.classList.add('busy');
     form.classList.add('busy');
     try {
-      const m = await makePages(of, conf, host, (k) => {
+      // (the pane goes on with the document itself, whose headings it names; only what is laid out is without the book)
+      const bare = form.querySelector<HTMLInputElement>('#wpgBare')?.checked === true && of.bare;
+      const state = bare ? await bare() : of.state;
+      if (n !== run) return;
+      const m = await makePages({ ...of, state }, conf, host, (k) => {
         if (n === run) count.textContent = `מעמד… עמוד ${k}`;
-      });
+      }, () => n !== run);
       if (n !== run) return;
       made = m;
       pagesEl.replaceChildren(...m.pages);
@@ -604,48 +724,39 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
       console.error(e);
     } finally {
       if (n === run) {
-        box.classList.remove('busy');
+        box.classList.remove('busy', 'wait');
         form.classList.remove('busy');
       }
     }
   };
   const close = (): void => {
     run++;
+    window.clearTimeout(timer);
     window.removeEventListener('resize', fit);
+    document.removeEventListener('keydown', escFree);
     ro.disconnect();
     box.remove();
     of.closed();
   };
   // the pane beside the pages closes them when it goes
-  if (of.handle) of.handle.close = close;
-  let timer = 0;
-  const whole = of.state;
+  if (of.handle) {
+    of.handle.close = close;
+    of.handle.update = pane.update;
+  }
   form.addEventListener('change', (ev) => {
-    const t = ev.target;
-    if (t instanceof HTMLInputElement && t.id === 'wpgBare' && of.bare) {
-      void (t.checked ? of.bare() : Promise.resolve(whole)).then(
-        (s) => {
-          of.state = s;
-          void layout();
-        },
-        (e: unknown) => HOST.toast(errText(e)),
-      );
-      return;
+    if (ev.target instanceof HTMLInputElement && ev.target.id === 'wpgBare') {
+      box.classList.add('wait');
+      void layout();
     }
-    if (!(t instanceof HTMLInputElement || t instanceof HTMLSelectElement)) return;
-    const k = t.dataset['k'];
-    if (!k) return;
-    const next: Record<string, unknown> = { ...conf };
-    next[k] = t instanceof HTMLInputElement && t.type === 'checkbox' ? t.checked : k === 'one' ? t.value === '1' : k === 'paper' || k === 'nums' ? t.value : Number(t.value);
-    Object.assign(conf, pageConf(next));
-    changed(conf);
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => void layout(), 60);
   });
   form.addEventListener('click', (ev) => {
     const t = ev.target instanceof Element ? ev.target : null;
+    if (t?.closest('[data-two]')) {
+      view2.on = !pagesEl.classList.contains('two');
+      return fit();
+    }
     const out = t?.closest<HTMLElement>('[data-out]')?.dataset['out'];
-    if (!out || !made || box.classList.contains('busy')) return;
+    if (!out || !made || box.classList.contains('busy') || box.classList.contains('wait')) return;
     ev.stopPropagation();
     const p = PAPERS[conf.paper] ?? { w: 210, h: 297, name: 'A4' };
     void HOST.pages(out === 'pdf' ? 'pdf' : 'print', { title: of.title, w: p.w, h: p.h, css: theCss(), html: made.pages.map((x) => x.outerHTML).join('') });
@@ -657,6 +768,13 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
       close();
     }
   });
+  // and with nothing in focus (a field that was drawn again, the print window that closed) Esc still leaves the pages
+  const escFree = (ev: KeyboardEvent): void => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented || document.activeElement !== document.body) return;
+    ev.preventDefault();
+    close();
+  };
+  document.addEventListener('keydown', escFree);
   window.addEventListener('resize', fit);
   const ro = new ResizeObserver(fit);
   ro.observe(view);

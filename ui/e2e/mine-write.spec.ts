@@ -229,7 +229,7 @@ test('a document is laid out on pages: each note and each commentary at the foot
   await page.evaluate(id => writeOpen(id, 'חיבור לעימוד'), made.id);
   const fr = await editor(page);
   await fr.locator('#wrail [data-p="pages"]').click();
-  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy|wait/, { timeout: 60000 });
   const pages = await fr.locator('body').evaluate(() => [...document.querySelectorAll('#wpgPages .wpg-page')].map(pg => {
     const body = pg.querySelector('.wpg-body');
     let low = 0;
@@ -258,9 +258,10 @@ test('a document is laid out on pages: each note and each commentary at the foot
   expect(toc).toHaveLength(3);
   expect(toc.every(x => x.trim().length > 0)).toBe(true);
   // another paper: the pages are set again
-  await fr.locator('#wpane [data-k="paper"]').selectOption('a5');
+  await fr.locator('#wpane [data-sec="page"] > summary').click();
+  await fr.locator('#wpane [data-p="c:paper"]').selectOption('a5');
   await expect(async () => { expect(await fr.locator('#wpgPages .wpg-page').count()).toBeGreaterThan(pages.length); }).toPass({ timeout: 60000 });
-  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy|wait/, { timeout: 60000 });
   // to the printer: the pages are handed to the window, which prints them from a box only printing shows
   await page.evaluate(() => { window.print = () => undefined; });
   await fr.locator('#wpane [data-out="print"]').click();
@@ -510,16 +511,18 @@ test('a large opening word and a last line in the middle are seen while writing,
   await saved(request, made.id, '"align":"last"');
   // on the pages the same, and there the binding's side: the right on the first page
   await fr.locator('#wrail [data-p="pages"]').click();
-  await expect(fr.locator('#wpages')).not.toHaveClass(/busy/, { timeout: 60000 });
+  await expect(fr.locator('#wpages')).not.toHaveClass(/busy|wait/, { timeout: 60000 });
   await expect(fr.locator('#wpgPages .wopen')).toHaveText(['פתיחה']);
   const pads = () => fr.locator('#wpgPages .wpg-page').evaluateAll(els => els.map(e => { const c = getComputedStyle(e); return [Math.round(parseFloat(c.paddingRight) / 96 * 25.4), Math.round(parseFloat(c.paddingLeft) / 96 * 25.4)]; }));
   expect((await pads())[0]).toEqual([24, 24]);
-  await fr.locator('#wpane [data-k="paper"]').selectOption('a5');
-  await fr.locator('#wpane [data-k="size"]').fill('20');
-  await fr.locator('#wpane [data-k="bind"]').fill('10');
-  await fr.locator('#wpane [data-k="bind"]').blur();
+  await fr.locator('#wpane [data-sec="page"] > summary').click();
+  await fr.locator('#wpane [data-p="c:paper"]').selectOption('a5');
+  await fr.locator('#wpane [data-p="c:size"]').fill('20');
+  await fr.locator('#wpane [data-p="c:size"]').blur();
+  await fr.locator('#wpane [data-p="c:bind"]').fill('10');
+  await fr.locator('#wpane [data-p="c:bind"]').blur();
   await expect(async () => { const all = await pads(); expect(all.length).toBeGreaterThan(1); expect(all.slice(0, 2)).toEqual([[34, 24], [24, 34]]); }).toPass({ timeout: 30000 });
-  await fr.locator('#wpane [data-k="one"]').selectOption('1');
+  await fr.locator('#wpane [data-p="c:one"]').selectOption('1');
   await expect(async () => { expect((await pads()).slice(0, 2)).toEqual([[34, 24], [34, 24]]); }).toPass({ timeout: 30000 });
   await saved(request, made.id, '"bind":10');
 });
