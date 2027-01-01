@@ -67,6 +67,9 @@ test('the calendar slides down from כלים, no tab: a Hebrew month, festivals,
   await page.locator('.calday[data-d="2026-09-13"]').click();
   await expect(page.locator('#calSide .cdshw h5')).toContainText('זמני החג והשבת');
   await expect(page.locator('#calSide .cdsh').first()).toContainText('שישי');
+  // the second evening: not before the first day went out, by every opinion of the end that is shown
+  await expect(page.locator('.calday[data-d="2026-09-12"] .calsht')).toContainText('נרות לא לפני');
+  await expect(page.locator('#calSide .cdsh')).toHaveText([/^הדלקת נרות.*שישי/, /לא לפני – 8\.5°.*שבת/, /לא לפני – רבנו תם.*שבת/, /צאת החג.*ראשון/, /רבנו תם/]);
   // Shavuot 5787, a Friday: the candles of its eve and those of Shabbat, in the squares and in the details
   await page.evaluate(() => calOpen('2027-06-11'));
   await expect(page.locator('.calday[data-d="2027-06-10"] .calsht')).toContainText('הדלקת נרות');

@@ -594,7 +594,7 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .calchip.k-ev{background:rgba(142,68,173,.14)}
 .calmore{font-size:11.5px;color:var(--muted)}
 .calsht{display:flex;justify-content:space-between;gap:6px;margin-top:auto;padding:0 2px;font-size:12px;line-height:1.35;color:var(--brand)}
-.calsht i{font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.calsht b{flex:none;font-variant-numeric:tabular-nums}
+.calsht i{font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.calsht em{display:none;font-style:normal}.calsht b{flex:none;font-variant-numeric:tabular-nums}
 .calyear{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
 .calmini h4{margin:0 0 6px;font:700 16px var(--ui);color:var(--brand);cursor:pointer}
 .calminigrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
@@ -649,7 +649,7 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .calals{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%}.calal{display:flex;align-items:center;gap:14px;font-size:14px}.calal select{width:290px;font:14px var(--ui);padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}.calal .calalw{width:135px}
 .calplace{display:flex;flex-wrap:wrap;gap:10px}.calplace label{display:flex;gap:6px;align-items:center;font-size:13px}
 .calplace input{font:14px var(--ui);padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
-@media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}.calsht i span{display:none}}`;
+@media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}.calsht i span{display:none}.calsht em{display:inline}}`;
 document.head.appendChild(calStyle);
 
 TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, וימים אישיים', open: () => calOpen(undefined, true), settings: calSettings, toggled: () => calTraySync() });

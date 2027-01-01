@@ -63,6 +63,8 @@ pub struct Holy {
     pub eve: bool,
     /// a festival on a Friday: candles are lit before its sunset too, for Shabbat
     pub friday: bool,
+    /// Shabbat or a festival with a festival after it: its candles are lit in the evening, after the day went out
+    pub evening: bool,
     /// Shabbat or a festival with a day of work after it
     pub ends: bool,
     pub shabbat: bool,
@@ -228,10 +230,15 @@ fn itim(rd: i64, p: &Place, name: &str, israel: bool) -> Day {
     }
 }
 
+/// The candles of a festival's evening that follows a holy day: a time they are not lit before, one for each opinion
+/// of the day's end that is shown (the owner's decision, Jan 2027)
+const EVENING: &str = "candles_";
+const NOT_BEFORE: &str = "הדלקת נרות לא לפני";
+
 /// A time that ends something (קריאת שמע, sunset), or that is kept from before it (dawn, for a fast): the minutes
 /// are rounded down for it; the others begin something, and are rounded up
 fn ends(id: &str) -> bool {
-    ["alot", "shma", "tfila", "chatzot", "shkia", "bhs_yereim", "candles", "chametz"].iter().any(|p| id.starts_with(p))
+    !id.starts_with(EVENING) && ["alot", "shma", "tfila", "chatzot", "shkia", "bhs_yereim", "candles", "chametz"].iter().any(|p| id.starts_with(p))
 }
 
 fn rounded(id: &str, t: f64, strict: bool) -> f64 {
@@ -266,11 +273,12 @@ pub fn shown(rd: i64, p: &Place, name: &str, israel: bool, w: &Want, holy: Holy)
         if holy.eve || holy.friday {
             add("candles", "הדלקת נרות".into(), sunset.map(|s| s - w.candles.unwrap_or_else(|| common_candles(name)) as f64), true);
         }
-        if holy.ends {
+        if holy.ends || holy.evening {
             for (id, _, name, t) in w.shab_end.iter().filter_map(get) {
                 let what = name.trim_start_matches("צאת הכוכבים").trim();
                 let what = what.strip_prefix('(').and_then(|x| x.strip_suffix(')')).unwrap_or(what);
-                add(id, if what.is_empty() { format!("צאת {of}") } else { format!("צאת {of} – {what}") }, *t, true);
+                let (id, first) = if holy.evening { (format!("{EVENING}{id}"), NOT_BEFORE.to_string()) } else { (id.to_string(), format!("צאת {of}")) };
+                add(&id, if what.is_empty() { first } else { format!("{first} – {what}") }, *t, true);
             }
         }
     } else {
@@ -288,6 +296,9 @@ pub fn shown(rd: i64, p: &Place, name: &str, israel: bool, w: &Want, holy: Holy)
         if holy.eve || holy.friday {
             add("candles", "הדלקת נרות".into(), d.candles.0.map(|s| s - w.candles.unwrap_or(d.candles.1) as f64), true);
         }
+        if holy.evening {
+            add(&format!("{EVENING}end"), NOT_BEFORE.into(), d.end, true);
+        }
         if holy.ends {
             add("end", format!("צאת {of}"), d.end, true);
         }
@@ -303,7 +314,7 @@ pub fn holy(rd: i64, israel: bool) -> Holy {
     let mut on = |rd: i64| dow(rd) == 6 || yc.items(rd, &o).iter().any(|(_, k)| *k == "yt");
     let (now, next) = (on(rd), on(rd + 1));
     let (_, m, d) = hebrew_from_fixed(rd);
-    Holy { eve: next && !now, friday: now && dow(rd) == 5, ends: now && !next, shabbat: dow(rd) == 6, erev_pesach: (m, d) == (NISAN, 14) }
+    Holy { eve: next && !now, friday: now && dow(rd) == 5, evening: now && next && dow(rd) != 5, ends: now && !next, shabbat: dow(rd) == 6, erev_pesach: (m, d) == (NISAN, 14) }
 }
 
 #[cfg(test)]
@@ -381,6 +392,16 @@ mod tests {
             let n = |rd: i64| shown(rd, &p, "ירושלים", true, &w, holy(rd, true)).iter().filter(|x| x.hi).map(|x| x.id.clone()).collect::<Vec<_>>();
             assert_eq!((n(shavuot - 1), n(shavuot)), (vec!["candles".to_string()], vec!["candles".to_string()]));
             assert!(!n(shavuot + 1).contains(&"candles".to_string()));
+        }
+        // the New Year 5787, Shabbat and Sunday: on Shabbat's evening the candles not before its end, by every opinion of
+        // the end that is shown, at the very minute the end would have; no end is told there, and no other candles
+        let rosh = fixed_from_hebrew(5787, 7, 1);
+        for (w, n) in [(Want::default(), 2), (w.clone(), 1), (Want { luach: Luach::Itim, ..Want::default() }, 1)] {
+            let hi = |h: Holy| shown(rosh, &p, "ירושלים", true, &w, h).into_iter().filter(|x| x.hi).collect::<Vec<_>>();
+            let (now, end) = (hi(holy(rosh, true)), hi(Holy { ends: true, shabbat: true, ..Holy::default() }));
+            assert!(now.len() == n && now.iter().all(|x| x.id.starts_with(EVENING) && x.name.starts_with(NOT_BEFORE)), "{now:?}");
+            assert_eq!(now.iter().map(|x| x.t).collect::<Vec<_>>(), end.iter().map(|x| x.t).collect::<Vec<_>>());
+            assert!(shown(rosh + 1, &p, "ירושלים", true, &w, holy(rosh + 1, true)).iter().all(|x| !x.id.starts_with("candles")));
         }
         // the eve of Pesach 5787
         let v = ids(fixed_from_hebrew(5787, NISAN, 14), &Want { luach: Luach::Itim, ..Want::default() });
