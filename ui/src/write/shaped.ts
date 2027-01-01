@@ -344,11 +344,11 @@ export class Sheet {
         if (mainHere) st.parts.push(this.columns(ct, ['main'], false, W, main));
         const a = flow(at('in'), 0);
         const z = flow(at('out'), 0);
-        if (a || z) st.parts.push(this.around(ct, null, a, z, W, h, at('in', 'out')[0]?.line ?? 'none'));
+        if (a || z) st.parts.push(this.around(ct, null, a, z, W, h));
       } else {
         const a = flow(at('in'), 0);
         const z = flow(at('out'), 0);
-        if (mainHere || a || z) st.parts.push(this.around(ct, mainHere ? main : null, a, z, W, h, 'none'));
+        if (mainHere || a || z) st.parts.push(this.around(ct, mainHere ? main : null, a, z, W, h));
       }
       // the windows, two in a row; one that is left alone has the whole width
       if (lay === 'mikraot') {
@@ -358,7 +358,7 @@ export class Sheet {
         for (let k = 0; k < wins.length; k += 2) {
           const [x, y] = [wins[k], wins[k + 1]];
           // the first of a row stands at the right
-          if (x) st.parts.push(this.around(ct, null, inRight ? x.f : (y?.f ?? null), inRight ? (y?.f ?? null) : x.f, W, h, x.p.line));
+          if (x) st.parts.push(this.around(ct, null, inRight ? x.f : (y?.f ?? null), inRight ? (y?.f ?? null) : x.f, W, h));
         }
       }
       let foot = true;
@@ -420,10 +420,21 @@ export class Sheet {
     }
     return p;
   }
-  /** Texts that close under one another: the main one between two, or two side by side. */
-  private around(ct: HTMLElement, main: HTMLElement[] | null, a: Flow | null, z: Flow | null, W: number, H: number, line: string): Part {
-    const p = this.part(ct, [a, z].filter((x): x is Flow => !!x), line);
+  /** Texts that close under one another: the main one between two, or two side by side, each under a line of its own. */
+  private around(ct: HTMLElement, main: HTMLElement[] | null, a: Flow | null, z: Flow | null, W: number, H: number): Part {
+    const of = (f: Flow | null): string => (main ? 'none' : (f?.items[0]?.p.line ?? 'none'));
+    const la = of(a);
+    const lz = of(z);
+    // the two have the same line: one over both; else each has its own, or none, over its half
+    const same = !a || !z || la === lz;
+    const p = this.part(ct, [a, z].filter((x): x is Flow => !!x), same ? (a ? la : lz) : 'none');
     p.el.replaceChildren();
+    if (!same) {
+      const two = el('div', 'wpg-l2');
+      for (const l of this.o.inRight ? [la, lz] : [lz, la]) two.appendChild(el('i', 'ln-' + l));
+      p.el.appendChild(two);
+    }
+    const line = la === 'none' || lz === 'none' ? 'none' : la;
     const box = el('div', 'wpg-shape' + (this.o.how?.mid === false ? '' : ' mid'));
     p.el.appendChild(box);
     p.shape = box;
@@ -843,6 +854,12 @@ export const SHAPED_CSS = `
 .wpg-part.ln-short::before,.wpg-part.ln-thin::before,.wpg-part.ln-double::before{content:"";display:block;height:0;border-top:.5pt solid #000;margin:0 0 1.6mm;width:100%}
 .wpg-part.ln-short::before{width:32%}
 .wpg-part.ln-double::before{border-top:2pt double #000}
+.wpg-l2{display:flex;gap:5mm;height:0;margin:0 0 1.6mm}
+.wpg-l2 i{flex:1 1 0}
+.wpg-l2 i:not(.ln-none)::before{content:"";display:block;border-top:.5pt solid #000}
+.wpg-l2 .ln-short::before{width:32%}
+.wpg-l2 .ln-double::before{border-top:2pt double #000!important}
+.wpg-ct>.wpg-part:first-child:not(.ft)>.wpg-l2{display:none}
 .wpg-ct>.wpg-part+.wpg-part{padding-top:3mm}
 .wpg-mg>.wpg-part:first-child::before,.wpg-ct>.wpg-part:first-child:not(.ft)::before{display:none!important}
 .sh .wpg-area,.wpg .sh .wpg-area{margin:0;font-size:inherit}

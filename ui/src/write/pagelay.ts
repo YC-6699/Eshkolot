@@ -137,6 +137,18 @@ export const isSpread = (id: LayId, c: LayConf | undefined): boolean => id === '
 /** the places a layout has as it is set now */
 export const placesIn = (id: LayId, c: LayConf | undefined): PlaceDef[] => layDef(id).places.filter((p) => (isSpread(id, c) ? !p.at.startsWith('mrg') : p.at !== 'winl'));
 
+/** Is there a line that parts this text from what is beside it or over it: `over` it, at its `side`, or none that can be?
+ * (The commentaries around the main text in צורת הדף, a text on a page of its own and the first one in a margin have none.) */
+export function lineAt(id: LayId, c: LayConf | undefined, all: Placed[], p: Placed): 'over' | 'side' | null {
+  if (p.at === 'foot' || p.at === 'win' || p.at === 'winl') return 'over';
+  if (p.at === 'mrgi' || p.at === 'mrgo') return all.find((x) => x.at === p.at) === p ? null : 'over';
+  if (p.at === 'in' || p.at === 'out') return id === 'knee' ? 'over' : id === 'sides' ? 'side' : null;
+  return p.at === 'tr' && !isSpread(id, c) ? 'side' : null;
+}
+/** the line a text has where it stands, when the user said nothing of it */
+export const usualLine = (id: LayId, at: At, kind: string): RuleKind =>
+  at === 'foot' ? (kind === 'notes' ? 'short' : 'thin') : at === 'win' || at === 'winl' || (id === 'knee' && (at === 'in' || at === 'out')) ? 'thin' : 'none';
+
 /** the texts that a layout has no use for can only stand after the main text, or nowhere */
 export function mayStand(id: LayId, c: LayConf | undefined, t: TextInfo, at: At): boolean {
   if (at === 'none') return true;
@@ -226,7 +238,7 @@ export function placesOf(id: LayId, conf: { nsize: number; size: number; cols: n
       w: s?.w ?? def?.w ?? 0,
       cols: s?.cols ?? (at === 'foot' ? conf.cols : 1),
       nameAt: s?.name ?? (at === 'foot' ? (feet > 1 || t.named ? 'page' : 'none') : around || at === 'left' || at === 'tr' ? 'none' : 'page'),
-      line: s?.line ?? (at === 'foot' ? (t.kind === 'notes' ? 'short' : 'thin') : at === 'win' || at === 'winl' || (id === 'knee' && (at === 'in' || at === 'out')) ? 'thin' : 'none'),
+      line: s?.line ?? usualLine(id, at, t.kind),
       // a large word opens a paragraph
       run: !big && (s?.run ?? (around || (id === 'knee' && (at === 'in' || at === 'out')) || at === 'win' || at === 'winl')),
       big,
