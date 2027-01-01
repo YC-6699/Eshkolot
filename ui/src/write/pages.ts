@@ -587,7 +587,7 @@ interface Made {
 }
 
 /** Lays the document out on pages. */
-async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n: number) => void, stopped: () => boolean): Promise<Made> {
+async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n: number, made: HTMLElement[]) => void, stopped: () => boolean): Promise<Made> {
   // the pictures, as addresses that hold the picture itself (the pages are printed from another window too)
   const pics = new Map<string, string>();
   const names = new Set<string>();
@@ -616,7 +616,8 @@ async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n
     i.style.maxHeight = p.h - conf.top - conf.bottom - 40 + 'mm';
   }
   const s = new Setter(host, src, conf);
-  await s.run(say, stopped);
+  // (the page that is being set is not one of those that are made)
+  await s.run((k) => say(k, s.pages.filter((x) => x.parentElement !== host)), stopped);
   // the numbers of the pages, where the contents and the index of the sources name them
   const heads = new Map<string, number>();
   const srcs = new Map<string, Set<number>>();
@@ -669,7 +670,9 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
       Object.assign(conf, pageConf(next));
       changed(conf);
       window.clearTimeout(timer);
-      // (from now on the pages that are seen are not those of what is chosen: nothing is printed of them)
+      // (from now on the pages that are seen are not those of what is chosen: nothing is printed of them, and what is
+      // being made of the choice before stops)
+      run++;
       box.classList.add('wait');
       timer = window.setTimeout(() => void layout(), 60);
     },
@@ -697,6 +700,12 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     const z = Math.min(1.25, Math.max(0.3, (view.clientWidth - 56) / px));
     pagesEl.style.setProperty('zoom', String(z));
   };
+  /** the page at the top of the window, by its place among the pages */
+  const inView = (): number => {
+    const top = view.getBoundingClientRect().top;
+    const at = [...pagesEl.children].findIndex((x) => x.getBoundingClientRect().bottom > top);
+    return Math.max(0, at);
+  };
   const layout = async (): Promise<void> => {
     const n = ++run;
     await glyphsReady([font(), ...Object.values(of.styles).map((s) => s.font ?? '')]);
@@ -710,12 +719,27 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
       const bare = form.querySelector<HTMLInputElement>('#wpgBare')?.checked === true && of.bare;
       const state = bare ? await bare() : of.state;
       if (n !== run) return;
-      const m = await makePages({ ...of, state }, conf, host, (k) => {
-        if (n === run) count.textContent = `מעמד… עמוד ${k}`;
+      // the pages are seen as they are made, not only when the whole book is: at once those of the place that is looked at,
+      // and the ones after them a few times a second
+      const place = inView();
+      let seen = 0;
+      let next = 0;
+      const m = await makePages({ ...of, state }, conf, host, (k, ready) => {
+        if (n !== run) return;
+        count.textContent = `מעמד… עמוד ${k}`;
+        if (ready.length < place + 4 || performance.now() < next) return;
+        if (seen) pagesEl.append(...ready.slice(seen));
+        else {
+          pagesEl.replaceChildren(...ready);
+          fit();
+        }
+        seen = ready.length;
+        next = performance.now() + 250;
       }, () => n !== run);
       if (n !== run) return;
       made = m;
-      pagesEl.replaceChildren(...m.pages);
+      if (seen) pagesEl.append(...m.pages.slice(seen));
+      else pagesEl.replaceChildren(...m.pages);
       count.textContent = m.pages.length === 1 ? 'עמוד אחד' : `${m.pages.length} עמודים`;
       fit();
     } catch (e) {
@@ -779,5 +803,6 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   const ro = new ResizeObserver(fit);
   ro.observe(view);
   view.focus();
+  box.classList.add('wait');
   void layout();
 }

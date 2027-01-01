@@ -433,6 +433,7 @@ button.wzone.main.on{outline:2px solid var(--brand)}
 .wpgpages{display:flex;flex-direction:column;align-items:center;gap:22px;margin:0 auto;width:max-content}
 .wpgpages.two{display:grid;grid-template-columns:auto auto;gap:22px 4px;justify-content:center}
 .wpgpages.two .wpg-page:first-child{grid-column:2}
-.wpgpages .wpg-page{flex:none;box-shadow:0 1px 3px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.12)}
+/* (a page far from the window is not laid out: a book of hundreds of pages is scrolled, and grows, as a short one) */
+.wpgpages .wpg-page{flex:none;content-visibility:auto;box-shadow:0 1px 3px rgba(0,0,0,.25),0 8px 24px rgba(0,0,0,.12)}
 /* the page that is being set: laid out like every page, seen by nobody */
 .wpgmeasure{position:fixed;top:0;inset-inline-start:0;visibility:hidden;pointer-events:none;z-index:-1}

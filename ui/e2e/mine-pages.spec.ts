@@ -19,12 +19,13 @@ const p = (kids: unknown[]) => ({ type: 'paragraph', attrs: { align: '', style: 
 const count: Record<string, number> = {};
 const run = (k: string, n: number) => Array.from({ length: n }, () => `${k}${(count[k] = (count[k] ?? 0) + 1)}`).join(' ');
 
-/** A book of two chapters with two commentaries, notes and a text beside it: 16 paragraphs, some passages long and most short. */
-function book() {
+/** A book of two chapters with two commentaries, notes and a text beside it: 16 paragraphs, some passages long and most short;
+    with more chapters, a long one. */
+function book(chapters = 2) {
   for (const k of Object.keys(count)) delete count[k];
   const main: unknown[] = [], one: unknown[] = [], two: unknown[] = [], notes: unknown[] = [], beside: unknown[] = [];
-  for (let c = 0; c < 2; c++) {
-    main.push({ type: 'heading', attrs: { level: 1, align: '', style: '', indent: 0, id: 'h' + c }, content: [t(['פרק ראשון', 'פרק שני'][c] ?? '')] });
+  for (let c = 0; c < chapters; c++) {
+    main.push({ type: 'heading', attrs: { level: 1, align: '', style: '', indent: 0, id: 'h' + c }, content: [t(['פרק ראשון', 'פרק שני'][c] ?? 'פרק נוסף')] });
     for (let i = 0; i < 8; i++) {
       const n = c * 8 + i;
       main.push({
@@ -56,7 +57,7 @@ function book() {
   };
 }
 
-async function open(page: Page, request: APIRequestContext) {
+async function open(page: Page, request: APIRequestContext, chapters = 2) {
   await page.goto('/search.html');
   await page.evaluate(([pack]) => {
     localStorage.clear();
@@ -66,7 +67,7 @@ async function open(page: Page, request: APIRequestContext) {
   }, [lib.openPack]);
   await page.goto('/index.html?desk=1');
   await page.waitForFunction(() => LIB.ready);
-  const { id } = await api(request, 'mine_doc_put', { kind: 'book', title: 'ספר לתבניות', body: JSON.stringify(book()) });
+  const { id } = await api(request, 'mine_doc_put', { kind: 'book', title: 'ספר לתבניות', body: JSON.stringify(book(chapters)) });
   await page.evaluate(id => writeOpen(id, 'ספר לתבניות'), id);
   const fr = page.frameLocator('iframe.wrFrame >> visible=true');
   await fr.locator('.ProseMirror').waitFor();
@@ -190,4 +191,28 @@ test('the head of the pages: a ready arrangement, a field of the user\'s own, a 
   expect(shaped[0]).toBe(false);
   expect(shaped.at(-1)).toBe(true);
   await saved(request, id, '"gemara"');
+});
+
+test('a long book is seen as its pages are made, whole at the end, and a change leaves the place that is looked at', async ({ page, request }) => {
+  const { fr } = await open(page, request, 24);
+  const want = { ...count };
+  // how many pages were on the screen at each change of them
+  await fr.locator('#wpgPages').evaluate((box) => {
+    const seen: number[] = [];
+    new MutationObserver(() => { seen.push(box.querySelectorAll('.wpg-page').length); box.dataset['seen'] = seen.join(' '); }).observe(box, { childList: true });
+  });
+  await fr.locator('#wpane [data-lay="knee"]').click();
+  await ready(fr);
+  const all = await fr.locator('#wpgPages .wpg-page').count();
+  const seen = ((await fr.locator('#wpgPages').getAttribute('data-seen')) ?? '').split(' ').map(Number);
+  expect(seen.at(-1)).toBe(all);
+  expect(seen.length).toBeGreaterThan(1);
+  expect(seen[0] ?? all).toBeLessThan(all);
+  expect(await faults(fr, want)).toEqual([]);
+  // far inside it another layout is chosen: the window stays there
+  const top = await fr.locator('#wpgView').evaluate((v) => (v.scrollTop = v.scrollHeight / 2));
+  await fr.locator('#wpane [data-lay="sides"]').click();
+  await ready(fr);
+  expect(await fr.locator('#wpgView').evaluate((v) => v.scrollTop)).toBeGreaterThan(top * 0.8);
+  expect(await faults(fr, want)).toEqual([]);
 });

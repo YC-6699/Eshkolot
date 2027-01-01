@@ -64,6 +64,39 @@ struct Book {
     sig: String,
     /// the file itself, open: its pictures are read from it one by one, as they are needed
     zip: zip::ZipArchive<std::fs::File>,
+    /// the pictures that were read already (`ahead`), by their places in `head.files`
+    pics: Vec<Vec<u8>>,
+}
+
+/// How much of a file's pictures is kept in memory at once.
+const AHEAD: usize = 200 * 1024 * 1024;
+
+impl Book {
+    /// a picture of the file → None when it is not there, is empty or is too large
+    fn pic(&mut self, n: usize) -> Result<Option<Vec<u8>>> {
+        if let Some(p) = self.pics.get_mut(n) {
+            return Ok(Some(std::mem::take(p)).filter(|p| !p.is_empty()));
+        }
+        let Ok(f) = self.zip.by_name(&format!("files/{n}")) else { return Ok(None) };
+        let mut data = Vec::new();
+        f.take(FILE_MAX as u64 + 1).read_to_end(&mut data)?;
+        Ok(Some(data).filter(|d| !d.is_empty() && d.len() <= FILE_MAX))
+    }
+    /// Reads the pictures before the lock of the writes is taken, so a slow disk does not hold up what is being
+    /// written; of a file with more than `AHEAD` of them the rest are read one by one as they are kept.
+    fn ahead(&mut self) -> Result<()> {
+        let (mut all, mut pics) = (0, Vec::new());
+        for n in 0..self.head.files.len() {
+            if all > AHEAD {
+                break;
+            }
+            let p = self.pic(n)?.unwrap_or_default();
+            all += p.len();
+            pics.push(p);
+        }
+        self.pics = pics;
+        Ok(())
+    }
 }
 
 /// The lock of the files themselves. A disk that does not answer (a drive on the network, a folder of a cloud) may hold
@@ -166,7 +199,7 @@ fn read(path: &Path) -> Result<Option<Book>> {
     }
     f.rewind()?;
     let sig = sig_of_file(&mut f).with_context(|| format!("הקובץ לא נקרא: {}", path.display()))?;
-    Ok(Some(Book { head, text, sig, zip: z }))
+    Ok(Some(Book { head, text, sig, zip: z, pics: Vec::new() }))
 }
 
 /// The document as a file's bytes.
@@ -441,13 +474,9 @@ fn take(db: &Connection, id: i64, b: &mut Book) -> Result<()> {
     let v: Value = serde_json::from_str(&b.text)?;
     let plain = plain_of(&v);
     db.execute("UPDATE doc SET title = ?2, author = ?3, base = ?4, body = ?5, plain = ?6, mt = ?7, gone = NULL, words = -1, rev = rev + 1 WHERE id = ?1", params![id, h.title.trim(), h.author.trim(), h.base, b.text, plain, h.mt])?;
-    for (n, p) in h.files.iter().enumerate() {
-        let Ok(f) = b.zip.by_name(&format!("files/{n}")) else { continue };
-        let mut data = Vec::new();
-        f.take(FILE_MAX as u64 + 1).read_to_end(&mut data)?;
-        if data.is_empty() || data.len() > FILE_MAX {
-            continue;
-        }
+    for n in 0..b.head.files.len() {
+        let Some(data) = b.pic(n)? else { continue };
+        let p = &b.head.files[n];
         // under the very name the text calls it by
         db.execute("INSERT OR REPLACE INTO doc_file(doc, name, mime, data) VALUES(?1, ?2, ?3, ?4)", params![id, p.name, p.mime, data])?;
     }
@@ -459,7 +488,10 @@ fn take(db: &Connection, id: i64, b: &mut Book) -> Result<()> {
 pub(crate) fn mine_file_open(data: &Path, a: FileOpenArgs) -> Result<Opened> {
     let path = Path::new(&a.path);
     let _f = files();
-    let b = found(path)?;
+    let mut b = found(path)?;
+    if let Found::Book(b) = &mut b {
+        b.ahead()?;
+    }
     let g = writing();
     let mut db = open(data)?;
     let mut b = match b {
