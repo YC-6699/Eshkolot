@@ -201,6 +201,7 @@ async function calDrawMonth(tok){
   const start = calAdd(first, -lead);
   const cells = Math.ceil((lead + len) / 7) * 7;
   const days = await calDays(start, cells);
+  const foots = await calShFoots(days);
   if (tok !== CAL.draw) return;
   $('#calTitle').innerHTML = `${esc(title)}<small>${esc(sub)}</small>`;
   const today = calToday(), endIso = calAdd(first, len - 1);
@@ -213,7 +214,7 @@ async function calDrawMonth(tok){
     const more = chips.length > 3 ? `<span class="calmore">ועוד ${chips.length - 3}</span>` : '';
     const big = CAL.view === 'hm' ? d.hd : String(d.g[2]);
     const small = CAL.view === 'hm' ? (d.g[2] === 1 ? `${d.g[2]} ${CAL_GM[d.g[1] - 1]}` : String(d.g[2])) : (d.h[2] === 1 ? `${d.hd} ${d.hm}` : d.hd);
-    return `<button class="${cls}" data-d="${d.date}"><span class="calnum"><b>${esc(big)}</b><small>${esc(small)}</small></span>${chips.slice(0, 3).join('')}${more}</button>`;
+    return `<button class="${cls}" data-d="${d.date}"><span class="calnum"><b>${esc(big)}</b><small>${esc(small)}</small></span>${chips.slice(0, 3).join('')}${more}${foots.get(d.date) || ''}</button>`;
   }).join('');
   $('#calMain').innerHTML = `<div class="calgrid">${head}${body}</div>`;
   $$('#calMain [data-d]').forEach(b => {
@@ -271,11 +272,8 @@ async function calDrawDay(){
   const [d] = await calDays(iso, 1);
   const place = calPlace();
   let zm = null;
-  if (place) {
-    const k = iso + '|' + place.lat + '|' + place.lon + '|' + (place.elev || 0);
-    zm = CAL.zm.get(k);
-    if (!zm) { try { zm = await DESK.call('hcal_zmanim', { date: iso, lat: place.lat, lon: place.lon, elev: place.elev || 0, name: place.name || '', israel: calIsrael(), ...calWant() }); CAL.zm.set(k, zm); } catch(e) { zm = null; } }
-  }
+  if (place) zm = await calZmOf(iso, place);
+  const sh = await calShSection(iso);
   if (iso !== (CAL.sel || calToday())) return;
   const items = d.items || [];
   const main = items.filter(x => x.k !== 'info' && x.k !== 'ev');
@@ -286,6 +284,7 @@ async function calDrawDay(){
     h += `<section><h5>היום</h5>${main.map(x => `<div class="cdit k-${x.k}">${esc(x.t)}</div>`).join('')}`
       + (d.parasha ? `<div class="cdit k-par">פרשת ${esc(d.parasha)}</div>` : d.week ? `<div class="cdit muted">פרשת השבוע: ${esc(d.week)}</div>` : '') + '</section>';
   }
+  h += sh;
   if (d.omerTonight || d.omer) h += `<section><h5>ספירת העומר</h5>${d.omerTonight ? `<div class="cdit">הערב סופרים: ${esc(d.omerTonight)}</div>` : ''}${d.omer && !d.omerTonight ? `<div class="cdit muted">היום הוא היום ה־${d.omer} לעומר</div>` : ''}</section>`;
   if (info.length) h += `<section><h5>לידיעה</h5>${info.map(x => `<div class="cdit muted">${esc(x.t)}</div>`).join('')}</section>`;
   if (d.learn && d.learn.length) h += `<section><h5>לימוד יומי</h5>${d.learn.map((l, i) => `<button class="cdlearn" data-l="${i}"><span>${esc(l.name)}</span><b>${esc(l.t)}</b></button>`).join('')}</section>`;
@@ -594,6 +593,8 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .calchip.k-erev{color:var(--muted);background:none;padding-inline:2px}
 .calchip.k-ev{background:rgba(142,68,173,.14)}
 .calmore{font-size:11.5px;color:var(--muted)}
+.calsht{display:flex;justify-content:space-between;gap:6px;margin-top:auto;padding:0 2px;font-size:12px;line-height:1.35;color:var(--brand)}
+.calsht i{font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.calsht b{flex:none;font-variant-numeric:tabular-nums}
 .calyear{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
 .calmini h4{margin:0 0 6px;font:700 16px var(--ui);color:var(--brand);cursor:pointer}
 .calminigrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
@@ -618,6 +619,8 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .cdlearn:hover{border-color:var(--brand)}.cdlearn span{font-size:12px;color:var(--muted)}
 .cdz{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:3px 0;border-bottom:1px dotted var(--line)}
 .cdz b{font-variant-numeric:tabular-nums}.cdz.hi b{color:var(--brand)}
+.cdsh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px;padding:3px 0}
+.cdsh small{display:block;font-size:12px;color:var(--muted)}.cdsh b{font-size:16px;color:var(--brand);font-variant-numeric:tabular-nums}
 .cdnote{font-size:11.5px;color:var(--muted);margin-top:6px}
 .cdlink{border:0;background:none;color:var(--brand);font:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer;padding:0}
 .cdmine{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:14px;padding:2px 0}.cdmine small{color:var(--muted);width:100%}
@@ -646,7 +649,7 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .calals{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%}.calal{display:flex;align-items:center;gap:14px;font-size:14px}.calal select{width:290px;font:14px var(--ui);padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}.calal .calalw{width:135px}
 .calplace{display:flex;flex-wrap:wrap;gap:10px}.calplace label{display:flex;gap:6px;align-items:center;font-size:13px}
 .calplace input{font:14px var(--ui);padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
-@media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}}`;
+@media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}.calsht i span{display:none}}`;
 document.head.appendChild(calStyle);
 
 TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, וימים אישיים', open: () => calOpen(undefined, true), settings: calSettings, toggled: () => calTraySync() });
