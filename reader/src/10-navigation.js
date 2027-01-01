@@ -105,7 +105,7 @@ function stepBook(d){ const f = LIB.files[ST.bookId]; if (!f) return; const sib 
 function breadcrumbsHtml(f, b){
   const parts = f.dirs.map((d, i) => `<a data-dir="${esc(f.dirs.slice(0, i + 1).join('/'))}">${esc(d)}</a>`);
   const u = b.units[ST.unit];
-  return `<div class="crumbs">${parts.join(' › ')} › <a data-book="1">${esc(f.title)}</a>${u && u.title ? ` › <b>${esc(u.title)}</b>` : ''}</div>`;
+  return `<div class="crumbs">${parts.join(' › ')} › <a data-book="1">${esc(f.title)}</a>${u && u.title ? ` › <b>${esc(dafShort(u.title))}</b>` : ''}</div>`;
 }
 /** @param {Reader.Book} f */
 function wireCrumbs(f){

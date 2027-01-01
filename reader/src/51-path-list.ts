@@ -34,12 +34,26 @@ function pathDaf(t: string): number | null {
   return m && g > 0 ? g * 2 + (m[2] === 'ב' ? 1 : 0) : null;
 }
 
-/** Whether a list of headings has dapim: a second side is in it ("ב:"), or the book is on the Bavli and they are written as dapim. */
+/** A heading that is only a daf, as it is shown: "ב." and "ב:", never "דף ב." or "ב ע"א" (the owner's rule, Jan 1 2027,
+    in every book, as the tractates themselves are). One that does not say its side, or says more, keeps its words. */
+function dafShort(title: string): string {
+  const [above, tail] = pathTail(title), t = pathBare(tail), side = pathDaf(t);
+  const m = side == null ? null : /^(?:דף\s+)?([א-ת][א-ת"'׳״]*)/.exec(t);
+  return m?.[1] && side != null ? `${above ? above + ' · ' : ''}${m[1].replace(/['׳]$/, '')}${side % 2 ? ':' : '.'}` : title;
+}
+
+/** The same for a heading drawn in the text, with its marks and tags. */
+function dafHead(html: string): string {
+  const t = pathBare(html), s = dafShort(t);
+  return s === t ? html : esc(s);
+}
+
+/** Whether a list of headings has dapim: a second side is in it ("ב:"), or a side is written after the word ("דף ב."), or the book is on the Bavli and they are written as dapim. */
 function pathIsDaf(f: Reader.Book | null, titles: string[]): boolean {
   let dapim = 0;
   for (const t of titles) {
     const p = pathDaf(pathTail(pathBare(t))[1]);
-    if (p != null && p % 2) return true;
+    if (p != null && (p % 2 || /^דף\s/.test(pathTail(pathBare(t))[1]))) return true;
     if (p != null) dapim++;
   }
   return dapim > 0 && !!f && baseOfFile(f) === 'בבלי';
@@ -219,7 +233,10 @@ function unitFront(b: PathUnits): boolean {
 }
 
 /** The name of a unit as it is shown: in the path, the tab, the history and the bookmarks. */
-function unitName(b: PathUnits, n: number): string {
+function unitName(b: PathUnits, n: number): string { return dafShort(unitFull(b, n)); }
+
+/** The same in the words of the book ("דף ב."), for the source of a copy. */
+function unitFull(b: PathUnits, n: number): string {
   const t = b.units[n]?.title ?? '';
   if (n !== 0 || b.units.length < 2) return t;
   if (unitFront(b)) return b.units[1]?.title ?? '';

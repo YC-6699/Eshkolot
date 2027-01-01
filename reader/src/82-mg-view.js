@@ -415,7 +415,7 @@ function mgDrawText(){
     const rows = [];
     for (let i = u.start; i < u.end; i++) {
       const e = b.E[i];
-      if (e.h) { if (i !== u.start) rows.push(`<div class="unit-h mgspan">${render(e.html)}</div>`); continue; }
+      if (e.h) { if (i !== u.start) rows.push(`<div class="unit-h mgspan">${render(dafHead(e.html))}</div>`); continue; }
       rows.push(`<div class="mgr" data-i="${i}"><div class="mgx0">${renderBaseUnit(b, { start: i, end: i + 1 })}</div>${cells.map((c, ci) => `<div class="mgx${cols[ci].part === 0 ? ' src' : ''}">${c.get(i) || ''}</div>`).join('')}</div>`);
     }
     t.classList.add('grid'); t.style.setProperty('--tc', cols.length);
@@ -440,7 +440,7 @@ function mgInline(u, maps){
   if (ok) { const sec = r.m.filter(bl => !bl.key.includes('#')); if (sec.length) { sec.forEach(x => used.add(x)); rows.push(mgCard(k, r, sec, { inline: true })); } }
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
-    if (e.h) { if (i !== u.start && !verseHeadNum(b, i)) rows.push(`<div class="unit-h">${render(e.html)}</div>`); continue; }
+    if (e.h) { if (i !== u.start && !verseHeadNum(b, i)) rows.push(`<div class="unit-h">${render(dafHead(e.html))}</div>`); continue; }
     rows.push(renderBaseUnit(b, { start: i, end: i + 1 }));
     const key = lineKey(b, e);
     if (ok && key) { const cov = covers5(key); const mine = r.m.filter(bl => !used.has(bl) && bl.key.includes('#') && cov(bl)); mine.forEach(x => used.add(x)); if (mine.length) rows.push(mgCard(k, r, mine, { inline: true })); }

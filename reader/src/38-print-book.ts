@@ -146,7 +146,7 @@ async function printBook(): Promise<void> {
   const h: PrintBookHow = { what: 'unit', from: at, to: at, part, coms: new Set(shown.map(k => printId(k))), at: PRINT_AT.some(([x]) => x === kept.at) ? kept.at ?? 'foot' : 'foot', one: 0, two: 0, names: kept.names !== false, notes: kept.notes !== false, nikud: !!S.nikud, teamim: !!S.teamim, flow: shas ? S.shasKt === false : !!S.flow };
   const keep = (): void => { S.print = { ...S.print, book: { at: h.at, notes: h.notes, names: h.names } }; save(); };
   const units: { title?: string; start: number; end: number }[] = b.units;
-  const unitName = (n: number): string => units[n]?.title || String(n + 1);
+  const unitName = (n: number): string => dafShort(units[n]?.title ?? '') || String(n + 1);
   const job: PrintJob = {
     title: f.title, two: true, limited: () => [f, ...all.filter(k => h.coms.has(printId(k)))], noPdf: () => !!bookNoExport(f) || h.what !== 'sel' && all.some(k => h.coms.has(printId(k)) && !!bookNoExport(k)), page: { key: 'book', def: { size: 14, nsize: 10, cols: 2 } },
     rows: () => {
@@ -282,7 +282,7 @@ function printBookFlow(f: Reader.Book, b: PrintParsed, h: PrintBookHow, at: numb
       if (e.h) {
         if (i === u.start || e.h === 1 || verseHeadNum(b, i)) continue;
         run = null; after();
-        put(e.h > 3 ? 'h3' : 'h2', '', printHtml((x => { printNotesOut(x, null); return x; })(printFrag(render(e.html)))), { whole: true, heading: true });
+        put(e.h > 3 ? 'h3' : 'h2', '', printHtml((x => { printNotesOut(x, null); return x; })(printFrag(render(dafHead(e.html))))), { whole: true, heading: true });
         continue;
       }
       const key: string | null = lineKey(b, e);
