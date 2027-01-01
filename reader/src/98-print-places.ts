@@ -113,7 +113,7 @@ function printCalDay(): void {
   void printPlace({
     title: $('.cdhead b', side ?? document)?.textContent ?? 'לוח שנה', root: side, key: 'calday', drop: '.cdhead, .cdlink, .cdadd, .cdmore', split: 'section', def: { size: 12, cols: 1 },
     head: [$('.cdhead b', side ?? document)?.textContent, $('.cdhead small', side ?? document)?.textContent?.replace(/^[^,]*, /, '')].filter(Boolean).join(' · '),
-    css: '.wpg .cdz,.wpg .cdlearn{display:flex;flex-direction:row;border-radius:0;justify-content:space-between;gap:1em;width:auto;padding:.15em 0;margin:0;border:0;border-bottom:.4pt solid #ddd;background:none;font:inherit;color:#000}.wpg .cdit{padding:.1em 0;margin:0;background:none;border:0;color:#000;font:inherit}',
+    css: '.wpg .cdz,.wpg .cdsh,.wpg .cdlearn{display:flex;flex-direction:row;border-radius:0;justify-content:space-between;gap:1em;width:auto;padding:.15em 0;margin:0;border:0;border-bottom:.4pt solid #ddd;background:none;font:inherit;color:#000}.wpg .cdit{padding:.1em 0;margin:0;background:none;border:0;color:#000;font:inherit}',
   });
 }
 /** the sections of ניהול זמן that are printed as they are seen; the money has a report of its own */
