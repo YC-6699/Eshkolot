@@ -17,6 +17,8 @@ export interface PagePaneOf {
   /** "הספר" */
   what: string;
   /** HTML put after everything */
+  /** what stands under the count of the pages, and what stands last */
+  own: string;
   more: string;
   doc(): PMNode;
   fonts(): string[];
@@ -319,7 +321,7 @@ export function pagePane(o: PagePaneOf): { update(): void } {
 
   // ---------------------------------------------------------------- drawing
   box.innerHTML = `<div class="wpgside"><div class="wpgouts"><button type="button" class="wb" data-out="pdf" title="שמירה כ־PDF\nהעמודים נשמרים כקובץ PDF.">${icon('file')}<span>שמירה כ־PDF</span></button><button type="button" class="wb pri" data-out="print" title="הדפסה\nהעמודים נשלחים למדפסת, או לקובץ.">${icon('printer')}<span>הדפסה</span></button></div>
-    <div class="wpgbar"><span class="wpgcount" id="wpgCount"></span><button type="button" class="wlink" data-two title="כפולות עמודים\nמראה את העמודים זוגות זוגות, כמו ספר פתוח.">כמו ספר פתוח</button></div><div class="wpgsecs"></div>${o.more}</div>`;
+    <div class="wpgbar"><span class="wpgcount" id="wpgCount"></span><button type="button" class="wlink" data-two title="כפולות עמודים\nמראה את העמודים זוגות זוגות, כמו ספר פתוח.">כמו ספר פתוח</button></div>${o.own}<div class="wpgsecs"></div>${o.more}</div>`;
   const secs = box.querySelector<HTMLElement>('.wpgsecs');
   const update = (): void => {
     if (!secs) return;

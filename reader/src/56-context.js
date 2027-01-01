@@ -16,7 +16,9 @@ Object.assign(ICONS, {
 const HL_COLORS = [['#fde047', 'צהוב'], ['#86efac', 'ירוק'], ['#93c5fd', 'כחול'], ['#f9a8d4', 'ורוד'], ['#fdba74', 'כתום']];
 if (!Array.isArray(S.hlHide)) S.hlHide = [];
 
-async function clipWrite(text, toastMsg){
+/** @param {string} text @param {string} toastMsg @param {Reader.Book[]} [books] the books it is of; without them: those of the words chosen, else those it names */
+async function clipWrite(text, toastMsg, books){
+  if (!await limitTake(books || await limitOfSel(text), text)) return;
   try { await navigator.clipboard.writeText(text); toast(toastMsg); } catch(e) { toast('ההעתקה לא הצליחה'); }
 }
 const ctxCopy = si => clipWrite(selCopyText(si), 'הועתק');

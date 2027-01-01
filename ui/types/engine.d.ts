@@ -598,7 +598,11 @@ declare namespace Engine {
   /**
    * the font and the size (points) of the text where the document's styles name none
    */
-  font?: string | null, size?: number | null, };
+  font?: string | null, size?: number | null,
+  /**
+   * a document written on a limited book: without the book's text, only the words each note is on
+   */
+  bare?: boolean | null, };
   type DocFilePut = { doc: number,
   /**
    * the file's name as the user had it; the answer is the name it was kept under
@@ -1126,6 +1130,28 @@ declare namespace Engine {
    * The setting "more exact texts where there are" ([`EXACT`]; on when not sent).
    */
   exact?: boolean | null, };
+  type LimitBooksArgs = { packs: Array<string>, };
+  type LimitHow = "copy" | "print";
+  type LimitOver = { title: string,
+  /**
+   * the words of the book in the text that were not taken yet today
+   */
+  need: number, left: number, max: number, };
+  type LimitState = { words: number, copy: number, copy_left: number, print: number, print_left: number, };
+  type LimitTakeArgs = {
+  /**
+   * the books that may be in the text
+   */
+  books: Array<BookSrc>, text: string, how: LimitHow,
+  /**
+   * only whether it may: nothing is counted
+   */
+  dry?: boolean | null, };
+  type LimitTaken = { ok: boolean,
+  /**
+   * what the user is told when it may not
+   */
+  say: string, over: Array<LimitOver>, };
   type LineWords = { i: number, words: Array<string>, };
   type LinkFile = {
   /**
@@ -1358,6 +1384,11 @@ declare namespace Engine {
    * this save went over a text another window wrote, which is now among the document's versions
    */
   over: boolean, };
+  type MineDocSrc = { pack: string, id: number,
+  /**
+   * what the user is told when the document with the whole of the book's text is more than may go out today; "" = it may
+   */
+  over: string, };
   type MineDocVer = { id: number, t: number,
   /**
    * the name the user gave it, "" for one kept by itself
@@ -1544,6 +1575,11 @@ declare namespace Engine {
    */
   main: string, title: string, author: string, texts: Array<MinePublishedText>,
   /**
+   * a document written on a limited book: the library book (its path when the document was made) its texts stand
+   * beside — `main` is then the first of them, and `texts` are all of them; "" = it has a main book of its own
+   */
+  on: string,
+  /**
    * files of an earlier publishing that are no longer there
    */
   gone: Array<string>, };
@@ -1554,7 +1590,7 @@ declare namespace Engine {
    */
   file: string, title: string,
   /**
-   * "dh" (a commentary by its opening words) or "par" (a parallel text)
+   * "dh" (a commentary by its opening words) or "par" (a parallel text); of a document on a limited book also "free"
    */
   kind: string, };
   type MoveArgs = {
@@ -1620,6 +1656,7 @@ declare namespace Engine {
    */
   back?: boolean | null, };
   type OfJob = { job: number, };
+  type OfLimited = { id: number, };
   type OfName = { name: string, };
   type OfNb = { id: number, };
   type OfPacks = { packs: Array<string>, };
@@ -3199,6 +3236,9 @@ declare namespace Engine {
     lib_dates: { args: LibDatesArgs; answer: Untyped };
     lib_links: { args: LibLinksArgs; answer: Untyped };
     lib_scan: { args: LibScanArgs; answer: Untyped };
+    limit_books: { args: LimitBooksArgs; answer: { [key in string]: Array<number> } };
+    limit_state: { args: BookSrc; answer: LimitState | null };
+    limit_take: { args: LimitTakeArgs; answer: LimitTaken };
     list: { args: Which; answer: Untyped };
     lock_open: { args: LockArgs; answer: LockState };
     lock_state: { args: LockArgs; answer: LockState };
@@ -3212,6 +3252,7 @@ declare namespace Engine {
     mine_ai_guide: { args: AiGuideArgs; answer: string };
     mine_counts: { args: Nothing; answer: MineCounts };
     mine_doc_append: { args: DocAppendArgs; answer: number };
+    mine_doc_bare: { args: OfLimited; answer: string };
     mine_doc_copy: { args: DocCopyArgs; answer: number };
     mine_doc_del: { args: DocDelArgs; answer: boolean };
     mine_doc_docx: { args: DocDocxArgs; answer: number };
@@ -3222,6 +3263,7 @@ declare namespace Engine {
     mine_doc_pack: { args: DocPackArgs; answer: MineDocPack };
     mine_doc_publish: { args: OfDocId; answer: MinePublished };
     mine_doc_put: { args: DocPutArgs; answer: MineDocPut };
+    mine_doc_src: { args: OfLimited; answer: MineDocSrc | null };
     mine_doc_unpublish: { args: OfDocId; answer: Array<string> };
     mine_doc_ver: { args: OfDocVer; answer: string };
     mine_doc_vers: { args: OfDoc; answer: Array<MineDocVer> };

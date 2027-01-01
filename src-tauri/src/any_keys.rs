@@ -31,7 +31,14 @@ fn write(data: &Path, v: &Value) {
     let _ = std::fs::create_dir_all(data.join("keys"));
     let tmp = p.with_extension("json.tmp");
     if std::fs::write(&tmp, v.to_string()).is_ok() {
-        let _ = std::fs::rename(&tmp, &p);
+        // Windows refuses to put a file in the place of one that is being read at that very moment (the program and the
+        // helper read it in turn): what was to be told would be lost
+        for _ in 0..40 {
+            if std::fs::rename(&tmp, &p).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
     }
 }
 /// The combinations of {library, search}; one that cannot be registered is none

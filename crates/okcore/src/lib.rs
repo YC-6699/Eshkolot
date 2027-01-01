@@ -32,6 +32,7 @@ pub mod hebrew;
 mod ixfind;
 pub mod library;
 pub mod libscan;
+pub mod limits;
 pub mod locks;
 pub mod mam;
 pub mod mamintro;

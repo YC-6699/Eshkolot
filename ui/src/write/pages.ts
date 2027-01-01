@@ -41,6 +41,8 @@ export interface PagesOf {
   headId(pos: number): string;
   /** gets the way to close the pages from outside */
   handle?: { close?: () => void; update?: () => void };
+  /** the document is on a limited book: the same without the book's own text, which is counted when it goes out */
+  bare?: () => Promise<EditorState>;
 }
 
 // ---------------------------------------------------------------- the document as plain HTML
@@ -655,6 +657,7 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     box: side,
     conf,
     what: of.what,
+    own: of.bare ? `<label class="wchk" title="בלי טקסט הספר\nהטקסט של הספר נספר במכסה היומית שלו. בלעדיו יודפסו רק הכותרות, מה שכתבתם, והמילים שעליהן כתבתם."><input type="checkbox" id="wpgBare"><span>בלי טקסט הספר</span></label>` : '',
     more: of.more ?? '',
     doc: () => of.state.doc,
     fonts: () => of.fonts(),
@@ -703,7 +706,11 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     box.classList.add('busy');
     form.classList.add('busy');
     try {
-      const m = await makePages(of, conf, host, (k) => {
+      // (the pane goes on with the document itself, whose headings it names; only what is laid out is without the book)
+      const bare = form.querySelector<HTMLInputElement>('#wpgBare')?.checked === true && of.bare;
+      const state = bare ? await bare() : of.state;
+      if (n !== run) return;
+      const m = await makePages({ ...of, state }, conf, host, (k) => {
         if (n === run) count.textContent = `מעמד… עמוד ${k}`;
       }, () => n !== run);
       if (n !== run) return;
@@ -736,6 +743,12 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     of.handle.close = close;
     of.handle.update = pane.update;
   }
+  form.addEventListener('change', (ev) => {
+    if (ev.target instanceof HTMLInputElement && ev.target.id === 'wpgBare') {
+      box.classList.add('wait');
+      void layout();
+    }
+  });
   form.addEventListener('click', (ev) => {
     const t = ev.target instanceof Element ? ev.target : null;
     if (t?.closest('[data-two]')) {

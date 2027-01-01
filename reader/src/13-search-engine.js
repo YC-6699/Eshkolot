@@ -109,7 +109,12 @@ function srchShowAgain(){ if ($('#sMain') && !SRCH.running && ((SRCH.groups && S
 async function exportResults(kind){
   const plain = t => t.replace(/<\/?mark>/g, m => m === '<mark>' ? '«' : '»').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   const MAX = 20000;
-  const rows = []; for (const x of await srAllHits(MAX)) for (const r of x.hits) rows.push({ cat: x.cat, book: x.f.title, ref: r.ref, text: plain(r.snip) });
+  const all = await srAllHits(MAX);
+  // a limited book gives only so much a day (41-limits.ts)
+  await limitLoad().catch(() => null);
+  const gone = await limitList(all.map(x => x.f), out => all.filter(x => !out.has(x.f)).map(x => x.hits.map(r => plain(r.snip)).join('\n')).join('\n'));
+  if (!gone) return;
+  const rows = []; for (const x of all) if (!gone.has(x.f)) for (const r of x.hits) rows.push({ cat: x.cat, book: x.f.title, ref: r.ref, text: plain(r.snip) });
   const note = (SRCH.total || 0) > rows.length ? ` (בקובץ ${rows.length.toLocaleString()} הראשונות)` : '';
   if (kind === 'csv') { const csv = '\ufeff' + 'מאגר,ספר,מקום,טקסט\n' + rows.map(r => [r.cat, r.book, r.ref, r.text].map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\n'); downloadBlob(csv, 'תוצאות חיפוש.csv'); }
   else { const html = `<html><head><meta charset="utf-8"></head><body dir="rtl" style="font-family:David;font-size:13pt"><h2>תוצאות חיפוש</h2><p>${esc((SRCH.stat || '') + note)}</p>${rows.map(r => `<p><b>${esc(r.book)}</b> ${esc(r.ref)}<br>${esc(r.text)}</p>`).join('')}</body></html>`; downloadBlob(html, 'תוצאות חיפוש.doc'); }

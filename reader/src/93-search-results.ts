@@ -476,7 +476,7 @@ function srCtxRows(d: HTMLElement): CtxRow[] {
     { t: 'פתיחה בלשונית חדשה', ic: 'tab', run: () => srOpen(d, true) },
     { t: 'פתיחה עם המפרשים', ic: 'library', run: () => srOpen(d, false, 'mg') },
     '-',
-    { t: 'העתקה עם המקור', ic: 'copy', run: () => clipWrite(`${text} (${src})`, 'הועתק') },
+    { t: 'העתקה עם המקור', ic: 'copy', run: () => clipWrite(`${text} (${src})`, 'הועתק', f ? [f] : []) },
   ];
   if (f && f.id != null && !(SRCH.only && SRCH.only.book === f.id)) { const id = f.id; rows.push({ t: 'רק התוצאות של הספר הזה', ic: 'find', run: () => { SRCH.only = { book: id }; void srRedraw(); } }); }
   return rows;

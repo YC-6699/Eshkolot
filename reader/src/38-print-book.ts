@@ -148,7 +148,7 @@ async function printBook(): Promise<void> {
   const units: { title?: string; start: number; end: number }[] = b.units;
   const unitName = (n: number): string => units[n]?.title || String(n + 1);
   const job: PrintJob = {
-    title: f.title, two: true, noPdf: () => !!bookNoExport(f) || h.what !== 'sel' && all.some(k => h.coms.has(printId(k)) && !!bookNoExport(k)), page: { key: 'book', def: { size: 14, nsize: 10, cols: 2 } },
+    title: f.title, two: true, limited: () => [f, ...all.filter(k => h.coms.has(printId(k)))], noPdf: () => !!bookNoExport(f) || h.what !== 'sel' && all.some(k => h.coms.has(printId(k)) && !!bookNoExport(k)), page: { key: 'book', def: { size: 14, nsize: 10, cols: 2 } },
     rows: () => {
       const many = units.length > 1;
       const opts = units.map((_, n): [string, string] => [String(n), unitName(n)]);

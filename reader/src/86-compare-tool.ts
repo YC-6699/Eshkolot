@@ -21,7 +21,7 @@ ICONS['lines'] = '<path d="M5 6h14M5 10h14M5 14h14M5 18h8"/>';
 const CMPT_KEEP = 12, CMPT_TEXT = 300000, CMPT_MAX = 8, CMPT_GAP = 6;
 /** a text longer than this is kept by the engine, and the settings hold only its key (`CmpSide.tk`) */
 const CMPT_INLINE = 2000;
-const CMPT: { /** all the books compared go to their next part (1) or the one before (-1); null = there is none there */ step: ((d: number) => void) | null; /** the drawing under way: a late answer of an older one is dropped */ n: number; /** the row at hand of prev / next */ at: number; /** the name of what is shown, for the print */ title: string; noPdf: boolean; /** what the comparison shown was made of, for the Excel file */ last: { args: Engine.Commands['texts_compare']['args']; names: string[] } | null } = { step: null, n: 0, at: -1, title: '', noPdf: false, last: null };
+const CMPT: { /** the books of the texts on the screen */ books: Reader.Book[]; /** all the books compared go to their next part (1) or the one before (-1); null = there is none there */ step: ((d: number) => void) | null; /** the drawing under way: a late answer of an older one is dropped */ n: number; /** the row at hand of prev / next */ at: number; /** the name of what is shown, for the print */ title: string; noPdf: boolean; /** what the comparison shown was made of, for the Excel file */ last: { args: Engine.Commands['texts_compare']['args']; names: string[] } | null } = { books: [], step: null, n: 0, at: -1, title: '', noPdf: false, last: null };
 
 /** One text of a comparison as it is compared: its paragraphs, each with its line in the book (-1 = none). */
 interface CmptText { pars: [number, string][]; name: string; f: Reader.Book | null; bk: any; ui: number; mapped: boolean }
@@ -288,7 +288,7 @@ function cmptShow(): void {
     $$('[data-a]', p).forEach(b => b.addEventListener('click', () => { closePops(); const a = b.getAttribute('data-a'); if (a === 'copy') void cmptCopy(); else if (a === 'xlsx') void cmptExcel(); else printCompare(); }));
   });
   const body = need($('#cmpBody'), 'the body');
-  CMPT.title = CMPT_NAME; CMPT.noPdf = false; CMPT.at = -1; CMPT.last = null; CMPT.step = null;
+  CMPT.title = CMPT_NAME; CMPT.noPdf = false; CMPT.books = []; CMPT.at = -1; CMPT.last = null; CMPT.step = null;
   if (!J.a || !J.b) {
     // a text is still to be chosen: the chooser stands in the page itself
     const i = J.a ? 1 : 0;
@@ -486,6 +486,7 @@ async function cmptFill(J: Reader.CmpJob, n: number): Promise<void> {
   need($('#cmptFoot'), 'the foot').innerHTML = `${key}${rows.some(x => x.cols.some(c => c.k.includes(1))) ? (many ? '<span><span class="cmpm">קו דק</span> אותה מילה בכתיב אחר</span>' : '<span><ins class="m">צבע רך</ins> אותה מילה בכתיב אחר</span>') : ''}${S.cmpIgnore !== false ? '<span>בלי ניקוד ופיסוק</span>' : ''}${S.cmpPlene ? '<span>בלי הבדלי כתיב מלא וחסר</span>' : ''}${S.cmpAbbr ? '<span>בלי קיצורים וראשי תיבות</span>' : ''}`;
   CMPT.title = many ? `${A.name} מול ${nt - 1} נוסחים` : `${A.name} מול ${B.name}`;
   CMPT.noPdf = T.some(x => !!(x.f && bookNoExport(x.f)));
+  CMPT.books = T.flatMap(x => x.f ?? []);
   const prev = need($('#cmpPrev'), 'prev') as HTMLButtonElement, next = need($('#cmpNext'), 'next') as HTMLButtonElement;
   prev.disabled = next.disabled = !nd;
   const step = (d: number): void => {
@@ -507,6 +508,7 @@ async function cmptCopy(): Promise<void> {
   const tmp = document.createElement('div'); tmp.innerHTML = inner; $$('button', tmp).forEach(b => b.replaceWith(document.createTextNode(b.textContent || '')));
   const html = `<html dir="rtl"><head><meta charset="utf-8"><style>${CMPT_COPY_CSS}</style></head><body>${tmp.innerHTML}</body></html>`;
   document.body.appendChild(tmp); tmp.style.cssText = 'position:fixed;left:-9999px;top:0;width:900px'; const plain = tmp.innerText; tmp.remove();
+  if (!await limitTake(CMPT.books, limitHtml(tmp.innerHTML))) return;
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]);
     toast('התצוגה הועתקה. אפשר להדביק אותה בוורד');
@@ -517,6 +519,7 @@ async function cmptExcel(): Promise<void> {
   const last = CMPT.last; if (!last) return;
   if (CMPT.noPdf) { toast('אחד הספרים שבהשוואה אינו ניתן לייצוא'); return; }
   const path = await DESK.saveAs((CMPT_NAME + ' - ' + CMPT.title).replace(/[<>:"/\\|?*]/g, '').slice(0, 120) + '.xlsx'); if (!path) return;
+  if (!await limitTake(CMPT.books, last.args.texts.map(t => t.join('\n')).join('\n'))) return;
   try { await DESK.call('texts_compare_xlsx', { ...last.args, names: last.names, path }); toast('נשמר: ' + path, 4000); }
   catch (e) { toast('השמירה נכשלה: ' + String(e instanceof Error ? e.message : e), 6000); }
 }

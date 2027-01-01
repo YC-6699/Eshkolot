@@ -10,6 +10,7 @@
 //! numbers are the document's own (`docx_page.rs`).
 use super::docs::{attr, body_of, file_of, kids, kind, text_of};
 use super::docx_page;
+use super::hollow;
 use super::open;
 use super::opening;
 use crate::contract::lenient;
@@ -1149,13 +1150,22 @@ pub(crate) struct DocDocxArgs {
     #[serde(default, deserialize_with = "lenient::float")]
     #[cfg_attr(test, ts(optional = nullable))]
     size: Option<f64>,
+    /// a document written on a limited book: without the book's text, only the words each note is on
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    bare: Option<bool>,
 }
 
 /// A document as a Word file, written at the place the user chose → the file's size.
 pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<u64> {
     let db = open(data)?;
     let (info, body) = body_of(&db, a.id)?;
-    let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
+    let mut v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
+    if a.bare == Some(true) {
+        hollow::bare(&mut v);
+    } else if let Some(book) = hollow::src(&v).and_then(|s| hollow::find(data, s)) {
+        crate::limits::must(data, &[book], &hollow::book_text(&v))?;
+    }
     let bytes = make(&db, a.id, (&info.title, &info.author), &v, a.font.as_deref().filter(|f| !f.is_empty()).unwrap_or("Frank Ruehl CLM"), a.size.filter(|s| *s >= 6.0 && *s <= 72.0).unwrap_or(13.0))?;
     let part = format!("{}.part", a.path);
     if let Err(e) = std::fs::write(&part, &bytes) {

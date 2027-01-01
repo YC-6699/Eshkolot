@@ -122,6 +122,10 @@ const nodes: Record<string, NodeSpec> = {
       at: { default: 'side' },
       /** a text the user does not change: a book of the library that is written on */
       lock: { default: false },
+      /** the locked text is a limited book's: the engine keeps only what the user wrote on it and reads the text from the
+       *  library at each opening (mine/hollow.rs), and what is taken of it is counted; `away` = it could not be read now */
+      src: { default: '' },
+      away: { default: false },
       /** how the text is shown: font, size (percent of the main text's) */
       font: { default: '' },
       size: { default: 0 },

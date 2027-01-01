@@ -80,6 +80,8 @@ interface WriteHost {
   /** the document's pages, as they were set (`css` is their own, everything under `.wpg`; `w`, `h` = the paper, mm): to the printer, or into a PDF file */
   pages(how: 'print' | 'pdf', o: { title: string; w: number; h: number; css: string; html: string }): Promise<void>;
   clip(text: string): void;
+  /** may these words (HTML) of the limited book the document is on be copied? They are counted; the user is told when not */
+  limit(id: number, html: string): Promise<boolean>;
   /** books of the library by their name */
   bookFind(q: string): Promise<{ path: string; title: string }[]>;
 }

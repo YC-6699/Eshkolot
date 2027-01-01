@@ -17,8 +17,43 @@ use std::sync::Arc;
 pub fn call(data_dir: &Path, tool: &str, a: &Value) -> Result<String> {
     match tool {
         "eshkolot_guide" => Ok(super::mcp::guide()),
-        _ => call_in(data_dir, &*super::library(data_dir)?, tool, a),
+        _ => limited(data_dir, &*super::library(data_dir)?, tool, a),
     }
+}
+/// An answer that goes to a program outside is counted as copied from the limited books it holds words of
+/// (limits.rs). A book that has no more to give today is not read, and is left out of an answer about many books.
+fn limited(data_dir: &Path, lib: &Library, tool: &str, a: &Value) -> Result<String> {
+    let text = call_in(data_dir, lib, tool, a)?;
+    // the limited books of each pack, asked once for a pack (a library is tens of thousands of books)
+    let mut packs: HashMap<&str, std::sync::Arc<HashMap<i64, (String, String)>>> = HashMap::new();
+    for b in &lib.books {
+        if let crate::corpus::Source::Pack { pack, .. } = &b.src {
+            if !packs.contains_key(pack.as_str()) {
+                packs.insert(pack, crate::limits::of_pack(pack)?);
+            }
+        }
+    }
+    let of = |b: &Book| match &b.src {
+        crate::corpus::Source::Pack { pack, id, .. } => packs.get(pack.as_str())?.contains_key(id).then(|| (pack.clone(), *id)),
+        _ => None,
+    };
+    // (the book that was asked about is named in the answer by its title alone)
+    let asked = book_arg(lib, a).ok().map(|b| b.k.as_str());
+    let books: Vec<(String, i64)> = lib.books.iter().filter_map(|b| of(b).filter(|_| asked == Some(b.k.as_str()) || text.contains(&b.k))).collect();
+    let how = crate::limits::How::Copy;
+    let over = crate::limits::take(data_dir, &books, &text, how, false)?;
+    if over.is_empty() {
+        return Ok(text);
+    }
+    let said = crate::limits::say(&over, how);
+    if tool == "eshkolot_read" {
+        bail!("{said}");
+    }
+    let rest = Library::of(lib.books.iter().filter(|b| of(b).is_none_or(|(p, i)| !over.iter().any(|o| o.pack == p && o.id == i))).cloned().collect());
+    let text = call_in(data_dir, &rest, tool, a)?;
+    let books: Vec<(String, i64)> = books.into_iter().filter(|(p, i)| !over.iter().any(|o| o.pack == *p && o.id == *i)).collect();
+    crate::limits::must(data_dir, &books, &text)?;
+    Ok(format!("{said}\n\n{text}"))
 }
 /// A tool over a library of the caller's choice: the conversation inside the program reads only a part of it
 /// (`chat/reach.rs`), and no tool gives a word of a book that is not in it.
