@@ -360,6 +360,10 @@ test('money: what each client owes and paid, a payment made and taken back, and 
   // the report: asked for in the side panel, laid out for printing
   await row.locator('[data-a="report"]').click();
   await page.locator('#wrpBal').check();
+  // the days asked for are the whole month: on its first day the records are of that day and of the next (`seed`),
+  // and the days offered, the month up to today, hold only one of them
+  const at = new Date(), monthEnd = new Date(at.getFullYear(), at.getMonth() + 1, 0);
+  await page.locator('#wrpTo').fill(await page.evaluate(([y, m, d]) => wkDayText(wkIso(new Date(y, m, d))), [monthEnd.getFullYear(), monthEnd.getMonth(), monthEnd.getDate()] as const));
   await shot(page, 'work-report-ask');
   // the page is taken away when the printing ends: a copy of it is kept at that moment
   await page.evaluate(() => { window.print = () => { const c = document.createElement('div'); c.id = 'repCopy'; c.hidden = true; c.innerHTML = document.querySelector('#wrPrintBox')?.innerHTML ?? ''; document.body.appendChild(c); }; });
