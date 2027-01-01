@@ -61,6 +61,8 @@ impl Default for Want {
 pub struct Holy {
     /// the eve of Shabbat or of a festival (a day of work before it)
     pub eve: bool,
+    /// a festival on a Friday: candles are lit before its sunset too, for Shabbat
+    pub friday: bool,
     /// Shabbat or a festival with a day of work after it
     pub ends: bool,
     pub shabbat: bool,
@@ -261,7 +263,7 @@ pub fn shown(rd: i64, p: &Place, name: &str, israel: bool, w: &Want, holy: Holy)
             add(id, name.to_string(), *t, false);
         }
         let sunset = all.iter().find(|x| x.0 == "shkia").and_then(|x| x.3);
-        if holy.eve {
+        if holy.eve || holy.friday {
             add("candles", "הדלקת נרות".into(), sunset.map(|s| s - w.candles.unwrap_or_else(|| common_candles(name)) as f64), true);
         }
         if holy.ends {
@@ -283,7 +285,7 @@ pub fn shown(rd: i64, p: &Place, name: &str, israel: bool, w: &Want, holy: Holy)
             add("chametz1", "סוף זמן אכילת חמץ".into(), d.chametz[0], true);
             add("chametz2", "סוף זמן ביעור חמץ".into(), d.chametz[1], true);
         }
-        if holy.eve {
+        if holy.eve || holy.friday {
             add("candles", "הדלקת נרות".into(), d.candles.0.map(|s| s - w.candles.unwrap_or(d.candles.1) as f64), true);
         }
         if holy.ends {
@@ -301,7 +303,7 @@ pub fn holy(rd: i64, israel: bool) -> Holy {
     let mut on = |rd: i64| dow(rd) == 6 || yc.items(rd, &o).iter().any(|(_, k)| *k == "yt");
     let (now, next) = (on(rd), on(rd + 1));
     let (_, m, d) = hebrew_from_fixed(rd);
-    Holy { eve: next && !now, ends: now && !next, shabbat: dow(rd) == 6, erev_pesach: (m, d) == (NISAN, 14) }
+    Holy { eve: next && !now, friday: now && dow(rd) == 5, ends: now && !next, shabbat: dow(rd) == 6, erev_pesach: (m, d) == (NISAN, 14) }
 }
 
 #[cfg(test)]
@@ -372,6 +374,14 @@ mod tests {
         assert!(v.contains(&"candles".to_string()) && !v.contains(&"mish".to_string()) && !v.contains(&"rt".to_string()), "{v:?}");
         let v = ids(fri + 1, &w);
         assert!(v.contains(&"end".to_string()) && v.contains(&"rt".to_string()) && !v.contains(&"candles".to_string()), "{v:?}");
+        // Shavuot 5787 is a Friday: the candles of Shabbat are told on the festival itself, and nothing ends there
+        let shavuot = fixed_from_hebrew(5787, SIVAN, 6);
+        for w in [Want::default(), w.clone(), Want { luach: Luach::Itim, ..Want::default() }] {
+            assert_eq!(dow(shavuot), 5);
+            let n = |rd: i64| shown(rd, &p, "ירושלים", true, &w, holy(rd, true)).iter().filter(|x| x.hi).map(|x| x.id.clone()).collect::<Vec<_>>();
+            assert_eq!((n(shavuot - 1), n(shavuot)), (vec!["candles".to_string()], vec!["candles".to_string()]));
+            assert!(!n(shavuot + 1).contains(&"candles".to_string()));
+        }
         // the eve of Pesach 5787
         let v = ids(fixed_from_hebrew(5787, NISAN, 14), &Want { luach: Luach::Itim, ..Want::default() });
         assert!(v.contains(&"chametz1".to_string()) && v.contains(&"chametz2".to_string()), "{v:?}");
