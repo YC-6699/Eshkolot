@@ -54,6 +54,20 @@ test('the calendar slides down from כלים, no tab: a Hebrew month, festivals,
   // in Israel Jerusalem is the place until another is chosen: the times of the day are there
   await expect(page.locator('#calSide')).toContainText('זמני היום – ירושלים');
   await expect(page.locator('#calSide .cdz').first()).toContainText(/\d\d:\d\d/);
+  // the times of Shabbat and of a festival: in the month's squares, and at the head of any day's details
+  await expect(page.locator('.calday[data-d="2026-10-09"] .calsht')).toHaveText(/^הדלקת נרות\d\d:\d\d$/);
+  await expect(page.locator('.calday[data-d="2026-10-10"] .calsht')).toHaveText(/^צאת השבת\d\d:\d\d$/);
+  await expect(page.locator('.calday[data-d="2026-09-20"] .calsht')).toContainText('הדלקת נרות');
+  await expect(page.locator('.calday[data-d="2026-09-21"] .calsht')).toContainText('צאת החג');
+  await expect(page.locator('.calday[data-d="2026-10-07"] .calsht')).toHaveCount(0);
+  await page.locator('.calday[data-d="2026-10-07"]').click();
+  await expect(page.locator('#calSide .cdshw h5')).toContainText('זמני השבת – ירושלים');
+  await expect(page.locator('#calSide .cdsh')).toHaveText([/הדלקת נרות.*שישי/, /צאת השבת – 8\.5°.*שבת/, /רבנו תם/]);
+  // the New Year of 5787: Shabbat and the festival together, from either of its days
+  await page.locator('.calday[data-d="2026-09-13"]').click();
+  await expect(page.locator('#calSide .cdshw h5')).toContainText('זמני החג והשבת');
+  await expect(page.locator('#calSide .cdsh').first()).toContainText('שישי');
+  await page.locator('.calday[data-d="2026-10-10"]').click();
   // the end of Shabbat by the opinions the user chose
   await expect(page.locator('#calSide .cdz.hi')).toHaveText([/צאת השבת – 8\.5°/, /צאת השבת – רבנו תם \(72 דקות\)/]);
   await page.evaluate(() => { S.cal.shabEnd = ['tzeit645', 'rt90']; calAfter(); });
