@@ -1295,6 +1295,23 @@ fn put(path: &Path, bytes: &[u8]) -> Result<()> {
     super::put_file(&part, path)
 }
 
+/// The files in a new folder, all of them or none: when one cannot be written (a full disk), those written before it are
+/// taken out, and the folder with them, only if nothing else came into it meanwhile.
+fn put_all(dir: &Path, files: &[(String, Vec<u8>)]) -> Result<()> {
+    std::fs::create_dir(dir).with_context(|| format!("לא ניתן ליצור את התיקייה: {}", dir.display()))?;
+    let at = |name: &str| dir.join(format!("{name}.docx"));
+    for (i, (name, bytes)) in files.iter().enumerate() {
+        if let Err(e) = put(&at(name), bytes) {
+            for (done, _) in &files[..i] {
+                let _ = std::fs::remove_file(at(done));
+            }
+            let _ = std::fs::remove_dir(dir);
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
 /// A document as a Word file, written at the place the user chose; or as several, in a new folder there.
 pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<DocDocx> {
     let db = open(data)?;
@@ -1325,10 +1342,7 @@ pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<DocDocx> {
     }
     let root = Path::new(&a.path);
     let dir = (1..1000).map(|n| root.join(if n == 1 { book.clone() } else { format!("{book} ({n})") })).find(|d| !d.exists()).context("לא נמצא שם פנוי לתיקייה")?;
-    std::fs::create_dir(&dir).with_context(|| format!("לא ניתן ליצור את התיקייה: {}", dir.display()))?;
-    for (name, bytes) in &files {
-        put(&dir.join(format!("{name}.docx")), bytes)?;
-    }
+    put_all(&dir, &files)?;
     Ok(DocDocx { path: dir.to_string_lossy().into_owned(), files: files.len(), size: files.iter().map(|(_, b)| b.len() as u64).sum() })
 }
 
@@ -1715,6 +1729,24 @@ mod tests {
         assert!(!notes.contains("תחילת הדברים") && !notes.contains("pageBreakBefore"));
         assert!(f("תרגום").contains("מקבילה אחת"));
         assert_eq!(std::fs::read_dir(d.join("ספר דוגמה")).unwrap().count(), 3);
+    }
+
+    #[test]
+    fn files_apart_are_written_all_or_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = |n: &str| (n.to_string(), b"x".to_vec());
+        // the second one cannot be written: its folder is not there
+        let bad = tmp.path().join("א");
+        assert!(put_all(&bad, &[file("אחד"), file("אין/שניים"), file("שלושה")]).is_err());
+        assert!(!bad.exists());
+        // a folder that is there is never written into, nor taken away
+        std::fs::create_dir(&bad).unwrap();
+        std::fs::write(bad.join("של המשתמש.docx"), "y").unwrap();
+        assert!(put_all(&bad, &[file("אחד")]).is_err());
+        assert_eq!(std::fs::read_dir(&bad).unwrap().count(), 1);
+        let good = tmp.path().join("ב");
+        put_all(&good, &[file("אחד"), file("שניים")]).unwrap();
+        assert_eq!(std::fs::read_dir(&good).unwrap().count(), 2);
     }
 
     #[test]
