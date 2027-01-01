@@ -42,7 +42,7 @@ function ctxBookmark(si){
   const p = selPlace(si); if (!p) return;
   const e = p.b.E[p.i1]; const u = p.b.units[unitIndexOfEntry(p.b, p.i1)];
   const params = place({ u: unitIndexOfEntry(p.b, p.i1), k: e && lineKey(p.b, e) || null, l: e && e.raw != null && !lineKey(p.b, e) ? e.raw : null });
-  const label = (u && u.title ? u.title : '') + (e && e.ord && lineKey(p.b, e) ? ':' + heb(e.ord) : '');
+  const label = (u && u.title ? dafShort(u.title) : '') + (e && e.ord && lineKey(p.b, e) ? ':' + heb(e.ord) : '');
   S.bookmarks = S.bookmarks || []; S.bookmarks.unshift({ title: p.f.title, label, quote: si.text.slice(0, 80), params, t: Date.now() }); save();
   toast('נוספה סימניה'); sideDraw();
 }

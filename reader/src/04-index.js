@@ -28,7 +28,7 @@ function refsFor(f, b, e){
 async function openSources(f, b, e){
   const list = refsFor(f, b, e);
   const u = b.units[ST.unit];
-  const body = openPanel(`${!list.length ? 'מי מביא' : list.length === 1 ? "מצוטט במקום אחד" : `מצוטט ב־${list.length} מקומות`} – ${f.title} ${u.title || ''}:${heb(e.ord)}`, `<div class="vcpanel"><div class="row"><input id="srcf" placeholder="סינון לפי שם ספר…" style="flex:1;padding:5px"></div><div id="srcl" class="loading">טוען…</div></div>`);
+  const body = openPanel(`${!list.length ? 'מי מביא' : list.length === 1 ? "מצוטט במקום אחד" : `מצוטט ב־${list.length} מקומות`} – ${f.title} ${dafShort(u.title || '')}:${heb(e.ord)}`, `<div class="vcpanel"><div class="row"><input id="srcf" placeholder="סינון לפי שם ספר…" style="flex:1;padding:5px"></div><div id="srcl" class="loading">טוען…</div></div>`);
   const byBook = new Map(); for (const [id, raw] of list) { if (!byBook.has(id)) byBook.set(id, []); byBook.get(id).push(raw); }
   const out = []; let n = 0;
   for (const [id, raws] of byBook) {

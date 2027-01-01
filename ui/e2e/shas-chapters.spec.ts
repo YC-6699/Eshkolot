@@ -50,11 +50,11 @@ for (const mode of ['plain', 'mg'] as const) {
     await step.click();
     await expect(rows).toHaveCount(4);
     await expect(rows.nth(3)).toContainText('בני העיר');
-    await expect(rows.nth(3)).toContainText('דף כה:');
+    await expect(rows.nth(3)).toContainText('כה:');
     await rows.nth(2).click();
     // the line of the Mishna itself, not the amud's first line
     await expect(step).toHaveText('פרק הקורא עומד');
-    await expect(page.locator('#crumbs2')).toContainText('דף כא.');
+    await expect(page.locator('#crumbs2')).toContainText('כא.');
     expect(await at(page)).toContain('הקורא עומד וכל דברי המשנה');
     // the step follows the reading, right after such a jump too
     await page.waitForTimeout(700);
@@ -71,7 +71,7 @@ test('a commentary with no marks of the chapters has them too', async ({ page })
   await page.locator('#crPk').click();
   const rows = page.locator('#crPop [data-pk]');
   await expect(rows).toHaveCount(4);
-  await expect(rows.nth(1)).toContainText('דף יז:');   // the first amud of the chapter it has something on
+  await expect(rows.nth(1)).toContainText('יז:');   // the first amud of the chapter it has something on
   await rows.nth(3).click();
   await expect(page.locator('#crPk')).toHaveText('פרק בני העיר');
   expect(await at(page)).toContain('בני העיר. דברי הפרשן על המשנה');
@@ -85,5 +85,5 @@ test('the chapters by name in the panel of the base texts', async ({ page }) => 
   await expect(page.locator('#bspBody [data-pk]')).toHaveCount(4);
   await page.locator('#bspBody [data-pk="1"]').click();
   await expect(page.locator('#crPk')).toHaveText('פרק הקורא למפרע');
-  await expect(page.locator('#crumbs2')).toContainText('דף יז.');
+  await expect(page.locator('#crumbs2')).toContainText('יז.');
 });

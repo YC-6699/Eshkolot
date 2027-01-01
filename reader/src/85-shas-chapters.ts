@@ -162,7 +162,7 @@ function shasChapterAt(list: ShasChapter[], i: number): number {
 
 /** The rows of the chapters' list: the number, the name and the amud. */
 function shasRows(list: { n: number; name: string; daf: string }[], cur: number): string {
-  return list.map((c, k) => `<button class="crit ${k === cur ? 'on' : ''}" data-pk="${k}"><small class="crpkn">${heb(c.n)}</small><span>${esc(c.name)}</span><small>דף ${esc(c.daf)}</small></button>`).join('');
+  return list.map((c, k) => `<button class="crit ${k === cur ? 'on' : ''}" data-pk="${k}"><small class="crpkn">${heb(c.n)}</small><span>${esc(c.name)}</span><small>${esc(c.daf)}</small></button>`).join('');
 }
 
 /** The step of the path "פרק …" and its list (from `navCrumbs`). */

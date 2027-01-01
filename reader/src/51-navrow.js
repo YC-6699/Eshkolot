@@ -29,7 +29,7 @@ function navSubEl(i){
   for (let j = i + 1; j < i + 8; j++) { const x = $(`#content [data-i="${j}"]`); if (x) return x; }
   return null;
 }
-function navSubTitle(b, i){ return stripTags(b.E[i].html || b.E[i].text || '').trim(); }
+function navSubTitle(b, i){ return dafShort(stripTags(b.E[i].html || b.E[i].text || '').trim()); }
 /** a heading that is only a number in letters with a dot or a colon after it ("א.") is shown as the letters alone */
 function crPlain(t){ return /^[א-ת][א-ת׳״'"]{0,5}\s*[.:]$/.test(t) && gem(t.replace(/[.:\s]/g, '')) > 0 ? t.replace(/\s*[.:]$/, '') : t; }
 

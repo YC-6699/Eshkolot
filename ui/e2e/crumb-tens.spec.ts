@@ -28,6 +28,7 @@ test.beforeAll(() => {
   // the author's line over the first heading, and headings that say a word before the daf (the owner's report, Jan 1 2027)
   const daf = ['ב.', 'ב:', 'ג.', 'ג:', 'ד.', 'ד:'];
   const front = (name: string, lines: string[], heads: string[]) => writeFileSync(join(bavli, 'אחרונים', name + '.txt'), `<h1>${name}</h1>\n` + lines.join('\n') + '\n' + heads.map(h => `<h2>${h}</h2>\nדברים על ${h}`).join('\n') + '\n');
+  front('דפי בדיקה על יבמות', ['רבנו פלוני'], ['דף ב.', 'דף ב:', 'דף ג ע"א', 'דף ג ע"ב', 'דף ד. דיבור ארוך']);
   front('בית בדיקה על יבמות', ['רבנו פלוני לבית אלמוני'], ['הקדמה', ...daf.map(d => 'תלמוד ' + d)]);
   front('פתיחת בדיקה', ['דברים של פתיחה ארוכים '.repeat(20)], ['ענין אחד', 'ענין שני', 'ערך אב', 'ערך אד', 'ערך אה', 'כלל א', 'כלל ב', 'כלל ג', 'שו"ת בדיקה - סימן ד', 'שו"ת בדיקה - סימן ה', 'שו"ת בדיקה - סימן ו']);
   // the parts of a book numbered anew, each under its name
@@ -126,4 +127,21 @@ test('the author\'s line is no place of its own, and words before a daf leave it
   await expect(page.locator('#crPop .crit', { hasText: 'ערך' })).toHaveText(['ערך אב', 'ערך אד', 'ערך אה']);
   expect(await labels(page)).toEqual(['א', 'ב', 'ג', 'ד', 'ה', 'ו']);
   await expect(page.locator('#crPop .crpart')).toHaveText(['שו"ת בדיקה']);
+});
+
+test('a daf is written by its letter and its side alone, in the path, the tab and the text', async ({ page }) => {
+  await openLibrary(page);
+  const at = (u: number) => page.evaluate(`go({ p: LIB.files.find(f => f.title === 'דפי בדיקה על יבמות').path, u: ${u} })`);
+  const unit = page.locator('#crumbs2 [data-cu]');
+  for (const [u, name] of [[1, 'ב.'], [2, 'ב:'], [3, 'ג.'], [4, 'ג:'], [5, 'דף ד. דיבור ארוך']] as const) {
+    await at(u);
+    await expect(unit).toHaveText(name);
+  }
+  await at(3);
+  await expect(page.locator('#tabs')).toContainText('דפי בדיקה על יבמות ג.');
+  await expect(page.locator('#content')).toContainText('דברים על דף ג ע"א');   // the book's own words are as they were
+  await expect(page.locator('#content .ph2', { hasText: /^ג\.$/ })).toHaveCount(1);
+  await unit.click();
+  expect(await labels(page)).toEqual(['ב.', 'ב:', 'ג.', 'ג:']);
+  expect(await page.evaluate("(() => { const f = LIB.files.find(f => f.title === 'דפי בדיקה על יבמות'), b = CACHE.get(f.id); return citeOf(f, b, b.units[3].start + 1); })()")).toContain('ע"א');
 });

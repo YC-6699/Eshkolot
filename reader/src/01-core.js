@@ -691,7 +691,7 @@ function renderBaseUnit(b, u){
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
     const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? ' hitw' : ' hit') : '';
-    if (e.h) { if (i !== u.start && !verseHeadNum(b, i)) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(e.html)}</div>`); continue; }
+    if (e.h) { if (i !== u.start && !verseHeadNum(b, i)) out.push(`<div class="unit-h${hit}" style="font-size:.9em">${render(dafHead(e.html))}</div>`); continue; }
     const key = lineKey(b, e);
     out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${verseHeadHtml(b, i) || (S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : '')}${vs ? verseNo(render(e.html, { hl: ST.hl })) : render(e.html, { hl: ST.hl })} </span>`);
   }
@@ -735,7 +735,7 @@ function plainUnitHtml(f, b, n){
   const vs = verseBook(b);
   for (let i = u.start; i < u.end; i++) {
     const e = b.E[i];
-    if (e.h) { if (e.h === 1 || verseHeadNum(b, i)) continue; out.push(`<div class="ph${e.h}" id="e${i}">${render(e.html)}</div>`); continue; }
+    if (e.h) { if (e.h === 1 || verseHeadNum(b, i)) continue; out.push(`<div class="ph${e.h}" id="e${i}">${render(dafHead(e.html))}</div>`); continue; }
     const hit = ST.line != null && e.raw === ST.line ? (ST.hl && ST.hl.words ? 'hitw' : 'hit') : '';
     const h = render(e.html, { hl: ST.hl });
     out.push(`<p id="e${i}" class="${hit}" data-i="${i}">${verseHeadHtml(b, i)}${vs ? verseNo(h) : h}</p>`);
@@ -1038,7 +1038,7 @@ document.addEventListener('mouseover', e => {
     const u = b.units[ui]; let html = '';
     if (a.dataset.v) { const e2 = b.E.slice(u.start, u.end).find(x => !x.h && (b.depth === 1 ? x.ord === +a.dataset.v : x.addr && x.addr[1] === +a.dataset.v)); if (e2) html = render(e2.html, { links: false }); }
     else html = b.E.slice(u.start, Math.min(u.end, u.start + 6)).filter(x => !x.h).map(x => render(x.html, { links: false })).join(' ');
-    showTip(a, `<div class="tt">${esc(f.title)} ${esc(u.title || '')}${a.dataset.v ? ':' + heb(+a.dataset.v) : ''}</div>${html}`);
+    showTip(a, `<div class="tt">${esc(f.title)} ${esc(dafShort(u.title || ''))}${a.dataset.v ? ':' + heb(+a.dataset.v) : ''}</div>${html}`);
   }, 350);
 });
 document.addEventListener('mouseout', e => { if (e.target.closest && e.target.closest('a.ref')) { clearTimeout(tipTimer); setTimeout(() => { if (!$('#tip:hover')) hideTip(); }, 250); } });
