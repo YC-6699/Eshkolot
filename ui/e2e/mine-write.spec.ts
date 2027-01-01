@@ -292,6 +292,8 @@ test('a document goes out as a Word file and a Word file comes in as a document,
   // the file is written in a font that is not the editor's own
   await page.evaluate(() => { S.wrFont = 'Noto Serif Hebrew'; });
   await page.locator('#ctx button', { hasText: 'ייצוא ל־Word' }).click();
+  // (a book of several texts: the way Word itself arranges them, mine-pair.spec.ts has the others)
+  await page.locator('.wwask [data-k="word"]').click();
   await expect(async () => { expect(existsSync(out) && statSync(out).size > 2000).toBe(true); }).toPass();
   await page.evaluate(() => { delete S.wrFont; });
   // the file read back: a new document, the file itself untouched

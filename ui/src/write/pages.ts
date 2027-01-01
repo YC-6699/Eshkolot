@@ -8,6 +8,7 @@
 // Here the document is drawn as plain HTML; the pages themselves are made by the program's one setter, setter.ts.
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
+import { type OddAt, oddBox, oddOf } from './pageodd.ts';
 import { type StyleDef, stylesCss } from './app.ts';
 import { $, DOC_ID, HOST, call, errText } from './host.ts';
 import { type Analysis, analysisOf } from './links.ts';
@@ -39,6 +40,8 @@ export interface PagesOf {
   /** a heading's short name for the head of the pages; and the mark a chapter is known by, given to one that has none */
   setHead(pos: number, attrs: { short?: string }): void;
   headId(pos: number): string;
+  /** back to the writing, to link the words of this paragraph */
+  link(id: string): void;
   /** gets the way to close the pages from outside */
   handle?: { close?: () => void; update?: () => void };
   /** the document is on a limited book: the same without the book's own text, which is counted when it goes out */
@@ -89,6 +92,11 @@ function wrapOf(m: Mark): HTMLElement | null {
     case 'dh': {
       const s = el('span', 'pdh');
       s.dataset['aid'] = str(m.attrs['aid']);
+      return s;
+    }
+    case 'wl': {
+      const s = el('span', 'pwl');
+      s.dataset['g'] = str(m.attrs['g']);
       return s;
     }
     case 'cite': {
@@ -280,8 +288,8 @@ class Drawer {
 }
 
 /** The large opening word of a paragraph that was drawn (opening.ts). */
-function opened(e: HTMLElement | null, n: PMNode, prev: PMNode | null, styles: Record<string, StyleDef>): void {
-  const lines = e ? openOf(n, prev, styles) : 0;
+function opened(e: HTMLElement | null, n: PMNode, prev: PMNode | null, styles: Record<string, StyleDef>, flat = false): void {
+  const lines = e ? Math.min(openOf(n, prev, styles), flat ? 1 : 9) : 0;
   if (!e || !lines) return;
   let left = openWord(n);
   if (!left.length) return;
@@ -472,10 +480,12 @@ function draw(of: PagesOf, pics: Map<string, string>, conf: PageConf): Source {
     collect(b);
     const e = d.block(b);
     if (!e) return;
-    opened(e, b, prev, of.styles);
     const id = str(b.attrs['id']);
     const pars = at(lay).filter((p) => p.kind === 'par' && p.at !== 'none' && p.at !== 'end');
     const beside = pars.filter((p) => p.at === 'beside');
+    // (a line against a line: the large opening word stands in its line)
+    opened(e, b, prev, of.styles, pars.some((p) => p.by === 'line') && conf.spots[id] !== 'par');
+    if (pars.length && id) e.dataset['pid'] = id;
     // elsewhere on the page: found by the paragraph it stands against
     const keys: string[] = [];
     for (const p of pars) {
@@ -584,6 +594,8 @@ interface Made {
   /** the page (from 0) each heading stands on, and the pages each source is brought on */
   heads: Map<string, number>;
   srcs: Map<string, Set<number>>;
+  /** what should be looked at in a source and its translation */
+  odd: OddAt[];
 }
 
 /** Lays the document out on pages. */
@@ -640,7 +652,7 @@ async function makePages(of: PagesOf, conf: PageConf, host: HTMLElement, say: (n
       n.textContent = [...(srcs.get(n.dataset['srcOf'] ?? '') ?? [])].map(shown).join(', ');
     });
   }
-  return { pages: s.pages, heads, srcs };
+  return { pages: s.pages, heads, srcs, odd: oddOf(s.pages, conf) };
 }
 
 // ---------------------------------------------------------------- the window of the pages
@@ -654,6 +666,18 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   const viewHtml = `<div class="wpgview" id="wpgView" tabindex="0"><style id="wpgCss"></style><div class="wpg wpgpages" id="wpgPages"></div></div>
     <div class="wpg wpgmeasure" id="wpgHost" aria-hidden="true"></div>`;
   let timer = 0;
+  const change = (edit: (c: PageConf) => void): void => {
+    const next = structuredClone(conf);
+    edit(next);
+    Object.assign(conf, pageConf(next));
+    changed(conf);
+    window.clearTimeout(timer);
+    // (from now on the pages that are seen are not those of what is chosen: nothing is printed of them, and what is
+    // being made of the choice before stops)
+    run++;
+    box.classList.add('wait');
+    timer = window.setTimeout(() => void layout(), 60);
+  };
   const pane = pagePane({
     box: side,
     conf,
@@ -664,18 +688,7 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
     fonts: () => of.fonts(),
     setHead: (pos, attrs) => of.setHead(pos, attrs),
     headId: (pos) => of.headId(pos),
-    change: (edit) => {
-      const next = structuredClone(conf);
-      edit(next);
-      Object.assign(conf, pageConf(next));
-      changed(conf);
-      window.clearTimeout(timer);
-      // (from now on the pages that are seen are not those of what is chosen: nothing is printed of them, and what is
-      // being made of the choice before stops)
-      run++;
-      box.classList.add('wait');
-      timer = window.setTimeout(() => void layout(), 60);
-    },
+    change,
   });
   box.innerHTML = viewHtml;
   box.classList.add('inwork');
@@ -687,6 +700,17 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
   const count = $('#wpgCount', form);
   const css = $('#wpgCss', box);
   let made: Made | null = null;
+  const odd = oddBox({
+    conf,
+    change,
+    show: (e) => {
+      e.scrollIntoView({ block: 'center' });
+      pagesEl.querySelectorAll('.wsee').forEach((x) => x.classList.remove('wsee'));
+      e.classList.add('wsee');
+    },
+    link: (id) => of.link(id),
+  });
+  $('.wpgsecs', form).before(odd.el);
   let run = 0;
   const font = (): string => of.styles['normal']?.font || of.font;
   const theCss = (): string => pagesCss(conf, font(), stylesCss(of.styles, '.wpg'), openCss('.wpg', font().replace(/["\\;{}<>]/g, '')));
@@ -738,6 +762,7 @@ export function openPages(of: PagesOf, conf: PageConf, changed: (c: PageConf) =>
       }, () => n !== run);
       if (n !== run) return;
       made = m;
+      odd.set(m.odd);
       if (seen) pagesEl.append(...m.pages.slice(seen));
       else pagesEl.replaceChildren(...m.pages);
       count.textContent = m.pages.length === 1 ? 'עמוד אחד' : `${m.pages.length} עמודים`;

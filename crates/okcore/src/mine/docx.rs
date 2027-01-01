@@ -6,17 +6,20 @@
 //! stand at the end), the second its endnotes; a parallel text stands beside the main one in a table without lines,
 //! a row a paragraph; and what Word has no form for — a commentary by its opening words, a third text of notes, a
 //! text that is tied to nothing — follows the main text under its own name, each note opened by its words in bold
-//! or by its mark. Everything is written right to left. The paper, the margins, the head, the foot and the pages'
+//! or by its mark. A book of several texts may go out otherwise (`Way`): every text whole, one after another, or each
+//! in a file of its own; then what every other text says is listed under the headings of the places they are on.
+//! Everything is written right to left. The paper, the margins, the head, the foot and the pages'
 //! numbers are the document's own (`docx_page.rs`).
 use super::docs::{attr, body_of, file_of, kids, kind, text_of};
 use super::docx_page;
 use super::hollow;
 use super::open;
 use super::opening;
+use super::publish::file_name;
 use crate::contract::lenient;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -107,6 +110,65 @@ enum Slot {
     End,
     /// after the main text, each note opened by its mark
     Listed,
+}
+
+/// How a book of several texts goes into Word's one.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Way {
+    /// as Word can: footnotes, endnotes, a parallel text in a table
+    Word,
+    /// one file, every text whole after the one before it
+    Row,
+    /// only this text, by its place among them
+    Only(usize),
+}
+
+/// The headings of the main text, and under which of them each note, and each paragraph of a translation, stands (how
+/// many of them come before it). A text with headings of its own gets none.
+#[derive(Default)]
+struct Heads<'a> {
+    all: Vec<&'a Value>,
+    under: HashMap<&'a str, usize>,
+}
+impl<'a> Heads<'a> {
+    fn walk(&mut self, n: &'a Value, notes: &HashMap<&'a str, &'a Value>, inside: bool) {
+        if kind(n) == "heading" && !inside {
+            self.all.push(n);
+        } else if !inside && !attr(n, "id").is_empty() {
+            // (what a translation's paragraph stands against)
+            self.under.entry(attr(n, "id")).or_insert(self.all.len());
+        }
+        let marks = n.get("marks").and_then(|m| m.as_array()).map(|v| v.as_slice()).unwrap_or(&[]);
+        for a in marks.iter().filter(|m| kind(m) == "dh").chain((kind(n) == "fnref").then_some(n)) {
+            let aid = attr(a, "aid");
+            if self.under.contains_key(aid) {
+                continue;
+            }
+            self.under.insert(aid, self.all.len());
+            // the notes written on this note stand where it does
+            for k in notes.get(aid).map(|x| kids(x)).unwrap_or(&[]) {
+                self.walk(k, notes, true);
+            }
+        }
+        for k in kids(n) {
+            self.walk(k, notes, inside);
+        }
+    }
+    /// the headings to write before a note, when those of the first `done` of them were written or passed
+    fn before(&self, aid: &str, done: &mut usize) -> Vec<&'a Value> {
+        let Some(&to) = self.under.get(aid) else { return Vec::new() };
+        if to <= *done {
+            return Vec::new();
+        }
+        let mut open: Vec<(usize, &Value)> = Vec::new();
+        for (i, h) in self.all[..to].iter().enumerate() {
+            let l = num_attr(h, "level") as i64;
+            open.retain(|(_, x)| (num_attr(x, "level") as i64) < l);
+            open.push((i, h));
+        }
+        let from = std::mem::replace(done, to);
+        open.into_iter().filter(|(i, _)| *i >= from).map(|(_, h)| h).collect()
+    }
 }
 
 struct StreamInfo<'a> {
@@ -870,8 +932,18 @@ fn numbering_xml(lists: &[&str]) -> String {
 
 const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"";
 
+/// Is anything written in a text?
+fn says(s: &Value) -> bool {
+    kids(s).iter().any(|b| {
+        let mut t = String::new();
+        text_of(b, &mut t);
+        !t.trim().is_empty() || matches!(kind(b), "table" | "image") || kids(b).iter().any(|k| matches!(kind(k), "table" | "image"))
+    })
+}
+
 /// The whole .docx of a document's kept text.
-pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value, font: &str, size: f64) -> Result<Vec<u8>> {
+pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value, look: (&str, f64), way: Way) -> Result<Vec<u8>> {
+    let (font, size) = look;
     let pm = &opening::mark_words(body);
     let null = Value::Null;
     let styles = body.get("styles").unwrap_or(&null);
@@ -894,7 +966,7 @@ pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value,
     }
     for s in kids(pm) {
         let k = attr(s, "kind");
-        let slot = if k != "notes" || on_notes.contains(&attr(s, "id")) {
+        let slot = if way != Way::Word || k != "notes" || on_notes.contains(&attr(s, "id")) {
             Slot::Listed
         } else {
             let want_end = matches!(attr(s, "place"), "end" | "endbook");
@@ -913,7 +985,7 @@ pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value,
         };
         streams.push(StreamInfo { node: s, kind: if streams.is_empty() { "main" } else { k }, slot });
     }
-    let main = streams.first().context("the document has no text")?.node;
+    let main = streams.first().context("אין עדיין טקסט בספר הזה")?.node;
     let mut notes: HashMap<&str, &Value> = HashMap::new();
     for s in &streams {
         for n in kids(s.node) {
@@ -965,8 +1037,19 @@ pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value,
     let by_chapter = streams.iter().any(|s| s.slot != Slot::Listed && attr(s.node, "restart") == "chapter");
     let fmt_of = |slot: Slot| streams.iter().find(|s| s.slot == slot).map(|s| if attr(s.node, "mark") == "let" { "hebrew1" } else { "decimal" }).unwrap_or("decimal");
     let (foot_fmt, end_fmt) = (fmt_of(Slot::Foot), fmt_of(Slot::End));
-    let pars: Vec<&Value> = streams.iter().filter(|s| s.kind == "par").map(|s| s.node).collect();
-    let after: Vec<(&Value, &str)> = streams.iter().skip(1).filter(|s| s.slot == Slot::Listed && s.kind != "par").map(|s| (s.node, s.kind)).collect();
+    let pars: Vec<&Value> = streams.iter().filter(|s| s.kind == "par" && way == Way::Word).map(|s| s.node).collect();
+    let after: Vec<&Value> = (streams.iter().enumerate().skip(1))
+        .filter(|(i, s)| match way {
+            Way::Word => s.slot == Slot::Listed && s.kind != "par",
+            Way::Row => true,
+            Way::Only(n) => *i == n,
+        })
+        .map(|(_, s)| s.node)
+        .collect();
+    let mut heads = Heads::default();
+    if way != Way::Word {
+        heads.walk(main, &notes, false);
+    }
     let mut o =
         Out { db, doc, streams, notes, lemma, label, foot: String::new(), end: String::new(), n_foot: 0, n_end: 0, rels: Vec::new(), media: Vec::new(), lists: Vec::new(), pic: 0, by_chapter, styles, size, drop: (0, 0), wide: 5_580_000 };
 
@@ -982,7 +1065,9 @@ pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value,
     };
     let mut body_xml = String::new();
     let ctx = Ctx::default();
-    if pars.is_empty() {
+    if !matches!(way, Way::Word | Way::Row | Way::Only(0)) {
+        // (the main text is in a file of its own)
+    } else if pars.is_empty() {
         // the notes begin again at a chapter: a chapter is a section of the Word file, ended by its last paragraph
         let list = kids(main);
         if o.by_chapter {
@@ -1044,17 +1129,27 @@ pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value,
         }
         body_xml.push_str("</w:tbl>");
     }
-    for (s, _) in after {
-        let has = kids(s).iter().any(|b| {
-            let mut t = String::new();
-            text_of(b, &mut t);
-            !t.trim().is_empty() || matches!(kind(b), "table" | "image")
-        });
-        if !has {
+    for s in after {
+        if !says(s) {
             continue;
         }
-        o.plain_par(&mut body_xml, "Heading1", attr(s, "name"), "<w:pageBreakBefore/>");
-        o.blocks(kids(s), &mut body_xml, &ctx);
+        let apart = if body_xml.is_empty() { "" } else { "<w:pageBreakBefore/>" };
+        o.plain_par(&mut body_xml, "Heading1", attr(s, "name"), apart);
+        if way == Way::Word {
+            o.blocks(kids(s), &mut body_xml, &ctx);
+            continue;
+        }
+        // under the headings of the places the notes are on, a level below the text's own name
+        let mut done = if kids(s).iter().any(|b| kind(b) == "heading") { usize::MAX } else { 0 };
+        for b in kids(s) {
+            for h in heads.before(if attr(s, "kind") == "par" { attr(b, "of") } else { attr(b, "aid") }, &mut done) {
+                let mut t = String::new();
+                text_of(h, &mut t);
+                let level = (num_attr(h, "level") as i64 + 1).clamp(2, 4);
+                o.plain_par(&mut body_xml, &format!("Heading{level}"), t.trim(), "");
+            }
+            o.blocks(std::slice::from_ref(b), &mut body_xml, &ctx);
+        }
     }
     body_xml.push_str(&section(format!("{}{}", note_pr(o.by_chapter), if o.by_chapter { "<w:type w:val=\"continuous\"/>" } else { "" })));
 
@@ -1141,8 +1236,12 @@ pub(crate) fn make(db: &Connection, doc: i64, named: (&str, &str), body: &Value,
 pub(crate) struct DocDocxArgs {
     #[cfg_attr(test, ts(type = "number"))]
     id: i64,
-    /// where the file is written
+    /// where the file is written; of files apart (`way` "files"): the folder a new folder is made in, for them
     path: String,
+    /// a book of several texts: "one" = one file, every text whole after the one before it; "files" = a file for each
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable, type = "'word' | 'one' | 'files' | null"))]
+    way: Option<String>,
     /// the font and the size (points) of the text where the document's styles name none
     #[serde(default, deserialize_with = "lenient::text")]
     #[cfg_attr(test, ts(optional = nullable))]
@@ -1156,8 +1255,48 @@ pub(crate) struct DocDocxArgs {
     bare: Option<bool>,
 }
 
-/// A document as a Word file, written at the place the user chose → the file's size.
-pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<u64> {
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DocDocx {
+    /// the file, or the folder that was made for the files
+    path: String,
+    files: usize,
+    #[cfg_attr(test, ts(type = "number"))]
+    size: u64,
+}
+
+/// A text of a document: what its export may ask about.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DocText {
+    name: String,
+    /// main | notes | dh | par | text
+    kind: String,
+}
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OfDocTexts {
+    #[cfg_attr(test, ts(type = "number"))]
+    id: i64,
+}
+/// The texts of a document that say something (the main one always): with more than one, a Word file may be made in three ways.
+pub(crate) fn mine_doc_texts(data: &Path, a: OfDocTexts) -> Result<Vec<DocText>> {
+    let v: Value = serde_json::from_str(&body_of(&open(data)?, a.id)?.1)?;
+    let all = v.get("doc").map(kids).unwrap_or(&[]);
+    Ok(all.iter().enumerate().filter(|(i, s)| *i == 0 || says(s)).map(|(_, s)| DocText { name: attr(s, "name").to_string(), kind: attr(s, "kind").to_string() }).collect())
+}
+
+fn put(path: &Path, bytes: &[u8]) -> Result<()> {
+    let part = std::path::PathBuf::from(format!("{}.part", path.display()));
+    if let Err(e) = std::fs::write(&part, bytes) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e).with_context(|| format!("לא ניתן לכתוב את הקובץ: {}", path.display()));
+    }
+    super::put_file(&part, path)
+}
+
+/// A document as a Word file, written at the place the user chose; or as several, in a new folder there.
+pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<DocDocx> {
     let db = open(data)?;
     let (info, body) = body_of(&db, a.id)?;
     let mut v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
@@ -1166,14 +1305,31 @@ pub(crate) fn mine_doc_docx(data: &Path, a: DocDocxArgs) -> Result<u64> {
     } else if let Some(book) = hollow::src(&v).and_then(|s| hollow::find(data, s)) {
         crate::limits::must(data, &[book], &hollow::book_text(&v))?;
     }
-    let bytes = make(&db, a.id, (&info.title, &info.author), &v, a.font.as_deref().filter(|f| !f.is_empty()).unwrap_or("Frank Ruehl CLM"), a.size.filter(|s| *s >= 6.0 && *s <= 72.0).unwrap_or(13.0))?;
-    let part = format!("{}.part", a.path);
-    if let Err(e) = std::fs::write(&part, &bytes) {
-        let _ = std::fs::remove_file(&part);
-        return Err(e).with_context(|| format!("לא ניתן לכתוב את הקובץ: {}", a.path));
+    let look = (a.font.as_deref().filter(|f| !f.is_empty()).unwrap_or("Frank Ruehl CLM"), a.size.filter(|s| *s >= 6.0 && *s <= 72.0).unwrap_or(13.0));
+    let one = |way: Way| make(&db, a.id, (&info.title, &info.author), &v, look, way);
+    if a.way.as_deref() != Some("files") {
+        let bytes = one(if a.way.as_deref() == Some("one") { Way::Row } else { Way::Word })?;
+        put(Path::new(&a.path), &bytes)?;
+        return Ok(DocDocx { path: a.path, files: 1, size: bytes.len() as u64 });
     }
-    super::put_file(Path::new(&part), Path::new(&a.path))?;
-    Ok(bytes.len() as u64)
+    // everything is made before anything is written; the folder is always a new one, so no file of the user's is replaced
+    let book = file_name(&info.title);
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for (i, s) in v.get("doc").map(kids).unwrap_or(&[]).iter().enumerate() {
+        if i > 0 && !says(s) {
+            continue;
+        }
+        let base = format!("{book} - {}", file_name(if i == 0 { Some(attr(s, "name")).filter(|n| !n.is_empty()).unwrap_or("הטקסט הראשי") } else { attr(s, "name") }));
+        let name = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} ({n})") }).find(|n| !files.iter().any(|(f, _)| f == n)).unwrap_or_default();
+        files.push((name, one(Way::Only(i))?));
+    }
+    let root = Path::new(&a.path);
+    let dir = (1..1000).map(|n| root.join(if n == 1 { book.clone() } else { format!("{book} ({n})") })).find(|d| !d.exists()).context("לא נמצא שם פנוי לתיקייה")?;
+    std::fs::create_dir(&dir).with_context(|| format!("לא ניתן ליצור את התיקייה: {}", dir.display()))?;
+    for (name, bytes) in &files {
+        put(&dir.join(format!("{name}.docx")), bytes)?;
+    }
+    Ok(DocDocx { path: dir.to_string_lossy().into_owned(), files: files.len(), size: files.iter().map(|(_, b)| b.len() as u64).sum() })
 }
 
 #[cfg(test)]
@@ -1412,7 +1568,7 @@ mod tests {
         assert_eq!(file_put(&db, id, "pic.png", None, &png()).unwrap(), "pic.png");
         drop(db);
         let out = d.join("ספר.docx");
-        let size = mine_doc_docx(d, args(json!({"id": id, "path": out.to_string_lossy(), "font": "David", "size": 14}))).unwrap();
+        let size = mine_doc_docx(d, args(json!({"id": id, "path": out.to_string_lossy(), "font": "David", "size": 14}))).unwrap().size;
         let buf = std::fs::read(&out).unwrap();
         assert_eq!(size as usize, buf.len());
         if let Ok(keep) = std::env::var("OK_DOCX_OUT") {
@@ -1503,11 +1659,62 @@ mod tests {
         ]}});
         let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "מקביל", "body": body.to_string()})).unwrap()["id"].as_i64().unwrap();
         let db = open(d).unwrap();
-        let buf = make(&db, id, ("חיבור", ""), &body, "David", 12.0).unwrap();
+        let buf = make(&db, id, ("חיבור", ""), &body, ("David", 12.0), Way::Word).unwrap();
         let doc = entry(&buf, "word/document.xml");
         assert_eq!(doc.matches("<w:tr>").count(), 2);
         let second = doc.split("<w:tr>").nth(2).unwrap();
         assert!(second.contains("פסקה מספר שתיים") && second.contains("מקבילה שתיים") && second.contains("ועוד שורה") && !second.contains("מקבילה אחת"));
+    }
+
+    #[test]
+    fn a_book_of_several_texts_goes_out_whole_in_one_file_or_in_a_file_for_each() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let h = |id: &str, text: &str| json!({"type": "heading", "attrs": {"level": 1, "align": "", "style": "", "id": id}, "content": [t(text)]});
+        let fnref = |aid: &str| json!({"type": "fnref", "attrs": {"aid": aid, "sid": "n1"}});
+        let par = |id: &str, of: &str, c: Value| json!({"type": "paragraph", "attrs": {"align": "", "style": "", "indent": 0, "id": id, "of": of}, "content": c});
+        let note = |aid: &str, text: &str| json!({"type": "note", "attrs": {"aid": aid}, "content": [par("", "", json!([t(text)]))]});
+        let body = json!({"v": 1, "doc": {"type": "doc", "content": [
+            {"type": "stream", "attrs": {"id": "main", "kind": "main", "name": "הטקסט הראשי"}, "content": [
+                h("h1", "פרק ראשון"), par("m1", "", json!([t("תחילת הדברים"), fnref("a1"), t(" והמשכם")])),
+                h("h2", "פרק שני"), par("m2", "", json!([t("עניין אחר"), fnref("a2")])),
+            ]},
+            {"type": "stream", "attrs": {"id": "n1", "kind": "notes", "name": "הערות", "mark": "num", "restart": "book", "place": "foot"}, "content": [note("a1", "הערה בפרק הראשון"), note("a2", "הערה בפרק השני")]},
+            {"type": "stream", "attrs": {"id": "p1", "kind": "par", "name": "תרגום"}, "content": [par("q1", "m1", json!([t("מקבילה אחת")])), par("q2", "m2", json!([t("מקבילה שתיים")]))]},
+            {"type": "stream", "attrs": {"id": "n2", "kind": "notes", "name": "ריק"}, "content": [par("", "", json!([]))]},
+        ]}});
+        let id = run(mine_doc_put, d, &json!({"kind": "book", "title": "ספר: דוגמה", "body": body.to_string()})).unwrap()["id"].as_i64().unwrap();
+        let text = |p: &Path| entry(&std::fs::read(p).unwrap(), "word/document.xml");
+        let order = |doc: &str, words: &[&str]| {
+            let mut at = 0;
+            for w in words {
+                at += doc[at..].find(w).unwrap_or_else(|| panic!("{w} is not there, in its order: {doc}")) + w.len();
+            }
+        };
+
+        let names: Vec<String> = mine_doc_texts(d, args(json!({ "id": id }))).unwrap().into_iter().map(|t| t.name).collect();
+        assert_eq!(names, ["הטקסט הראשי", "הערות", "תרגום"]);
+        let out = d.join("הכול.docx");
+        let r = mine_doc_docx(d, args(json!({"id": id, "path": out.to_string_lossy(), "way": "one"}))).unwrap();
+        assert_eq!(r.files, 1);
+        let doc = text(&out);
+        order(&doc, &["פרק ראשון", "תחילת הדברים", "והמשכם", "פרק שני", "עניין אחר", "הערות", "פרק ראשון", "הערה בפרק הראשון", "פרק שני", "הערה בפרק השני", "תרגום", "פרק ראשון", "מקבילה אחת", "פרק שני", "מקבילה שתיים"]);
+        assert!(!doc.contains("<w:tbl>") && !doc.contains("footnoteReference") && !doc.contains("ריק"));
+
+        // a folder of their own, a new one each time
+        for name in ["ספר דוגמה", "ספר דוגמה (2)"] {
+            let r = mine_doc_docx(d, args(json!({"id": id, "path": d.to_string_lossy(), "way": "files"}))).unwrap();
+            assert_eq!((r.files, Path::new(&r.path)), (3, d.join(name).as_path()));
+        }
+        let f = |n: &str| text(&d.join("ספר דוגמה").join(format!("ספר דוגמה - {n}.docx")));
+        let main = f("הטקסט הראשי");
+        order(&main, &["פרק ראשון", "תחילת הדברים", "פרק שני", "עניין אחר"]);
+        assert!(!main.contains("הערה בפרק") && !main.contains("מקבילה"));
+        let notes = f("הערות");
+        order(&notes, &["הערות", "פרק ראשון", "הערה בפרק הראשון", "פרק שני", "הערה בפרק השני"]);
+        assert!(!notes.contains("תחילת הדברים") && !notes.contains("pageBreakBefore"));
+        assert!(f("תרגום").contains("מקבילה אחת"));
+        assert_eq!(std::fs::read_dir(d.join("ספר דוגמה")).unwrap().count(), 3);
     }
 
     #[test]

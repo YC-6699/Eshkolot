@@ -216,3 +216,73 @@ test('a long book is seen as its pages are made, whole at the end, and a change 
   expect(await fr.locator('#wpgView').evaluate((v) => v.scrollTop)).toBeGreaterThan(top * 0.8);
   expect(await faults(fr, want)).toEqual([]);
 });
+
+// his remark, Jan 1 2027: in the small drawings the texts stuck to one another, and one could not see what a layout is
+test('in the small drawing of every layout a clear space stands between one text and another', async ({ page, request }) => {
+  const { fr } = await open(page, request);
+  const near = (id: string) =>
+    fr.locator(`[data-lay="${id}"] svg`).evaluate((svg) => {
+      const scale = svg.getBoundingClientRect().width / (svg as SVGSVGElement).viewBox.baseVal.width;
+      const all = [...svg.querySelectorAll('path')].map((e) => ({ c: e.getAttribute('class') ?? '', b: e.getBBox() }));
+      let least = 99;
+      for (const a of all) for (const z of all) if (a.c !== z.c) least = Math.min(least, scale * Math.max(a.b.x - z.b.x - z.b.width, z.b.x - a.b.x - a.b.width, a.b.y - z.b.y - z.b.height, z.b.y - a.b.y - a.b.height));
+      return least;
+    });
+  const ids = await fr.locator('.wlays [data-lay]').evaluateAll((l) => l.map((b) => b.getAttribute('data-lay') ?? ''));
+  expect(ids).toHaveLength(7);
+  for (const id of ids) expect(await near(id), id).toBeGreaterThanOrEqual(4);
+  await fr.locator('[data-lay="mikraot"]').click();
+  await ready(fr);
+  await fr.locator('[data-p="l:spread"]').check();
+  await expect(fr.locator('[data-lay="mikraot"] svg.two')).toBeVisible();
+  expect(await near('mikraot')).toBeGreaterThanOrEqual(4);
+});
+
+// his request, Jan 1 2027: the lines between the texts, one text with its line and another without it
+test('each text has the line over it or not, by itself, also where two stand side by side', async ({ page, request }) => {
+  const { fr, id } = await open(page, request);
+  const tick = (sid: string) => fr.locator(`.wplines [data-p="ln:${sid}"]`);
+  /** the lines drawn on all the pages: over a text of its own (by the text), and over the halves of a pair */
+  const drawn = () =>
+    fr.locator('#wpgPages').evaluate((box) => {
+      const has = (e: Element) => getComputedStyle(e, '::before').content !== 'none' && getComputedStyle(e, '::before').display !== 'none' && parseFloat(getComputedStyle(e, '::before').borderTopWidth) > 0;
+      const own: Record<string, string> = {};
+      for (const a of box.querySelectorAll<HTMLElement>('.wpg-area')) own[a.dataset['sid'] ?? ''] = (own[a.dataset['sid'] ?? ''] ?? '') + (has(a) ? '1' : '0');
+      const halves = [...box.querySelectorAll('.wpg-l2')].map((l) => [...l.children].map((i) => (has(i) ? '1' : '0')).join(''));
+      const whole = [...box.querySelectorAll('.wpg-part:has(>.wpg-shape)')].filter(has).length;
+      return { own, halves: [...new Set(halves)], whole, between: box.querySelectorAll('.wpg-fl.vr').length };
+    });
+  await fr.locator('[data-lay="notes"]').click();
+  await ready(fr);
+  await expect(tick('c1')).toBeChecked();
+  expect(Object.values((await drawn()).own).join('')).not.toContain('0');
+  await tick('c1').uncheck();
+  await ready(fr);
+  const one = (await drawn()).own;
+  expect(one['c1']).toMatch(/^0+$/);
+  expect(one['c2']).toMatch(/^1+$/);
+  expect(one['n1']).toMatch(/^1+$/);
+
+  // two side by side: one line over both; with one of them without it, only over the other's half, and none between them
+  await fr.locator('[data-lay="knee"]').click();
+  await ready(fr);
+  const both = await drawn();
+  expect(both.whole).toBeGreaterThan(0);
+  expect(both.between).toBeGreaterThan(0);
+  expect(both.halves).toEqual([]);
+  await tick('c2').uncheck();
+  await ready(fr);
+  const half = await drawn();
+  expect(half.halves.sort()).toEqual(['01', '10']);
+  expect(half.between).toBe(0);
+  await tick('c1').uncheck();
+  await ready(fr);
+  const none = await drawn();
+  expect([none.whole, none.between, none.halves]).toEqual([0, 0, []]);
+  await saved(request, id, '"line":"none"');
+  // and where nothing parts the texts, no tick is offered that does nothing
+  await fr.locator('[data-lay="gemara"]').click();
+  await ready(fr);
+  await expect(tick('n1')).toBeVisible();
+  await expect(tick('c1')).toHaveCount(0);
+});

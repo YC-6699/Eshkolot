@@ -31,7 +31,7 @@ fn esc(s: &str) -> String {
 }
 
 /// A document's name as a file's name.
-fn file_name(title: &str) -> String {
+pub(super) fn file_name(title: &str) -> String {
     let t: String = title.chars().map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { ' ' } else { c }).collect();
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
     let t: String = t.trim_start_matches('.').trim().chars().take(80).collect();
@@ -268,7 +268,7 @@ fn books(title: &str, body: &Value, pics: String) -> Result<Vec<BookOut>> {
     };
     let pm = &opening::mark_words(body);
     let streams = kids(pm);
-    let main = streams.first().context("the document has no text")?;
+    let main = streams.first().context("אין עדיין טקסט בספר הזה")?;
     let mut notes: HashMap<&str, &Value> = HashMap::new();
     for s in streams {
         for n in kids(s) {
