@@ -142,6 +142,7 @@ async function bkaPackHtml(f: Reader.Book, a: Engine.BookAbout): Promise<string>
   rows.push(bkaRow('זכויות', a.rights.map(bkaNotice).join('')));
   // a book's own export (the owner's rule, Dec 20 2026): every book, a book of אשכולות too, unless its pack lists it in export_block
   rows.push(bkaRow('בתוכנה מותר', bkaDots([bookNoExport(f) ? 'קריאה, העתקה והדפסה (לא ייצוא)' : 'קריאה, העתקה, הדפסה וייצוא', a.rights.length ? '<span class="bkam">בכפוף לזכויות שלמעלה</span>' : ''])));
+  if (f.pack) rows.push(bkaRow('הגבלות', await limitAbout(f).catch(() => '')));
   const credit = [title, a.authors.map(x => x.name).join(', '), a.edition, a.source && a.source.name ? 'מקור: ' + a.source.name : '', a.license ? 'רישיון: ' + a.license : '', ...a.rights.map(bkaNoticeCredit)]
     .filter(x => x && String(x).trim()).join('. ') + '.';
   rows.push(bkaRow('שורת קרדיט', `<span class="bkacredit"><code id="bkaCredit">${esc(credit)}</code><a href="#" class="bkacopy" id="bkaCopy">העתקה</a></span>`));

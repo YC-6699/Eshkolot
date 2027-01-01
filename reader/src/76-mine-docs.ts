@@ -181,6 +181,8 @@ async function mineClip(si: ClipSel, into?: MineDocInfo | 'new' | 'ask'): Promis
   let to: MineDocInfo | 'new' | null | undefined = into === 'ask' ? undefined : into ?? docs.find(d => d.id === S.mineNb) ?? (nbs.length === 1 ? nbs[0] : nbs.length ? undefined : 'new');
   if (to === undefined) to = await clipChoose(docs);
   if (!to) return;
+  // the words of a limited book that go into what the user writes are counted (41-limits.ts)
+  if (!await limitTake([box ?? p?.f], text)) return;
   try {
     if (to === 'new') {
       const title = await okPrompt('שם המחברת (הנושא שלה)', '', { title: 'מחברת חדשה', ok: 'יצירה' });

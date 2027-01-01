@@ -4,7 +4,7 @@
 //! The window lays the pages out in the page itself (`#pdfPrintBox`, shown only in print), and `print_now`
 //! asks WebView2 to print it with the settings chosen (`ICoreWebView2_16::Print`): it goes to the printer
 //! without the browser's print dialog. `print_printers` lists the printers (the default first), and
-//! `print_caps` what one of them can do (both sides, colour, its paper sizes), asked only for the printer
+//! `print_caps` what one of them can do (both sides, colour, its paper sizes, whether it prints on paper at all), asked only for the printer
 //! chosen, as a network printer may take a while to answer. `print_pdf` writes the same page into a PDF file
 //! instead (`ICoreWebView2_7::PrintToPdf`): the pages of a document written in the program (האשכול שלי).
 
@@ -71,7 +71,31 @@ pub fn printers() -> Value {
     json!({ "printers": [], "default": null })
 }
 
-/// what a printer can do: `{duplex, color, papers: [[name, width mm, height mm], …]}`
+/// Does it print on paper, not into a file? By its port and driver; one that did not tell does not.
+#[cfg(windows)]
+fn on_paper(printer: &str) -> bool {
+    use windows_sys::Win32::Graphics::Printing::{ClosePrinter, GetPrinterW, OpenPrinterW, PRINTER_INFO_2W};
+    let name = wide(printer);
+    unsafe {
+        let mut h = std::mem::zeroed();
+        if OpenPrinterW(name.as_ptr(), &mut h, std::ptr::null()) == 0 {
+            return false;
+        }
+        let mut need = 0u32;
+        GetPrinterW(h, 2, std::ptr::null_mut(), 0, &mut need);
+        // (u64 words: the record is read in place, so the buffer must be aligned for it)
+        let mut buf = vec![0u64; (need as usize).div_ceil(8)];
+        let ok = need > 0 && GetPrinterW(h, 2, buf.as_mut_ptr() as *mut u8, need, &mut need) != 0;
+        ClosePrinter(h);
+        if !ok {
+            return false;
+        }
+        let i = &*(buf.as_ptr() as *const PRINTER_INFO_2W);
+        okcore::limits::on_paper(printer, &from_wide(i.pPortName), &from_wide(i.pDriverName))
+    }
+}
+
+/// what a printer can do: `{duplex, color, onPaper, papers: [[name, width mm, height mm], …]}`
 #[cfg(windows)]
 pub fn caps(printer: &str) -> Value {
     use windows_sys::Win32::Storage::Xps::{DeviceCapabilitiesW, DC_COLORDEVICE, DC_DUPLEX, DC_PAPERNAMES, DC_PAPERSIZE};
@@ -98,12 +122,12 @@ pub fn caps(printer: &str) -> Value {
                 }
             }
         }
-        json!({ "duplex": duplex, "color": color, "papers": papers })
+        json!({ "duplex": duplex, "color": color, "onPaper": on_paper(printer), "papers": papers })
     }
 }
 #[cfg(not(windows))]
 pub fn caps(_printer: &str) -> Value {
-    json!({ "duplex": false, "color": true, "papers": [] })
+    json!({ "duplex": false, "color": true, "onPaper": false, "papers": [] })
 }
 
 #[cfg(windows)]

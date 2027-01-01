@@ -56,10 +56,10 @@ function printSeen(root: Element, drop: string, split: string): string {
   return box.innerHTML;
 }
 /** prints what is seen of a place, or says that there is nothing there */
-async function printPlace(o: { title: string; root: Element | null; drop?: string; split?: string; css?: string; key: string; def?: Partial<PrintConf>; head?: string; noPdf?: boolean }): Promise<void> {
+async function printPlace(o: { title: string; root: Element | null; drop?: string; split?: string; css?: string; key: string; def?: Partial<PrintConf>; head?: string; noPdf?: boolean; limited?: Reader.Book[] }): Promise<void> {
   const html = o.root ? printSeen(o.root, o.drop ?? '', o.split ?? '') : '';
   if (!html) { toast('אין כאן מה להדפיס'); return; }
-  await printText({ title: o.title, key: o.key, html: `<h1>${esc(o.head ?? o.title)}</h1>${html}`, css: PRINT_SEEN_CSS + (o.css ?? ''), ...(o.def ? { def: o.def } : {}), noPdf: o.noPdf === true });
+  await printText({ title: o.title, key: o.key, html: `<h1>${esc(o.head ?? o.title)}</h1>${html}`, css: PRINT_SEEN_CSS + (o.css ?? ''), ...(o.def ? { def: o.def } : {}), noPdf: o.noPdf === true, ...(o.limited ? { limited: () => o.limited ?? [] } : {}) });
 }
 
 /* ---------- the comparison shown (86-compare-tool.ts) ---------- */
@@ -67,7 +67,7 @@ function printCompare(): void {
   const body = $('#cmpBody'), root = body && $('.cmp5t, .cmp5u', body) ? body : null;
   void printPlace({
     title: CMPT.title, root, key: 'compare', split: '.cmp5u', def: { size: 12, side: 14 },
-    noPdf: CMPT.noPdf,
+    noPdf: CMPT.noPdf, limited: CMPT.books,
     css: `.wpg .cmp5t{width:100%;border-collapse:collapse;table-layout:fixed;font:inherit}.wpg .cmp5t td,.wpg .cmp5t th{font-size:1em;padding:.25em .6em;border-width:0 0 .4pt;border-style:solid;border-color:#bbb;color:#000}
 .wpg .cmp5t th *{font:inherit;display:inline}.wpg .cmp5t td.b{border-inline-start:.4pt solid #bbb}.wpg .cmp5t td.n,.wpg .cmp5t th:first-child{width:2.2em;padding-inline:0}.wpg .cur,.wpg .cur td{background:none}
 .wpg p.same,.wpg p.diff{margin:0 0 .3em;color:#000}.wpg .n{font-size:.8em;color:#555;margin-inline-end:.5em}.wpg ins{text-decoration:none;font-weight:700;background:#dff0e5}.wpg del{background:#f9e2e1}.wpg .cmpgap,.wpg .cmpgap td{background:none;color:#555;text-align:center;font-size:.8em}

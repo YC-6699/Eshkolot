@@ -250,9 +250,22 @@ struct BookOut {
     text: String,
 }
 
+/// the most words a note opens with, where the text it is on is a limited book's
+const LEMMA: usize = 15;
+
 /// The books a document becomes: the main one first.
 /// `pics` = whose pictures the books name (`<id>-<the moment it was made>`).
+/// A document written on a limited book gives only the user's own texts, to stand beside the book itself.
 fn books(title: &str, body: &Value, pics: String) -> Result<Vec<BookOut>> {
+    let on_book = super::hollow::src(body).is_some();
+    let mut own;
+    let body = if on_book {
+        own = body.clone();
+        super::hollow::by_words(&mut own);
+        &own
+    } else {
+        body
+    };
     let pm = &opening::mark_words(body);
     let streams = kids(pm);
     let main = streams.first().context("the document has no text")?;
@@ -296,7 +309,12 @@ fn books(title: &str, body: &Value, pics: String) -> Result<Vec<BookOut>> {
             walk(k, block, marked, label, lemma, dh_at, count);
         }
     }
-    for (bi, b) in kids(main).iter().enumerate() {
+    // the lines written on: the main text's, and of a book of the library its own footnotes too
+    let mut on: Vec<&Value> = kids(main).iter().collect();
+    if on_book {
+        on.extend(streams.iter().skip(1).filter(|s| !attr(s, "src").is_empty()).flat_map(kids));
+    }
+    for (bi, b) in on.iter().copied().enumerate() {
         if kind(b) == "heading" && b.get("attrs").and_then(|a| a.get("level")).and_then(|l| l.as_i64()) == Some(1) {
             for s in marked.iter().filter(|s| attr(s, "restart") == "chapter") {
                 count.insert(attr(s, "id"), 0);
@@ -306,6 +324,9 @@ fn books(title: &str, body: &Value, pics: String) -> Result<Vec<BookOut>> {
     }
     for l in lemma.values_mut() {
         *l = l.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches([',', '.', ';', ':', '!', '?', '-', '–']).to_string();
+        if on_book && l.split(' ').count() > LEMMA {
+            *l = l.split(' ').take(LEMMA).collect::<Vec<_>>().join(" ") + "…";
+        }
     }
     let p = Pub { notes, label, pics };
     let name = file_name(title);
@@ -314,21 +335,29 @@ fn books(title: &str, body: &Value, pics: String) -> Result<Vec<BookOut>> {
     let head = |t: &str| vec![format!("<h1>{}</h1>", esc(t))];
     let shown = if title.trim().is_empty() { "ללא שם" } else { title.trim() };
 
-    let mut lines = head(shown);
-    p.lines(kids(main), 0, &mut lines);
-    for s in streams.iter().skip(1).filter(|s| attr(s, "kind") == "free") {
-        let mut inner = Vec::new();
-        p.lines(kids(s), 1, &mut inner);
-        if !inner.is_empty() {
-            lines.push(format!("<h2>{}</h2>", esc(attr(s, "name"))));
-            lines.extend(inner);
+    let mut out: Vec<BookOut> = Vec::new();
+    if !on_book {
+        let mut lines = head(shown);
+        p.lines(kids(main), 0, &mut lines);
+        for s in streams.iter().skip(1).filter(|s| attr(s, "kind") == "free") {
+            let mut inner = Vec::new();
+            p.lines(kids(s), 1, &mut inner);
+            if !inner.is_empty() {
+                lines.push(format!("<h2>{}</h2>", esc(attr(s, "name"))));
+                lines.extend(inner);
+            }
         }
+        out.push(BookOut { file: format!("{FOLDER}/{name}/{name}.txt"), title: shown.to_string(), kind: "main", text: lines.join("\n") });
     }
-    let mut out = vec![BookOut { file: format!("{FOLDER}/{name}/{name}.txt"), title: shown.to_string(), kind: "main", text: lines.join("\n") }];
-    let mut taken: Vec<String> = vec![name.clone()];
+    let mut taken: Vec<String> = if on_book { Vec::new() } else { vec![name.clone()] };
     let mut beside = |stream: &Value, kind: &'static str, lines: Vec<String>, out: &mut Vec<BookOut>| {
         let sname = if attr(stream, "name").trim().is_empty() { "טקסט נוסף" } else { attr(stream, "name").trim() };
-        let title = format!("{sname} על {shown}");
+        // on a book of the library the document's name is its first text's own
+        let title = match (on_book, out.is_empty()) {
+            (false, _) => format!("{sname} על {shown}"),
+            (true, true) => shown.to_string(),
+            (true, false) => format!("{shown} - {sname}"),
+        };
         let mut file = file_name(&title);
         let mut n = 2;
         while taken.contains(&file) {
@@ -347,7 +376,7 @@ fn books(title: &str, body: &Value, pics: String) -> Result<Vec<BookOut>> {
                 // under the main text's own headings: a commentary is tied to its book by them, and by its opening words
                 let mut lines = Vec::new();
                 let mut any = false;
-                for (bi, b) in kids(main).iter().enumerate() {
+                for (bi, b) in on.iter().copied().enumerate() {
                     if kind(b) == "heading" {
                         p.lines(std::slice::from_ref(b), 0, &mut lines);
                         continue;
@@ -396,6 +425,13 @@ fn books(title: &str, body: &Value, pics: String) -> Result<Vec<BookOut>> {
                     beside(s, "par", lines, &mut out);
                 }
             }
+            "free" if on_book => {
+                let mut lines = Vec::new();
+                p.lines(kids(s), 0, &mut lines);
+                if !lines.is_empty() {
+                    beside(s, "free", lines, &mut out);
+                }
+            }
             _ => {}
         }
     }
@@ -409,7 +445,7 @@ pub struct PubText {
     /// its place among the added books
     pub file: String,
     pub title: String,
-    /// "dh" (a commentary by its opening words) or "par" (a parallel text)
+    /// "dh" (a commentary by its opening words) or "par" (a parallel text); of a document on a limited book also "free"
     pub kind: String,
 }
 
@@ -422,6 +458,9 @@ pub struct Published {
     pub title: String,
     pub author: String,
     pub texts: Vec<PubText>,
+    /// a document written on a limited book: the library book (its path when the document was made) its texts stand
+    /// beside — `main` is then the first of them, and `texts` are all of them; "" = it has a main book of its own
+    pub on: String,
     /// files of an earlier publishing that are no longer there
     pub gone: Vec<String>,
 }
@@ -458,8 +497,12 @@ pub(crate) fn mine_doc_publish(data: &Path, a: OfDocId) -> Result<Published> {
     let (info, body) = body_of(&db, a.id)?;
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
     let made = books(&info.title, &v, format!("{}-{}", a.id, info.t))?;
-    if made[0].text.lines().count() <= 1 {
-        bail!("אין עדיין מה להציג בספרייה: הטקסט הראשי ריק");
+    let on_book = super::hollow::src(&v).is_some();
+    if on_book && super::hollow::away(&v) {
+        bail!("הספר שעליו נכתב החיבור אינו פתוח בספרייה עכשיו");
+    }
+    if made.is_empty() || !on_book && made[0].text.lines().count() <= 1 {
+        bail!("אין עדיין מה להציג בספרייה: {}", if on_book { "עוד לא נכתב דבר על הספר" } else { "הטקסט הראשי ריק" });
     }
     let root = crate::added::dir(data);
     let before = kept(&db, a.id);
@@ -508,7 +551,8 @@ pub(crate) fn mine_doc_publish(data: &Path, a: OfDocId) -> Result<Published> {
         main: made[0].file.clone(),
         title: made[0].title.clone(),
         author: info.author.trim().to_string(),
-        texts: made.iter().skip(1).map(|b| PubText { file: b.file.clone(), title: b.title.clone(), kind: b.kind.to_string() }).collect(),
+        texts: made.iter().skip(usize::from(!on_book)).map(|b| PubText { file: b.file.clone(), title: b.title.clone(), kind: b.kind.to_string() }).collect(),
+        on: if on_book { info.base.clone() } else { String::new() },
         gone,
     })
 }
@@ -710,7 +754,7 @@ fn is_mark(c: char) -> bool {
 
 /// Where `quote` stands in `text`, in letters (from, to), not counting niqqud and cantillation and taking any run of
 /// spaces as one. When it stands there more than once, the place whose words before it end as `pre` does.
-fn find_quote(text: &str, quote: &str, pre: &str) -> Option<(usize, usize)> {
+pub(crate) fn find_quote(text: &str, quote: &str, pre: &str) -> Option<(usize, usize)> {
     let bare = |s: &str| -> (Vec<char>, Vec<usize>) {
         let (mut letters, mut at) = (Vec::new(), Vec::new());
         let mut space = true;
@@ -765,8 +809,8 @@ fn find_quote(text: &str, quote: &str, pre: &str) -> Option<(usize, usize)> {
     first
 }
 
-/// Puts the mark `dh` of a note on the letters `from..to` of a paragraph's words.
-fn mark_letters(line: &mut Vec<Value>, from: usize, to: usize, aid: &str, sid: &str) {
+/// Puts a mark (the `dh` of a note) on the letters `from..to` of a paragraph's words.
+pub(crate) fn mark_letters(line: &mut Vec<Value>, from: usize, to: usize, mark: &Value) {
     let mut out: Vec<Value> = Vec::with_capacity(line.len() + 2);
     let mut at = 0;
     for n in line.drain(..) {
@@ -786,7 +830,7 @@ fn mark_letters(line: &mut Vec<Value>, from: usize, to: usize, aid: &str, sid: &
                 m["text"] = json!(t);
                 if marked {
                     let mut marks = m.get("marks").and_then(|x| x.as_array()).cloned().unwrap_or_default();
-                    marks.push(json!({"type": "dh", "attrs": {"aid": aid, "sid": sid}}));
+                    marks.push(mark.clone());
                     m["marks"] = Value::Array(marks);
                 }
                 m
@@ -838,6 +882,45 @@ pub struct FromBook {
     pub lost: usize,
 }
 
+/// A book's text as the editor's blocks.
+pub(crate) struct Blocks {
+    pub blocks: Vec<Value>,
+    /// its own footnotes
+    pub notes: Vec<Value>,
+    /// the paragraph each line of the book became: its place among the blocks
+    block_of: HashMap<usize, usize>,
+}
+/// The same of a book's text as it is read now (`hollow.rs`).
+pub(crate) fn book_blocks(text: &str, title: &str) -> Blocks {
+    blocks_of(&crate::bookparse::parse_book(text, title))
+}
+fn blocks_of(parsed: &crate::bookparse::Parsed) -> Blocks {
+    let mut notes: Vec<Value> = Vec::new();
+    let mut seq = 0usize;
+    let mut block_of: HashMap<usize, usize> = HashMap::new();
+    let mut blocks: Vec<Value> = Vec::new();
+    for (i, e) in parsed.e.iter().enumerate() {
+        match e.h {
+            Some(1) => continue,
+            Some(lv) => {
+                let t = crate::hebnum::strip_tags(&e.html);
+                if !t.trim().is_empty() {
+                    blocks.push(json!({"type": "heading", "attrs": {"level": (lv - 1).clamp(1, 4), "ln": e.raw}, "content": [{"type": "text", "text": unescape(t.trim())}]}));
+                }
+            }
+            None => {
+                let line = line_nodes(&e.html, &mut notes, &mut seq);
+                if line.is_empty() {
+                    continue;
+                }
+                block_of.insert(i, blocks.len());
+                blocks.push(json!({"type": "paragraph", "attrs": {"ln": e.raw}, "content": line}));
+            }
+        }
+    }
+    Blocks { blocks, notes, block_of }
+}
+
 /// A new document written on a book of the library: the book's text is its main text, which stays as it is (the
 /// book is copied, never changed), and beside it a text of the user's — a commentary by its opening words or
 /// notes with a mark — to write in.
@@ -851,30 +934,7 @@ pub(crate) fn mine_doc_from_book(data: &Path, a: FromBookArgs) -> Result<FromBoo
     }
     let notes_kind = a.text.as_deref() == Some("notes");
     let sid = if notes_kind { "n1" } else { "c1" };
-    let mut source_notes: Vec<Value> = Vec::new();
-    let mut seq = 0usize;
-    // the paragraph each line of the book became: its place among the blocks
-    let mut block_of: HashMap<usize, usize> = HashMap::new();
-    let mut blocks: Vec<Value> = Vec::new();
-    for (i, e) in parsed.e.iter().enumerate() {
-        match e.h {
-            Some(1) => continue,
-            Some(lv) => {
-                let t = crate::hebnum::strip_tags(&e.html);
-                if !t.trim().is_empty() {
-                    blocks.push(json!({"type": "heading", "attrs": {"level": (lv - 1).clamp(1, 4), "ln": e.raw}, "content": [{"type": "text", "text": unescape(t.trim())}]}));
-                }
-            }
-            None => {
-                let line = line_nodes(&e.html, &mut source_notes, &mut seq);
-                if line.is_empty() {
-                    continue;
-                }
-                block_of.insert(i, blocks.len());
-                blocks.push(json!({"type": "paragraph", "attrs": {"ln": e.raw}, "content": line}));
-            }
-        }
-    }
+    let Blocks { mut blocks, notes: source_notes, block_of } = blocks_of(&parsed);
     if blocks.is_empty() {
         bail!("בספר הזה אין טקסט שאפשר לכתוב עליו");
     }
@@ -933,7 +993,7 @@ pub(crate) fn mine_doc_from_book(data: &Path, a: FromBookArgs) -> Result<FromBoo
                                 line.push(json!({"type": "fnref", "attrs": {"aid": aid, "sid": sid}}));
                             }
                         } else {
-                            mark_letters(line, from, to, &aid, sid);
+                            mark_letters(line, from, to, &json!({"type": "dh", "attrs": {"aid": aid, "sid": sid}}));
                         }
                     }
                     placed += 1;
@@ -949,6 +1009,12 @@ pub(crate) fn mine_doc_from_book(data: &Path, a: FromBookArgs) -> Result<FromBoo
             }
         }
     }
+    // (a text always holds a paragraph: the editor does not read an empty one)
+    for c in [&mut blocks, &mut mine] {
+        if c.is_empty() {
+            c.push(super::docs::par(""));
+        }
+    }
     let mut streams = vec![json!({"type": "stream", "attrs": {"id": "main", "kind": "main", "name": if title.is_empty() { "הספר" } else { title.as_str() }, "lock": true}, "content": blocks})];
     streams.push(if notes_kind {
         json!({"type": "stream", "attrs": {"id": sid, "kind": "notes", "name": "הערות", "mark": "num", "place": "foot", "at": "side"}, "content": mine})
@@ -957,6 +1023,12 @@ pub(crate) fn mine_doc_from_book(data: &Path, a: FromBookArgs) -> Result<FromBoo
     });
     if !source_notes.is_empty() {
         streams.push(json!({"type": "stream", "attrs": {"id": "fn", "kind": "notes", "name": "הערות הספר", "mark": "let", "place": "foot", "at": "below", "lock": true}, "content": source_notes}));
+    }
+    // the text of a limited book is no part of what is kept (`hollow.rs`)
+    if let Some((work, pack)) = a.book.src.own().and_then(|(p, id)| Some((crate::limits::of_pack(p).ok()?.get(&id)?.0.clone(), p))) {
+        for s in streams.iter_mut().filter(|s| s["attrs"]["lock"] == json!(true)) {
+            s["attrs"]["src"] = json!(super::hollow::src_attr(&work, pack));
+        }
     }
     let body = json!({"v": 1, "doc": {"type": "doc", "content": streams}});
     let name = a.named.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(|n| n.to_string()).unwrap_or_else(|| {
@@ -1016,8 +1088,12 @@ pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
     drop(db);
     let v: Value = serde_json::from_str(&body).context("the document's text is not JSON")?;
     let made = books(&info.title, &v, format!("{}-{}", a.id, info.t))?;
-    if made[0].text.lines().count() <= 1 {
-        bail!("אין עדיין מה לייצא: הטקסט הראשי ריק");
+    let on_book = super::hollow::src(&v).is_some();
+    if on_book && super::hollow::away(&v) {
+        bail!("הספר שעליו נכתב החיבור אינו פתוח בספרייה עכשיו");
+    }
+    if made.is_empty() || !on_book && made[0].text.lines().count() <= 1 {
+        bail!("אין עדיין מה לייצא: {}", if on_book { "עוד לא נכתב דבר על הספר" } else { "הטקסט הראשי ריק" });
     }
     let out = Path::new(&a.path);
     let work = Work(data.join(format!("mine-pack-{}", super::now())));
@@ -1035,7 +1111,7 @@ pub(crate) fn mine_doc_pack(data: &Path, a: DocPackArgs) -> Result<Packed> {
             title: b.title.clone(),
             category: vec![FOLDER.to_string(), made[0].title.clone()],
             ord: n as i64 + 1,
-            work: if n == 0 { format!("{id}/main") } else { format!("{id}/{}-{n}", b.kind) },
+            work: if n == 0 && !on_book { format!("{id}/main") } else { format!("{id}/{}-{n}", b.kind) },
             authors: if author.is_empty() { Vec::new() } else { vec![author.to_string()] },
         });
     }

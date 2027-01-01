@@ -11,8 +11,10 @@
 //!
 //! A document is known by the moment it was made, as in the backups, so a file that comes back is the same document.
 //! The file is a zip: `book.json` (what it is), `text.json` (the editor's own form) and `files/<n>` (the pictures).
-use super::docs::{body_of, create, file_put, keep_version, plain_of, OfDoc, FILE_MAX};
-use super::{easy, now, open, put_file, writing};
+//! A document written on a limited book goes out as it is kept (`hollow.rs`): the user's words and their places, never
+//! the book's text, which is read from the library of the computer it is opened on.
+use super::docs::{create, file_put, keep_version, kept_of, plain_of, OfDoc, FILE_MAX};
+use super::{easy, hollow, now, open, put_file, writing};
 use crate::contract::lenient;
 use anyhow::{anyhow, bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -136,9 +138,13 @@ fn read(path: &Path) -> Result<Option<Book>> {
     }
     let broken = || anyhow!("הקובץ פגום, ואין אפשרות לפתוח אותו");
     let head: Head = serde_json::from_str(&head).map_err(|_| broken())?;
-    let text = entry(&mut z, TEXT).ok_or_else(broken)?;
+    let mut text = entry(&mut z, TEXT).ok_or_else(broken)?;
     if head.kind != "book" || serde_json::from_str::<Value>(&text).is_err() {
         return Err(broken());
+    }
+    // a file that holds the text of a limited book all the same is taken without it, as every document
+    if let Some(own) = hollow::hollow_text(&text, None) {
+        text = own;
     }
     let sig = sig_of(&bytes);
     Ok(Some(Book { head, text, sig, bytes }))
@@ -146,7 +152,7 @@ fn read(path: &Path) -> Result<Option<Book>> {
 
 /// The document as a file's bytes.
 fn pack(db: &Connection, id: i64) -> Result<(i64, Vec<u8>)> {
-    let (i, text) = body_of(db, id)?;
+    let (i, text) = kept_of(db, id)?;
     if i.kind != "book" {
         bail!("רק ספר נשמר כקובץ");
     }
@@ -239,7 +245,7 @@ pub struct FileState {
 
 fn sync(db: &Connection, id: i64) -> Result<Option<FileState>> {
     let Some(t) = tie_of(db, id)? else { return Ok(None) };
-    let (i, _) = body_of(db, id)?;
+    let (i, _) = kept_of(db, id)?;
     let path = Path::new(&t.path);
     let say = |state, why: String| Ok(Some(FileState { path: t.path.clone(), state, why }));
     if !path.is_file() {
@@ -342,7 +348,7 @@ fn look(db: &Connection, b: &Book) -> Result<Look> {
         None | Some((_, true)) => return Ok(new(0)),
         Some((id, false)) => id,
     };
-    let (i, text) = body_of(db, id)?;
+    let (i, text) = kept_of(db, id)?;
     let state = if text == b.text && i.title == b.head.title && i.author == b.head.author {
         "same"
     } else {
@@ -455,7 +461,7 @@ pub(crate) fn mine_file_open(data: &Path, a: FileOpenArgs) -> Result<Opened> {
         take(&tx, id, &b)?;
         (id, true)
     } else if from_file {
-        let (_, old) = body_of(&tx, l.id)?;
+        let (_, old) = kept_of(&tx, l.id)?;
         if old != b.text && old.len() > 2 {
             keep_version(&tx, l.id, now(), "לפני פתיחת הקובץ", &old)?;
         }
@@ -463,7 +469,7 @@ pub(crate) fn mine_file_open(data: &Path, a: FileOpenArgs) -> Result<Opened> {
         (l.id, true)
     } else {
         if l.state == "both" {
-            let (_, ours) = body_of(&tx, l.id)?;
+            let (_, ours) = kept_of(&tx, l.id)?;
             if ours != b.text {
                 keep_version(&tx, l.id, now(), "הטקסט שהיה בקובץ", &b.text)?;
             }

@@ -137,7 +137,8 @@ window.WRITEHOST = {
   },
   publish: id => writePublish(id),
   shown: id => WRPUB.has(id),
-  pages: async (how, o) => { await printPages(how, o); },
+  pages: async (how, o) => { await printPages(how, o, await writeBookOf(wrIdOf(parseHash()))); },
+  limit: async (id, html) => limitTake(await writeBookOf(id), limitHtml(html)),
   clip: text => { void navigator.clipboard.writeText(text); },
   async bookFind(q) {
     const r = await bookFind(q, 12);
@@ -275,14 +276,28 @@ async function writePubLoad(): Promise<void> {
 }
 const wrFileName = (title: string): string => (title || 'חיבור').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'חיבור';
 
+/** the limited book a document is written on (its text is not kept with it: the engine's mine/hollow.rs) */
+async function writeBookOf(id: number): Promise<Reader.Book[]> {
+  const s = id ? await DESK.call('mine_doc_src', { id }) : null;
+  return s ? LIB.files.filter(f => f.pack?.path === s.pack && Number(f.pack.id) === s.id) : [];
+}
+
 /** A document as a Word file, at the place the user chooses. */
 async function writeWord(id: number, title: string): Promise<void> {
   await writeFlush(id);
+  let bare = false;
+  try {
+    const s = await DESK.call('mine_doc_src', { id });
+    if (s?.over) {
+      if (!await okConfirm(s.over + ' אפשר לייצא את מה שכתבתם בלי טקסט הספר, עם הכותרות והמילים שעליהן כתבתם.', { title: 'ספר מוגבל', ok: 'ייצוא בלי טקסט הספר' })) return;
+      bare = true;
+    }
+  } catch (e) { toast('הייצוא נכשל: ' + mineErr(e), 6000); return; }
   const p: unknown = await DESK.saveAs(wrFileName(title) + '.docx');
   if (typeof p !== 'string' || !p) return;
   const path = /\.docx$/i.test(p) ? p : p + '.docx';
   try {
-    await DESK.call('mine_doc_docx', { id, path, font: S.wrFont || WR_FONT });
+    await DESK.call('mine_doc_docx', { id, path, font: S.wrFont || WR_FONT, bare });
     toast('קובץ ה־Word נשמר: ' + path, 5000);
   } catch (e) { toast('הייצוא נכשל: ' + mineErr(e), 6000); }
 }
@@ -310,8 +325,10 @@ async function writePublish(id: number): Promise<void> {
   for (const g of p.gone) { delete S.overrides[at(g)]; delete meta[at(g)]; }
   if (p.author) meta[at(p.main)] = { author: p.author }; else delete meta[at(p.main)];
   // a text that stands against the main one is its commentary in the library too: shown beside it, line by line
+  // (one written on a limited book stands beside the book itself: there is no second copy of it)
   for (const t of p.texts) {
-    S.overrides[at(t.file)] = { path: at(p.main), label: t.title, role: 'comm' };
+    if (t.kind === 'free') continue;
+    S.overrides[at(t.file)] = { path: p.on || at(p.main), label: t.title, role: 'comm' };
     if (p.author) meta[at(t.file)] = { author: p.author };
   }
   save();
@@ -352,7 +369,7 @@ function writeOnBook(first: Reader.Book | null, marks: boolean): void {
         <select id="wbK"><option value="dh">ביאור: כל קטע נפתח במילים שעליהן הוא נכתב (דיבור המתחיל)</option><option value="notes">הערות: סימן בטקסט, וההערה לצידו</option></select>
       </label>
       <label class="mncheck"><input type="checkbox" id="wbM" ${marks ? 'checked' : ''}><span>להביא את ההערות האישיות שכתבתי על הספר הזה, כל אחת על המילים שלה</span></label>
-      <small class="mnhint">טקסט הספר מועתק לחיבור ואינו משתנה בו; הספר שבספרייה נשאר כמות שהוא. אפשר להוסיף אחר כך טקסטים נוספים.</small>
+      <small class="mnhint">טקסט הספר מוצג בחיבור ואינו משתנה בו; הספר שבספרייה נשאר כמות שהוא. אפשר להוסיף אחר כך טקסטים נוספים.</small>
       <div class="row"><button class="pbtn pri" id="wbOk">יצירת החיבור</button><button class="pbtn" id="wbNo">ביטול</button></div>
     </div>`, 'mnpanel'), 'the window');
   const inp = need($<HTMLInputElement>('#wbB', body), '#wbB'), list = need($('#wbL', body), '#wbL'), clear = need($('#wbBx', body), '#wbBx');

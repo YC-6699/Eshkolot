@@ -127,7 +127,7 @@ function mlRowMenu(m: Engine.MineMark, row: HTMLElement): CtxRow[] {
   if (m.note != null) rows.push({ t: 'עריכת ההערה', ic: 'pen', run: () => mlEdit(m, row) });
   else rows.push({ t: 'הוספת הערה', ic: 'note', run: async () => { await DESK.call('mine_mark_put', { ...m, note: ' ' }); UM.by.delete(m.book); umBump(m.book); await mlDraw(need(mlBody, 'the list')); const r = $(`.mlrow[data-n]`, need(mlBody, 'the list')); void r; mlEditById(m.id); } });
   rows.push({ t: m.topic ? 'נושא: ' + m.topic + '…' : 'נושא…', ic: 'topic', run: async () => { await umTopicAsk(m); mlRedraw(); } });
-  rows.push({ t: 'העתקת ההערה', ic: 'copy', off: !m.note, run: () => clipWrite((m.quote ? '"' + m.quote.trim() + '"\n' : '') + (m.note || '') + '\n(' + [mlTitle(m.book, m.title), m.place].filter(Boolean).join(', ') + ')', 'הועתק') });
+  rows.push({ t: 'העתקת ההערה', ic: 'copy', off: !m.note, run: () => clipWrite((m.quote ? '"' + m.quote.trim() + '"\n' : '') + (m.note || '') + '\n(' + [mlTitle(m.book, m.title), m.place].filter(Boolean).join(', ') + ')', 'הועתק', mlBooks([m])) });
   rows.push('-');
   rows.push({ t: 'מחיקה', ic: 'trash', run: async () => { await DESK.call('mine_mark_del', { id: m.id }); UM.by.delete(m.book); umBump(m.book); umUndoBar(m); mlRedraw(); } });
   return rows;
@@ -142,6 +142,8 @@ function mlRedraw(): void { const b = mlBody; if (b && b.isConnected && $('.ml',
 window.addEventListener('minemarks', () => { if (!$('.mlta')) mlRedraw(); });
 
 /* ---------- out: a file for Word, or the printer ---------- */
+/** the books the marks are of (their words are counted for a limited book, 41-limits.ts) */
+const mlBooks = (rows: Engine.MineMark[]): Reader.Book[] => rows.flatMap(m => LIB.byPath.get(m.book) ?? []);
 const ML_PRINT_CSS = '.wpg h2{border-bottom:.4pt solid #999}.wpg p.p{margin:.7em 0 .1em;font-size:.92em;break-after:avoid}.wpg p.q{color:#333}';
 /** the notes, book after book; every line an element of its own, so a page may end between any two */
 function mlOutBody(rows: Engine.MineMark[]): string {
@@ -162,13 +164,14 @@ async function mlAllRows(): Promise<Engine.MineMark[]> {
 }
 async function mlPrint(): Promise<void> {
   const rows = await mlAllRows(); if (!rows.length) { toast('אין מה להדפיס'); return; }
-  await printText({ title: 'ההערות שלי', key: 'marks', html: '<h1>ההערות שלי</h1>' + mlOutBody(rows), css: ML_PRINT_CSS });
+  await printText({ title: 'ההערות שלי', key: 'marks', html: '<h1>ההערות שלי</h1>' + mlOutBody(rows), css: ML_PRINT_CSS, limited: () => mlBooks(rows) });
 }
 function mlOutRows(): CtxRow[] {
   return [
-    { t: 'שמירה כקובץ Word', ic: 'file', run: async () => { const rows = await mlAllRows(); if (!rows.length) { toast('אין מה לייצא'); return; } await downloadBlob(new Blob(['\ufeff', mlOutHtml(rows)], { type: 'application/msword' }), 'ההערות שלי.doc'); } },
+    { t: 'שמירה כקובץ Word', ic: 'file', run: async () => { const rows = await mlAllRows(); if (!rows.length) { toast('אין מה לייצא'); return; } if (await limitTake(mlBooks(rows), mlOutBody(rows))) await downloadBlob(new Blob(['\ufeff', mlOutHtml(rows)], { type: 'application/msword' }), 'ההערות שלי.doc'); } },
     { t: 'שמירה כקובץ טקסט', ic: 'text', run: async () => {
       const rows = await mlAllRows(); if (!rows.length) { toast('אין מה לייצא'); return; }
+      if (!await limitTake(mlBooks(rows), mlOutBody(rows))) return;
       let out = '', cur: string | null = null;
       for (const m of rows) { if (m.book !== cur) { cur = m.book; out += `\r\n=== ${mlTitle(m.book, m.title)} ===\r\n`; } out += `\r\n${m.place ? m.place + '\r\n' : ''}${m.quote.trim() ? '"' + m.quote.trim() + '"\r\n' : ''}${m.note ? m.note.replace(/\r?\n/g, '\r\n') + '\r\n' : ''}`; }
       await downloadBlob(new Blob(['\ufeff', out], { type: 'text/plain' }), 'ההערות שלי.txt');

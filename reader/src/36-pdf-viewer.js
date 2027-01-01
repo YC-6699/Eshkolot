@@ -1183,6 +1183,8 @@ function pdfPointerTools(c){
   });
 }
 async function pdfSnap(pg, r){
+  // a picture's words cannot be counted
+  if (limitOn(LIB.files[ST.bookId])) { toast('בספר הזה אפשר להעתיק טקסט, ולא תמונה של העמוד', 4000); return; }
   const cv = $('canvas', pg); if (!cv) { toast('העמוד עוד לא צויר'); return; }
   const k = cv.width / pg.clientWidth;
   const out = document.createElement('canvas'); out.width = Math.round(r.w * k); out.height = Math.round(r.h * k);

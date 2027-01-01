@@ -501,7 +501,7 @@ fn packs() -> &'static Mutex<HashMap<String, std::sync::Arc<Pack>>> {
     P.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn sig_of(path: &str) -> (u64, i64) {
+pub(crate) fn sig_of(path: &str) -> (u64, i64) {
     std::fs::metadata(path).map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0))).unwrap_or((0, 0))
 }
 

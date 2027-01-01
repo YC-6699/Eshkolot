@@ -119,6 +119,23 @@ function theme(): WriteLook {
   return l;
 }
 
+/** do the chosen words touch the text of a limited book that is written on? */
+function ofLimited(view: EditorView): boolean {
+  const { from, to } = view.state.selection;
+  return from < to && streams(view.state.doc).some((s) => !!s.node.attrs['src'] && from < s.pos + s.node.nodeSize && to > s.pos);
+}
+/** Words copied out of such a text: asked of the program first, which counts them and tells the user when they are too many. */
+function takeOut(view: EditorView, ev: Event): boolean {
+  if (!ofLimited(view)) return false;
+  ev.preventDefault();
+  const { dom, text } = view.serializeForClipboard(view.state.selection.content());
+  const html = dom.innerHTML;
+  void HOST.limit(DOC_ID, html)
+    .then((ok) => (ok ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]) : undefined))
+    .catch(() => HOST.toast('ההעתקה לא הצליחה'));
+  return true;
+}
+
 async function boot(): Promise<void> {
   const got = await call('mine_doc_get', { id: DOC_ID });
   const info: Engine.MineDocInfo = { id: got.id, kind: got.kind, title: got.title, author: got.author, base: got.base, t: got.t, mt: got.mt, words: got.words, head: got.head, rev: got.rev };
@@ -132,6 +149,9 @@ async function boot(): Promise<void> {
   try {
     const j: unknown = JSON.parse(got.body || '{}');
     if (isObj(j) && isObj(j['doc'])) {
+      // (a text with nothing in it, as a document written on a book was once made: the paragraph it lacks)
+      const texts = j['doc']['content'];
+      for (const t of Array.isArray(texts) ? texts : []) if (isObj(t) && !(Array.isArray(t['content']) && t['content'].length)) t['content'] = [{ type: 'paragraph' }];
       doc = schema.nodeFromJSON(j['doc']);
       doc.check();
       if (isObj(j['styles'])) styles = j['styles'] as Record<string, StyleDef>;
@@ -140,7 +160,7 @@ async function boot(): Promise<void> {
     }
   } catch (e) {
     console.warn('the document did not read', e);
-    HOST.toast('החיבור לא נקרא, ולכן הוא נפתח נעול ושום דבר לא יישמר עליו: ' + errText(e));
+    HOST.toast('החיבור לא נקרא, ולכן אי אפשר לשנות אותו ושום דבר לא יישמר עליו: ' + errText(e));
     doc = emptyDoc();
     broken = true;
   }
@@ -233,7 +253,7 @@ async function boot(): Promise<void> {
   const dispatch = (tr: Transaction): void => {
     const view = app.view;
     if (broken && tr.docChanged) {
-      stat('החיבור לא נקרא: נעול');
+      stat('החיבור לא נקרא');
       return;
     }
     const state = view.state.apply(tr);
@@ -379,6 +399,16 @@ async function boot(): Promise<void> {
       }
       return false;
     },
+    // the words of a limited book are counted before they are on the clipboard, and are not dragged away
+    handleDOMEvents: {
+      copy: takeOut,
+      cut: takeOut,
+      dragstart: (v, ev) => {
+        if (!ofLimited(v)) return false;
+        ev.preventDefault();
+        return true;
+      },
+    },
     handlePaste(_v, ev) {
       const files = [...(ev.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
       if (!files.length) return false;
@@ -435,6 +465,12 @@ async function boot(): Promise<void> {
     pinned: (id) => sh.pinned(id),
     worked: () => worked,
     work: $('#wwork'),
+    async bare() {
+      await flush();
+      const j: unknown = JSON.parse(await call('mine_doc_bare', { id: DOC_ID }));
+      if (!isObj(j) || !isObj(j['doc'])) throw new Error('החיבור לא נקרא');
+      return EditorState.create({ doc: schema.nodeFromJSON(j['doc']), plugins: [linksPlugin()] });
+    },
   });
   look();
   sh.stat(statText);

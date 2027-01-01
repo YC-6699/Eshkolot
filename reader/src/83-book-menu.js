@@ -156,6 +156,7 @@ async function pdfExport(f){
     else if (how === 'rng') { a = Math.max(1, Math.min(N, +$('#pxFrom', body).value || 1)); z = Math.max(1, Math.min(N, +$('#pxTo', body).value || N)); if (z < a) [a, z] = [z, a]; }
     const nm = exportName(f) + (a === 1 && z === N ? '' : a === z ? ` - עמוד ${a}` : ` - עמודים ${a}-${z}`) + '.pdf';
     const out = await DESK.saveAs(nm); if (!out) return;
+    if (limitOn(f) && !await limitTake([f], await limitPdfText([f], Array.from({ length: z - a + 1 }, (_, k) => a + k)))) return;
     const st = $('#pxStat', body), go = $('#pxGo', body);
     go.disabled = true; st.textContent = 'מעתיק את העמודים…';
     try {
@@ -174,6 +175,8 @@ function openExportBook(f){
   if (bookNoExport(f)) { toast('את הספר הזה אי אפשר לייצא, רק להדפיס', 4000); return; }
   const src = f.pack ? `מתוך ${esc(f.pack.name)}` : f.db ? 'מתוך מאגר אוצריא' : f.ext === 'pdf' ? 'הטקסט שבשכבת החיפוש של המסמך (OCR)' : '';
   const card = (id, icon, title, about, ext) => `<button class="excard" id="${id}">${ICON(icon)}<div><b>${title}</b><small>${about}</small></div><em>${ext}</em></button>`;
+  // of a limited book (41-limits.ts) the part shown now is offered first
+  const bk = limitOn(f) ? CACHE.get(f.id) : null, uni = bk && ST.bookId === f.id && bk.units.length > 1 ? bk.units[ST.unit] : null, lim = !!uni;
   const body = openPanel('ייצוא לטקסט', `<div class="exbk">
     <div class="exhead"><b>${esc(f.title || f.name)}</b>${src ? `<small>${src}</small>` : ''}</div>
     <div class="excards">
@@ -181,13 +184,20 @@ function openExportBook(f){
       ${card('exTxt', 'note', 'טקסט פשוט', 'הטקסט בלבד, בלי עיצוב: לכל תוכנה.', '.txt')}
       ${card('exRaw', 'list', 'טקסט עם סימון', 'הטקסט עם תגי הכותרות וההדגשות, כמו בקובצי אוצריא.', '.txt')}
     </div>
+    ${lim ? `<div class="exnote" id="exPart"><label><input type="radio" name="expart" value="here" checked> ${esc(uni.title || 'החלק הזה')}</label> <label><input type="radio" name="expart" value="all"> כל הספר</label></div>` : ''}
     <div class="exnote">הקובץ נשמר במקום שתבחרו. הספר עצמו אינו משתנה.</div>
     <div id="exStat" class="sstat"></div></div>`);
   const run = async kind => {
     $('#exStat', body).textContent = 'קורא את הספר…';
     let text;
     try { text = await getBookText(f); } catch(e) { $('#exStat', body).textContent = 'לא ניתן היה לקרוא את הספר: ' + (e.message || e); return; }
-    const nm = exportName(f);
+    let nm = exportName(f);
+    if (lim && $('#exPart input[value="here"]', body).checked) {
+      const a = bk.E[uni.start], z = bk.E[uni.end];
+      text = text.split('\n').slice(a ? a.raw : 0, z ? z.raw : undefined).join('\n');
+      nm += ' - ' + exportName({ title: uni.title });
+    }
+    if (!await limitTake([f], text)) { $('#exStat', body).textContent = ''; return; }
     if (kind === 'word') await downloadBlob(bookToWord(nm, text), nm + '.doc');
     else if (kind === 'txt') await downloadBlob('﻿' + bookToPlain(text), nm + '.txt');
     else await downloadBlob(text, nm + '.txt');

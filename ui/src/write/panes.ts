@@ -3,7 +3,7 @@
 // pane act on the words and the paragraph of the cursor, or on a whole style (the switch at their head).
 import type { Node as PMNode } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
-import type { Command } from 'prosemirror-state';
+import type { Command, EditorState } from 'prosemirror-state';
 import { isInTable } from 'prosemirror-tables';
 import { actBtn, actRow } from './acts.ts';
 import { BUILTIN, styleIds, styleName } from './app.ts';
@@ -39,6 +39,8 @@ export interface PaneCtx {
   worked(): number;
   /** the element the texts stand in: the pages are shown in their place */
   work: HTMLElement;
+  /** the document without the text of the limited book it is on */
+  bare(): Promise<EditorState>;
 }
 /** which style the font and the paragraph panes act on ('' = the words and the paragraph of the cursor) */
 export const tgt = { style: '' };
@@ -595,7 +597,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
   const moveChapter = (from: number, before: number | null): void => {
     const doc = view.state.doc;
     const main = doc.firstChild;
-    if (!main || main.attrs['lock']) return HOST.toast('הטקסט הזה נעול לשינויים');
+    if (!main || main.attrs['lock']) return HOST.toast('הטקסט הזה אינו ניתן לשינוי');
     const hs = headings(doc).filter((h) => doc.resolve(h.pos).depth === 1);
     const h = hs.find((x) => x.pos === from);
     if (!h) return;
@@ -828,6 +830,7 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           side: box,
           more,
           handle,
+          ...(view.state.doc.firstChild?.attrs['src'] ? { bare: () => ctx.bare() } : {}),
           closed: () => {
             delete handle.close;
             if (!closing) ctx.close();

@@ -60,7 +60,7 @@ function linkOfBook(f: Reader.Book | null | undefined): LinkTo | null {
 /** "העתקת קישור לספר" */
 function linkCopyBook(f: Reader.Book | null | undefined): void {
   const to = linkOfBook(f); if (!to) return;
-  void clipWrite(linkUrl(to), 'הקישור לספר הועתק');
+  void clipWrite(linkUrl(to), 'הקישור לספר הועתק', []);
 }
 
 /** the words chosen, as a link keeps them: without niqqud and marks, at most twelve words */
@@ -73,7 +73,7 @@ function linkWords(text: string): string {
 function linkCopySel(si: { text: string; cid?: number | null; i?: number | null }): void {
   const q = linkWords(si.text || window.getSelection()?.toString() || '');
   const box = si.cid != null ? LIB.files[si.cid] : null;
-  if (box) { const to = linkOfBook(box); if (to) { if (q) to.q = q; void clipWrite(linkUrl(to), 'הקישור למקום הועתק'); } return; }
+  if (box) { const to = linkOfBook(box); if (to) { if (q) to.q = q; void clipWrite(linkUrl(to), 'הקישור למקום הועתק', []); } return; }
   // the line the choice begins in, when the menu was not told it (words chosen inside one line)
   const at = window.getSelection()?.anchorNode;
   const el = at ? (at instanceof Element ? at : at.parentElement)?.closest('[data-i]') : null;
@@ -83,7 +83,7 @@ function linkCopySel(si: { text: string; cid?: number | null; i?: number | null 
   const e = p.b.E[p.i1];
   if (e && typeof e.raw === 'number') to.l = e.raw;
   if (q) to.q = q;
-  void clipWrite(linkUrl(to), 'הקישור למקום הועתק');
+  void clipWrite(linkUrl(to), 'הקישור למקום הועתק', []);
 }
 
 /** whether the menu of chosen words offers a link: a book of a pack is shown */
