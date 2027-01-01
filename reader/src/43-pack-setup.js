@@ -511,6 +511,7 @@ async function fxSetup(){
      ${has ? `<div class="lblabel">בספרייה</div><div class="lblist"><div id="pkHave">${packItems}</div><div id="fxDirs">${dirItems}</div>${otzItems}</div>` : ''}
      ${offerItems ? `<div class="lblabel">להורדה</div><div class="lblist" id="pkOffer">${offerItems}</div>` : ''}
      ${noOffer && PKS.indexErr ? `<div class="lbnote" id="pkSoon">${navigator.onLine === false ? 'אין כרגע חיבור לאינטרנט, ולכן אי אפשר להציג את הספריות להורדה.' : 'רשימת הספריות להורדה לא נטענה. אם האינטרנט פועל, ייתכן שהסינון חוסם את הגישה אליה.'} <button class="lbtxt" id="pkAgain" title="${esc(PKS.indexErr)}">ניסיון נוסף</button></div>` : ''}
+     <div class="lblist"><div class="lbitem" id="plRow" hidden></div></div>
      <div class="lblabel">הוספה</div>
      <div class="lbtiles">
        <button class="lbtile" id="pkAddFile" title="קובץ ספרייה ‎(.${PACK_EXT})‎ שקיבלתם: ספרייה שלמה, או עדכון לספרייה שכבר מותקנת. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה<small>ספרייה או עדכון שקיבלתם</small></span></button>
@@ -520,6 +521,7 @@ async function fxSetup(){
      ${bar('import', job('import'))}
      ${first ? `<button class="lbgo" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button>` : ''}</div>`;
   pksIxButtons(); if ([...PKS.ix.values()].some(ixBusy)) pksIxWatchRun();
+  void placeDraw(); // (43-pack-place.ts)
   $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxRedraw(); });
   const again = $('#pkAgain');
   if (again) {

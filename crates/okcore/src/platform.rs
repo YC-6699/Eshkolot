@@ -33,6 +33,23 @@ pub fn background_thread() {
     }
 }
 
+/// The bytes free for the user on the drive of a folder (None = not known).
+pub fn free_space(dir: &Path) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let w: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+        let mut free = 0u64;
+        unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(windows::core::PCWSTR(w.as_ptr()), Some(&mut free), None, None) }.ok()?;
+        Some(free)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
 /// The screen (and the computer) stay awake, or go by Windows' own settings again. Windows keeps the request by the
 /// thread that made it, until that thread says otherwise or ends.
 pub fn keep_awake(on: bool) {
