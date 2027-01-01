@@ -39,7 +39,7 @@ async function calShFoots(days: CalPDay[]): Promise<Map<string, string>> {
     // of several opinions for the end the square has the first, and its tip all of them
     const all = ((await calZmOf(d.date, place))?.shown ?? []).filter(ends ? calIsEnd : calIsCandles), x = all[0];
     const tip = all.length > 1 ? ` title="${esc(all.map(y => y.name + ': ' + calTime(y.t, place.tz)).join('\n'))}"` : '';
-    if (x) out.set(d.date, `<span class="calsht"${tip}><i>${ends ? `צאת<span> ${d.dow === 6 ? 'השבת' : 'החג'}</span>` : x.id !== 'candles' ? 'נרות <span>לא לפני</span><em>מ-</em>' : '<span>הדלקת </span>נרות'}</i><b>${calTime(x.t, place.tz)}</b></span>`);
+    if (x) out.set(d.date, `<span class="calsht"${tip}><i>${ends ? `צאת<span> ${d.dow === 6 ? 'השבת' : 'החג'}</span>` : x.id !== 'candles' ? 'נרות <span>לא לפני</span><em>מ־</em>' : '<span>הדלקת </span>נרות'}</i><b>${calTime(x.t, place.tz)}</b></span>`);
   }));
   return out;
 }

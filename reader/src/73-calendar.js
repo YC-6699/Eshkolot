@@ -649,7 +649,7 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 .calals{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%}.calal{display:flex;align-items:center;gap:14px;font-size:14px}.calal select{width:290px;font:14px var(--ui);padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}.calal .calalw{width:135px}
 .calplace{display:flex;flex-wrap:wrap;gap:10px}.calplace label{display:flex;gap:6px;align-items:center;font-size:13px}
 .calplace input{font:14px var(--ui);padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
-@media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}.calsht i span{display:none}.calsht em{display:inline}}`;
+@media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}.calsht i span{display:none}.calsht em{display:inline}.calsht:has(em){gap:0 3px;flex-wrap:wrap}}`;
 document.head.appendChild(calStyle);
 
 TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, וימים אישיים', open: () => calOpen(undefined, true), settings: calSettings, toggled: () => calTraySync() });
