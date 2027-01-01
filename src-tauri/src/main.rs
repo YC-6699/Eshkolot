@@ -323,6 +323,16 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     app.restart();
 }
 
+/// Starts the program again (the libraries' new place is put to use at the start, okcore's place.rs). Not on the
+/// window's thread: the exit then runs in full, and the new copy does not find this one still there.
+#[tauri::command]
+async fn app_restart(app: tauri::AppHandle) {
+    if let Some(s) = app.try_state::<AppState>() {
+        s.0.shutdown();
+    }
+    app.restart();
+}
+
 /// The main window, made from the configuration ("create": false there, as the date helper and the host of an AI
 /// program's tools have none). It starts hidden (and opens maximized) and the page shows it once the opening
 /// screen is drawn (no white flash); if the page could not, it is shown anyway after a few seconds.
@@ -439,6 +449,7 @@ fn main() {
             update_install,
             update_fetch,
             update_drop,
+            app_restart,
             print_printers,
             print_caps,
             print_now,

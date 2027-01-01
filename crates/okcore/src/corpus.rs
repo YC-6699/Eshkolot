@@ -1042,6 +1042,7 @@ pub(crate) fn rest() {
         *c.last.lock() = None;
         // the answers the index gave (`found`): the window asks again when it needs more of one (`gone`)
         c.fast.lock().clear();
+        c.shrink();
         let _ = c.db.lock().execute_batch("PRAGMA shrink_memory");
         for ix in c.packs.read().iter() {
             let _ = ix.db.lock().execute_batch("PRAGMA shrink_memory");
@@ -1297,7 +1298,7 @@ impl Corpus {
             self.fast.lock().clear();
             // the files of what went: the commit could not delete those the reader still held open (Windows)
             let _ = self.writer.lock().garbage_collect_files().wait();
-            self.shrink();
+            crate::rest::used(); // (its room on the disk is given back when nothing is searched: `shrink`)
         }
         if !gone.is_empty() {
             let w = self.writer.lock();
@@ -1333,6 +1334,7 @@ impl Corpus {
 
     /// Gives back to the disk the room of what was taken out of `corpus.sqlite` (the references of thousands of books
     /// that a pack's ready index now serves): SQLite keeps it for itself otherwise.
+    /// Every search waits while it is done, so it is done only when nothing was searched for a while (`rest`).
     fn shrink(&self) {
         let db = self.db.lock();
         let of = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
@@ -3242,6 +3244,7 @@ mod tests {
         assert_eq!(st["packs"][0]["covered"], 2, "{st}");
         // and what was indexed here meanwhile takes no room on the disk any more
         assert_eq!(segs(), 0);
+        c.shrink();
         assert_eq!(c.db.lock().query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
         assert_eq!(found(&c), local);
         assert_eq!(c.reader.searcher().num_docs(), 0);

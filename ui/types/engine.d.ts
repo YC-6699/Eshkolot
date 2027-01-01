@@ -1842,6 +1842,36 @@ declare namespace Engine {
    */
   done: number, total: number, };
   type PdfPrinted = { sheets: number, };
+  type PlaceMove = {
+  /**
+   * the folder the user chose; none = back to the program's own
+   */
+  dir: string | null, };
+  type PlaceStatus = {
+  /**
+   * the folder they are in
+   */
+  dir: string,
+  /**
+   * another folder than the program's own
+   */
+  moved: boolean,
+  /**
+   * that folder is not there now: its drive is not connected
+   */
+  missing: boolean,
+  /**
+   * bytes
+   */
+  size: number,
+  /**
+   * where they are being moved to
+   */
+  to: string | null,
+  /**
+   * all is copied: the next start of the program ends the move
+   */
+  ready: boolean, running: boolean, done: number, total: number, error: string | null, };
   type Progress = { running: boolean, phase: string, total: number, done: number, current: string, errors: number, indexed_files: number, last_finished: number | null, };
   type QkFindArgs = {
   /**
@@ -3332,6 +3362,9 @@ declare namespace Engine {
     pdf_print: { args: PdfPrintArgs; answer: PdfPrinted };
     pdf_print_state: { args: Nothing; answer: PdfPrintState };
     pdf_print_stop: { args: Nothing; answer: null };
+    place_move: { args: PlaceMove; answer: PlaceStatus };
+    place_status: { args: Nothing; answer: PlaceStatus };
+    place_stop: { args: Nothing; answer: null };
     qk_find: { args: QkFindArgs; answer: QkFound };
     qk_index: { args: QkIndexArgs; answer: number };
     read_text_file: { args: OfPath; answer: SettingsText };
