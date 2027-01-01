@@ -67,6 +67,13 @@ test('the calendar slides down from כלים, no tab: a Hebrew month, festivals,
   await page.locator('.calday[data-d="2026-09-13"]').click();
   await expect(page.locator('#calSide .cdshw h5')).toContainText('זמני החג והשבת');
   await expect(page.locator('#calSide .cdsh').first()).toContainText('שישי');
+  // Shavuot 5787, a Friday: the candles of its eve and those of Shabbat, in the squares and in the details
+  await page.evaluate(() => calOpen('2027-06-11'));
+  await expect(page.locator('.calday[data-d="2027-06-10"] .calsht')).toContainText('הדלקת נרות');
+  await expect(page.locator('.calday[data-d="2027-06-11"] .calsht')).toContainText('הדלקת נרות');
+  await expect(page.locator('.calday[data-d="2027-06-12"] .calsht')).toContainText('צאת השבת');
+  await expect(page.locator('#calSide .cdsh')).toHaveText([/הדלקת נרות.*חמישי/, /הדלקת נרות.*שישי/, /צאת השבת/, /רבנו תם/]);
+  await page.evaluate(() => calOpen('2026-10-10'));
   await page.locator('.calday[data-d="2026-10-10"]').click();
   // the end of Shabbat by the opinions the user chose
   await expect(page.locator('#calSide .cdz.hi')).toHaveText([/צאת השבת – 8\.5°/, /צאת השבת – רבנו תם \(72 דקות\)/]);

@@ -31,10 +31,13 @@ async function calShFoots(days: CalPDay[]): Promise<Map<string, string>> {
   if (!place) return out;
   const next = days.length ? (await calDays(calAdd(days[days.length - 1]?.date ?? '', 1), 1))[0] as CalPDay | undefined : undefined;
   await Promise.all(days.map(async (d, i) => {
-    const now = calHoly(d), then = calHoly(days[i + 1] ?? next);
-    if (now === then) return;
-    const x = (await calZmOf(d.date, place))?.shown.find(now ? calIsEnd : y => y.id === 'candles');
-    if (x) out.set(d.date, `<span class="calsht"><i>${now ? `צאת<span> ${d.dow === 6 ? 'השבת' : 'החג'}</span>` : '<span>הדלקת </span>נרות'}</i><b>${calTime(x.t, place.tz)}</b></span>`);
+    // a festival on a Friday has the candles of Shabbat, the festival itself has no end there
+    const now = calHoly(d), then = calHoly(days[i + 1] ?? next), ends = now && !then;
+    if (now === then && !(now && d.dow === 5)) return;
+    // of several opinions for the end the square has the first, and its tip all of them
+    const all = ((await calZmOf(d.date, place))?.shown ?? []).filter(ends ? calIsEnd : y => y.id === 'candles'), x = all[0];
+    const tip = all.length > 1 ? ` title="${esc(all.map(y => y.name + ': ' + calTime(y.t, place.tz)).join('\n'))}"` : '';
+    if (x) out.set(d.date, `<span class="calsht"${tip}><i>${ends ? `צאת<span> ${d.dow === 6 ? 'השבת' : 'החג'}</span>` : '<span>הדלקת </span>נרות'}</i><b>${calTime(x.t, place.tz)}</b></span>`);
   }));
   return out;
 }
@@ -50,11 +53,11 @@ async function calShSection(iso: string): Promise<string> {
   let z = a;
   while (a > 0 && calHoly(days[a - 1])) a--;
   while (calHoly(days[z + 1])) z++;
-  const eve = days[a - 1], last = days[z];
-  if (!eve || !last) return '';
-  const [e, l] = await Promise.all([calZmOf(eve.date, place), calZmOf(last.date, place)]);
+  if (!days[a - 1] || !days[z]) return '';
+  // the eve's candles, those of a festival's Friday, and the end of the last day
+  const all = await Promise.all(days.slice(a - 1, z + 1).map(async d => ({ d, zm: await calZmOf(d.date, place) })));
   const row = (x: CalShTime, d: CalPDay) => `<div class="cdsh"><span>${esc(x.name)}<small>יום ${esc(CAL_DOW[d.dow] ?? '')}, ${esc(d.hd)} ${esc(d.hm)}</small></span><b>${calTime(x.t, place.tz)}</b></div>`;
-  const rows = (e?.shown ?? []).filter(x => x.id === 'candles').map(x => row(x, eve)).concat((l?.shown ?? []).filter(calIsEnd).map(x => row(x, last)));
+  const rows = all.flatMap(({ d, zm }) => (zm?.shown ?? []).filter(x => x.id === 'candles' || calIsEnd(x)).map(x => row(x, d)));
   if (!rows.length) return '';
   const run = days.slice(a, z + 1), shab = run.some(d => d.dow === 6), yt = run.some(d => (d.items || []).some(x => x.k === 'yt'));
   return `<section class="cdshw"><h5>${yt && shab ? 'זמני החג והשבת' : yt ? 'זמני החג' : 'זמני השבת'} – ${esc(place.name || 'מיקום אישי')}</h5>${rows.join('')}</section>`;
