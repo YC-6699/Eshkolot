@@ -3,8 +3,10 @@
 //! commentaries or translations of which base text, found from the books' names, titles and folders.
 //! The window gets the result and keeps only the user's own links and the labels' last touches.
 
+use crate::booknames::{How, Reading, Word};
 use crate::contract::lenient;
 use crate::hebnum::{js_trim, norm};
+use rayon::prelude::*;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -866,13 +868,18 @@ fn otz_candidates(fs: &[F], other_ed: &[bool], fixed: &[bool], pairs: &Value) ->
 struct Qk {
     id: i64,
     main: bool,
-    /// one of the base texts (ספרי יסוד): shown in a group of its own before the other books
-    base: bool,
+    /// one of the base texts (ספרי יסוד), shown in a group of its own before the other books: its place among them
+    /// from 1 (the Bible, the Mishna … by their own order); 0 = it is none
+    base: u32,
     title_len: usize,
     t: String,
     n: String,
     all: String,
     lt: String,
+    /// its folders' names
+    dirs: Vec<String>,
+    /// the words of its title written as abbreviations: רש"י, או"ח
+    marks: Vec<String>,
     /// its other names (a pack book the library's order renamed: its source title), normalised
     al: Vec<String>,
 }
@@ -932,11 +939,11 @@ fn qk_loose(s: &str) -> String {
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QkIndexArgs<'a> {
-    /// The library's books, a row each: [id, title, name, folders, author, a book of the user's own, one of the
-    /// base texts, its number in the engine's scan (-1: none)]. Read where they are in the request: a library is
+    /// The library's books, a row each: [id, title, name, folders (a / between them), author, a book of the
+    /// user's own, its place among the base texts from 1 (0: none of them), its number in the engine's scan (-1: none)]. Read where they are in the request: a library is
     /// tens of thousands of rows.
     #[serde(borrow)]
-    books: Vec<(i64, &'a str, &'a str, &'a str, &'a str, bool, bool, i64)>,
+    books: Vec<(i64, &'a str, &'a str, &'a str, &'a str, bool, u32, i64)>,
     /// The engine's scan the numbers are of (`lib_scan`): the books' other names are taken from it.
     #[serde(default, deserialize_with = "lenient::uint")]
     #[cfg_attr(test, ts(optional = nullable))]
@@ -954,11 +961,13 @@ pub(crate) fn qk_index(_: &std::path::Path, a: QkIndexArgs) -> anyhow::Result<us
             let (t, n, d, au) = (norm(tt), norm(name), norm(dirs), norm(au));
             let lt = format!("{} {}", qk_loose(tt), qk_loose(name));
             let all = format!("{t} {n} {au} {d}");
+            let marks = title.split_whitespace().filter(|w| crate::abbr::is_abbr(w)).map(norm).collect();
+            let dirs = dirs.split('/').map(norm).filter(|x| !x.is_empty()).collect();
             let al = match (&scan, usize::try_from(g)) {
                 (Some(sc), Ok(g)) => sc.get(g).map(|e| e.aliases.iter().map(|x| norm(x)).filter(|x| !x.is_empty() && *x != t).collect()).unwrap_or_default(),
                 _ => vec![],
             };
-            Qk { id, main, base, title_len: ulen(tt), t, n, all, lt, al }
+            Qk { id, main, base, title_len: ulen(tt), t, n, all, lt, dirs, marks, al }
         })
         .collect();
     let n = idx.len();
@@ -983,11 +992,6 @@ pub struct QkFindArgs {
     recent: Option<HashMap<String, f64>>,
 }
 
-/// Does a word of `hay` begin with `t` (`t` may hold several words)?
-fn word_starts(hay: &str, t: &str) -> bool {
-    hay.match_indices(t).any(|(i, _)| i == 0 || hay[..i].ends_with(' '))
-}
-
 /// `qk_find`'s answer.
 #[derive(serde::Serialize, Debug, PartialEq)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -998,9 +1002,92 @@ pub struct QkFound {
     pub base: usize,
     /// What was typed, made Hebrew: it was typed with the English keyboard (crtah, → בראשית), and searched so.
     pub typed: Option<String>,
+    /// A place in a book is what was typed (רמב"ם תשובה ג, ב"ק ב.): the book, and what follows its name.
+    pub place: Option<QkPlace>,
+}
+#[derive(serde::Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QkPlace {
+    /// The books of that name (its copies in several libraries), the best first.
+    pub ids: Vec<i64>,
+    /// Its numbers in letters; after a daf's number its side, "." or ":".
+    pub rest: Vec<String>,
 }
 
-/// The books for what was typed, the best first (the book-list search of the library panel and the home page).
+/// How well a book's name fits one wording of what was typed (0: not at all), and whether every word of it is a
+/// whole word of the name.
+fn qk_fits(x: &Qk, r: &Reading, text: &str) -> (f64, bool) {
+    // every word typed is, or begins, a word of `hay`
+    let words = |hay: &str| -> Option<bool> { r.words.iter().try_fold(true, |full, w| hay.split(' ').filter_map(|h| w.is(h)).max().map(|b| full && b)) };
+    let (t, n) = (words(&x.t), if x.n == x.t { None } else { words(&x.n) });
+    let full = t == Some(true) || n == Some(true);
+    if x.t == text || x.n == text {
+        return (100.0, true);
+    }
+    if x.al.iter().any(|a| a == text) {
+        return (95.0, true);
+    }
+    // the name of a base text's own section: תורה, תלמוד בבלי, ספר המדע ("הלכה" holds other things besides)
+    if x.base > 0 && text != "הלכה" && x.dirs.iter().any(|d| d == text || d.strip_prefix("ספר ").or(d.strip_prefix("סדר ")) == Some(text)) {
+        return (90.0, true);
+    }
+    if (t.is_some() && x.t.starts_with(text)) || (n.is_some() && x.n.starts_with(text)) {
+        return (85.0, full);
+    }
+    if x.al.iter().any(|a| a.starts_with(text) && words(a).is_some()) {
+        return (80.0, full);
+    }
+    if (t.is_some() && x.t.contains(text)) || (n.is_some() && x.n.contains(text)) {
+        return (70.0, full);
+    }
+    // every word typed begins a word of the name ("הלכות יסו" → "הלכות יסודי התורה")
+    if t.is_some() || n.is_some() {
+        return (60.0, full);
+    }
+    // … or of the name and its section, for a base text: "תלמוד בבלי ברכות", "תורה בראשית"
+    if x.base > 0 && r.words.len() > 1 {
+        let of = |h: &str, w: &Word| h.split(' ').filter_map(|h| w.is(h)).max();
+        let (mut full, mut own, mut all) = (true, false, true);
+        for w in &r.words {
+            let by_name = of(&x.t, w);
+            own |= by_name.is_some();
+            match by_name.or_else(|| x.dirs.iter().filter_map(|d| of(d, w).or_else(|| of(d, &Word { t: format!("ה{}", w.t), how: w.how }))).max()) {
+                Some(b) => full &= b,
+                None => all = false,
+            }
+        }
+        if all && own {
+            return (58.0, full);
+        }
+    }
+    if x.al.iter().any(|a| words(a).is_some()) {
+        return (55.0, false);
+    }
+    (0.0, false)
+}
+
+/// The same for the words as they were typed, when no wording fits: a word inside a word, an acronym of the name,
+/// the author and the folders, the name without ו and י.
+fn qk_fits_loosely(x: &Qk, r: &Reading, ltoks: &[&str]) -> f64 {
+    let whole = |hay: &str, w: &Word| hay.split(' ').any(|h| w.is(h) == Some(true));
+    let inside = |hay: &str, w: &Word| if w.how == How::Whole { whole(hay, w) } else { hay.contains(&w.t) };
+    if r.words.iter().all(|w| inside(&x.t, w) || inside(&x.n, w)) {
+        // a word typed only inside a word of the name ("יסו" in "איסורי"): never ahead of the above
+        45.0
+    } else if r.words.iter().all(|w| inside(&x.t, w) || qk_acronym(&w.t, &x.t)) {
+        // an acronym of the name: שוע ערוה"ש, מב
+        50.0
+    } else if r.words.iter().all(|w| inside(&x.all, w)) {
+        40.0
+    } else if r.words.iter().zip(ltoks).all(|(w, l)| if w.how == How::Whole { whole(&x.lt, w) } else { x.lt.contains(l) }) {
+        30.0
+    } else {
+        0.0
+    }
+}
+
+/// The books for what was typed, the best first (the book-list search of the library panel and the home page). A
+/// book is found by its name, by the name people call it and by an abbreviation of it (`booknames.rs`).
 pub(crate) fn qk_find(_: &std::path::Path, a: QkFindArgs) -> anyhow::Result<QkFound> {
     let q = a.q.as_deref().unwrap_or("");
     // Hebrew typed with the English keyboard: no Hebrew letter at all, and every word a Hebrew one in its keys
@@ -1009,63 +1096,113 @@ pub(crate) fn qk_find(_: &std::path::Path, a: QkFindArgs) -> anyhow::Result<QkFo
     let q = typed.as_deref().unwrap_or(q);
     let max = a.max.unwrap_or(40) as usize;
     let recent = a.recent.unwrap_or_default();
-    let nq = norm(q);
-    if nq.is_empty() {
-        return Ok(QkFound { ids: vec![], base: 0, typed: None });
+    let idx = qk().lock();
+    let (mut ids, mut base) = qk_list(&idx, q, max, &recent);
+    let place = qk_place(&idx, q);
+    // the book of the place stands first in the list as well
+    if let Some(p) = &place {
+        let is_base = p.ids.iter().filter(|i| idx.iter().any(|x| x.id == **i && x.base > 0)).count();
+        base = is_base + ids[..base].iter().filter(|i| !p.ids.contains(i)).count();
+        ids.retain(|i| !p.ids.contains(i));
+        ids.splice(if is_base > 0 { 0..0 } else { base..base }, p.ids.iter().copied());
+        ids.truncate(max);
+        base = base.min(ids.len());
     }
-    let toks: Vec<&str> = nq.split(' ').collect();
+    Ok(QkFound { place, ids, base, typed })
+}
+
+fn qk_list(idx: &[Qk], q: &str, max: usize, recent: &HashMap<String, f64>) -> (Vec<i64>, usize) {
+    let mut reads = crate::booknames::readings(q);
+    if reads.is_empty() {
+        return (vec![], 0);
+    }
     let lq = qk_loose(q);
     let ltoks: Vec<&str> = lq.split(' ').collect();
-    let nql = ulen(&nq) as f64;
-    let idx = qk().lock();
-    let mut out: Vec<(f64, usize, &Qk)> = vec![];
-    for x in idx.iter() {
-        let mut s: f64 = if x.t == nq || x.n == nq {
-            100.0
-        } else if x.al.contains(&nq) {
-            95.0
-        } else if x.t.starts_with(&nq) || x.n.starts_with(&nq) {
-            85.0
-        } else if x.al.iter().any(|a| a.starts_with(&nq)) {
-            80.0
-        } else if x.t.contains(&nq) || x.n.contains(&nq) {
-            70.0
-        } else if toks.iter().all(|t| word_starts(&x.t, t) || word_starts(&x.n, t)) {
-            // every word typed begins a word of the name ("הלכות יסו" → "הלכות יסודי התורה")
-            60.0
-        } else if x.al.iter().any(|a| toks.iter().all(|t| word_starts(a, t))) {
-            55.0
-        } else if toks.iter().all(|t| x.t.contains(t) || x.n.contains(t)) {
-            // a word typed only inside a word of the name ("יסו" in "איסורי"): never ahead of the above
-            45.0
-        } else if toks.iter().all(|t| x.t.contains(t) || qk_acronym(t, &x.t)) {
-            // an acronym of the name: שוע ערוה"ש, מב
-            50.0
-        } else if toks.iter().all(|t| x.all.contains(t)) {
-            40.0
-        } else if ltoks.iter().all(|t| x.lt.contains(t)) {
-            30.0
-        } else {
-            0.0
+    let nql = ulen(&norm(q)) as f64;
+    let mut out: Vec<(bool, f64, usize, &Qk)> = vec![];
+    // (what was typed as an abbreviation is found as the letters it is only when it is found in no other way)
+    for turn in 0..2 {
+        if turn == 1 {
+            if !out.is_empty() || reads[0].words.iter().all(|w| w.how != How::Whole) {
+                break;
+            }
+            reads.truncate(1);
+            reads[0].words.iter_mut().for_each(|w| w.how = How::Open);
+        }
+        let texts: Vec<String> = reads.iter().map(Reading::text).collect();
+        let one = |x| {
+            let x: &Qk = x;
+            let mut s: f64 = 0.0;
+            let mut lead = false;
+            for (r, text) in reads.iter().zip(&texts) {
+                let (mut v, full) = qk_fits(x, r, text);
+                if v == 0.0 {
+                    continue;
+                }
+                // רא"ש is not the ראש of ראש השנה
+                if r.words.iter().any(|w| w.how == How::Whole && !x.marks.iter().any(|m| w.is(m).is_some())) {
+                    v -= 30.0;
+                }
+                // (nor is תוס' first of all the beginning of תוספתא)
+                if !r.sure && r.cost == 0.0 && r.words.iter().any(|w| w.how == How::Cut) {
+                    v -= 20.0;
+                }
+                // a base text whose name fits (not one found only by its folder or author) leads
+                lead |= x.base > 0 && r.sure;
+                // a word that is the whole of a word of the name before one that only begins it
+                s = s.max(v - r.cost + if x.base > 0 && full && v < 90.0 { 4.0 } else { 0.0 });
+            }
+            if s == 0.0 {
+                s = qk_fits_loosely(x, &reads[0], &ltoks);
+            }
+            if s <= 0.0 {
+                return None;
+            }
+            if let Some(r) = recent.get(&x.id.to_string()) {
+                s += 12.0 - r.min(12.0);
+            }
+            if x.main {
+                s += 3.0;
+            }
+            // (the base texts that fit alike stand in their own order, not by the length of their names)
+            if !lead {
+                s -= ((ulen(&x.t) as f64 - nql) / 6.0).clamp(-10.0, 10.0);
+            }
+            Some((lead, s, if lead { x.base as usize } else { x.title_len }, x))
         };
-        if s == 0.0 {
-            continue;
-        }
-        if let Some(r) = recent.get(&x.id.to_string()) {
-            s += 12.0 - r.min(12.0);
-        }
-        if x.main {
-            s += 3.0;
-        }
-        s -= ((ulen(&x.t) as f64 - nql) / 6.0).min(10.0);
-        out.push((s, x.title_len, x));
+        out = idx.par_iter().filter_map(one).collect();
     }
-    // a base text whose name fits (not one found only by its folder or author) leads, a group of its own
-    let lead = |x: &(f64, usize, &Qk)| x.2.base && x.0 >= 55.0;
-    out.sort_by(|a, b| lead(b).cmp(&lead(a)).then(b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal)).then(a.1.cmp(&b.1)));
-    let ids: Vec<i64> = out.iter().take(max).map(|x| x.2.id).collect();
-    let base = out.iter().take(max).take_while(|x| lead(x)).count();
-    Ok(QkFound { ids, base, typed })
+    out.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let ids: Vec<i64> = out.iter().take(max).map(|x| x.3.id).collect();
+    let base = out.iter().take(max).take_while(|x| x.0).count();
+    (ids, base)
+}
+
+/// The place that was typed: a book named exactly, or the one base text whose name holds the words, and numbers.
+fn qk_place(idx: &[Qk], q: &str) -> Option<QkPlace> {
+    let exact = |r: &Reading, text: &str| -> Vec<&Qk> {
+        let mut v: Vec<&Qk> = idx.iter().filter(|x| x.t == text || x.n == text || x.al.iter().any(|a| a == text)).collect();
+        if v.is_empty() {
+            // "רש"י שבת" is רש"י על שבת
+            v = idx.iter().filter(|x| x.t.contains(" על ") && x.t.replacen(" על ", " ", 1) == text).collect();
+        }
+        v.sort_by_key(|x| (x.base == 0, x.t != text, !x.main));
+        if v.is_empty() && r.words.len() > 1 {
+            // "רמב"ם תשובה": the one base text that has these words in its name
+            v = idx.iter().filter(|x| x.base > 0 && matches!(qk_fits(x, r, text), (s, true) if s < 90.0)).collect();
+            if v.iter().any(|x| x.base != v[0].base) {
+                v.clear();
+            }
+        }
+        v
+    };
+    let find = |name: &str| crate::booknames::readings(name).iter().filter(|r| r.sure || r.cost == 0.0).map(|r| exact(r, &r.text())).find(|v| !v.is_empty());
+    let ways = crate::booknames::places(q);
+    // (a name that ends as a number does, "שמואל א", is a book and no place)
+    if ways.is_empty() || crate::booknames::readings(q).iter().any(|r| r.sure && idx.iter().any(|x| x.t == r.text())) {
+        return None;
+    }
+    ways.into_iter().find_map(|(name, rest)| find(&name).map(|v| QkPlace { ids: v.iter().take(8).map(|x| x.id).collect(), rest }))
 }
 
 #[cfg(test)]
@@ -1074,14 +1211,14 @@ mod tests {
     #[test]
     fn the_book_list_search_puts_the_base_texts_first_and_reads_acronyms_and_the_english_keyboard() {
         let dir = std::path::Path::new(".");
-        let rows: Vec<(i64, &str, &str, &str, &str, bool, bool, i64)> = vec![
-            (0, "בראשית רבה", "בראשית רבה", "מדרש", "", false, false, -1),
-            (1, "רש\"י על בראשית", "רש\"י על בראשית", "תנך מפרשים", "רש\"י", false, false, -1),
-            (2, "בראשית", "בראשית", "תנך תורה", "", false, true, -1),
-            (3, "תמיד", "תמיד", "תלמוד בבלי", "", false, true, -1),
-            (4, "תמיד נר", "תמיד נר", "ספרים", "", false, false, -1),
-            (5, "שולחן ערוך, אורח חיים", "שולחן ערוך, אורח חיים", "הלכה", "", false, true, -1),
-            (6, "משנה ברורה", "משנה ברורה", "הלכה", "", false, false, -1),
+        let rows: Vec<(i64, &str, &str, &str, &str, bool, u32, i64)> = vec![
+            (0, "בראשית רבה", "בראשית רבה", "מדרש", "", false, 0, -1),
+            (1, "רש\"י על בראשית", "רש\"י על בראשית", "תנך מפרשים", "רש\"י", false, 0, -1),
+            (2, "בראשית", "בראשית", "תנך תורה", "", false, 1, -1),
+            (3, "תמיד", "תמיד", "תלמוד בבלי", "", false, 1, -1),
+            (4, "תמיד נר", "תמיד נר", "ספרים", "", false, 0, -1),
+            (5, "שולחן ערוך, אורח חיים", "שולחן ערוך, אורח חיים", "הלכה", "", false, 1, -1),
+            (6, "משנה ברורה", "משנה ברורה", "הלכה", "", false, 0, -1),
         ];
         qk_index(dir, QkIndexArgs { books: rows.clone(), scan: None }).unwrap();
         let find = |q: &str| qk_find(dir, QkFindArgs { q: Some(q.into()), max: Some(10), recent: None }).unwrap();
@@ -1092,8 +1229,8 @@ mod tests {
         assert_eq!(find("שו\"ע או\"ח").ids.first(), Some(&5));
         assert_eq!(find("מ\"ב").ids.first(), Some(&6));
         // a word typed that begins a word of the name before one found inside a word
-        let rows2: Vec<(i64, &str, &str, &str, &str, bool, bool, i64)> =
-            vec![(0, "משנה תורה, הלכות איסורי מזבח", "משנה תורה, הלכות איסורי מזבח", "הלכה", "", false, true, -1), (1, "משנה תורה, הלכות יסודי התורה", "משנה תורה, הלכות יסודי התורה", "הלכה", "", false, true, -1)];
+        let rows2: Vec<(i64, &str, &str, &str, &str, bool, u32, i64)> =
+            vec![(0, "משנה תורה, הלכות איסורי מזבח", "משנה תורה, הלכות איסורי מזבח", "הלכה", "", false, 1, -1), (1, "משנה תורה, הלכות יסודי התורה", "משנה תורה, הלכות יסודי התורה", "הלכה", "", false, 1, -1)];
         qk_index(dir, QkIndexArgs { books: rows2, scan: None }).unwrap();
         let r = find("הלכות יסו");
         assert_eq!((r.ids.first(), r.base), (Some(&1), 1));
@@ -1101,6 +1238,91 @@ mod tests {
         let r = find("crtah,");
         assert_eq!(r.typed.as_deref(), Some("בראשית"));
         assert_eq!(r.ids[0], 2);
+        by_the_names_people_call_them();
+    }
+    /// (part of the test above: the index is one for the whole program)
+    fn by_the_names_people_call_them() {
+        let dir = std::path::Path::new(".");
+        let t = |id: i64, title: &'static str, dirs: &'static str, base: u32| (id, title, title, dirs, "", false, base, -1i64);
+        let rows = vec![
+            t(0, "בראשית", "מקרא/תורה", 1),
+            t(1, "שמואל א", "מקרא/נביאים", 2),
+            t(2, "משנה בבא קמא", "משנה/סדר נזיקין", 3),
+            t(3, "משנה אבות", "משנה/סדר נזיקין", 4),
+            t(4, "ברכות", "תלמוד בבלי/סדר זרעים", 5),
+            t(5, "ראש השנה", "תלמוד בבלי/סדר מועד", 6),
+            t(6, "בבא קמא", "תלמוד בבלי/סדר נזיקין", 7),
+            t(7, "תוספתא ברכות", "תוספתא/סדר זרעים", 8),
+            t(8, "משנה תורה, הלכות יסודי התורה", "הלכה/משנה תורה/ספר המדע", 9),
+            t(9, "משנה תורה, הלכות תשובה", "הלכה/משנה תורה/ספר המדע", 10),
+            t(10, "משנה תורה, הלכות מגילה וחנוכה", "הלכה/משנה תורה/ספר זמנים", 11),
+            t(11, "ארבעה טורים", "הלכה/טור", 12),
+            t(12, "שולחן ערוך, אורח חיים", "הלכה/שולחן ערוך", 13),
+            t(13, "שולחן ערוך, חושן משפט", "הלכה/שולחן ערוך", 14),
+            t(20, "רמב\"ם על משנה אבות", "משנה/ראשונים", 0),
+            t(21, "תוספות על ברכות", "תלמוד בבלי/ראשונים", 0),
+            t(22, "רא\"ש על התורה", "מקרא/ראשונים", 0),
+            t(23, "משנה ברורה", "הלכה/שולחן ערוך/אחרונים", 0),
+            t(24, "הושעיה לישועה", "חסידות", 0),
+            t(25, "לחם משנה על הלכות תשובה", "הלכה/משנה תורה/אחרונים", 0),
+            t(26, "רש\"י על שבת", "תלמוד בבלי/ראשונים", 0),
+        ];
+        qk_index(dir, QkIndexArgs { books: rows, scan: None }).unwrap();
+        let find = |q: &str| qk_find(dir, QkFindArgs { q: Some(q.into()), max: Some(20), recent: None }).unwrap();
+        let lead = |q: &str| {
+            let r = find(q);
+            r.ids[..r.base].to_vec()
+        };
+        // the books themselves, in their own order, before the commentaries on them
+        for q in ["רמב\"ם", "רמב״ם", "רמבם", "הרמב\"ם", "יד החזקה", "rnc\"o"] {
+            assert_eq!(lead(q), [8, 9, 10], "{q}");
+        }
+        for (q, want) in [
+            ("רמב\"ם הלכות תשובה", 9),
+            ("רמב\"ם הל' תשובה", 9),
+            ("רמב\"ם תשובה", 9),
+            ("טור", 11),
+            ("שו\"ע", 12),
+            ("שלחן ערוך", 12),
+            ("שו\"ע חו\"מ", 13),
+            ("או\"ח", 12),
+            ("חומש", 0),
+            ("חומש בראשית", 0),
+            ("שמו\"א", 1),
+            ("גמרא ברכות", 4),
+            ("מסכת ברכות", 4),
+            ("ב\"ק", 6),
+            ("ר\"ה", 5),
+            ("משניות ב\"ק", 2),
+            ("פרקי אבות", 3),
+        ] {
+            assert_eq!(lead(q).first(), Some(&want), "{q}");
+        }
+        for (q, want) in [("מ\"ב", 23), ("רא\"ש", 22), ("תוס' ברכות", 21), ("רמב\"ם על משנה", 20)] {
+            assert_eq!(find(q).ids.first(), Some(&want), "{q}");
+        }
+        // letters of an abbreviation inside another word are not it
+        assert!(!find("שו\"ע").ids.contains(&24));
+        // a place written after the name people use
+        for (q, id, rest) in [
+            ("רמב\"ם תשובה ג", 9, &["ג"][..]),
+            ("רמב\"ם הל' תשובה פ\"ג ה\"ב", 9, &["ג", "ב"]),
+            ("רמב\"ם חנוכה ד", 10, &["ד"]),
+            ("ב\"ק ב.", 6, &["ב", "."]),
+            ("ברכות ה ע\"ב", 4, &["ה", ":"]),
+            ("שו\"ע או\"ח סי' תרעא", 12, &["תרעא"]),
+            ("שמואל א ג", 1, &["ג"]),
+            ("רש\"י שבת כג", 26, &["כג"]),
+            ("מ\"ב ב", 23, &["ב"]),
+        ] {
+            let r = find(q);
+            let p = r.place.unwrap_or_else(|| panic!("{q}"));
+            assert_eq!((p.ids[0], r.ids[0]), (id, id), "{q}");
+            assert_eq!(p.rest.iter().map(|x| x.replace(['"', '\''], "")).collect::<Vec<_>>(), rest, "{q}");
+        }
+        for q in ["שמואל א", "ברא", "רמב\"ם", "שו\"ע או\"ח", "רמב\"ם שבת"] {
+            assert_eq!(find(q).place, None, "{q}");
+        }
     }
     #[test]
     fn a_book_named_like_a_collection_is_not_its_base() {

@@ -1898,18 +1898,31 @@ declare namespace Engine {
   /**
    * What was typed, made Hebrew: it was typed with the English keyboard (crtah, → בראשית), and searched so.
    */
-  typed: string | null, };
+  typed: string | null,
+  /**
+   * A place in a book is what was typed (רמב"ם תשובה ג, ב"ק ב.): the book, and what follows its name.
+   */
+  place: QkPlace | null, };
   type QkIndexArgs = {
   /**
-   * The library's books, a row each: [id, title, name, folders, author, a book of the user's own, one of the
-   * base texts, its number in the engine's scan (-1: none)]. Read where they are in the request: a library is
+   * The library's books, a row each: [id, title, name, folders (a / between them), author, a book of the
+   * user's own, its place among the base texts from 1 (0: none of them), its number in the engine's scan (-1: none)]. Read where they are in the request: a library is
    * tens of thousands of rows.
    */
-  books: Array<[number, string, string, string, string, boolean, boolean, number]>,
+  books: Array<[number, string, string, string, string, boolean, number, number]>,
   /**
    * The engine's scan the numbers are of (`lib_scan`): the books' other names are taken from it.
    */
   scan?: number | null, };
+  type QkPlace = {
+  /**
+   * The books of that name (its copies in several libraries), the best first.
+   */
+  ids: Array<number>,
+  /**
+   * Its numbers in letters; after a daf's number its side, "." or ":".
+   */
+  rest: Array<string>, };
   type RefsTo = {
   /**
    * the citing books' keys, each once

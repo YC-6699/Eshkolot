@@ -68,7 +68,7 @@ function hmqDraw(q){
 }
 function hmqPick(i, ev){
   const r0 = HMQ.ref ? 1 : 0;
-  if (i < r0) gotoRef($('#hmQi').value);
+  if (i < r0) gotoPlace(HMQ.ref.f, HMQ.ref.rest);
   else if (i < HMQ.n) { const f = HMQ.list[i - r0]; if (f) openBook({ p: f.path }, ev); }
   else homeSearch($('#hmQi').value);
 }

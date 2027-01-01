@@ -60,3 +60,39 @@ test('a place written in the box is offered first, and opens there', async ({ pa
   expect(await page.evaluate(() => LIB.byPath.get(parseHash().p ?? '')?.title)).toBe('משנה ברורה');
   await expect(page.locator('#content')).toContainText('שורה שנייה של משנה ברורה');
 });
+
+test('a book is found by the name people call it, and its place too', async ({ page }) => {
+  const dir = join(lib.base, 'חיפוש ספרים', 'שמות');
+  const books: [string, string][] = [
+    ['הלכה/משנה תורה/ספר המדע', 'משנה תורה, הלכות יסודי התורה'], ['הלכה/משנה תורה/ספר המדע', 'משנה תורה, הלכות תשובה'],
+    ['הלכה/מפרשים', 'לחם משנה על הלכות תשובה'],
+  ];
+  for (const [d, t] of books) {
+    mkdirSync(join(dir, d), { recursive: true });
+    writeFileSync(join(dir, d, t + '.txt'), `<h1>${t}</h1>\n<h2>פרק א</h2>\nשורה של ${t}\n<h2>פרק ב</h2>\nשורה שנייה של ${t}\n`);
+  }
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(dir) : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto('/index.html?desk=1');
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(n => LIB.ready && LIB.files.length === n, books.length);
+  await page.evaluate(() => { S.side = 'lib'; S.sideView = 'tree'; save(); frameApply(); });
+  const filter = page.locator('#libfilter');
+  await filter.fill('רמב"ם');
+  await expect(page.locator('#tree .tn.file').first()).toContainText('משנה תורה');
+  await expect(page.locator('#tree .tn.file').nth(1)).toContainText('משנה תורה');
+  // the place, from the library's list …
+  await filter.fill('רמב"ם הל\' תשובה פ"ב');
+  await expect(page.locator('#tree .bfref')).toContainText('משנה תורה, הלכות תשובה ב');
+  await page.locator('#tree .bfref').click();
+  await expect(page.locator('#content')).toContainText('שורה שנייה של משנה תורה, הלכות תשובה');
+  // … and from the home page's box
+  await page.evaluate(() => { S.side = null; S.homeQ = 'b'; save(); frameApply(); go({}); });
+  await page.locator('#hmQi').fill('רמב"ם תשובה ב');
+  await expect(page.locator('#hmQl li.ref')).toContainText('משנה תורה, הלכות תשובה ב');
+  await page.locator('#hmQi').press('Enter');
+  await page.waitForFunction(() => !!parseHash().p);
+  await expect(page.locator('#content')).toContainText('שורה שנייה של משנה תורה, הלכות תשובה');
+});

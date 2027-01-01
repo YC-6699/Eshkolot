@@ -85,7 +85,12 @@ fn keyboard_word(w: &str) -> Option<String> {
         return None;
     }
     let mut out = String::new();
-    for c in w.chars() {
+    for (i, c) in w.chars().enumerate() {
+        // (the mark of an abbreviation inside it: rnc"o is רמב"ם)
+        if c == '"' && i > 0 && i + 1 < w.chars().count() {
+            out.push(c);
+            continue;
+        }
         let h = heb_key(c)?;
         if !is_heb(h) {
             return None;
