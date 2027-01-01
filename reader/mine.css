@@ -331,6 +331,7 @@ button.nbsrc:hover{background:var(--brand);color:var(--priInk)}
 /* a new book: the four ways it begins (76-mine-new.ts) */
 .nwform{min-width:min(560px,86vw)}
 .nwtiles{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.wwask .nwtiles{grid-template-columns:1fr}
 .nwtile{display:grid;grid-template-columns:72px 1fr;grid-template-rows:auto 1fr;column-gap:13px;row-gap:3px;align-items:start;padding:12px 13px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);text-align:start;cursor:pointer;font-family:var(--ui)}
 .nwtile:hover,.nwtile:focus-visible{border-color:var(--brand);background:var(--brandSoft);outline:0}
 .nwtile .nwart{grid-row:1/3;width:72px;height:64px;stroke:none}

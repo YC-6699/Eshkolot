@@ -11,7 +11,7 @@
 // Texts that close under one another are drawn with floats: every text has the whole width, and what belongs to the
 // others is kept free beside it. The letters of the commentaries stand on lines of whole pixels, so that the lines of
 // two that stand side by side are at the same height.
-import { bigWord, cutter, el, lastLine, looseLine, type Cutter, withRange } from './cut.ts';
+import { bigWord, cutter, el, pairCutter, lastLine, looseLine, type Cutter, withRange } from './cut.ts';
 import { type LayConf, type LayId, type NameAt, type Placed, isSpread, layDef } from './pagelay.ts';
 import type { Atom, PageConf, Source } from './setter.ts';
 
@@ -107,6 +107,10 @@ export class Sheet {
   private pushed: HTMLElement[] = [];
   private stacks: Stack[] = [];
   private seen: string[] = [];
+  /** the page ends inside a paragraph: what stands against the rest of it goes on with it, by the text and its page */
+  private due = new Map<string, HTMLElement[]>();
+  private split: Spot | null = null;
+  private pairs = new Map<string, ReturnType<typeof pairCutter>>();
   private shown: string[] = [];
   private spread: boolean;
   private last = 0;
@@ -175,6 +179,7 @@ export class Sheet {
       }
     }
     this.mains = main;
+    this.split = s && n > 0 && s.k >= 0 ? s : null;
     this.build(main);
     this.at = n;
   }
@@ -212,6 +217,10 @@ export class Sheet {
     const h = height(f.sc);
     if (!f.items.length) return h;
     let m = Math.min(h, 2 * f.lh);
+    // what stands against the words of the page is on it to its last word
+    const par = f.items.filter((i) => i.p.kind === 'par');
+    if (par.length && f.cols > 1) return h;
+    for (const i of par) m = Math.max(m, i.el.getBoundingClientRect().bottom - top(f.sc));
     const fresh = f.items.filter((i) => i.fresh);
     if (!fresh.length) return m;
     if (f.cols > 1) {
@@ -246,7 +255,20 @@ export class Sheet {
       l.push({ el: e, p, key, fresh });
       by.set(key, l);
     };
-    for (const p of this.o.texts) for (let b = 0; b < this.o.bodies.length; b++) for (const e of this.o.carry.get(`${p.sid}/${b}`) ?? []) add(p, b, e, false);
+    this.due.clear();
+    const cutEl = this.split ? this.atoms[this.split.i]?.el : undefined;
+    const cutPar = (cutEl?.dataset['par'] ?? '').split(' ');
+    /** a parallel text whose paragraph goes on in the next page is cut at the words that stand against the cut */
+    const addPar = (p: Placed, b: number, e: HTMLElement, aid: string, fresh: boolean): void => {
+      if (p.kind !== 'par' || !this.split || !cutEl || !aid || !cutPar.includes(aid)) return add(p, b, e, fresh);
+      let f = this.pairs.get(aid);
+      if (!f) this.pairs.set(aid, (f = pairCutter(cutEl, e)));
+      const [head, tail] = f(this.split.k);
+      if (head) add(p, b, head, fresh);
+      const key = `${p.sid}/${b}`;
+      if (tail) this.due.set(key, [...(this.due.get(key) ?? []), tail]);
+    };
+    for (const p of this.o.texts) for (let b = 0; b < this.o.bodies.length; b++) for (const e of this.o.carry.get(`${p.sid}/${b}`) ?? []) addPar(p, b, e, e.dataset['of'] ?? '', false);
     this.seen = [];
     const queue: { e: HTMLElement; b: number }[] = main.map((e) => ({ e, b: 0 }));
     for (let k = 0; k < queue.length; k++) {
@@ -271,7 +293,7 @@ export class Sheet {
         }
         c.style.paddingTop = '';
         const b = this.bodyOf(p, q.b);
-        add(p, b, c, true);
+        addPar(p, b, c, aid, true);
         queue.push({ e: c, b });
       }
     }
@@ -293,13 +315,13 @@ export class Sheet {
         if (this.nameOn(p.nameAt, p.sid, opens) && p.name) {
           const n = el('div', 'wpg-an');
           n.textContent = p.name;
-          n.style.cssText = textCss(p);
+          n.style.cssText = textCss(p, this.o.conf.size);
           sc.appendChild(n);
           this.shown.push(p.sid);
         }
         const tx = el('div', `wpg-tx${p.run ? ' run' : ''}${p.big ? ' big' : ''}${p.font ? ' ownf' : ''}${p.cols > 1 ? ' cn' : ''}`);
         tx.dataset['sid'] = p.sid;
-        tx.style.cssText = textCss(p) + (p.cols > 1 ? `;column-count:${p.cols}` : '');
+        tx.style.cssText = textCss(p, this.o.conf.size) + (p.cols > 1 ? `;column-count:${p.cols}` : '');
         const items = by.get(`${p.sid}/${b}`) ?? [];
         for (const it of items) tx.append(it.el);
         f.items.push(...items);
@@ -335,7 +357,7 @@ export class Sheet {
       if (lay === 'sides' || lay === 'mikraot' || lay === 'face') {
         const a = b === 0 && lay === 'sides' ? flow(at('in'), 0) : null;
         const z = b === 0 && lay === 'sides' ? flow(at('out'), 0) : null;
-        const t = lay === 'mikraot' && b === (this.spread ? 1 : 0) ? flow(at('tr'), b) : lay === 'face' && b === 1 ? flow(at('left'), 1) : null;
+        const t = lay === 'mikraot' && b === (this.spread ? 1 : 0) ? flow(at('tr'), b) : lay === 'face' && b === (this.spread ? 1 : 0) ? flow(at('left'), b) : null;
         const alone = b === 1 || !mainHere;
         const line: (Flow | 'main')[] = lay === 'sides' ? (inRight ? [...(a ? [a] : []), 'main', ...(z ? [z] : [])] : [...(z ? [z] : []), 'main', ...(a ? [a] : [])]) : ['main', ...(t ? [t] : [])];
         const cols = line.filter((x) => x !== 'main' || mainHere);
@@ -344,11 +366,11 @@ export class Sheet {
         if (mainHere) st.parts.push(this.columns(ct, ['main'], false, W, main));
         const a = flow(at('in'), 0);
         const z = flow(at('out'), 0);
-        if (a || z) st.parts.push(this.around(ct, null, a, z, W, h, at('in', 'out')[0]?.line ?? 'none'));
+        if (a || z) st.parts.push(this.around(ct, null, a, z, W, h));
       } else {
         const a = flow(at('in'), 0);
         const z = flow(at('out'), 0);
-        if (mainHere || a || z) st.parts.push(this.around(ct, mainHere ? main : null, a, z, W, h, 'none'));
+        if (mainHere || a || z) st.parts.push(this.around(ct, mainHere ? main : null, a, z, W, h));
       }
       // the windows, two in a row; one that is left alone has the whole width
       if (lay === 'mikraot') {
@@ -358,7 +380,7 @@ export class Sheet {
         for (let k = 0; k < wins.length; k += 2) {
           const [x, y] = [wins[k], wins[k + 1]];
           // the first of a row stands at the right
-          if (x) st.parts.push(this.around(ct, null, inRight ? x.f : (y?.f ?? null), inRight ? (y?.f ?? null) : x.f, W, h, x.p.line));
+          if (x) st.parts.push(this.around(ct, null, inRight ? x.f : (y?.f ?? null), inRight ? (y?.f ?? null) : x.f, W, h));
         }
       }
       let foot = true;
@@ -372,7 +394,7 @@ export class Sheet {
         st.parts.push(pt);
       }
     });
-    if (lay === 'sides' || lay === 'face') this.level(main);
+    if (lay === 'sides' || lay === 'face' || texts.some((p) => p.at === 'tr' && p.by === 'line')) this.level(main);
     for (const s of this.stacks) for (const p of s.parts) this.measure(p);
   }
   private nameOn(n: NameAt, sid: string, opens: boolean): boolean {
@@ -420,10 +442,21 @@ export class Sheet {
     }
     return p;
   }
-  /** Texts that close under one another: the main one between two, or two side by side. */
-  private around(ct: HTMLElement, main: HTMLElement[] | null, a: Flow | null, z: Flow | null, W: number, H: number, line: string): Part {
-    const p = this.part(ct, [a, z].filter((x): x is Flow => !!x), line);
+  /** Texts that close under one another: the main one between two, or two side by side, each under a line of its own. */
+  private around(ct: HTMLElement, main: HTMLElement[] | null, a: Flow | null, z: Flow | null, W: number, H: number): Part {
+    const of = (f: Flow | null): string => (main ? 'none' : (f?.items[0]?.p.line ?? 'none'));
+    const la = of(a);
+    const lz = of(z);
+    // the two have the same line: one over both; else each has its own, or none, over its half
+    const same = !a || !z || la === lz;
+    const p = this.part(ct, [a, z].filter((x): x is Flow => !!x), same ? (a ? la : lz) : 'none');
     p.el.replaceChildren();
+    if (!same) {
+      const two = el('div', 'wpg-l2');
+      for (const l of this.o.inRight ? [la, lz] : [lz, la]) two.appendChild(el('i', 'ln-' + l));
+      p.el.appendChild(two);
+    }
+    const line = la === 'none' || lz === 'none' ? 'none' : la;
     const box = el('div', 'wpg-shape' + (this.o.how?.mid === false ? '' : ' mid'));
     p.el.appendChild(box);
     p.shape = box;
@@ -540,15 +573,29 @@ export class Sheet {
   /** A text side by side with the main one: each of its paragraphs begins at the height of the one it stands against. */
   private level(main: HTMLElement[]): void {
     const rows: { m: HTMLElement; its: { it: Item; f: Flow }[] }[] = [];
+    /** the last passage that was put in its place in each text */
+    const last = new Map<Flow, HTMLElement>();
     const flows = this.stacks.flatMap((s) => s.parts.flatMap((p) => p.flows));
     const from = new Map<string, HTMLElement>();
     for (const m of main) for (const aid of (m.dataset['par'] ?? '').split(' ')) if (aid) from.set(aid, m);
-    if (!from.size) return;
+    // in two columns of one page a chapter's name that nothing stands against is over both
+    const heads = this.o.lay === 'face' && !this.spread ? main.filter((m) => !m.dataset['par'] && m.matches('h1,.st-title,.ptoc,.psix')) : [];
+    for (const m of heads) {
+      const col = m.closest('.wpg-col')?.getBoundingClientRect();
+      const all = m.closest('.wpg-cols')?.getBoundingClientRect();
+      m.style.marginInlineEnd = col && all ? `${all.width - col.width ? all.left - col.left : 0}px` : '';
+      rows.push({ m, its: [] });
+    }
+    if (!from.size && !heads.length) return;
     for (const f of flows)
       for (const it of f.items) {
         const aid = it.el.dataset['of'];
-        const m = aid && it.fresh && it.p.kind === 'par' && !['foot', 'win', 'winl', 'end'].includes(it.p.at) ? from.get(aid) : undefined;
-        if (!m) continue;
+        const m = aid && it.p.kind === 'par' && !['foot', 'win', 'winl', 'end'].includes(it.p.at) ? from.get(aid) : undefined;
+        if (!m) {
+          // (what goes on from the page before, and its words in the main text ended there)
+          if (!last.has(f) || !rows.length) last.set(f, it.el);
+          continue;
+        }
         const r = rows.find((x) => x.m === m);
         if (r) r.its.push({ it, f });
         else rows.push({ m, its: [{ it, f }] });
@@ -563,6 +610,11 @@ export class Sheet {
       const base = r.m.parentElement;
       if (!base) continue;
       const ym = top(r.m) - top(base);
+      if (!r.its.length) {
+        for (const [f, e] of last) pad(r.m, e.getBoundingClientRect().bottom - top(f.sc) - (top(r.m) - top(base)));
+        continue;
+      }
+      for (const { it, f } of r.its) last.set(f, it.el);
       const ys = r.its.map(({ it, f }) => top(it.el) - top(f.sc));
       const y = Math.max(ym, ...ys);
       pad(r.m, y - ym);
@@ -606,6 +658,10 @@ export class Sheet {
   /** what is at hand of the text does not fill the page, and more of it will come */
   hungry = false;
 
+  /** lays the whole of what was given on the page, whether it has room there or not */
+  show(): void {
+    this.build(this.atoms.map((a) => a.el));
+  }
   make(): SheetMade {
     const o = this.o;
     const begun = (n: number): boolean => this.trial(n).begun;
@@ -683,7 +739,7 @@ export class Sheet {
 
   /** Every part gets its share of the page, and what is over it goes on to the next one. */
   private settle(): void {
-    const left = new Map<string, HTMLElement[]>();
+    const left = new Map([...this.due].map(([k, l]): [string, HTMLElement[]] => [k, l.slice()]));
     let kept = this.mains.length > 0;
     for (const s of this.stacks) {
       const nat = s.parts.reduce((x, p) => x + p.nat, 0);
@@ -816,7 +872,12 @@ function bigs(f: Flow): void {
   }
 }
 
-const textCss = (p: Placed): string => `font-size:${p.size}pt;--lh:${lineOf(p.size, 1.32)}px;line-height:${lineOf(p.size, 1.32)}px${p.font ? `;font-family:"${p.font.replace(/["\\;{}<>]/g, '')}","Frank Ruehl CLM","Noto Serif Hebrew",serif` : ''}`;
+/** the letters of a text beside the main one or under it; `main` = the size of the main text, whose lines are those of a text
+    that stands against it */
+export const textCss = (p: Placed, main: number): string => {
+  const lh = p.kind === 'par' && (p.at === 'left' || p.by === 'line') ? lineOf(Math.max(main, p.size), 1.5) : lineOf(p.size, 1.32);
+  return `font-size:${p.size}pt;--lh:${lh}px;line-height:${lh}px${p.font ? `;font-family:"${p.font.replace(/["\\;{}<>]/g, '')}","Frank Ruehl CLM","Noto Serif Hebrew",serif` : ''}`;
+};
 
 /** The page's height among its parts: each has at least its least, and the rest is levelled between those that need more. */
 export function share(h: number, parts: { nat: number; min: number }[]): number[] {
@@ -843,6 +904,12 @@ export const SHAPED_CSS = `
 .wpg-part.ln-short::before,.wpg-part.ln-thin::before,.wpg-part.ln-double::before{content:"";display:block;height:0;border-top:.5pt solid #000;margin:0 0 1.6mm;width:100%}
 .wpg-part.ln-short::before{width:32%}
 .wpg-part.ln-double::before{border-top:2pt double #000}
+.wpg-l2{display:flex;gap:5mm;height:0;margin:0 0 1.6mm}
+.wpg-l2 i{flex:1 1 0}
+.wpg-l2 i:not(.ln-none)::before{content:"";display:block;border-top:.5pt solid #000}
+.wpg-l2 .ln-short::before{width:32%}
+.wpg-l2 .ln-double::before{border-top:2pt double #000!important}
+.wpg-ct>.wpg-part:first-child:not(.ft)>.wpg-l2{display:none}
 .wpg-ct>.wpg-part+.wpg-part{padding-top:3mm}
 .wpg-mg>.wpg-part:first-child::before,.wpg-ct>.wpg-part:first-child:not(.ft)::before{display:none!important}
 .sh .wpg-area,.wpg .sh .wpg-area{margin:0;font-size:inherit}

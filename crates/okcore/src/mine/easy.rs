@@ -22,7 +22,7 @@ pub(crate) const TAGS: &[(&str, &[&str])] = &[
     ),
     ("page-head", &["inner", "middle", "outer", "font", "size", "bold", "line", "gap", "on-title", "on-chapter", "two-chapters"]),
     ("page-foot", &["inner", "middle", "outer", "line"]),
-    ("place", &["text", "at", "font", "size", "width", "columns", "name", "line", "run", "big"]),
+    ("place", &["text", "at", "font", "size", "width", "columns", "name", "line", "run", "big", "by-line"]),
     ("style", &["id", "name", "group", "font", "size", "bold", "italic", "color", "align", "before", "after", "first", "line", "open", "open-at"]),
     ("text", &["kind", "name", "mark", "restart", "place", "at", "font", "size", "ref-up", "ref-bold", "ref-color", "ref-size", "ref-wrap", "num-up", "num-bold", "num-color", "num-size", "num-wrap"]),
     ("title", &[]),
@@ -763,6 +763,9 @@ impl Make<'_> {
             if let Some(v) = self.flag(e, k) {
                 p.insert(k.into(), json!(v));
             }
+        }
+        if self.flag(e, "by-line") == Some(true) {
+            p.insert("by".into(), json!("line"));
         }
         self.places.push(Value::Object(p));
     }
@@ -1568,6 +1571,12 @@ mod tests {
         let h = of(&m, "heading");
         let own = h.iter().find(|h| h["attrs"].get("short").is_some()).unwrap();
         assert_eq!(p["parts"][own["attrs"]["id"].as_str().unwrap()], "notes");
+        // a source and its translation on one page, line against line
+        let ex = g.split("```xml").skip(1).map(|x| x.split("```").next().unwrap()).find(|x| x.contains("by-line")).unwrap();
+        let m2 = easy(ex);
+        assert!(m2.notes.is_empty(), "{:?}", m2.notes);
+        let f = &m2.body["page"]["lays"]["face"];
+        assert_eq!((&f["spread"], &f["places"][0]["at"], &f["places"][0]["by"]), (&json!(false), &json!("left"), &json!("line")));
         let m = easy("<sefer title='x'><place text='אין' at='under'/><text kind='main'><p>א</p></text></sefer>");
         assert!(m.notes.len() == 1 && m.notes[0].contains("<place>") && m.body.get("page").is_none(), "{:?}", m.notes);
     }

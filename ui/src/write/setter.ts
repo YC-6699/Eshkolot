@@ -13,8 +13,9 @@
 // the editor is imported here.
 import { bigWord, cutter, el, lineCut, type Cutter } from './cut.ts';
 import { type HeadConf, type PageFacts, headConf, headDefaults, headWrite, headingName } from './pagehead.ts';
-import { type LayConf, type LayId, type Placed, type TextInfo, isLay, isSpread, laysConf, partsConf, placesOf } from './pagelay.ts';
-import { SHAPED_CSS, Sheet } from './shaped.ts';
+import { type LayConf, type LayId, type Placed, type SpotSay, type TextInfo, isLay, isSpread, laysConf, partsConf, placesOf, spotsConf } from './pagelay.ts';
+import { lineBox, linesOf } from './pairs.ts';
+import { SHAPED_CSS, Sheet, textCss } from './shaped.ts';
 
 export { el } from './cut.ts';
 export * from './pagelay.ts';
@@ -66,6 +67,8 @@ export interface PageConf {
   lay: LayId;
   lays: Partial<Record<LayId, LayConf>>;
   parts: Record<string, LayId>;
+  /** what the user decided at single places of a source and its translation */
+  spots: Record<string, SpotSay>;
   /** the sheet on its side (never of a document that is written) */
   land?: boolean;
 }
@@ -74,7 +77,7 @@ export function pageSize(conf: PageConf): { w: number; h: number } {
   const p = PAPERS[conf.paper] ?? { w: 210, h: 297 };
   return conf.land ? { w: p.h, h: p.w } : { w: p.w, h: p.h };
 }
-export const pageDefaults = (): PageConf => ({ paper: 'a4', top: 22, bottom: 20, side: 24, bind: 0, one: false, size: 13, nsize: 10.5, cols: 1, mcols: 1, nums: 'heb', head: true, hf: headDefaults(), lay: 'notes', lays: {}, parts: {} });
+export const pageDefaults = (): PageConf => ({ paper: 'a4', top: 22, bottom: 20, side: 24, bind: 0, one: false, size: 13, nsize: 10.5, cols: 1, mcols: 1, nums: 'heb', head: true, hf: headDefaults(), lay: 'notes', lays: {}, parts: {}, spots: {} });
 export const PAPERS: Record<string, { w: number; h: number; name: string }> = {
   a4: { w: 210, h: 297, name: 'A4' },
   b5: { w: 176, h: 250, name: 'B5' },
@@ -90,7 +93,7 @@ export function pageConf(v: unknown): PageConf {
   const o = v as Record<string, unknown>;
   const paper = typeof o['paper'] === 'string' && o['paper'] in PAPERS ? o['paper'] : d.paper;
   const nums = o['nums'] === 'num' || o['nums'] === 'none' ? o['nums'] : 'heb';
-  return { paper, top: num(o['top'], d.top, 5, 60), bottom: num(o['bottom'], d.bottom, 5, 60), side: num(o['side'], d.side, 5, 60), bind: num(o['bind'], d.bind, 0, 40), one: o['one'] === true, size: num(o['size'], d.size, 7, 30), nsize: num(o['nsize'], d.nsize, 6, 24), cols: Math.round(num(o['cols'], 1, 1, 3)), mcols: Math.round(num(o['mcols'], 1, 1, 3)), nums, head: o['head'] !== false, hf: headConf(o['hf']), lay: isLay(o['lay']) ? o['lay'] : d.lay, lays: laysConf(o['lays']), parts: partsConf(o['parts']) };
+  return { paper, top: num(o['top'], d.top, 5, 60), bottom: num(o['bottom'], d.bottom, 5, 60), side: num(o['side'], d.side, 5, 60), bind: num(o['bind'], d.bind, 0, 40), one: o['one'] === true, size: num(o['size'], d.size, 7, 30), nsize: num(o['nsize'], d.nsize, 6, 24), cols: Math.round(num(o['cols'], 1, 1, 3)), mcols: Math.round(num(o['mcols'], 1, 1, 3)), nums, head: o['head'] !== false, hf: headConf(o['hf']), lay: isLay(o['lay']) ? o['lay'] : d.lay, lays: laysConf(o['lays']), parts: partsConf(o['parts']), spots: spotsConf(o['spots']) };
 }
 /** the number written on the i-th page, from 0 ('' = none); `always` = for the contents, which name every page */
 export function pageLabel(conf: PageConf, i: number, always = false): string {
@@ -179,6 +182,9 @@ ${conf.one ? '' : '.wpg-page.bl .psh{left:auto;right:1.5mm}'}
 .wpg p.st-line{height:2.1em;margin:0;border-bottom:.4pt solid #888}
 .wpg .prow{display:flex;gap:7mm;align-items:flex-start}
 .wpg .prow>.pc{flex:1 1 0;min-width:0}
+.wpg .prow.ln{align-items:baseline}
+.wpg .pln.mid1,.wpg .pln.mid1>:last-child,.wpg .wpg-tx .pn.pln.mid1{margin-bottom:0!important}
+.wpg .pln.mid0,.wpg .pln.mid0>:first-child{margin-top:0!important}
 .wpg .ptoc p,.wpg .psix p{display:flex;gap:.6em;align-items:baseline;margin:0 0 .18em;text-align:start}
 .wpg .ptoc p::after,.wpg .psix p::after{content:"";flex:1;order:1;border-bottom:.5pt dotted #777;transform:translateY(-.25em)}
 .wpg .ptoc .ptn,.wpg .psix .ptn{order:2;white-space:nowrap}
@@ -210,6 +216,8 @@ export interface Atom {
   whole?: boolean;
   /** a heading: it does not end a page */
   heading?: boolean;
+  /** it is as it will stand: what goes line against line was made into lines */
+  done?: boolean;
   /** from here on the pages have another layout (a new page begins) */
   lay?: LayId;
 }
@@ -252,6 +260,8 @@ export class Setter {
   /** the texts whose name was written in this chapter */
   private named = new Set<string>();
   private guess = 200;
+  /** how wide the main text and those beside it are on the pages of this layout */
+  private room: Map<string, number> | null = null;
   pages: HTMLElement[] = [];
   private host: HTMLElement;
   private src: Source;
@@ -268,6 +278,8 @@ export class Setter {
     this.texts = placesOf(l, this.conf, this.conf.lays[l], this.src.areas);
     this.feet = this.texts.filter((p) => p.at === 'foot');
     if (l === 'sides') this.widths();
+    this.halves();
+    this.room = null;
     this.named.clear();
     this.guess = 200;
   }
@@ -289,6 +301,146 @@ export class Setter {
       const w = Math.round(Math.max(18, Math.min(l.length && sides[1 - k]?.length ? 33 : 45, ((need[k] ?? 0) / all) * 100)));
       for (const p of l) if (!set.has(p.sid)) p.w = w;
     });
+  }
+
+  /** A source and its translation in two columns of one page, where the user gave no width: each as wide as its words ask,
+      so that the lines of both are full. */
+  private halves(): void {
+    const said = this.conf.lays[this.lay]?.places ?? [];
+    const two = this.texts.filter((p) => p.kind === 'par' && (((p.at === 'left' || (p.at === 'tr' && p.by === 'line')) && !isSpread(this.lay, this.conf.lays[this.lay])) || (p.at === 'beside' && p.by === 'line')));
+    if (!two.length) return;
+    let main = 0;
+    const by = new Map<string, number>();
+    for (const a of this.src.atoms) {
+      const row = a.el.classList.contains('prow');
+      if (!row && !a.el.dataset['par']) continue;
+      const cells = row ? [...a.el.children] : [];
+      main += ((row ? cells[0] : a.el)?.textContent?.length ?? 0) * this.conf.size * 1.03;
+      if (row) two.forEach((p, n) => by.set(p.sid, (by.get(p.sid) ?? 0) + (cells[n + 1]?.textContent?.length ?? 0) * p.size));
+    }
+    if (two[0]?.at !== 'beside') for (const n of this.src.notes.values()) by.set(n.sid, (by.get(n.sid) ?? 0) + (n.el.textContent?.length ?? 0) * (two.find((p) => p.sid === n.sid)?.size ?? 0));
+    const all = two.reduce((x, p) => x + (by.get(p.sid) ?? 0), main);
+    if (!main || !all) return;
+    const least = two.length > 1 ? 20 : 30;
+    const most = two.length > 1 ? 45 : 62;
+    for (const p of two) if (said.find((x) => x.sid === p.sid)?.w === undefined) p.w = Math.round(Math.max(least, Math.min(most, ((by.get(p.sid) ?? 0) / all) * 100)));
+  }
+
+  /** What is to stand line against line is made into lines, as the columns are wide, before it is put on a page: the first
+      atoms of the queue, `least` of them → how many are ready. A new layout ends them. */
+  private lined(queue: Atom[], least: number): number {
+    if (!this.texts.some((p) => p.by === 'line')) return queue.length;
+    let n = 0;
+    while (n < queue.length && n < least) {
+      const a = queue[n];
+      if (!a || (n > 0 && a.lay !== undefined)) break;
+      const l = a.done ? null : this.linesAt(a);
+      a.done = true;
+      if (l) queue.splice(n, 1, ...l);
+      n += l ? l.length : 1;
+    }
+    return n;
+  }
+  private linesAt(a: Atom): Atom[] | null {
+    const row = a.el.classList.contains('prow');
+    const beside = this.texts.filter((p) => p.at === 'beside');
+    if (row) {
+      const w = beside.reduce((x, p) => x + p.w, 0);
+      // (the columns of a row that has no lines are those of the others)
+      if (w) [...a.el.children].forEach((c, n) => c instanceof HTMLElement && (c.style.flex = `${n ? (beside[n - 1]?.w ?? 1) : 100 - w} 1 0`));
+    }
+    const main = row ? a.el.firstElementChild?.firstElementChild : a.el;
+    if (!(main instanceof HTMLElement) || main.tagName !== 'P' || (row && a.el.firstElementChild?.childElementCount !== 1)) return null;
+    const id = main.dataset['pid'] ?? '';
+    if (this.conf.spots[id] === 'par') return null;
+    const keys = (a.el.dataset['par'] ?? '').split(' ').filter(Boolean);
+    const mine = row
+      ? [...a.el.children].slice(1).flatMap((c, n) => (c instanceof HTMLElement && beside[n] ? [{ p: beside[n], key: '', el: c }] : []))
+      : keys.flatMap((key) => {
+          const n = this.src.notes.get(key);
+          const p = this.texts.find((x) => x.sid === n?.sid);
+          return n && p?.by === 'line' ? [{ p, key, el: n.el }] : [];
+        });
+    if (!mine.length) return null;
+    const hold = el('div', 'wpg-page');
+    this.host.appendChild(hold);
+    try {
+      const body = el('div', 'wpg-body' + (row ? '' : ' sh'));
+      hold.appendChild(body);
+      const room = this.rooms(a, row, body);
+      const boxes = [lineBox('wpg-in', '', room.get('') ?? 0), ...mine.map((m) => lineBox(row ? 'wpg-in' : `wpg-tx${m.p.font ? ' ownf' : ''}`, row ? '' : textCss(m.p, this.conf.size), room.get(m.p.sid) ?? 0))];
+      if (boxes.some((b) => b.style.width === '0px')) return null;
+      body.replaceChildren(...boxes);
+      const lines = linesOf(main, mine.map((m) => m.el), boxes, (word) => this.conf.spots[`${id}:${word}`] === 'join');
+      if (!lines) {
+        // nothing in it is linked: a paragraph against a paragraph
+        main.dataset['odd'] = 'none';
+        return null;
+      }
+      return lines.map((l, n) => {
+        const m = l.main;
+        m.dataset['w'] = String(l.word);
+        if (l.odd) m.dataset['odd'] = l.odd;
+        let e = m;
+        if (row) {
+          e = a.el.cloneNode(false) as HTMLElement;
+          e.classList.add('ln');
+          const cells = [...a.el.children];
+          const first = cells[0]?.cloneNode(false) as HTMLElement;
+          first.appendChild(m);
+          e.append(first, ...cells.slice(1).map((c, k) => l.sides[k] ?? c.cloneNode(false)));
+        } else {
+          const to = n ? [] : keys.filter((k) => !mine.some((x) => x.key === k));
+          l.sides.forEach((s, k) => {
+            const x = mine[k];
+            if (!s || !x) return;
+            const key = `${x.key}#${n}`;
+            s.dataset['of'] = key;
+            this.src.notes.set(key, { sid: x.p.sid, el: s });
+            to.push(key);
+          });
+          m.dataset['par'] = to.join(' ');
+        }
+        const out: Atom = { el: e, whole: true, done: true };
+        // the first two lines of a paragraph stand together, and so its last two
+        if (n < lines.length - 1 && (n === 0 || n === lines.length - 2)) {
+          out.heading = true;
+          e.classList.add('keepn');
+        }
+        if (n === 0 && a.fresh) out.fresh = true;
+        if (n === 0 && a.lay !== undefined) out.lay = a.lay;
+        return out;
+      });
+    } finally {
+      hold.remove();
+    }
+  }
+  /** the widths of the columns, as the browser lays them: of the main text ('') and of every text beside it */
+  private rooms(a: Atom, row: boolean, body: HTMLElement): Map<string, number> {
+    if (this.room) return this.room;
+    const out = new Map<string, number>();
+    const w = (e: Element): number => e.getBoundingClientRect().width;
+    if (row) {
+      const box = lineBox('wpg-in', '', w(this.inMain));
+      box.appendChild(a.el.cloneNode(true));
+      body.appendChild(box);
+      const beside = this.texts.filter((p) => p.at === 'beside');
+      [...(box.firstElementChild?.children ?? [])].forEach((c, n) => out.set(n ? (beside[n - 1]?.sid ?? '-') : '', w(c)));
+      box.remove();
+      return (this.room = out);
+    }
+    const pages = isSpread(this.lay, this.conf.lays[this.lay]) ? [this.blank(0), this.blank(1)] : [this.blank(0)];
+    this.host.append(...pages);
+    const copy = a.el.cloneNode(true) as HTMLElement;
+    new Sheet({ src: this.src, conf: this.conf, lay: this.lay, how: this.conf.lays[this.lay], texts: this.texts, bodies: pages.map((p) => $('.wpg-body', p)), inRight: true, carry: new Map(), placed: new Set(), named: new Set(), guess: 1 }, [{ el: copy }], false).show();
+    for (const p of pages) {
+      const m = p.querySelector('.wpg-in');
+      if (m) out.set('', w(m));
+      p.querySelectorAll<HTMLElement>('.wpg-tx').forEach((t) => out.set(t.dataset['sid'] ?? '-', w(t)));
+      p.remove();
+    }
+    if (this.texts.every((p) => p.by !== 'line' || out.has(p.sid))) this.room = out;
+    return out;
   }
 
   /** an empty page; `n` = its number, from 0 */
@@ -575,7 +727,7 @@ export class Setter {
   }
 
   /** A page, or two that face each other, of several texts (shaped.ts) → false when more of the text is needed first. */
-  private sheet(queue: Atom[], open: boolean): boolean {
+  private sheet(queue: Atom[], open: boolean, ready: number): boolean {
     const how = this.conf.lays[this.lay];
     const two = isSpread(this.lay, how);
     // two pages that face each other: the first of them is an even one, at the right of the open book
@@ -601,14 +753,15 @@ export class Setter {
         named: this.named,
         guess: this.guess,
       },
-      queue,
-      open,
+      ready < queue.length ? queue.slice(0, ready) : queue,
+      // (a new layout ends what may stand here)
+      ready < queue.length ? queue[ready]?.lay === undefined : open,
     );
     const made = s.make();
     if (s.hungry) return false;
     if (made.took > 10) this.guess = made.took;
     queue.splice(0, made.used);
-    if (made.rest) queue[0] = { el: made.rest };
+    if (made.rest) queue[0] = { el: made.rest, done: true };
     const first = made.main[0];
     const f = this.facts(made.main, !!first?.matches('h1'));
     for (const p of pages) this.headAndFoot(p, f);
@@ -649,7 +802,15 @@ export class Setter {
       if (head?.el.matches('h1') && !waiting()) this.named.clear();
       if (!plain(this.lay)) {
         const all = head?.lay !== undefined ? [] : queue;
-        if (!this.sheet(all, !!more)) await feed(queue.length + 24);
+        // (the lines of a source and its translation are made as they are needed)
+        for (let least = 60; ; least *= 2) {
+          const ready = this.lined(all, least);
+          if (this.sheet(all, !!more, ready)) break;
+          if (ready >= all.length || all[ready]?.lay !== undefined) {
+            await feed(queue.length + 24);
+            break;
+          }
+        }
         await rest();
         await feed();
         continue;
@@ -674,6 +835,7 @@ export class Setter {
         this.carry.set(area.sid, left);
       }
       while (!over && queue.length) {
+        if (!queue[0]?.done) this.lined(queue, 1);
         const a = queue[0];
         if (!a || a.lay !== undefined) break;
         if (a.fresh && this.inMain.childElementCount) break;
@@ -696,15 +858,21 @@ export class Setter {
             })
           : -1;
         let full = true;
-        if (c && k >= 0 && !a.el.classList.contains('prow'))
-          ({ k, full } = lineCut(c, k, (h) => {
-            this.inMain.appendChild(h);
-            return () => h.remove();
-          }));
+        if (c && k >= 0)
+          ({ k, full } = lineCut(
+            c,
+            k,
+            (h) => {
+              this.inMain.appendChild(h);
+              return () => h.remove();
+            },
+            // (of texts side by side it is the first one that ends with its line)
+            (h) => (h.classList.contains('prow') ? h.firstElementChild : h),
+          ));
         if (c && !a.el.classList.contains('prow') && a.el.tagName !== 'TABLE') {
           const rest = this.spill(a.el, c, k);
           if (rest !== false) {
-            if (rest) queue[0] = { el: rest };
+            if (rest) queue[0] = { el: rest, done: true };
             else queue.shift();
             continue;
           }
@@ -714,11 +882,13 @@ export class Setter {
           if (!full) [h, ...h.querySelectorAll('.psplit')].forEach((x) => x.classList.remove('psplit'));
           const p = this.put(h);
           // one line alone at the foot of a page, when the page holds more than headings, waits for the next page
-          const lone = !this.bare(h) && h.getBoundingClientRect().height < parseFloat(getComputedStyle(h).lineHeight || '0') * 1.6 && !h.classList.contains('prow');
+          // (of texts side by side: of the first one)
+          const first = h.classList.contains('prow') ? h.firstElementChild?.lastElementChild : h;
+          const lone = !this.bare(h) && !!first && first.getBoundingClientRect().height < parseFloat(getComputedStyle(first).lineHeight || '0') * 1.6;
           if (lone) this.take(p);
           else {
             p.aids.forEach((x) => this.placed.add(x));
-            queue[0] = { el: tail };
+            queue[0] = { el: tail, done: true };
           }
         } else if (!this.inMain.childElementCount || (!a.whole && (this.bare() || this.free() > 0.2))) {
           // its notes are too long for what is left of the page: the text stands, and they go on to the next pages
@@ -745,16 +915,16 @@ export class Setter {
             const left = waits.length ? clone : this.putNote(n.sid, clone);
             if (left) this.carry.set(n.sid, [...waits, left]);
           }
-          if (tail) queue[0] = { el: tail };
+          if (tail) queue[0] = { el: tail, done: true };
           else queue.shift();
         }
       }
       // a heading does not end a page: it goes with what follows it
       while (queue.length && this.inMain.childElementCount > 1) {
         const last = this.inMain.lastElementChild;
-        if (!(last instanceof HTMLElement) || !(last.matches('h1,h2,h3,h4') || last.querySelector(':scope > .pc > h1, :scope > .pc > h2, :scope > .pc > h3, :scope > .pc > h4'))) break;
+        if (!(last instanceof HTMLElement) || !(last.matches('h1,h2,h3,h4,.keepn') || last.querySelector(':scope > .pc > h1, :scope > .pc > h2, :scope > .pc > h3, :scope > .pc > h4'))) break;
         last.remove();
-        queue.unshift({ el: last, heading: true, whole: true });
+        queue.unshift({ el: last, heading: true, whole: true, done: true });
       }
       this.finish();
       await rest();

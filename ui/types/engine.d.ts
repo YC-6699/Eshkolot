@@ -590,11 +590,20 @@ declare namespace Engine {
    * true = bring a deleted one back; not sent = take it out
    */
   back?: boolean | null, };
+  type DocDocx = {
+  /**
+   * the file, or the folder that was made for the files
+   */
+  path: string, files: number, size: number, };
   type DocDocxArgs = { id: number,
   /**
-   * where the file is written
+   * where the file is written; of files apart (`way` "files"): the folder a new folder is made in, for them
    */
   path: string,
+  /**
+   * a book of several texts: "one" = one file, every text whole after the one before it; "files" = a file for each
+   */
+  way?: 'word' | 'one' | 'files' | null,
   /**
    * the font and the size (points) of the text where the document's styles name none
    */
@@ -647,6 +656,11 @@ declare namespace Engine {
    * document meanwhile — the text about to be written over is kept as a version for good, so neither window's words are lost
    */
   rev?: number | null, };
+  type DocText = { name: string,
+  /**
+   * main | notes | dh | par | text
+   */
+  kind: string, };
   type DocsAllArgs = {
   /**
    * with the documents' pictures (a file the user carries away; a backup the program keeps has the text only,
@@ -1641,6 +1655,7 @@ declare namespace Engine {
   type OfDoc = { id: number, };
   type OfDocFile = { doc: number, name: string, };
   type OfDocId = { id: number, };
+  type OfDocTexts = { id: number, };
   type OfDocVer = {
   /**
    * the version's number
@@ -3285,7 +3300,7 @@ declare namespace Engine {
     mine_doc_bare: { args: OfLimited; answer: string };
     mine_doc_copy: { args: DocCopyArgs; answer: number };
     mine_doc_del: { args: DocDelArgs; answer: boolean };
-    mine_doc_docx: { args: DocDocxArgs; answer: number };
+    mine_doc_docx: { args: DocDocxArgs; answer: DocDocx };
     mine_doc_file: { args: OfDocFile; answer: MineDocFile };
     mine_doc_file_put: { args: DocFilePut; answer: string };
     mine_doc_from_book: { args: FromBookArgs; answer: MineFromBook };
@@ -3294,6 +3309,7 @@ declare namespace Engine {
     mine_doc_publish: { args: OfDocId; answer: MinePublished };
     mine_doc_put: { args: DocPutArgs; answer: MineDocPut };
     mine_doc_src: { args: OfLimited; answer: MineDocSrc | null };
+    mine_doc_texts: { args: OfDocTexts; answer: Array<DocText> };
     mine_doc_unpublish: { args: OfDocId; answer: Array<string> };
     mine_doc_ver: { args: OfDocVer; answer: string };
     mine_doc_vers: { args: OfDoc; answer: Array<MineDocVer> };

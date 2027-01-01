@@ -25,6 +25,11 @@ test.beforeAll(() => {
   book('', 'יבמות', ['ב.', 'ב:', 'ג.', 'ג:', 'ד.', 'ד:']);
   book('אחרונים', 'חידושי בדיקה על יבמות', ['סימן א', 'סימן ב', 'סימן ג', 'סימן ד']);
   book('אחרונים', 'ליקוטי בדיקה על יבמות', ['סימן קפג', 'סימן קפד', 'סימן קפה', 'פרק כל היד', 'דף מ"א', 'דף פ"ג', 'דף פ"ה', 'דף פ"ו א\'', 'דף פ"ו ב\'', 'סימן א', 'סימן ב', 'סימן ג']);
+  // the author's line over the first heading, and headings that say a word before the daf (the owner's report, Jan 1 2027)
+  const daf = ['ב.', 'ב:', 'ג.', 'ג:', 'ד.', 'ד:'];
+  const front = (name: string, lines: string[], heads: string[]) => writeFileSync(join(bavli, 'אחרונים', name + '.txt'), `<h1>${name}</h1>\n` + lines.join('\n') + '\n' + heads.map(h => `<h2>${h}</h2>\nדברים על ${h}`).join('\n') + '\n');
+  front('בית בדיקה על יבמות', ['רבנו פלוני לבית אלמוני'], ['הקדמה', ...daf.map(d => 'תלמוד ' + d)]);
+  front('פתיחת בדיקה', ['דברים של פתיחה ארוכים '.repeat(20)], ['ענין אחד', 'ענין שני', 'ערך אב', 'ערך אד', 'ערך אה', 'כלל א', 'כלל ב', 'כלל ג', 'שו"ת בדיקה - סימן ד', 'שו"ת בדיקה - סימן ה', 'שו"ת בדיקה - סימן ו']);
   // the parts of a book numbered anew, each under its name
   writeFileSync(join(dir, 'ספר חלקים.txt'), '<h1>ספר חלקים</h1>\n' + ['הלכות אחת', 'הלכות שתים'].map(h => `<h2>${h}</h2>\n` + LET.slice(0, 4).map(l => `<h3>פרק ${l}</h3>\nתוכן ${l} של ${h}`).join('\n')).join('\n') + '\n');
 });
@@ -95,4 +100,30 @@ test('a heading is the number it says, in the order of the book, also in a book 
   await expect(unit).toContainText('הלכות אחת');
   await unit.click();
   expect(await page.locator('#crPop').innerText()).toMatch(/הלכות אחת[^]*הלכות שתים/);
+});
+
+test('the author\'s line is no place of its own, and words before a daf leave it a daf', async ({ page }) => {
+  await openLibrary(page);
+  const at = (t: string) => page.evaluate(`go({ p: LIB.files.find(f => f.title === ${JSON.stringify(t)}).path })`);
+  const unit = page.locator('#crumbs2 [data-cu]'), name = page.locator('#tabs');
+  await at('בית בדיקה על יבמות');
+  await expect(unit).toHaveText('הקדמה');
+  await expect(name).toContainText('הקדמה');
+  await expect(page.locator('#content')).toContainText('רבנו פלוני לבית אלמוני');
+  await unit.click();
+  expect(await labels(page)).toEqual(['ב.', 'ב:', 'ג.', 'ג:', 'ד.', 'ד:']);
+  await expect(page.locator('#crPop .crit')).toHaveText(['הקדמה']);
+  await expect(page.locator('#crPop .on')).toHaveText('הקדמה');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#crumbs2 [data-cs="-1"]')).toBeDisabled();
+  await page.locator('#crumbs2 [data-cs="1"]').click();
+  await expect(unit).toHaveText('תלמוד ב.');
+  // a true opening is a place, by its name; words that only look like numbers stay words
+  await at('פתיחת בדיקה');
+  await expect(unit).toHaveText('פתיחה');
+  await unit.click();
+  await expect(page.locator('#crPop .crit').first()).toHaveText('פתיחה');
+  await expect(page.locator('#crPop .crit', { hasText: 'ערך' })).toHaveText(['ערך אב', 'ערך אד', 'ערך אה']);
+  expect(await labels(page)).toEqual(['א', 'ב', 'ג', 'ד', 'ה', 'ו']);
+  await expect(page.locator('#crPop .crpart')).toHaveText(['שו"ת בדיקה']);
 });
