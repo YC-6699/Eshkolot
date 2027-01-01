@@ -3,7 +3,7 @@
 //! edition). MAM is kept up to date at github.com/bdenckla/MAM-basics; its `MAM-simple` JSON is read
 //! here and every verse is written in the very form of MAM's own export for Sefaria (`MAM-for-Sefaria`,
 //! `py/mb_sefaria/mam4sef_handlers.py`), which is the form Otzaria's books have: the ketiv `(…)` and the
-//! qere `[…]` in `mam-kq` spans, the legarmeh `&thinsp;<b>׀</b>`, the paseq `&thinsp;<small>׀</small>&thinsp;`,
+//! qere `[…]` in `mam-kq` spans, the legarmeh ` <b>׀</b>`, the paseq ` <small>׀</small> ` (with a thin space, U+2009, where MAM writes `&thinsp;`),
 //! the open and closed portions, large, small and hung letters.
 //!
 //! `apply` (`packtool mam <pack> <MAM-simple folder>`) puts the verses into the pack's 39 books of the
@@ -61,7 +61,10 @@ pub const BOOKS: [(&str, &str, &str); 39] = [
 ];
 
 const NBSP: &str = "&nbsp;";
-const THSP: &str = "&thinsp;";
+/// A thin space beside a paseq, the letter itself: written by its name (`&thinsp;`, as MAM's export for Sefaria has it)
+/// it was a word of its own in an index made before the engine read such names as spaces, and the words on its two
+/// sides were not found side by side.
+const THSP: &str = "\u{2009}";
 const MAQAF: &str = "\u{05BE}";
 const PASOLEG: &str = "\u{05C0}";
 const NUN_HAFUKHA: &str = "\u{05C6}";
@@ -472,7 +475,7 @@ mod tests {
         ]});
         assert_eq!(
             render_verse(&v).unwrap(),
-            "א&thinsp;<small>׀</small>&thinsp;ב <span class=\"mam-kq\"><span class=\"mam-kq-k\">(כ)</span> <span class=\"mam-kq-q\">[ק]</span></span> ג&thinsp;<b>׀</b> <big>ד</big>ה<span class=\"mam-implicit-maqaf\">־</span>ו&nbsp;<span class=\"mam-spi-pe\">{פ}</span><br>"
+            "א\u{2009}<small>׀</small>\u{2009}ב <span class=\"mam-kq\"><span class=\"mam-kq-k\">(כ)</span> <span class=\"mam-kq-q\">[ק]</span></span> ג\u{2009}<b>׀</b> <big>ד</big>ה<span class=\"mam-implicit-maqaf\">־</span>ו&nbsp;<span class=\"mam-spi-pe\">{פ}</span><br>"
         );
         assert!(render_verse(&json!({"type": "verse", "contents": [{"type": "new-kind"}]})).is_err());
     }
