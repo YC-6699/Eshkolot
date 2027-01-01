@@ -41,8 +41,8 @@ function navCrumbs(f, b){
   h += (steps.length ? crSep() : '') + `<button class="cr crbook" data-cb="1" title="${esc(f.title)}">${esc(f.title)}</button>`;
   const u = b && b.units[ST.unit];
   if (b && (b.units.length > 1 || (u && u.title))) {
-    const lbl = u && u.title ? (pathUnitsDaf(f, b) ? u.title : crPlain(u.title)) : ('חלק ' + pathNum(ST.unit + 1));
-    h += crSep() + `<span class="crstep"><button class="crar" data-cs="-1" title="הקודם (→)" ${ST.unit <= 0 ? 'disabled' : ''}>${ICON('prev')}</button><button class="cr crhere" data-cu="1">${esc(lbl)}</button><button class="crar" data-cs="1" title="הבא (←)" ${ST.unit >= b.units.length - 1 ? 'disabled' : ''}>${ICON('next')}</button></span>`;
+    const nm = unitName(b, ST.unit), lbl = nm ? (pathUnitsDaf(f, b) ? nm : crPlain(nm)) : ('חלק ' + pathNum(ST.unit + 1));
+    h += crSep() + `<span class="crstep"><button class="crar" data-cs="-1" title="הקודם (→)" ${ST.unit <= (unitFront(b) ? 1 : 0) ? 'disabled' : ''}>${ICON('prev')}</button><button class="cr crhere" data-cu="1">${esc(lbl)}</button><button class="crar" data-cs="1" title="הבא (←)" ${Math.max(ST.unit, unitFront(b) ? 1 : 0) >= b.units.length - 1 ? 'disabled' : ''}>${ICON('next')}</button></span>`;
   }
   if (NAV.subs.length) h += crSep() + `<span class="crstep" id="crSubStep"><button class="crar" data-ss="-1" title="הקודם">${ICON('prev')}</button><button class="cr crhere" data-csub="1" id="crSub"></button><button class="crar" data-ss="1" title="הבא">${ICON('next')}</button></span>`;
   // the line at hand: the one of now when it is in this unit (the reading came here), else the unit's first
@@ -123,8 +123,9 @@ function crPop(anchor, parentKey, curKey, f, trail){
 }
 // the lists of the units and of the sections: 51-path-list.ts
 function crUnits(anchor, b){
+  const front = unitFront(b);   // the author's line over the first heading is no place of its own
   /** @type {{ i: number, on: boolean, title: string }[]} */
-  const list = b.units.map((u, i) => ({ i, on: i === ST.unit, title: u.title || ('חלק ' + pathNum(i + 1)) }));
+  const list = b.units.map((u, i) => ({ i, on: i === ST.unit || (front && i === 1 && !ST.unit), title: unitName(b, i) || ('חלק ' + pathNum(i + 1)) })).slice(front ? 1 : 0);
   pathList(anchor, list, pathUnitsDaf(NAV.f, b), x => { go(place({ u: x.i, k: null, l: null })); $('#main').scrollTop = 0; });
 }
 function crSubs(anchor, b){

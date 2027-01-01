@@ -30,7 +30,7 @@ function pageOf(b, idx){ for (let i = idx; i >= 0; i--) { const m = String(b.E[i
 function citeOf(f, b, idx){
   // a book of the Torah's order (the Bible, the Talmud …): its known name and the place in letters (torahLoc, 34-clean-look.js)
   const tl = torahLoc(f, b, idx); if (tl) return (tl.label ? tl.label + ' ' : '') + tl.name + ' ' + tl.loc;
-  const e = b.E[idx]; const ui = unitIndexOfEntry(b, idx); const u = b.units[ui]; const pg = pageOf(b, idx); return `${f.title}${u && u.title ? ', ' + u.title : ''}${e && e.ord && lineKey(b, e) ? ':' + heb(e.ord) : ''}${pg ? ', עמ\' ' + pg : ''}`; }
+  const e = b.E[idx]; const ui = unitIndexOfEntry(b, idx); const u = b.units[ui]; const pg = pageOf(b, idx); return `${f.title}${u && unitName(b, ui) ? ', ' + unitName(b, ui) : ''}${e && e.ord && lineKey(b, e) ? ':' + heb(e.ord) : ''}${pg ? ', עמ\' ' + pg : ''}`; }
 /* (the research notebook that was here is the notebooks of האשכול שלי, 76-mine-docs.ts) */
 /* the dates and gematria (once a window here) are the tool חישובים, a tab of its own */
 

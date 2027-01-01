@@ -44,7 +44,7 @@ function eshFlowUnit(f: Reader.Book, b: FlowBook, n: number, maps: typeof MG.map
   if (!eshShasBook(f)) {
     const h = document.createElement('div');
     h.className = 'unit-h';
-    h.textContent = `${f.title} ${u.title || ''}`;
+    h.textContent = `${f.title} ${MG.b ? unitHead(MG.b, n) : u.title || ''}`;
     box.prepend(h);
     return box;
   }

@@ -392,7 +392,7 @@ function mgDrawText(){
   let anchor = null, off = 0;
   if (t.firstChild) { const r = t.getBoundingClientRect(); for (const v of $$('.v', t)) { const c = v.getBoundingClientRect(); if (c.bottom > r.top + 4) { anchor = v.dataset.i; off = c.top - r.top; break; } } }
   const cols = mgTrCols();
-  const head = `<div class="unit-h">${esc(f.title)} ${esc(u.title || '')}</div>`;
+  const head = `<div class="unit-h">${esc(f.title)} ${esc(unitHead(b, b.units.indexOf(u)))}</div>`;
   if (!cols.length && eshFlowDraw(t, f, b, b.units.indexOf(u))) { /* one run, unit after unit (85-eshkolot-flow.ts) */ }
   else if (!cols.length) { t.classList.remove('grid'); t.innerHTML = head + renderBaseUnit(b, u); }
   else {
@@ -419,7 +419,7 @@ function mgDrawText(){
       rows.push(`<div class="mgr" data-i="${i}"><div class="mgx0">${renderBaseUnit(b, { start: i, end: i + 1 })}</div>${cells.map((c, ci) => `<div class="mgx${cols[ci].part === 0 ? ' src' : ''}">${c.get(i) || ''}</div>`).join('')}</div>`);
     }
     t.classList.add('grid'); t.style.setProperty('--tc', cols.length);
-    t.innerHTML = `<div class="mgth"><div class="mgh mgh0">${esc(f.title)} ${esc(u.title || '')}</div>${cols.map(hd).join('')}</div>${rows.join('')}`;
+    t.innerHTML = `<div class="mgth"><div class="mgh mgh0">${esc(f.title)} ${esc(unitHead(b, b.units.indexOf(u)))}</div>${cols.map(hd).join('')}</div>${rows.join('')}`;
     $$('[data-open]', t).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, b));
     $$('[data-rm]', t).forEach(x => x.onclick = () => mgToggle(LIB.files[+x.dataset.rm], false));
     $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); mgComms(); });

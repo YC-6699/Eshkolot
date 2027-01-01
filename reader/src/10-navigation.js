@@ -18,7 +18,7 @@ function tabViewOf(p){ for (let i = TABVIEWS.length - 1; i >= 0; i--) if (p && p
 function tabTitle(p){
   const v = tabViewOf(p); if (v) return v.title();
   if (p.search) return 'חיפוש'; if (p.guide) return 'מדריך';
-  if (p.p) { const f = LIB.byPath.get(p.p); if (!f) return 'בית'; const b = CACHE.get(f.id); const u = b && b.units[+p.u || 0]; return f.title + (u && u.title ? ' ' + u.title : ''); }
+  if (p.p) { const f = LIB.byPath.get(p.p); if (!f) return 'בית'; const b = CACHE.get(f.id); const u = b && unitName(b, +p.u || 0); return f.title + (u ? ' ' + u : ''); }
   return p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx || p.sec ? 'הספרייה' : 'דף הבית';
 }
 const tabUnnamed = t => !t.title || t.title === 'בית' || t.title === 'דף הבית';
