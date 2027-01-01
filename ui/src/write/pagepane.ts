@@ -327,6 +327,8 @@ export function pagePane(o: PagePaneOf): { update(): void } {
     if (!secs) return;
     const act = document.activeElement;
     const at = act instanceof HTMLElement && secs.contains(act) ? (act.dataset['p'] ?? '') : '';
+    // the parts that are open stay so, also one opened a moment ago, of which no event has told yet
+    secs.querySelectorAll<HTMLDetailsElement>('details[data-sec]').forEach((d) => (d.open ? open.add(d.dataset['sec'] ?? '') : open.delete(d.dataset['sec'] ?? '')));
     // which of the folded parts inside a part is open stays so
     const deep = !!secs.querySelector('.wmore[open]');
     secs.innerHTML =

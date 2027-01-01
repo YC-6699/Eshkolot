@@ -11,7 +11,7 @@
 // Texts that close under one another are drawn with floats: every text has the whole width, and what belongs to the
 // others is kept free beside it. The letters of the commentaries stand on lines of whole pixels, so that the lines of
 // two that stand side by side are at the same height.
-import { bigWord, cutter, el, lastLine, looseLine, type Cutter } from './cut.ts';
+import { bigWord, cutter, el, lastLine, looseLine, type Cutter, withRange } from './cut.ts';
 import { type LayConf, type LayId, type NameAt, type Placed, isSpread, layDef } from './pagelay.ts';
 import type { Atom, PageConf, Source } from './setter.ts';
 
@@ -784,12 +784,13 @@ function bigs(f: Flow): void {
     if (!p) continue;
     const r = b.getBoundingClientRect();
     const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
     // does this letter stand under the first line?
     const under = (t: Text, k: number): boolean => {
-      range.setStart(t, k);
-      range.setEnd(t, k + 1);
-      const c = range.getBoundingClientRect();
+      const c = withRange((range) => {
+        range.setStart(t, k);
+        range.setEnd(t, k + 1);
+        return range.getBoundingClientRect();
+      });
       return (c.top + c.bottom) / 2 > r.top + f.lh;
     };
     for (let t = w.nextNode(); t; t = w.nextNode()) {

@@ -13,6 +13,19 @@ function texts(root: Node): Text[] {
   for (let n = w.nextNode(); n; n = w.nextNode()) if (n instanceof Text) out.push(n);
   return out;
 }
+let ours: Range | null = null;
+/** Does `f` with a range, ONE for all the work: the browser goes over every range there is at each change of the page,
+    and those of a book of hundreds of pages, a few for each cut that was tried, made every page slower than the one before. */
+export function withRange<T>(f: (r: Range) => T): T {
+  const r = (ours ??= document.createRange());
+  try {
+    return f(r);
+  } finally {
+    // it holds on to nothing that was cut
+    r.setStart(document, 0);
+    r.collapse(true);
+  }
+}
 /** the places an element may be cut at: the beginnings of its words (the n-th text inside it, and the letter there) */
 function cuts(root: HTMLElement): [number, number][] {
   const out: [number, number][] = [];
@@ -37,14 +50,16 @@ function cutAt(src: HTMLElement, at: [number, number]): [HTMLElement, HTMLElemen
   const th = texts(head)[at[0]];
   const tt = texts(tail)[at[0]];
   if (th && tt && head.lastChild && tail.firstChild) {
-    const r = document.createRange();
-    r.setStart(th, at[1]);
-    r.setEndAfter(head.lastChild);
-    r.deleteContents();
-    const r2 = document.createRange();
-    r2.setStartBefore(tail.firstChild);
-    r2.setEnd(tt, at[1]);
-    r2.deleteContents();
+    const last = head.lastChild;
+    const first = tail.firstChild;
+    withRange((r) => {
+      r.setStart(th, at[1]);
+      r.setEndAfter(last);
+      r.deleteContents();
+      r.setStartBefore(first);
+      r.setEnd(tt, at[1]);
+      r.deleteContents();
+    });
   }
   tidy(head, tail);
   return [head, tail];
@@ -164,10 +179,11 @@ export function lastLine(e: HTMLElement | undefined): number {
     const t = all[k];
     const n = t && !t.parentElement?.closest('.pfn') ? t.data.trimEnd().length : 0;
     if (!t || !n) continue;
-    const r = document.createRange();
-    r.setStart(t, n - 1);
-    r.setEnd(t, n);
-    return r.getBoundingClientRect().top;
+    return withRange((r) => {
+      r.setStart(t, n - 1);
+      r.setEnd(t, n);
+      return r.getBoundingClientRect().top;
+    });
   }
   return 0;
 }
@@ -178,10 +194,12 @@ export function looseLine(e: HTMLElement | undefined): boolean {
     const t = all[k];
     const n = t ? t.data.trimEnd().search(/\s\S*$/) : -1;
     if (!t || n < 0 || t.parentElement?.closest('.pfn')) continue;
-    const r = document.createRange();
-    r.setStart(t, n);
-    r.setEnd(t, n + 1);
-    return r.getBoundingClientRect().width > parseFloat(getComputedStyle(t.parentElement ?? document.body).fontSize) * 0.85;
+    const wide = withRange((r) => {
+      r.setStart(t, n);
+      r.setEnd(t, n + 1);
+      return r.getBoundingClientRect().width;
+    });
+    return wide > parseFloat(getComputedStyle(t.parentElement ?? document.body).fontSize) * 0.85;
   }
   return false;
 }
