@@ -556,7 +556,7 @@ async function showBook(asked = true){
 }
 /** @param {Reader.Book} f */
 function pushHistory(f, b){
-  const u = b.units[ST.unit]; const label = u ? u.title : '';
+  const u = b.units[ST.unit]; const label = u ? unitName(b, ST.unit) : '';
   let params = place(); delete params.k;
   // the text of a PDF: the history reopens the book itself, at the page of that place
   if (f.ext === 'pdf') { const pg = u && /^\d+$/.test(String(u.val)) ? +u.val : pdfPageOfUnitTitle(u); params = { p: f.path, m: 'pdf', pg: pg || 1 }; }
@@ -622,7 +622,7 @@ function barBuild(f, b){
   $('#bFind').onclick = () => findOpen();   // the bar over the page (94-find-bar.ts)
   $('#bPrint').onclick = () => printHere();
 }
-function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(pdfStepPage(d)); return; } const b = CACHE.get(ST.bookId); if (!b) return; const u = ST.unit + d; if (u < 0 || u >= b.units.length) return; go(place({ u, k: null, l: null })); $('#main').scrollTop = 0; }
+function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(pdfStepPage(d)); return; } const b = CACHE.get(ST.bookId); if (!b) return; const u = (d > 0 && !ST.unit && unitFront(b) ? 1 : ST.unit) + d; if (u < 0 || u >= b.units.length) return; go(place({ u, k: null, l: null })); $('#main').scrollTop = 0; }
 
 /* commentators selection */
 /* The name a commentary is kept by in the user's choices (which are shown, their order and places): one name in every
@@ -800,7 +800,7 @@ function openToc(f, b){
 function addBookmark(){
   const pdf = ST.mode === 'pdf';   // a PDF shown as its pages: the place is the page, and the book's text need not have been read
   const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); if (!f || (!b && !pdf)) return;
-  const u = pdf ? null : b.units[ST.unit]; let label = pdf ? 'עמוד ' + (ST.pg || 1) : u ? u.title : '';
+  const u = pdf ? null : b.units[ST.unit]; let label = pdf ? 'עמוד ' + (ST.pg || 1) : u ? unitName(b, ST.unit) : '';
   if (ST.sel && !pdf) { const e = b.E.find(x => !x.h && lineKey(b, x) === ST.sel); if (e) label += ':' + heb(e.ord); }
   S.bookmarks = S.bookmarks || []; S.bookmarks.unshift({ title: f.title, label, params: place(), t: Date.now() }); save(); toast('נוספה סימניה');
   if (S.side === 'lib' && S.sideView === 'fav') sideDraw();   // the library panel's favourites show it (50-frame.js)
