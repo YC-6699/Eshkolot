@@ -70,6 +70,13 @@ impl std::fmt::Display for Broken {
 }
 impl std::error::Error for Broken {}
 
+/// An error's text as it is shown to the user: without the addresses the program asks (the libraries of the
+/// connection put them in some of their errors), which tell him nothing.
+pub fn no_address(text: &str) -> String {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"(?i)https?://[^\s"'()<>]+|[\w.-]*github[\w.-]*"#).expect("a fixed pattern")).replace_all(text, "השרת").into_owned()
+}
+
 fn request(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::Response<ureq::Body>> {
     request_from(url, token, accept, 0, None)
 }
@@ -87,7 +94,7 @@ fn request_from(url: &str, token: Option<&str>, accept: &str, from: u64, within:
 
 fn request1(url: &str, token: Option<&str>, accept: &str, from: u64, within: Option<Duration>) -> Result<ureq::http::Response<ureq::Body>> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
-        bail!("כתובת לא תקינה: {url}");
+        bail!("כתובת לא תקינה");
     }
     let mut r = agent().get(url).config().timeout_recv_body(within).build().header("Accept", accept).header("User-Agent", concat!("ohalei-kedem/", env!("CARGO_PKG_VERSION")));
     if let Some(t) = token.filter(|t| !t.trim().is_empty() && !public_github(url)) {
@@ -97,7 +104,7 @@ fn request1(url: &str, token: Option<&str>, accept: &str, from: u64, within: Opt
         // the bytes as they are kept there: a compressed answer would count others
         r = r.header("Range", &format!("bytes={from}-")).header("Accept-Encoding", "identity");
     }
-    let res = r.call().map_err(|e| Broken(format!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})")))?;
+    let res = r.call().map_err(|e| Broken(format!("אין חיבור לאינטרנט, או שהשרת לא ענה ({})", no_address(&e.to_string()))))?;
     match res.status().as_u16() {
         200..=299 => Ok(res),
         401 | 403 => bail!("אין הרשאה להוריד את הקובץ (מפתח הגישה חסר או אינו תקף)"),
@@ -1068,6 +1075,13 @@ mod tests {
         let s = wait(j.job);
         assert_eq!(s.state, "ok", "{:?}", s.error);
         assert_eq!(std::fs::read(&out).unwrap(), body);
+    }
+
+    #[test]
+    fn an_error_shows_no_address() {
+        assert_eq!(no_address("error sending request for url (https://github.com/a/b/latest.json)"), "error sending request for url (השרת)");
+        assert_eq!(no_address("certificate not valid for name \"raw.githubusercontent.com\""), "certificate not valid for name \"השרת\"");
+        assert_eq!(no_address("השרת החזיר שגיאה 500"), "השרת החזיר שגיאה 500");
     }
 
     #[test]

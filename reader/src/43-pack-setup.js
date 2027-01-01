@@ -11,7 +11,10 @@
    ===================================================================== */
 const PKS = {
   index: null,       // the list of packs that can be downloaded: [{ id, name, kind, about, manifest, size }]
-  indexErr: '',
+  indexErr: '',      // why the list did not come (the list that came before stays)
+  indexJob: null,    // the list is being asked for: a promise
+  indexWait: false,  // the screen is drawn without it, and will be drawn again when it comes
+  indexT: 0,         // when it was last asked for
   info: new Map(),   // path -> pack_version answer
   jobs: new Map(),   // pack id -> { job, done, total, state }
   checking: false,
@@ -41,14 +44,23 @@ const needsToken = url => /api\.github\.com/.test(url || '');
 // the progress bar beside a pack on the places screen (when it is drawn)
 const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; const w = document.getElementById('pkwait-' + id), x = document.getElementById('pkstop-' + id); if (w) w.hidden = !J.waiting; if (x) x.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
 
-async function pksLoadIndex(){
+/** asks for the list, one request at a time; the list that came before stays when this one does not come */
+function pksLoadIndex(){
   const url = PKS_INDEX_URL();
-  PKS.index = []; PKS.indexErr = '';
-  if (url) {
-    try { const j = await DESK.call('net_json', { url }); PKS.index = Array.isArray(j.packs) ? j.packs : []; }
-    catch(e) { PKS.indexErr = String(e.message || e); }
-  }
+  if (!url) { PKS.index = []; PKS.indexErr = ''; return Promise.resolve(); }
+  return PKS.indexJob ||= (async () => {
+    try {
+      const j = await DESK.call('net_json', { url });
+      if (!Array.isArray(j.packs)) throw new Error('הרשימה שהתקבלה אינה תקינה');
+      PKS.index = j.packs; PKS.indexErr = '';
+    } catch(e) { PKS.indexErr = String(e.message || e); console.warn('the list of libraries', e); }
+    PKS.index ||= []; PKS.indexT = Date.now(); PKS.indexJob = null;
+  })();
 }
+// a list that did not come is asked for again whenever the screen is opened (not at each drawing of it: a filter may
+// take a minute to refuse), and when the connection comes back
+const pksIndexDue = () => PKS.index == null || (!!PKS.indexErr && Date.now() - PKS.indexT > 15e3);
+addEventListener('online', () => { if (PKS.indexErr) { PKS.indexT = 0; void fxRedraw(); } });
 async function pksInfo(h){
   try { const v = await DESK.call('pack_version', { path: h.path }); PKS.info.set(h.path, v); return v; } catch(e) { return null; }
 }
@@ -477,7 +489,12 @@ function pksUpdSaid(path, text){
 async function fxSetup(){
   if (LIB.ready && !(document.getElementById('fxHost') && document.body.classList.contains('set-open'))) { setOpenAt(['lib', 'places']); return; }
   const first = !LIB.ready;
-  if (PKS.index == null) { await pksLoadIndex(); }
+  // the screen does not wait long for the list: it is drawn without it, and again when it comes
+  if (PKS.indexJob || pksIndexDue()) {
+    const came = pksLoadIndex();
+    await Promise.race([came, new Promise(r => setTimeout(r, LIB.ready ? 300 : 2500))]);
+    if (PKS.indexJob && !PKS.indexWait) { PKS.indexWait = true; void came.then(() => { PKS.indexWait = false; return fxRedraw(); }); }
+  }
   if (PKS.dir == null) PKS.dir = await DESK.call('pack_dir', {}).catch(() => '');
   const ours = p => !!PKS.dir && p.startsWith(PKS.dir);
   for (const h of PACKS.list) if (!PKS.info.has(h.path)) await pksInfo(h);
@@ -503,14 +520,16 @@ async function fxSetup(){
   const otzItems = FIXED.filter(s => FX.handles[s.key]).map(s => item(s.kind === 'file' ? 'database' : 'folder', esc(s.label), `<bdi dir="ltr">${esc(fxWhere(FX.handles[s.key]))}</bdi>`, iconBtn('close', 'הסרה', `data-fxoff="${s.key}"`))).join('');
   const offerItems = offer.map(p => item('download', esc(p.name), p.size ? fmtSize(p.size) : '',
     `<button class="lbbtn" id="pkstop-${esc(p.id)}" data-pkstop="${esc(p.id)}" title="ביטול ההורדה" aria-label="ביטול ההורדה" ${job(p.id) ? '' : 'hidden'}>${ICON('close')}</button><button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)) + pksOwnCopyHtml(p) + pksAboutHtml(p))).join('');
-  const noOffer = !offer.length && !PACKS.list.length;
+  // why no library is offered, also to one who has some already (a list that did not come looks as if there were no more)
+  const listSay = offer.length ? '' : PKS.indexJob ? '<div class="lbnote" id="pkSoon">רשימת הספריות להורדה נטענת…</div>'
+    : PKS.indexErr ? `<div class="lbnote" id="pkSoon">${navigator.onLine === false ? 'אין כרגע חיבור לאינטרנט, ולכן אי אפשר להציג את הספריות להורדה.' : 'רשימת הספריות להורדה לא נטענה. אם האינטרנט פועל, ייתכן שהסינון חוסם את הגישה אליה.'} <button class="lbtxt" id="pkAgain">ניסיון נוסף</button></div>` : '';
   const has = PACKS.list.length || PACKS.gone.length || dirItems || otzItems;
   // on the first start the main view; later, inside the settings (61-settings-moved.js)
   const host = fxHostEl(); if (!host) return;
   host.innerHTML = `<div id="welcome" class="lb"><div class="lbhead">${LOGO_IMG('56px')}<h1>${first ? 'ברוכים הבאים' : 'הספרייה שלי'}</h1></div>
      ${has ? `<div class="lblabel">בספרייה</div><div class="lblist"><div id="pkHave">${packItems}</div><div id="fxDirs">${dirItems}</div>${otzItems}</div>` : ''}
      ${offerItems ? `<div class="lblabel">להורדה</div><div class="lblist" id="pkOffer">${offerItems}</div>` : ''}
-     ${noOffer && PKS.indexErr ? `<div class="lbnote" id="pkSoon">${navigator.onLine === false ? 'אין כרגע חיבור לאינטרנט, ולכן אי אפשר להציג את הספריות להורדה.' : 'רשימת הספריות להורדה לא נטענה. אם האינטרנט פועל, ייתכן שהסינון חוסם את הגישה אליה.'} <button class="lbtxt" id="pkAgain" title="${esc(PKS.indexErr)}">ניסיון נוסף</button></div>` : ''}
+     ${listSay}
      <div class="lblist"><div class="lbitem" id="plRow" hidden></div></div>
      <div class="lblabel">הוספה</div>
      <div class="lbtiles">
@@ -525,9 +544,7 @@ async function fxSetup(){
   $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxRedraw(); });
   const again = $('#pkAgain');
   if (again) {
-    const go = () => { PKS.index = null; fxRedraw(); };
-    again.onclick = () => { again.disabled = true; again.textContent = 'טוען…'; go(); };
-    addEventListener('online', go, { once: true });
+    again.onclick = () => { again.disabled = true; again.textContent = 'טוען…'; PKS.indexT = 0; void fxRedraw(); };
   }
   $$('[data-pkget]').forEach(b => b.onclick = async () => {
     const p = offer.find(x => x.id === b.dataset.pkget); b.disabled = true; b.textContent = 'מוריד…';
