@@ -7,7 +7,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { esc, icon } from './host.ts';
 import { textsOf } from './pages.ts';
-import { type At, type HeadConf, type HeadRow, type HeadWhat, HEAD_READY, HEAD_WHAT, LAYS, type LayConf, type LayId, PAPERS, type PageConf, type PlaceConf, type Placed, type TextInfo, isLay, isSpread, layDef, lineAt, mayStand, placesIn, placesOf, usualLine } from './setter.ts';
+import { type At, type HeadConf, type HeadRow, type HeadWhat, HEAD_READY, HEAD_WHAT, LAYS, byLines, type LayConf, type LayId, PAPERS, type PageConf, type PlaceConf, type Placed, type TextInfo, isLay, isSpread, layDef, lineAt, mayStand, placesIn, placesOf, usualLine } from './setter.ts';
 import { menu } from './ui.ts';
 import { headings } from './views.ts';
 
@@ -66,6 +66,7 @@ function zones(lay: LayId, c: LayConf | undefined, has: (at: At) => boolean): Zo
       if (isSpread('mikraot', c)) return [z('main', 9, 10, 82, 26), z('win', 9, 40, 82, 34), z('foot', 9, 78, 82, 12), z('tr', 9, 10, 82, 26, { p: 1 }), z('winl', 9, 40, 82, 50, { p: 1 })];
       return [z('main', 45, 10, 46, 28), z('tr', 9, 10, 33, 28), z('win', 9, 41, 82, has('foot') ? 26 : 34), z('foot', 9, has('foot') ? 70 : 78, 82, has('foot') ? 20 : 12)];
     case 'face':
+      if (!isSpread('face', c)) return [z('main', 51, 10, 40, 58), z('left', 9, 10, 40, 58), z('foot', 9, 72, 82, 18)];
       return [z('main', 9, 10, 82, 58), z('foot', 9, 72, 82, 18), z('left', 9, 10, 82, 80, { p: 1 })];
   }
 }
@@ -105,7 +106,7 @@ export function sketch(lay: LayId, c?: LayConf): string {
     // both open over the main text, go down at its sides and close under it
     gemara: () => lines('a', 31, 7, 19, 3, true) + lines('b', 6, 7, 19, 3, true) + lines('a', 41, 16, 9, 11, true) + lines('b', 6, 16, 9, 11, true) + lines('m', 20, 18, 16, 7) + lines('a', 31, 49, 19, 4) + lines('b', 6, 49, 19, 4) + lines('f', 6, 65, 44, 2),
     mikraot: () => lines('m', 27, 7, 23, 5) + lines('b', 6, 7, 15, 6) + lines('a', 31, 32, 19, 4) + lines('f', 6, 32, 19, 4) + lines('b', 31, 49, 19, 4) + lines('a', 6, 49, 19, 4) + lines('f', 6, 66, 44, 2),
-    face: () => '',
+    face: () => lines('m', 31, 7, 19, 5) + lines('b', 6, 7, 19, 6) + lines('m', 31, 34, 19, 5) + lines('b', 6, 34, 19, 6) + lines('f', 6, 61, 44, 3),
   };
   return svg(page(0) + draw[lay]());
 }
@@ -195,7 +196,8 @@ export function pagePane(o: PagePaneOf): { update(): void } {
           if (z.deco) return `<i class="wzone deco" data-at="${z.at}" style="${css}"></i>`;
           if (z.at === 'main') return `<button type="button" class="wzone main${sel === 'main' ? ' on' : ''}" data-chip="main" style="${css}" title="הטקסט הראשי\nלחיצה מראה כאן את ההגדרות שלו בתבנית הזאת.">הטקסט הראשי</button>`;
           const here = ps.filter((p) => p.at === z.at);
-          return `<div class="wzone${here.length ? '' : ' empty'}${z.w < 25 ? ' up' : ''}" data-at="${z.at}" style="${css}">${here.map(chip).join('') || `<span>${SAY[z.at] ?? ''}</span>`}</div>`;
+          const say = z.at === 'left' && !two ? SAY.tr : SAY[z.at];
+          return `<div class="wzone${here.length ? '' : ' empty'}${z.w < 25 ? ' up' : ''}" data-at="${z.at}" style="${css}">${here.map(chip).join('') || `<span>${say ?? ''}</span>`}</div>`;
         })
         .join('')}${n === 0 && names.includes('mrgi') ? '<i class="wmrg r"></i>' : ''}${n === 0 && names.includes('mrgo') ? '<i class="wmrg l"></i>' : ''}</div>`;
     return `<div class="wbig${two ? ' two' : ''}">${one(0)}${two ? one(1) : ''}</div>`;
@@ -230,7 +232,7 @@ export function pagePane(o: PagePaneOf): { update(): void } {
     return `<div class="wptext"><h5>${esc(p.name)}</h5>${pick('t:at', 'מקום', 'היכן הטקסט הזה עומד בעמוד.', p.at, where, ' wide')}${
       shown
         ? fontPick('t:font', 'גופן', 'הגופן של הטקסט הזה בעמודים.', mine?.font ?? '', 'הגופן הרגיל שלו') +
-          `<div class="wpgfields">${num('t:size', 'גודל האותיות', 'בנקודות. ריק = הגודל הרגיל.', mine?.size, 4, 60, 0.5, String(p.size))}${def?.w ? num('t:w', 'רוחב הטור, %', 'כמה מרוחב העמוד הטור תופס. ריק = התוכנה קובעת לפי אורך הטקסטים.', mine?.w, 8, 60, 1, conf.lay === 'sides' ? 'מעצמו' : String(p.w)) : ''}${under || p.at === 'left' ? pick('t:cols', 'טורים', 'הטקסט הזה בטור אחד או ביותר.', String(p.cols), COLS) : ''}${p.at !== 'end' && p.at !== 'beside' ? pick('t:name', 'שם הטקסט מעליו', 'השם של הטקסט, מעל הטקסט.', p.nameAt, NAMES) : ''}${
+          `<div class="wpgfields">${num('t:size', 'גודל האותיות', 'בנקודות. ריק = הגודל הרגיל.', mine?.size, 4, 60, 0.5, String(p.size))}${def?.w ? num('t:w', 'רוחב הטור, %', 'כמה מרוחב העמוד הטור תופס. ריק = התוכנה קובעת לפי אורך הטקסטים.', mine?.w, 8, 60, 1, conf.lay === 'sides' || p.by === 'line' || (p.at === 'left' && !isSpread(conf.lay, how())) ? 'מעצמו' : String(p.w)) : ''}${under || (p.at === 'left' && isSpread(conf.lay, how())) ? pick('t:cols', 'טורים', 'הטקסט הזה בטור אחד או ביותר.', String(p.cols), COLS) : ''}${p.at !== 'end' && p.at !== 'beside' ? pick('t:name', 'שם הטקסט מעליו', 'השם של הטקסט, מעל הטקסט.', p.nameAt, NAMES) : ''}${
             parts
               ? pick('t:line', parts === 'over' ? 'קו מעליו' : 'קו לצדו', parts === 'over' ? 'קו שמפריד בין הטקסט הזה למה שמעליו.' : 'קו שמפריד בין הטקסט הזה לטקסט הראשי.', p.line, [
                   ['none', 'בלי קו'],
@@ -253,10 +255,21 @@ export function pagePane(o: PagePaneOf): { update(): void } {
     const beside = ps.some((p) => lineAt(conf.lay, how(), ps, p) === 'side');
     return all.length ? `<div class="wplines"><h5>${beside ? 'קו שמפריד את הטקסט' : 'קו מעל הטקסט'}</h5>${all.join('')}</div>` : '';
   };
+  /** a source and its translation: every line of it against its own words, a tick for each text that may stand so */
+  const pairHtml = (ps: Placed[]): string => {
+    const all = ps.filter((p) => byLines(p.kind, p.at));
+    if (!all.length) return '';
+    // those that stand in one row with the main text go together
+    const row = all.filter((p) => p.at === 'beside');
+    const list = [...row.slice(0, 1), ...all.filter((p) => p.at !== 'beside')];
+    const tip = 'כל שורה של הטקסט הראשי עומדת מול המילים שלה בתרגום, לפי המילים שקישרתם. בלי הסימון הזה פסקה עומדת מול פסקה, ופסקה שעוברת עמוד נחתכת בשני הטקסטים באותה מילה.';
+    return `<div class="wplines"><h5>מקור ותרגום</h5>${list.map((p) => chk('by:' + p.sid, list.length > 1 ? `שורה מול שורה: ${esc(p.name)}` : 'שורה מול שורה', tip, p.by === 'line')).join('')}</div>`;
+  };
   const moreLay = (): string => {
     const l = how();
     const d = layDef(conf.lay);
     const rows: string[] = [];
+    if (conf.lay === 'face') rows.push(chk('l:spread', 'על שני עמודים זה מול זה', 'המקור בעמוד הימני והתרגום בעמוד שממול. בלי הסימון הזה שניהם באותו עמוד, בשני טורים.', l.spread !== false));
     if (conf.lay === 'mikraot') rows.push(chk('l:spread', 'על שני עמודים זה מול זה', 'הטקסט בעמוד הימני ותרגומו מולו, ומתחת לשניהם המפרשים.', l.spread === true));
     if (['sides', 'gemara', 'knee'].includes(conf.lay)) rows.push(chk('l:mid', 'שורה אחרונה של קטע באמצע', 'השורה האחרונה של כל קטע בפירושים עומדת באמצע הטור.', l.mid !== false));
     const f: string[] = [];
@@ -271,7 +284,7 @@ export function pagePane(o: PagePaneOf): { update(): void } {
     // a book of one text: what is set here is of it, with nothing to click first
     const alone = !ps.length;
     if (alone) sel = 'main';
-    return `${drawing(ps)}${alone ? '' : trays(ps) + linesHtml(ps)}${textHtml(ps)}${alone ? '<p class="whint">בספר הזה יש רק טקסט ראשי. הערות, פירושים וטקסטים מקבילים מוסיפים ב"הוספה", ואז קובעים כאן היכן יעמדו.</p>' : ''}${moreLay()}`;
+    return `${drawing(ps)}${alone ? '' : trays(ps) + pairHtml(ps) + linesHtml(ps)}${textHtml(ps)}${alone ? '<p class="whint">בספר הזה יש רק טקסט ראשי. הערות, פירושים וטקסטים מקבילים מוסיפים ב"הוספה", ואז קובעים כאן היכן יעמדו.</p>' : ''}${moreLay()}`;
   };
   const pageHtml = (): string =>
     `<div class="wpgfields">${pick('c:paper', 'גודל הדף', '', conf.paper, Object.entries(PAPERS).map(([k, p]): [string, string] => [k, p.name]))}${num('c:nsize', 'אותיות ההערות', 'גודל האותיות של ההערות והפירושים, בנקודות. לטקסט אחד לבדו קובעים בלחיצה על שמו בציור.', conf.nsize, 6, 24, 0.5)}${num('c:top', 'שוליים למעלה', 'במילימטרים.', conf.top, 5, 60, 1)}${num('c:bottom', 'שוליים למטה', 'במילימטרים.', conf.bottom, 5, 60, 1)}${num('c:side', 'שוליים בצדדים', 'במילימטרים.', conf.side, 5, 60, 1)}${num('c:bind', 'תוספת לכריכה', 'תוספת לשוליים בצד שבו כורכים את הדפים, במילימטרים. היא קיימת רק בעמודים המודפסים, לא בזמן הכתיבה.', conf.bind, 0, 40, 1)}${pick('c:one', 'צדי ההדפסה', 'בהדפסה דו־צדדית הצד של הכריכה מתחלף מעמוד לעמוד: בעמוד הראשון מימין, בשני משמאל. בהדפסה על צד אחד הוא תמיד מימין.', conf.one ? '1' : '', [
@@ -380,7 +393,19 @@ export function pagePane(o: PagePaneOf): { update(): void } {
         if (v === undefined) delete (l as Record<string, unknown>)[f];
         else Object.assign(l, { [f]: v });
       });
-    else if (k === 'ln') {
+    else if (k === 'by') {
+      const at = placed().find((x) => x.sid === f)?.at;
+      const same = placed().filter((x) => (at === 'beside' ? x.at === at && x.kind === 'par' : x.sid === f));
+      setLay((x) => {
+        const all = allPlaces(x);
+        for (const p of all)
+          if (same.some((y) => y.sid === p.sid)) {
+            if (on) p.by = 'line';
+            else delete p.by;
+          }
+        x.places = all;
+      });
+    } else if (k === 'ln') {
       const p = placed().find((x) => x.sid === f);
       const usual = p ? usualLine(conf.lay, p.at, p.kind) : 'none';
       setText(f, (x) => (x.line = on ? (usual === 'none' ? 'thin' : usual) : 'none'));

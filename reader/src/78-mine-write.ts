@@ -282,23 +282,52 @@ async function writeBookOf(id: number): Promise<Reader.Book[]> {
   return s ? LIB.files.filter(f => f.pack?.path === s.pack && Number(f.pack.id) === s.id) : [];
 }
 
-/** A document as a Word file, at the place the user chooses. */
+/** A book of several texts goes into Word in one of three ways, and the user says which → null = none. A Word file
+    knows only notes: what ties the texts to one another, and their places on the page, are the program's own. */
+function writeWordAsk(texts: readonly Engine.DocText[]): Promise<'word' | 'one' | 'files' | null> {
+  return new Promise(res => {
+    const par = texts.some(t => t.kind === 'par'), notes = texts.some(t => t.kind === 'notes');
+    const line = (x: number, y: number, w: number, c = 'var(--muted)', h = 2): string => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1" fill="${c}"/>`;
+    const page = (x: number, y: number, w: number, h: number): string => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3.5" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>`;
+    const art = {
+      word: page(13, 4, 46, 56) + [13, 19, 25, 31].map((y, i) => line(i === 3 ? 30 : 20, y, i === 3 ? 22 : 32)).join('') + line(34, 39, 18, 'var(--line)', 1) + [44, 50].map((y, i) => line(i ? 28 : 20, y, i ? 24 : 32, 'var(--brand)')).join(''),
+      one: page(13, 4, 46, 56) + line(28, 10, 16, 'var(--brand2)', 3) + [17, 22].map((y, i) => line(i ? 30 : 20, y, i ? 22 : 32)).join('') + line(28, 33, 16, 'var(--brand2)', 3) + [40, 45, 50].map((y, i) => line(i === 2 ? 32 : 20, y, i === 2 ? 20 : 32, 'var(--brand)')).join(''),
+      files: page(38, 4, 30, 40) + [12, 18, 24, 30].map((y, i) => line(i === 3 ? 50 : 44, y, i === 3 ? 12 : 18)).join('') + page(4, 20, 30, 40) + [28, 34, 40, 46].map((y, i) => line(i === 3 ? 18 : 10, y, i === 3 ? 10 : 18, 'var(--brand)')).join(''),
+    };
+    const tile = (k: 'word' | 'one' | 'files', t: string, d: string): string => `<button class="nwtile" data-k="${k}"><svg class="nwart" viewBox="0 0 72 64" aria-hidden="true">${art[k]}</svg><b>${t}</b><small>${d}</small></button>`;
+    const asWord = par && notes ? 'ההערות הן הערות שוליים של Word, והטקסט המקביל עומד בטבלה מול הטקסט הראשי.' : par ? 'הטקסט המקביל עומד בטבלה מול הטקסט הראשי.' : notes ? 'ההערות הן הערות שוליים של Word. טקסט אחר בא אחרי הטקסט הראשי.' : 'הטקסטים האחרים באים אחרי הטקסט הראשי.';
+    const body = need(openPanel('ייצוא ל־Word', `<div class="mnform wwask">
+        <p class="mnhint">בספר הזה ${texts.length} טקסטים: ${esc(texts.map(t => t.name).join(', '))}. איך לייצא אותם?</p>
+        <div class="nwtiles">${tile('word', 'קובץ אחד, כמו ש־Word מסדר', asWord)}${tile('one', 'קובץ אחד, זה אחר זה', 'כל טקסט בשלמותו תחת השם שלו, גם ההערות.')}${tile('files', 'קובץ נפרד לכל טקסט', 'כל הקבצים בתיקייה חדשה, וכל קובץ בשם של הטקסט שלו.')}</div>
+        <p class="mnhint">הקישורים בין הטקסטים והמקום של כל טקסט בעמוד נשמרים רק כאן בתוכנה. בשתי האפשרויות האחרונות המספר של כל הערה ומילות הפתיחה של כל קטע נשארים כתובים, וכל טקסט מסודר תחת כותרות הפרקים.</p>
+        <div class="row"><button class="pbtn" id="wwNo">ביטול</button></div></div>`, 'mnpanel'), 'the window');
+    let done = false;
+    const end = (v: 'word' | 'one' | 'files' | null): void => { if (done) return; done = true; closePanel(); res(v); };
+    $$('[data-k]', body).forEach(b => b.onclick = () => { const k = b.dataset['k']; end(k === 'one' || k === 'files' ? k : 'word'); });
+    need($('#wwNo', body), '#wwNo').onclick = () => end(null);
+    need($('#pclose'), '#pclose').addEventListener('click', () => end(null), { once: true });
+  });
+}
+/** A document as a Word file, at the place the user chooses; of several texts also as a file for each, in a folder there. */
 async function writeWord(id: number, title: string): Promise<void> {
   await writeFlush(id);
-  let bare = false;
+  let bare = false, way: 'word' | 'one' | 'files' | null = 'word';
   try {
+    const texts = await DESK.call('mine_doc_texts', { id });
+    if (texts.length > 1) way = await writeWordAsk(texts);
+    if (!way) return;
     const s = await DESK.call('mine_doc_src', { id });
     if (s?.over) {
       if (!await okConfirm(s.over + ' אפשר לייצא את מה שכתבתם בלי טקסט הספר, עם הכותרות והמילים שעליהן כתבתם.', { title: 'ספר מוגבל', ok: 'ייצוא בלי טקסט הספר' })) return;
       bare = true;
     }
   } catch (e) { toast('הייצוא נכשל: ' + mineErr(e), 6000); return; }
-  const p: unknown = await DESK.saveAs(wrFileName(title) + '.docx');
+  const p: unknown = way === 'files' ? await DESK.pick(true, 'היכן לשמור את קובצי ה־Word') : await DESK.saveAs(wrFileName(title) + '.docx');
   if (typeof p !== 'string' || !p) return;
-  const path = /\.docx$/i.test(p) ? p : p + '.docx';
+  const path = way === 'files' || /\.docx$/i.test(p) ? p : p + '.docx';
   try {
-    await DESK.call('mine_doc_docx', { id, path, font: S.wrFont || WR_FONT, bare });
-    toast('קובץ ה־Word נשמר: ' + path, 5000);
+    const r = await DESK.call('mine_doc_docx', { id, path, way, font: S.wrFont || WR_FONT, bare });
+    toast(way === 'files' ? `${r.files} קובצי Word נשמרו בתיקייה: ${r.path}` : 'קובץ ה־Word נשמר: ' + r.path, 6000);
   } catch (e) { toast('הייצוא נכשל: ' + mineErr(e), 6000); }
 }
 

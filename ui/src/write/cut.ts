@@ -1,5 +1,6 @@
 // Cutting an element of the pages in two at a word: what is before the cut stays on the page, what is after it goes on to
 // the next one. Used by the setter of the pages (setter.ts) and by the pages of several texts (shaped.ts).
+import { Pair, wordsIn } from './pairs.ts';
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = ''): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -7,7 +8,7 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = ''): HTM
   return e;
 };
 
-function texts(root: Node): Text[] {
+export function textsIn(root: Node): Text[] {
   const out: Text[] = [];
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) if (n instanceof Text) out.push(n);
@@ -26,29 +27,42 @@ export function withRange<T>(f: (r: Range) => T): T {
     r.collapse(true);
   }
 }
-/** the places an element may be cut at: the beginnings of its words (the n-th text inside it, and the letter there) */
-function cuts(root: HTMLElement): [number, number][] {
-  const out: [number, number][] = [];
+const blockOf = (t: Text): Element | null | undefined => t.parentElement?.closest('p,li,td,th,h1,h2,h3,h4,blockquote');
+/** A text begins a word of its own though there is no space before it: a paragraph begins with it, or a line broken by hand. */
+export const apart = (before: Text | null, t: Text): 'block' | 'line' | null => (!before ? null : blockOf(before) !== blockOf(t) ? 'block' : t.previousSibling instanceof HTMLBRElement ? 'line' : null);
+/** a place to cut: the text inside the element, by its number, and the letter there; `block` = a paragraph begins with it */
+type Place = [number, number, boolean?];
+/** the places an element may be cut at: the beginnings of its words */
+function cuts(root: HTMLElement): Place[] {
+  const out: Place[] = [];
   let space = true;
   let any = false;
-  texts(root).forEach((t, ti) => {
+  let was: Text | null = null;
+  textsIn(root).forEach((t, ti) => {
     if (t.parentElement?.closest('.pfn,.pnl,.pdl,.ptn')) return;
     const s = t.data;
+    const new0 = apart(was, t);
+    if (new0) space = true;
+    let block = new0 === 'block';
     for (let i = 0; i < s.length; i++) {
       const sp = /\s/.test(s.charAt(i));
-      if (!sp && space && any) out.push([ti, i]);
-      if (!sp) any = true;
+      if (!sp && space && any) out.push([ti, i, block]);
+      if (!sp) {
+        any = true;
+        block = false;
+        was = t;
+      }
       space = sp;
     }
   });
   return out;
 }
 /** The element up to a cut, and from it on. */
-function cutAt(src: HTMLElement, at: [number, number]): [HTMLElement, HTMLElement] {
+function cutAt(src: HTMLElement, at: Place): [HTMLElement, HTMLElement] {
   const head = src.cloneNode(true) as HTMLElement;
   const tail = src.cloneNode(true) as HTMLElement;
-  const th = texts(head)[at[0]];
-  const tt = texts(tail)[at[0]];
+  const th = textsIn(head)[at[0]];
+  const tt = textsIn(tail)[at[0]];
   if (th && tt && head.lastChild && tail.firstChild) {
     const last = head.lastChild;
     const first = tail.firstChild;
@@ -61,11 +75,12 @@ function cutAt(src: HTMLElement, at: [number, number]): [HTMLElement, HTMLElemen
       r.deleteContents();
     });
   }
-  tidy(head, tail);
+  tidy(head, tail, at[2] === true);
   return [head, tail];
 }
-/** After a cut: what was left empty goes, and what goes on is marked so (no indent, no number of its own). */
-function tidy(head: HTMLElement, tail: HTMLElement): void {
+/** After a cut: what was left empty goes, and what goes on is marked so (no indent, no number of its own); `between` = it
+    was cut between two paragraphs, and none of them goes on. */
+function tidy(head: HTMLElement, tail: HTMLElement, between: boolean): void {
   const empty = (e: Element): boolean => !e.textContent?.trim() && !e.querySelector('img,br,hr');
   // the tail: the pieces before the cut, emptied, are gone; the first piece left goes on a paragraph
   const strip = (root: HTMLElement, fromEnd: boolean): void => {
@@ -87,6 +102,7 @@ function tidy(head: HTMLElement, tail: HTMLElement): void {
     const start = (Number(l.getAttribute('start')) || 1) + gone;
     if (start > 1) l.setAttribute('start', String(start));
   });
+  if (between) return;
   const firstText = tail.querySelector('p,li') ?? tail;
   const lastHead = head.matches('p') ? head : [...head.querySelectorAll('p')].pop();
   // was the cut inside a paragraph (its first part is in the head)?
@@ -122,32 +138,27 @@ export function cutter(src: HTMLElement): Cutter | null {
     return rows > 1 ? { n: rows - 1, cut: (k) => cutRows(src, k + 1) } : null;
   }
   if (src.classList.contains('prow')) {
-    // a row of texts side by side: each side is cut at the same share of its own words
+    // a row of texts side by side: where the first one is cut the others are cut too, each at the words that stand there
     const sides = [...src.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
-    const all = sides.map((s) => cuts(s));
-    const lead = all[0] ?? [];
-    if (lead.length < 1) return null;
+    const [lead, ...rest] = sides;
+    const c = lead ? cutter(lead) : null;
+    if (!lead || !c) return null;
+    const others = rest.map((s) => pairCutter(lead, s));
     return {
-      n: lead.length,
+      n: c.n,
       cut: (k) => {
         const head = src.cloneNode(false) as HTMLElement;
         const tail = src.cloneNode(false) as HTMLElement;
-        sides.forEach((s, i) => {
-          const c = all[i] ?? [];
-          const j = i === 0 ? k : Math.round(((k + 1) / (lead.length + 1)) * (c.length + 1)) - 1;
-          const at = c[Math.max(0, Math.min(c.length - 1, j))];
-          if (at && j >= 0 && j < c.length) {
-            const [h, t] = cutAt(s, at);
-            t.classList.remove('pcont');
-            head.appendChild(h);
-            tail.appendChild(t);
-          } else if (j < 0) {
-            head.appendChild(s.cloneNode(false));
-            tail.appendChild(s.cloneNode(true));
-          } else {
-            head.appendChild(s.cloneNode(true));
-            tail.appendChild(s.cloneNode(false));
-          }
+        const [h, t] = c.cut(k);
+        t.classList.remove('pcont');
+        head.appendChild(h);
+        tail.appendChild(t);
+        rest.forEach((s, i) => {
+          const two = others[i]?.(k);
+          const [a, b] = two ?? [null, null];
+          b?.classList.remove('pcont');
+          head.appendChild(a ?? s.cloneNode(false));
+          tail.appendChild(b ?? s.cloneNode(false));
         });
         return [head, tail];
       },
@@ -157,9 +168,26 @@ export function cutter(src: HTMLElement): Cutter | null {
   return c.length ? { n: c.length, cut: (k) => cutAt(src, c[k] ?? [0, 0]) } : null;
 }
 
+/** Cuts a text that stands against another one (`lead`) where that one is cut: `k` = the lead's own cut → what goes with
+    each of its parts; null = nothing of it goes there. */
+export function pairCutter(lead: HTMLElement, side: HTMLElement): (k: number) => [HTMLElement | null, HTMLElement | null] {
+  const pair = new Pair(wordsIn(lead), wordsIn(side));
+  const c = cutter(side);
+  return (k) => {
+    const j = pair.at(k + 1).j;
+    if (j <= 0) return [null, side.cloneNode(true) as HTMLElement];
+    if (!c || j > c.n) return [side.cloneNode(true) as HTMLElement, null];
+    const two = c.cut(j - 1);
+    // its last line ends where its words end: it is not spread over the line
+    [two[0], ...two[0].querySelectorAll('.psplit')].forEach((x) => x.classList.remove('psplit'));
+    if (!pair.links) (two[0].matches('p') ? two[0] : (two[0].querySelector<HTMLElement>('p') ?? two[0])).dataset['odd'] = 'free';
+    return two;
+  };
+}
+
 /** The first word of a passage as its large opening word (`span.pbig`): the words it is on, or its own first word. */
 export function bigWord(note: HTMLElement): void {
-  for (const t of texts(note)) {
+  for (const t of textsIn(note)) {
     if (t.parentElement?.closest('.pnl,.pfn')) continue;
     const m = /\S+/.exec(t.data);
     if (!m) continue;
@@ -174,7 +202,7 @@ export function bigWord(note: HTMLElement): void {
 
 /** Where the last line of an element stands: the top of its last letter. */
 export function lastLine(e: HTMLElement | undefined): number {
-  const all = e ? texts(e) : [];
+  const all = e ? textsIn(e) : [];
   for (let k = all.length - 1; k >= 0; k--) {
     const t = all[k];
     const n = t && !t.parentElement?.closest('.pfn') ? t.data.trimEnd().length : 0;
@@ -189,7 +217,7 @@ export function lastLine(e: HTMLElement | undefined): number {
 }
 /** The words of the last line of an element are drawn far apart: it holds too few of them to fill it. */
 export function looseLine(e: HTMLElement | undefined): boolean {
-  const all = e ? texts(e) : [];
+  const all = e ? textsIn(e) : [];
   for (let k = all.length - 1; k >= 0; k--) {
     const t = all[k];
     const n = t ? t.data.trimEnd().search(/\s\S*$/) : -1;
@@ -205,12 +233,13 @@ export function looseLine(e: HTMLElement | undefined): boolean {
 }
 /** Of the places an element may be cut at, the one nearest to `k` that ends a line, `k` itself or before it (`full`), so
     that a line is not left half full; when there is none, `k` as it is. `show` puts a head on the page for a moment. */
-export function lineCut(c: Cutter, k: number, show: (head: HTMLElement) => () => void): { k: number; full: boolean } {
+export function lineCut(c: Cutter, k: number, show: (head: HTMLElement) => () => void, lead: (head: HTMLElement) => Element | null = (h) => h): { k: number; full: boolean } {
   const at = (n: number): number | null => {
     if (n < 0 || n >= c.n) return null;
     const head = c.cut(n)[0];
     const take = show(head);
-    const y = lastLine(head);
+    const l = lead(head);
+    const y = lastLine(l instanceof HTMLElement ? l : head);
     take();
     return y;
   };

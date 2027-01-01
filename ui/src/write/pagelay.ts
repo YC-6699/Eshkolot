@@ -32,6 +32,8 @@ export interface PlaceConf {
   run?: boolean;
   /** the first word of every passage is two lines high */
   big?: boolean;
+  /** a parallel text: every line of the main one against its own words, not only paragraph against paragraph */
+  by?: 'line';
 }
 export interface LayConf {
   places?: PlaceConf[];
@@ -39,7 +41,7 @@ export interface LayConf {
   rows?: number;
   /** how small the main text may get for the commentaries' sake, percent of what a page could hold of it */
   keep?: number;
-  /** on two pages that face each other */
+  /** on two pages that face each other (two texts face to face: unless it says not) */
   spread?: boolean;
   /** the last line of a commentary's passage stands in the middle */
   mid?: boolean;
@@ -75,6 +77,7 @@ export interface Placed {
   line: RuleKind;
   run: boolean;
   big: boolean;
+  by: 'line' | 'par';
 }
 export interface PlaceDef {
   at: At;
@@ -128,14 +131,19 @@ export const LAYS: LayDef[] = [
     places: [{ at: 'tr', name: 'לצד הטקסט, למעלה', many: true, w: 38 }, { at: 'win', name: 'בחלון מתחת לטקסט', many: true }, { at: 'winl', name: 'בחלון, בעמוד שממול', many: true }, FOOT, ...MARGINS],
     keep: 60,
   },
-  { id: 'face', name: 'זה מול זה', about: 'הטקסט הראשי בעמוד הימני, וטקסט אחר מולו בעמוד השמאלי.', places: [{ at: 'left', name: 'בעמוד שממול', many: true }, FOOT], keep: 90 },
+  { id: 'face', name: 'זה מול זה', about: 'מקור ותרגום: הטקסט הראשי, וטקסט אחר מולו, בשני טורים באותו עמוד או בשני עמודים שזה מול זה.', places: [{ at: 'left', name: 'בעמוד שממול', many: true }, FOOT], keep: 90 },
 ];
 export const layDef = (id: LayId): LayDef => LAYS.find((l) => l.id === id) ?? (LAYS[1] as LayDef);
 export const isLay = (v: unknown): v is LayId => LAYS.some((l) => l.id === v);
 /** the layout stands on two pages that face each other */
-export const isSpread = (id: LayId, c: LayConf | undefined): boolean => id === 'face' || (id === 'mikraot' && c?.spread === true);
+export const isSpread = (id: LayId, c: LayConf | undefined): boolean => (id === 'face' ? c?.spread !== false : id === 'mikraot' && c?.spread === true);
 /** the places a layout has as it is set now */
-export const placesIn = (id: LayId, c: LayConf | undefined): PlaceDef[] => layDef(id).places.filter((p) => (isSpread(id, c) ? !p.at.startsWith('mrg') : p.at !== 'winl'));
+export const placesIn = (id: LayId, c: LayConf | undefined): PlaceDef[] =>
+  layDef(id)
+    .places.filter((p) => (isSpread(id, c) ? !p.at.startsWith('mrg') : p.at !== 'winl'))
+    .map((p) => (p.at === 'left' && !isSpread(id, c) ? { ...p, name: 'לצד הטקסט', w: 48 } : p));
+/** a text that stands against the main one at such a place may stand line against line */
+export const byLines = (kind: TextKind, at: At): boolean => kind === 'par' && (at === 'beside' || at === 'left' || at === 'tr');
 
 /** Is there a line that parts this text from what is beside it or over it: `over` it, at its `side`, or none that can be?
  * (The commentaries around the main text in צורת הדף, a text on a page of its own and the first one in a margin have none.) */
@@ -143,7 +151,7 @@ export function lineAt(id: LayId, c: LayConf | undefined, all: Placed[], p: Plac
   if (p.at === 'foot' || p.at === 'win' || p.at === 'winl') return 'over';
   if (p.at === 'mrgi' || p.at === 'mrgo') return all.find((x) => x.at === p.at) === p ? null : 'over';
   if (p.at === 'in' || p.at === 'out') return id === 'knee' ? 'over' : id === 'sides' ? 'side' : null;
-  return p.at === 'tr' && !isSpread(id, c) ? 'side' : null;
+  return (p.at === 'tr' || p.at === 'left') && !isSpread(id, c) ? 'side' : null;
 }
 /** the line a text has where it stands, when the user said nothing of it */
 export const usualLine = (id: LayId, at: At, kind: string): RuleKind =>
@@ -216,6 +224,8 @@ export function placesOf(id: LayId, conf: { nsize: number; size: number; cols: n
     return (s && mayStand(id, c, t, s.at) ? s.at : by.get(t.sid)) === 'foot';
   }).length;
   const out: Placed[] = [];
+  // the texts that stand in one row with the main one go line against line together
+  const rows = saved.some((p) => p.by === 'line' && p.at === 'beside');
   // a text the user never moved keeps its place among the others; one he did is where he put it
   const list = saved.length ? order : texts.map((t) => t.sid);
   for (const sid of list) {
@@ -236,12 +246,14 @@ export function placesOf(id: LayId, conf: { nsize: number; size: number; cols: n
       font: s?.font || t.font || '',
       size: s?.size ?? Math.round(base * (t.pct && t.pct > 0 ? t.pct / 100 : 1) * 100) / 100,
       w: s?.w ?? def?.w ?? 0,
-      cols: s?.cols ?? (at === 'foot' ? conf.cols : 1),
+      // (beside the main text on its own page a text is one column, line beside line)
+      cols: at === 'left' && !isSpread(id, c) ? 1 : (s?.cols ?? (at === 'foot' ? conf.cols : 1)),
       nameAt: s?.name ?? (at === 'foot' ? (feet > 1 || t.named ? 'page' : 'none') : around || at === 'left' || at === 'tr' ? 'none' : 'page'),
       line: s?.line ?? usualLine(id, at, t.kind),
       // a large word opens a paragraph
       run: !big && (s?.run ?? (around || (id === 'knee' && (at === 'in' || at === 'out')) || at === 'win' || at === 'winl')),
       big,
+      by: byLines(t.kind, at) && (at === 'beside' ? rows : s?.by === 'line') ? 'line' : 'par',
     });
   }
   return out;
@@ -272,6 +284,7 @@ function placeConf(v: unknown): PlaceConf | null {
   if (line) p.line = line;
   if (typeof v['run'] === 'boolean') p.run = v['run'];
   if (typeof v['big'] === 'boolean') p.big = v['big'];
+  if (v['by'] === 'line') p.by = 'line';
   return p;
 }
 export function layConf(v: unknown): LayConf {
@@ -291,6 +304,15 @@ export function layConf(v: unknown): LayConf {
 export function laysConf(v: unknown): Partial<Record<LayId, LayConf>> {
   const out: Partial<Record<LayId, LayConf>> = {};
   if (isObj(v)) for (const l of LAYS) if (isObj(v[l.id])) out[l.id] = layConf(v[l.id]);
+  return out;
+}
+/** What the user decided at one place of a source and its translation, by the id of the paragraph (the whole of it stands
+    paragraph against paragraph, or is left as it is) or by the id and the word a line begins at, "id:12" (the line goes
+    together with the next one, or is left as it is). */
+export type SpotSay = 'ok' | 'par' | 'join';
+export function spotsConf(v: unknown): Record<string, SpotSay> {
+  const out: Record<string, SpotSay> = {};
+  if (isObj(v)) for (const [k, s] of Object.entries(v)) if (s === 'ok' || s === 'par' || s === 'join') out[k] = s;
   return out;
 }
 /** the chapters that have a layout of their own, by the ids of their headings */

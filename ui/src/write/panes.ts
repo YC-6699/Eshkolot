@@ -845,6 +845,15 @@ export function makePanes(app: App, ctx: PaneCtx): PaneDef[] {
           host: ctx.work,
           side: box,
           more,
+          link: (id) => {
+            ctx.close();
+            let at = -1;
+            view.state.doc.firstChild?.forEach((n, off) => {
+              if (at < 0 && n.attrs['id'] === id) at = off + 2;
+            });
+            if (at > 0) view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at))).scrollIntoView());
+            if (!app.linking) ctx.cmd('wlink', box);
+          },
           handle,
           ...(view.state.doc.firstChild?.attrs['src'] ? { bare: () => ctx.bare() } : {}),
           closed: () => {
